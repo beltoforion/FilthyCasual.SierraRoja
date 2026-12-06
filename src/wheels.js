@@ -26,13 +26,14 @@ export function advanceWheels(state,forward,sideways,yaw,curvature,lockRear=fals
 }
 
 // Column-major hub rotations, followed by the hub centres in the last column.
-// A sprung wheel (state.travel, metres) moves up into its arch.
+// The hub centre is the centre of rotation and never moves; the spring travel
+// (state.travel, metres, up into the arch) rides in the last element instead.
 // The GPU applies the transforms to both the centres and covariance axes.
 export function writeWheelPoses(out,state){
   for(let i=0;i<wheelLayout.length;i++){
     const a=state?.steering[i]??0,b=state?.rotation[i]??0;
     const s=Math.sin(a),c=Math.cos(a),r=Math.sin(b),q=Math.cos(b);
     const [x,y,z]=wheelLayout[i].pivot,travel=state?.travel?.[i]??0;
-    out.set([c,-s,0,0,s*q,c*q,-r,0,s*r,c*r,q,0,x,y,z+travel,1],16*i);
+    out.set([c,-s,0,0,s*q,c*q,-r,0,s*r,c*r,q,0,x,y,z,travel],16*i);
   }
 }

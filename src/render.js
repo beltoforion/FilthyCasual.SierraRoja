@@ -463,7 +463,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==1&&s.w>=5.){
     mat4 wheel=wheelPose[int(s.w)-5];
     p.xyz-=wheel[3].xyz;
-    origin+=bodyFrame*wheel[3].xyz;
+    // The wheel turns about its hub; the spring moves the hub along the body's up axis.
+    origin+=bodyFrame*(wheel[3].xyz+vec3(0.,0.,wheel[3].w));
     orientation=bodyFrame*mat3(wheel);
   }
   if(batchKind==6){

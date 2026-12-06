@@ -22,6 +22,11 @@ export const defaultCar={
   wheelRadius,wheelbase,
   // Suspension, per wheel: the body rests `ride` above the contact points.
   ride:.015,spring:30000,damper:2900,bump:.085,bumpSpring:160000,droop:.11,antiRoll:60000,
+  // In the air the body turns back towards the ground below (per s² and per s),
+  // and it never leans further from the ground than this (radians).
+  airRight:16,airDamp:5.5,rollReach:.28,pitchReach:.33,airGravity:1.9,
+  // How far ground between the wheels may rise above the contact plane before it carries the belly.
+  clearance:.15,
   // Tyres: peak friction, rear bias for stability, share of rear grip left under the handbrake.
   grip:[1.85,1.15],rearGrip:1.07,slideGrip:.62,tyreStiffness:9.5,tyreShape:1.35,
   // Aerodynamic load per unit mass and (m/s)^2: more grip at speed.
@@ -90,7 +95,7 @@ function substep(car,control,terrain,h){
   const {spec}=car,{wheels,mass}=spec,n=wheels.length,dirt=terrain.dirt;
   const s=Math.sin(car.angle),c=Math.cos(car.angle);
   const vf=car.vx*s+car.vy*c,vr=car.vx*c-car.vy*s,r=car.yawRate;
-  const sp=Math.sin(car.pitch),cp=Math.cos(car.pitch),sr=Math.sin(car.roll);
+  const sp=Math.sin(car.pitch),cp=Math.cos(car.pitch),sr=Math.sin(car.roll),cr=Math.cos(car.roll);
   const speed2=car.vx*car.vx+car.vy*car.vy;
   const front=Math.max(...wheels.map(w=>w.y)),rear=Math.min(...wheels.map(w=>w.y)),length=front-rear;
 
@@ -103,7 +108,7 @@ function substep(car,control,terrain,h){
     car.ground[i]=g;
     const weight=mass*gravity*(y>0?-rear:front)/length/2;
     const u=g+spec.ride-(car.z+y*sp+x*cp*sr);
-    const rate=clamp((g-before)/h,-6,6)-(car.vz+y*cp*car.pitchRate+x*car.rollRate);
+    const rate=clamp((g-before)/h,-6,6)-(car.vz+y*cp*car.pitchRate+x*cp*cr*car.rollRate);
     let force=weight+spec.spring*u+spec.damper*rate;
     if(u>spec.bump)force+=spec.bumpSpring*(u-spec.bump);
     force=clamp(force,0,9*weight);
@@ -170,8 +175,14 @@ function substep(car,control,terrain,h){
 
   // The plane of motion.
   let af=forward/mass,ar=sideways/mass;
+  const along=(gFront-gRear)/length,across=(gRight-gLeft)/(2*Math.abs(wheels[0].x));
+  // The ground pushes along its own normal, not straight up: whatever the springs
+  // carry beyond the car's weight also pushes it back out of a bank.
+  const shove=Math.max(0,lift/mass-gravity);
+  // Road camber and gentle rises leave the line alone; banks do not.
+  af-=shove*clamp(along,-1.2,1.2)*smoothstep(.12,.30,Math.abs(along));
+  ar-=shove*clamp(across,-1.2,1.2)*smoothstep(.12,.30,Math.abs(across));
   if(control.moving){
-    const along=(gFront-gRear)/length,across=(gRight-gLeft)/(2*Math.abs(wheels[0].x));
     af-=gravity*along*hold;
     // A gentle camber does not pull the car aside; a hillside does.
     ar-=gravity*across*hold*smoothstep(.08,.25,Math.abs(across));
@@ -186,21 +197,38 @@ function substep(car,control,terrain,h){
   if(control.park&&grounded===n&&Math.hypot(car.vx,car.vy)<.25){car.vx=0;car.vy=0;car.yawRate=0}
 
   // Heave, pitch and roll of the body on its springs.
-  car.vz+=(lift/mass-gravity)*h;
+  // In the air the car falls faster than it would: jumps stay short and low.
+  car.vz+=(lift/mass-gravity*(1+(spec.airGravity-1)*(1-hold)))*h;
   // Tyre forces act below the centre of gravity and lean the body, but never
   // by more than the springs can hold: this car does not tip over.
   const half=Math.abs(wheels[0].x),stay=.8*lift;
   const dive=clamp(spec.cgHeight*forward,-stay*front,-stay*rear);
   const lean=clamp(spec.cgHeight*sideways,-stay*half,stay*half);
-  const camber=Math.atan((gRight-gLeft)/(2*half));
+  // The lie of the ground under the wheels, as far as a car can follow it.
+  const camber=clamp(Math.atan((gRight-gLeft)/(2*half)),-.6,.6),slope=clamp(Math.atan((gFront-gRear)/length),-.75,.75);
   car.pitchRate+=(pitchMoment+dive)/spec.pitchInertia*h;
   car.rollRate+=(rollMoment+lean-spec.antiRoll*hold*(car.roll-camber))/spec.rollInertia*h;
-  if(car.airborne){car.pitchRate*=1-.8*h;car.rollRate*=1-.8*h}
+  // Wheels in the air cannot hold the body: it turns back towards the ground
+  // below, so the car lands on its wheels instead of its side or roof.
+  const free=1-hold;
+  car.rollRate+=free*(spec.airRight*(camber-car.roll)-spec.airDamp*car.rollRate)*h;
+  car.pitchRate+=free*(spec.airRight*(slope-car.pitch)-spec.airDamp*car.pitchRate)*h;
 
   car.x+=car.vx*h;car.y+=car.vy*h;car.angle+=car.yawRate*h;
   car.z+=car.vz*h;car.pitch+=car.pitchRate*h;car.roll+=car.rollRate*h;
-  const floor=Math.min(...car.ground)-.30;
-  if(car.z<floor){car.z=floor;car.vz=Math.max(0,car.vz)}
+  // The body stays within reach of its suspension.
+  const roll=clamp(car.roll,camber-spec.rollReach,camber+spec.rollReach);
+  if(roll!==car.roll){if((car.roll-roll)*car.rollRate>0)car.rollRate*=-.2;car.roll=roll}
+  const pitch=clamp(car.pitch,slope-spec.pitchReach,slope+spec.pitchReach);
+  if(pitch!==car.pitch){if((car.pitch-pitch)*car.pitchRate>0)car.pitchRate*=-.2;car.pitch=pitch}
+  // The belly rests on ground that rises between the wheels.
+  const floor=Math.max(Math.min(...car.ground)-.30,terrain.height(car.x,car.y)-spec.clearance);
+  if(car.z<floor){
+    // Ground that lifts the body takes the matching share of its speed.
+    const kick=Math.max(0,-car.vz),fx=clamp(along,-1.2,1.2),fy=clamp(across,-1.2,1.2);
+    car.vx-=kick*(fx*s+fy*c);car.vy-=kick*(fx*c-fy*s);
+    car.z=floor;car.vz=Math.max(0,car.vz);
+  }
 }
 
 // Advances the car by dt seconds (integrated at 240 Hz or finer).

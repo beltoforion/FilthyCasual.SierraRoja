@@ -43,6 +43,24 @@ for(let i=0;i<4;i++){
   close(state.rotation[i],Math.PI/2);
   close(m[i*16+9],1); // The top of the tyre advances towards +Y.
 }
+// A sprung wheel moves straight up into its arch and keeps turning about its
+// own hub: the pose keeps the hub of the wheel model as the centre of rotation
+// and carries the spring travel beside it (the shader reads both).
+{
+  const sprung=newWheelState(),pose=new Float32Array(64);
+  sprung.travel=new Float64Array([.08,-.05,.03,0]);
+  for(const turn of [0,.7,Math.PI/2,2.9]){
+    sprung.rotation.fill(turn);
+    writeWheelPoses(pose,sprung);
+    for(let i=0;i<4;i++){
+      const [x,y,z]=wheelLayout[i].pivot,o=16*i;
+      // The hub of the wheel model, as the shader places it: R*(p-pivot)+pivot+travel.
+      const d=[x-pose[o+12],y-pose[o+13],z-pose[o+14]];
+      const hub=[0,1,2].map(k=>pose[o+k]*d[0]+pose[o+4+k]*d[1]+pose[o+8+k]*d[2]+pose[o+12+k]+(k===2?pose[o+15]:0));
+      close(hub[0],x);close(hub[1],y);close(hub[2],z+sprung.travel[i]);
+    }
+  }
+}
 advanceWheels(state,-wheelRadius*Math.PI/2,0,0,0);
 for(const a of state.rotation)close(a,0);
 advanceWheels(state,0,0,0,1/4.5);

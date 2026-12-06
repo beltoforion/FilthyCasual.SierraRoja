@@ -54,6 +54,9 @@ Auf ebener Strecke erreicht das Fahrzeug rund 210 km/h auf Asphalt und 148 km/h 
 Das Fahrmodell ist ein eigenständiges Modul (`src/vehicle-model.js`), das die Spielwelt nicht kennt: Es bekommt nur die Geländehöhe und den Untergrund und liefert Lage, Neigung und Federweg je Rad.
 
 - **Vier einzeln gefederte Räder:** Jedes Rad folgt seinem eigenen Stück Boden; der Aufbau nickt beim Bremsen und Beschleunigen, wankt in Kurven und kann abheben.
+- **Feder und Dämpfer je Rad:** 30.000 N/m und 2.900 Ns/m (Dämpfungsgrad rund 0,5); nach einem Stoß schwingt der Aufbau einmal über und steht nach etwa 0,6 s.
+- **Bleibt auf den Rädern:** In der Luft dreht sich der Aufbau zum Boden zurück, er neigt sich nie weiter als die Federung reicht, und der Wagenboden setzt auf Kuppen auf. Das Auto kann nicht auf der Seite oder dem Dach liegen bleiben.
+- **Böschungen bremsen:** Der Boden drückt entlang seiner Normalen zurück; eine steile Wand nimmt dem Auto Tempo, statt es senkrecht hochzuwerfen. In der Luft fällt es 1,9-mal so schnell, Sprünge bleiben kurz.
 - **Reifenkräfte statt festem Wendekreis:** Die Vorderräder schlagen so weit ein, wie die Haftung es zulässt. Bei 144 km/h dreht das Auto mit etwa 0,7 rad/s ein, auf Asphalt sind rund 2 g Querbeschleunigung möglich.
 - **Fahrhilfe:** Sie lenkt gegen, sobald das Heck weiter ausbricht als erlaubt. Mit der Handbremse verlieren die Hinterräder Haftung und das Heck kommt herum.
 
@@ -134,6 +137,7 @@ Mit Node.js 22 oder neuer lässt sich der Regressionstest lokal ausführen.
 
 ```bash
 node tests/vehicle-model.mjs
+node tests/offroad.mjs
 node --experimental-default-type=module tests/driving.mjs
 node --experimental-default-type=module tests/world.mjs
 ```
