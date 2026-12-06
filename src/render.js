@@ -4,7 +4,7 @@ import {sphereVisible} from './engine/visibility.js';
 import {makeCellRing,makeCellGroups,groupBounds} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
-import {packInstance,instanceFloats,detailCount} from './engine/instances.js';
+import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
 import {grid as surveyGrid} from './assets/yosemite-elevation.js';
 import {coverLevels,makeCoverTile} from './ground-cover.js';
@@ -847,11 +847,15 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   });
   const understory=forest.understory??[];
   const poseOffset=end*4,surveyOffset=poseOffset+2*(forest.trees.length+understory.length+facades.instances.length);
+  // The instances chosen for a frame are written behind everything else, from a row start.
+  const instanceTotal=forest.trees.length+understory.length+facades.instances.length;
+  const chosenOffset=Math.ceil((surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4))/2048)*2048;
+  const chosenRows=Math.ceil(2*instanceTotal/2048);
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4),
+      texels:chosenOffset+chosenRows*2048,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
@@ -898,6 +902,28 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   }
   groups.clear();
   const treeSpans=[],treeCell=92;
+  // All instance records, kept on the CPU for the per-frame choice.
+  const instanceRecords=new Float32Array(instanceTotal*instanceFloats);
+  // Extent of a template for culling one instance, and whether its finest
+  // level holds only splats the shader hides beyond 42 m.
+  function templateExtent(m){
+    const packed=m.cloud.packed,data=packed??m.cloud.data,step=packed?16:15,axes=packed?4:3,material=packed?15:14;
+    let low=Infinity,high=-Infinity,fromOrigin=0;
+    for(let i=0;i<m.cloud.count;i++){
+      const k=i*step,reach=2.8*Math.max(data[k+axes],data[k+axes+1],data[k+axes+2]);
+      low=Math.min(low,data[k+2]-reach);high=Math.max(high,data[k+2]+reach);
+      fromOrigin=Math.max(fromOrigin,Math.hypot(data[k],data[k+1],data[k+2])+reach);
+    }
+    const centre=(low+high)/2;
+    let fromCentre=0,fineFades=true;
+    for(let i=0;i<m.cloud.count;i++){
+      const k=i*step,reach=2.8*Math.max(data[k+axes],data[k+axes+1],data[k+axes+2]);
+      fromCentre=Math.max(fromCentre,Math.hypot(data[k],data[k+1],data[k+2]-centre)+reach);
+      if(i>=(m.medium??m.cloud.count)&&data[k+material]!==M.barkGrain&&data[k+material]!==M.nearFoliage)fineFades=false;
+    }
+    return {centre,fromCentre,fromOrigin,fineFades};
+  }
+  const extents=new Map();
   let treeSplats=0;
   let pose=0;
   function instanceGroups(instances,offset,kind,cellSize){
@@ -916,12 +942,16 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     for(const g of groups.values()){
       const firstTree=pose;
       for(const t of g.members){
+        packInstance(instanceRecords,instanceFloats*pose,t,t.grade??t.width??1);
         packInstance(texture,4*poseOffset+instanceFloats*pose++,t,t.grade??t.width??1);
       }
       const m=models[g.model];
+      if(!extents.has(m))extents.set(m,templateExtent(m));
       const medium=m.medium??m.cloud.count,fine=m.cloud.count;
-      treeSpans.push({...bounds(g,g.size),first:modelAt[g.model],firstTree,trees:g.members.length,
-        coarse:m.coarse,medium,fine,kind,levels:[[42,fine],[kind===8?93:kind===5?90:175,medium]]});
+      // bucket: the first of three (fine, medium, coarse) for this kind and template.
+      treeSpans.push({...bounds(g,g.size),first:modelAt[g.model],firstTree,members:g.members,extent:extents.get(m),
+        coarse:m.coarse,medium,fine,kind,far:kind===8?93:kind===5?90:175,
+        bucket:3*((kind===3?0:kind===8?1:2)*models.length+g.model)});
     }
     groups.clear();
   }
@@ -929,6 +959,12 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   instanceGroups(understory,0,8,56);
   instanceGroups(facades.instances,forest.models.length,5,32);
   groups.clear();
+  // Each frame keeps the instances in view, at their own detail level, and
+  // draws one batch per kind, template and level.
+  const chosen=makeInstanceSelector(Math.max(1,instanceTotal),9*models.length);
+  const chosenRecords=new Float32Array(chosenRows*2048*4),chosenFirst=(chosenOffset*4-4*poseOffset)/instanceFloats;
+  const bucketSpan=new Array(9*models.length);
+  for(const g of treeSpans)bucketSpan[g.bucket]=g;
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
   store.commit();
   texture=new Float32Array(ground.count*16);
@@ -1039,11 +1075,35 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         add(g.first,g.count*samples,9,samples);
       }
     }
+    // Trees, understory and facades. The shader hides the medium level of an
+    // instance beyond g.far and the fine level beyond 42 m, each by the
+    // instance's own distance; such splats and instances outside the view are
+    // not sent at all. The group still decides as before what may be drawn.
+    chosen.begin();
+    const larger=Math.max(1,settings.size);
     for(const g of treeSpans)if(seen(g)){
-      const d=Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1]);
-      if(g.kind===8&&d-g.r>212)continue;
-      const n=detailCount(d-g.r,g.levels,g.coarse);
-      add(g.first,n*g.trees,g.kind,n,g.firstTree,null,g.coarse);
+      const reach=Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])-g.r;
+      if(g.kind===8&&reach>212)continue;
+      const groupLevel=reach<42?0:reach<g.far?1:2,e=g.extent,members=g.members;
+      for(let i=0;i<members.length;i++){
+        const t=members[i],d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]);
+        if(g.kind===8&&d>=212.01)continue;
+        // Understory leans with the slope, facades stretch in width.
+        const visible=g.kind===8
+          ?sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2)
+          :sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+2);
+        if(!visible)continue;
+        const own=d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0;
+        chosen.keep(g.bucket+Math.max(groupLevel,own),g.firstTree+i);
+      }
+    }
+    const kept=chosen.finish(instanceRecords,chosenRecords);
+    if(kept)store.uploadRows(chosenOffset/2048,Math.ceil(2*kept/2048),chosenRecords);
+    for(let b=0;b<bucketSpan.length;b++){
+      const g=bucketSpan[b-b%3],count=chosen.count(b);
+      if(!count)continue;
+      const n=b%3===0?g.fine:b%3===1?g.medium:g.coarse;
+      add(g.first,n*count,g.kind,n,chosenFirst+chosen.first(b),null,g.coarse);
     }
     add(playerAt,car.count,1);
     if(rain>.001)add(0,rainInstances,10,1);
@@ -1093,6 +1153,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
     for(const b of [background,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
     const clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:route?[.88,.77,.67]:[.19,.21,.22];
+    // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
+    const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
+    if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       content:{
         background:[{pass:0,batches:[background,...(ocean?[ocean]:[]),terrain,...groundTiles]}],
@@ -1105,7 +1168,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         // and contact shadows against this road before blending them in colour.
         details:[{pass:0,batches:details}],
       },
-      volume:batches,count:measure?[background,...all]:null});
+      volume:batches,count:counting});
     const counted=pipeline.stats.counted;
     if(counted){
       meta.visible=counted[0]+counted[1]+counted[2]+counted[3];

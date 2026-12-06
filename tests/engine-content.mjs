@@ -60,3 +60,28 @@ console.log('engine-content ok');
   assert.deepEqual([...records.subarray(16)],[1,2,3,.5,4,5,6,2,1,0,0,0,.5,.25,.125,9]);
 }
 console.log('engine-content: direct records ok');
+{ // Per-frame selection: kept instances end up as one contiguous run per bucket.
+  const {makeInstanceSelector,instanceFloats}=await import('../src/engine/instances.js');
+  const records=new Float32Array(6*instanceFloats);
+  for(let i=0;i<6;i++)for(let k=0;k<instanceFloats;k++)records[i*instanceFloats+k]=i*10+k;
+  const select=makeInstanceSelector(5,3),out=new Float32Array(5*instanceFloats);
+  select.begin();
+  select.keep(2,4);select.keep(0,1);select.keep(2,0);select.keep(0,5);
+  assert.equal(select.finish(records,out),4);
+  // Bucket 0 first, in the order kept; then bucket 2. Bucket 1 is empty.
+  assert.deepEqual([select.first(0),select.count(0)],[0,2]);
+  assert.deepEqual([select.first(1),select.count(1)],[2,0]);
+  assert.deepEqual([select.first(2),select.count(2)],[2,2]);
+  const firsts=[0,1,2,3].map(i=>out[i*instanceFloats]/10);
+  assert.deepEqual(firsts,[1,5,4,0]);
+  assert.deepEqual([...out.subarray(8,16)],[50,51,52,53,54,55,56,57],'ganze Datensätze werden kopiert');
+  // A new frame starts empty.
+  select.begin();select.keep(1,3);
+  assert.equal(select.finish(records,out),1);
+  assert.deepEqual([select.count(0),select.first(1),select.count(1),select.count(2)],[0,0,1,0]);
+  assert.equal(out[0],30);
+  // More instances than the selector was built for is a programming error.
+  select.begin();for(let i=0;i<5;i++)select.keep(0,0);
+  assert.throws(()=>select.keep(0,0),/5/);
+}
+console.log('engine-content: instance selection ok');

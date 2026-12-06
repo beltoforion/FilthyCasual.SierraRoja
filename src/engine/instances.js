@@ -15,3 +15,35 @@ export function detailCount(distance,levels,coarsest){
   for(const [within,count] of levels)if(distance<within)return count;
   return coarsest;
 }
+
+// Per-frame choice of instances. The caller keeps each instance that is in
+// view under a bucket (for example template and detail level); finish() lays
+// the kept records out as one contiguous run per bucket, ready for upload, so
+// each bucket is one draw. Nothing is allocated per frame.
+//   capacity  the most instances one frame can keep
+//   buckets   number of buckets
+export function makeInstanceSelector(capacity,buckets){
+  const bucketOf=new Uint16Array(capacity),source=new Uint32Array(capacity);
+  const counts=new Uint32Array(buckets),starts=new Uint32Array(buckets),cursor=new Uint32Array(buckets);
+  let kept=0;
+  return {
+    begin(){kept=0;counts.fill(0)},
+    // record: index of the instance's record in the array given to finish().
+    keep(bucket,record){
+      if(kept===capacity)throw Error(`Die Auswahl fasst höchstens ${capacity} Instanzen.`);
+      bucketOf[kept]=bucket;source[kept++]=record;counts[bucket]++;
+    },
+    // Copies the kept records from `records` to `out`, sorted by bucket and
+    // otherwise in the order kept. Returns how many records were written.
+    finish(records,out){
+      for(let b=0,at=0;b<buckets;b++){starts[b]=cursor[b]=at;at+=counts[b]}
+      for(let i=0;i<kept;i++){
+        const from=source[i]*instanceFloats,to=cursor[bucketOf[i]]++*instanceFloats;
+        for(let k=0;k<instanceFloats;k++)out[to+k]=records[from+k];
+      }
+      return kept;
+    },
+    first:bucket=>starts[bucket],
+    count:bucket=>counts[bucket],
+  };
+}

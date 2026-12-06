@@ -98,8 +98,20 @@ const ready=(async()=>{
   while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
 })();
 
+// Submitted and visible splats of one station by splat kind (see batchKind in render.js).
+async function census(id){
+  await ready;
+  const s=stations.find(x=>x.id===id),cam=view(s),kinds={};
+  for(let kind=-3;kind<=10;kind++){
+    const started=performance.now();
+    while(performance.now()-started<1900){renderer.draw(cam,vehicle,true,{seconds:s.seconds,countKind:kind});await frameReady()}
+    if(renderer.meta.kindSubmitted)kinds[kind]={submitted:renderer.meta.kindSubmitted,visible:renderer.meta.visible};
+  }
+  return kinds;
+}
+
 window.splatBench={
-  ready,
+  ready,census,
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),
   stations:()=>stations.map(s=>({...s})),
