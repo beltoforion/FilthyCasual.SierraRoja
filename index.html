@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#191c1b"><title>Splatdrive — Sierra Roja</title>
+<script data-offline-entry>if(location.protocol==='file:')location.replace('dist/index.html'+location.search+location.hash)</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 42'%3E%3Crect width='42' height='42' rx='8' fill='%23202422'/%3E%3Cpath d='M4 29 18 12h6L10 29zm10 0 14-17h6L20 29zm10 0 10-12h6L30 29z' fill='%23ff7848'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-light" viewBox="0 0 24 24"><path d="M12 6c5-1 9 2 9 6s-4 7-9 6a20 20 0 0 1 0-12ZM3 8l5-1M2 12l6-1m-6 5 6-1m-5 5 5-1"/></symbol>
+<symbol id="i-shot" viewBox="0 0 24 24"><path d="M3 9V5h4m10 0h4v4m0 6v4h-4M7 19H3v-4"/><circle cx="12" cy="12" r="4"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.1"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 1.8 6M4 4v7h7"/></symbol>
+<symbol id="i-size" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 0 1 5 .4c0 2-2.6 2-2.6 4m0 2.7v.1"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M5 16v-3a4 4 0 0 1 4-4h5a3 3 0 0 0 3-3"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M18 10c0 5-6 10-6 10S6 15 6 10a6 6 0 0 1 12 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</defs></svg>
+<header>
+  <div class="brand"><svg class="mark" viewBox="0 0 46 30" aria-hidden="true"><path d="M0 26 18 4h7L7 26zm12 0L30 4h7L19 26zm12 0L42 4h4L28 26z" fill="currentColor"/></svg>Splatdrive <strong id="program-version" title="Game version" data-program-version>…</strong></div>
+  <a class="model-link" href="src/fahrzeug.html">View vehicle model</a>
+  <nav aria-label="View and controls">
+    <button id="camera" title="Switch camera (C)"><svg><use href="#i-camera"/></svg><span id="camera-label">Chase</span><kbd>C</kbd></button>
+    <button id="lights" aria-label="Toggle headlights and roof lamps" aria-pressed="true" title="Headlights and roof lamps (L)"><svg><use href="#i-light"/></svg></button>
+    <button id="reset" title="Reset vehicle (R)" aria-label="Reset vehicle"><svg><use href="#i-reset"/></svg></button>
+    <button id="screenshot" title="Save screenshot" aria-label="Save screenshot"><svg><use href="#i-shot"/></svg><span>Screenshot</span></button>
+    <button id="full" title="Fullscreen" aria-label="Fullscreen"><svg><use href="#i-size"/></svg></button>
+    <span class="division"></span><button id="help" title="Controls" aria-label="Controls"><svg><use href="#i-help"/></svg></button>
+  </nav>
+</header>
+<main id="stage">
+  <canvas id="scene" tabindex="-1" aria-label="Drive a rally car through the city, along the coast and across the desert"></canvas>
+  <div class="shade"></div>
+  <div class="title-block"><div class="stage-label"><i></i> FREE DRIVE</div><h1>Sierra Roja</h1><p><svg><use href="#i-pin"/></svg> <b id="biome">Canyon pass</b> <span></span> <strong id="track-length">…</strong></p>
+  <div class="view-readout"><span id="coordinates">X — · Y — · Z —</span><span id="view-angle">Heading —</span></div></div>
+  <div class="weather-switch" role="group" aria-label="Weather">
+    <button data-weather="day" aria-pressed="true">Sun &amp; clouds</button>
+    <button data-weather="storm" aria-pressed="false">Thunderstorm</button>
+    <button data-weather="night" aria-pressed="false">Night</button>
+  </div>
+  <section class="map-card" aria-label="World map">
+    <div class="map-title"><svg><use href="#i-route"/></svg> <button id="open-atlas" title="Open world map (M)">WORLD MAP <kbd>M</kbd></button> <span>N ↑</span></div>
+    <svg id="map" viewBox="0 0 190 104" aria-label="Vehicle position on the world map">
+      <path id="map-sea"/><path id="map-road"/><circle id="map-halo" r="7"/><circle id="map-dot" r="3.1"/>
+    </svg>
+    <div class="map-bottom"><span>DISTANCE</span><strong id="distance">0.00 km</strong></div>
+  </section>
+  <div class="keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><em></em><span><kbd>SPACE</kbd> Handbrake</span></div>
+  <section class="gauge" aria-label="Vehicle telemetry"><div class="gauge-title"><i></i> RALLYE <b>/</b> 07</div>
+    <div class="telemetry"><strong id="speed">000</strong><span>KM/H</span><div class="gear-box"><small>GEAR</small><b id="gear">N</b></div></div>
+    <div id="revbar" aria-hidden="true"></div>
+  </section>
+  <div class="touch"><button data-key="ArrowLeft" aria-label="Steer left">←</button><button data-key="ArrowRight" aria-label="Steer right">→</button><span></span><button data-key="ArrowDown" aria-label="Brake or reverse">↓</button><button data-key="ArrowUp" aria-label="Accelerate">↑</button></div>
+  <div id="shot-result" hidden role="status"><span id="shot-message"></span><input id="shot-path" readonly hidden aria-label="Screenshot file path"><button id="choose-shot-folder" hidden>Choose /tmp folder</button><button id="copy-path" hidden>Copy path</button><button id="dismiss-shot" aria-label="Dismiss screenshot notification">×</button></div>
+  <div id="notice" role="status">Generating splats…</div>
+</main>
+<footer><span class="live"><i></i> <b id="render-state">LOADING</b></span><span class="foot-divider"></span><span>GAUSSIAN SPLATTING</span><button class="stats" id="show-debug" aria-controls="debug" aria-keyshortcuts="F2" title="Splat metrics (F2)" aria-expanded="false"><strong id="splats">—</strong> SPLATS <span class="foot-divider"></span><strong id="fps">—</strong> FPS <kbd>F2</kbd></button></footer>
+<aside id="debug" hidden aria-label="Renderer debug overlay"><div class="dialog-head"><h2>Splat metrics</h2><button id="close-debug" aria-label="Close metrics">×</button></div>
+  <div class="render-controls">
+    <label for="transparency">Transparency <output id="transparency-value" for="transparency">0%</output></label>
+    <input id="transparency" type="range" min="0" max="100" step="1" value="0">
+    <label for="splat-size">Splat size <output id="size-value" for="splat-size">70%</output></label>
+    <input id="splat-size" type="range" min="50" max="150" step="1" value="70">
+    <label for="sun-azimuth">Sun azimuth (0° = north) <output id="sun-azimuth-value" for="sun-azimuth"></output></label>
+    <input id="sun-azimuth" type="range" min="0" max="360" step="0.1">
+    <label for="sun-elevation">Sun elevation <output id="sun-elevation-value" for="sun-elevation"></output></label>
+    <input id="sun-elevation" type="range" min="5" max="90" step="0.1">
+    <button id="reset-render">Reset to defaults</button>
+  </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
+<dialog id="world-atlas"><div class="dialog-head"><h2>World map</h2><button id="close-atlas" aria-label="Close world map">×</button></div>
+<svg id="atlas" viewBox="0 0 190 104" aria-label="Road network with six destinations"><path id="atlas-sea"/><path id="atlas-road"/><g id="atlas-places"></g><circle id="atlas-dot" r="1.25"/></svg>
+<h3>Fast travel</h3><div id="destinations"></div></dialog>
+<dialog id="guide"><div class="dialog-head"><h2>Controls</h2><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div></dl>
+  <p>Hold the left mouse button and drag to look around. Release it to return to the driving view. In orbit view, scroll to zoom.</p>
+  <p><a href="src/fahrzeug.html">Open the vehicle model to inspect wheel rotation and steering</a></p>
+  <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>
+  <p>Tree scan in Puerto Sol · <a target="_blank" rel="noopener" href="https://sketchfab.com/3d-models/tree-scaniverse-3d-gaussian-splat-ply-6fa62a71aa184963a5082c4436e07920">Tree – Scaniverse 3D Gaussian Splat ply</a> by Kana (@kana2205), <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. Converted to two splat levels of detail for the game.</p>
+</dialog>
+<script type="module" src="src/main.js"></script>
+</body></html>

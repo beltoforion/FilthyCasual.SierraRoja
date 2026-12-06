@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Serve Splatdrive locally and save versioned PNGs in /tmp and the project."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+import re
+import struct
+import tempfile
+import zlib
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from tools.version import publish
+
+ROOT = Path(__file__).resolve().parent
+LIMIT = 32 * 1024 * 1024
+PNG_HEADER = b'\x89PNG\r\n\x1a\n'
+PNG_END = bytes.fromhex('0000000049454e44ae426082')
+
+
+def legacy_lock_path(root):
+    project = hashlib.sha256(os.fsencode(root)).hexdigest()[:16]
+    return Path('/tmp') / f'splatdrive-{os.getuid()}-{project}.lock'
+
+
+def captured_version(data):
+    """The browser inserts the version immediately after IHDR."""
+    if len(data) < 60 or data[37:41] != b'tEXt':
+        return None
+    size = int.from_bytes(data[33:37], 'big')
+    if size > 40 or len(data) < 45 + size:
+        return None
+    entry = data[41:41 + size]
+    match = re.fullmatch(rb'SplatdriveVersion\x00([1-9][0-9]{0,8})', entry)
+    if match and zlib.crc32(b'tEXt' + entry) == int.from_bytes(data[41 + size:45 + size], 'big'):
+        return int(match[1])
+    return None
+
+
+def save_png(data, version=None):
+    if (len(data) < 45 or len(data) > LIMIT or not data.startswith(PNG_HEADER)
+            or data[8:16] != b'\0\0\0\rIHDR' or not data.endswith(PNG_END)):
+        raise ValueError('Invalid PNG')
+    width, height = struct.unpack_from('>II', data, 16)
+    if not (0 < width <= 8192 and 0 < height <= 8192):
+        raise ValueError('Invalid image dimensions')
+    if version is None:
+        version = publish(ROOT)
+    archive = ROOT / 'screenshots'
+    archive.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir='/tmp', prefix=f'splatdrive-v{version}-{stamp}-',
+                                         suffix='.png', delete=False) as image:
+            path = Path(image.name)
+            image.write(data)
+        with tempfile.NamedTemporaryFile(dir=archive, prefix='.capture-', delete=False) as staged:
+            stage = Path(staged.name)
+            try:
+                staged.write(data)
+                staged.flush()
+                os.link(stage, archive / path.name)
+            finally:
+                stage.unlink(missing_ok=True)
+    except OSError:
+        if path is not None:
+            path.unlink(missing_ok=True)
+        raise
+    return str(path)
+
+
+class GameHandler(SimpleHTTPRequestHandler):
+    def allowed(self):
+        port = self.server.server_port
+        hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
+        origin = self.headers.get('Origin')
+        return (self.headers.get('Host') in hosts and
+                (origin in (None, 'null') or origin in {f'http://{host}' for host in hosts}))
+
+    def end_headers(self):
+        if urlsplit(self.path).path == '/api/screenshot' and self.allowed():
+            origin = self.headers.get('Origin')
+            if origin:
+                self.send_header('Access-Control-Allow-Origin', origin)
+                self.send_header('Vary', 'Origin')
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        if urlsplit(self.path).path != '/api/screenshot' or not self.allowed():
+            self.send_error(403)
+            return
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Allow-Private-Network', 'true')
+        self.end_headers()
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if url.path != '/api/screenshot' or not self.allowed():
+            self.send_error(403)
+            return
+        if self.headers.get_content_type() != 'image/png':
+            self.send_error(415)
+            return
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= LIMIT:
+                self.send_error(413)
+                return
+            data = self.rfile.read(size)
+            if len(data) != size:
+                raise ValueError('Incomplete image')
+            current = publish(ROOT)
+            captured = captured_version(data)
+            versions = parse_qs(url.query, keep_blank_values=True).get('v', [str(captured or current)])
+            if len(versions) != 1 or not re.fullmatch(r'[1-9][0-9]{0,8}', versions[0]) or int(versions[0]) > current:
+                raise ValueError('Invalid program version')
+            if captured and captured != int(versions[0]):
+                raise ValueError('Image version does not match the requested version')
+            path = save_png(data, int(versions[0]))
+        except ValueError:
+            self.send_error(400)
+            return
+        except OSError:
+            self.send_error(500)
+            return
+        payload = json.dumps({'path': path, 'archive': 'screenshots/' + Path(path).name}).encode()
+        self.send_response(201)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def send_head(self):
+        path = urlsplit(self.path).path
+        if path in ('/', '/index.html', '/src/fahrzeug.html', '/src/version.js'):
+            publish(ROOT)
+        if 'If-Modified-Since' in self.headers:
+            del self.headers['If-Modified-Since']
+        if path not in ('/', '/index.html', '/style.css', '/dist/', '/dist/index.html'):
+            resolved = Path(self.translate_path(path)).resolve()
+            if not (resolved.is_file() and any(resolved.is_relative_to(base) for base in
+                    (ROOT / 'src', ROOT / 'dist' / 'assets'))):
+                self.send_error(404)
+                return None
+        return super().send_head()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, default=8173)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(('127.0.0.1', args.port), partial(GameHandler, directory=ROOT)) as server:
+        lock = legacy_lock_path(ROOT)
+        if args.port == 8173 and lock.is_file():
+            os.utime(lock)
+        print(f'Splatdrive · http://127.0.0.1:{server.server_port}/', flush=True)
+        server.serve_forever()

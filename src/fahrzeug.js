@@ -1,0 +1,77 @@
+import {clamp} from './cloud.js';
+import {makeRallyCar} from './rally.js';
+import {newWheelState,advanceWheels,wheelRadius,wheelbase} from './wheels.js';
+import {exportRallyPly} from './rally-ply.js';
+import {makeVehicleRenderer} from './render.js';
+import {programVersion} from './version.js';
+
+const el=id=>document.getElementById(id);
+el('program-version').textContent='v'+programVersion;
+const canvas=el('model'),turn=el('steering'),spin=el('spin');
+const model=makeRallyCar(),wheels=newWheelState();
+const vehicle={x:0,y:0,z:0,frame:[1,0,0,0,1,0,0,0,1],wheels,headlights:false,brakeLights:false};
+let azimuth=.98,elevation=.24,distance=5.5,drag=null;
+function orbit(dx,dy){
+  azimuth+=dx;elevation=clamp(elevation+dy,-1.15,1.43);
+}
+function zoom(factor){distance=clamp(distance*factor,3.30,13)}
+canvas.onpointerdown=e=>{
+  if(drag||e.button!==0)return;
+  canvas.focus();canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+};
+canvas.onpointermove=e=>{
+  if(drag?.id!==e.pointerId)return;
+  orbit(-(e.clientX-drag.x)*.009,(e.clientY-drag.y)*.009);
+  drag.x=e.clientX;drag.y=e.clientY;
+};
+canvas.onlostpointercapture=()=>{drag=null};
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(.001*e.deltaY))},{passive:false});
+canvas.onkeydown=e=>{
+  switch(e.key){
+    case 'ArrowLeft': orbit(-.12,0);break;
+    case 'ArrowRight': orbit(.12,0);break;
+    case 'ArrowUp': orbit(0,.08);break;
+    case 'ArrowDown': orbit(0,-.08);break;
+    case '+': case '=': zoom(.90);break;
+    case '-': zoom(1.11);break;
+    default:return;
+  }
+  e.preventDefault();
+};
+function readouts(){
+  el('angle').value=turn.value+'°';el('rpm').value=spin.value+' rpm';
+}
+turn.oninput=spin.oninput=readouts;
+el('still').onclick=()=>{spin.value=0;readouts()};
+el('headlights').onclick=()=>{
+  vehicle.headlights=!vehicle.headlights;
+  el('headlights').setAttribute('aria-pressed',String(vehicle.headlights));
+  el('headlights').textContent=vehicle.headlights?'Headlights on':'Headlights off';
+};
+el('export').onclick=()=>{
+  const url=URL.createObjectURL(exportRallyPly(model)),link=document.createElement('a');
+  link.href=url;link.download='rallye-07.ply';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+try{
+  const renderer=makeVehicleRenderer(canvas,model);
+  el('status').hidden=true;
+  let previous=performance.now();
+  function draw(now){
+    const dt=Math.max(0,Math.min(.1,(now-previous)/1000));previous=now;
+    const curvature=Math.tan(turn.valueAsNumber*Math.PI/180)/wheelbase;
+    const travel=spin.valueAsNumber*(2*Math.PI/60)*wheelRadius*dt;
+    advanceWheels(wheels,travel,0,travel*curvature,curvature);
+    const c=Math.cos(azimuth),s=Math.sin(azimuth),p=Math.cos(elevation),q=Math.sin(elevation);
+    const forward=[-s*p,-c*p,-q],right=[-c,s,0],up=[-s*q,-c*q,p];
+    const eye=[distance*s*p,distance*c*p,.75+distance*q];
+    const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
+    const fov=2*Math.atan(Math.tan(.33)/Math.min(1,aspect));
+    renderer.draw({eye,forward,right,up,fov},vehicle);
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+}catch(error){
+  console.error(error);
+  el('status').textContent='The vehicle viewer could not start. Enable WebGL 2 and hardware acceleration, then reload the page.';
+}

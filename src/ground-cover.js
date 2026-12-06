@@ -1,0 +1,32 @@
+import {duneField,duneCover} from './dunes.js';
+import {mesaCover} from './mesa-habitat.js';
+import {townGravel,shoreline} from './regions.js';
+import {slopes,woods} from './world.js';
+import {pinarCover} from './pinar-slope.js';
+
+export const coverLevels=[
+  {step:2.5,side:15,samples:60,fade:[0,0,85,130]},
+  {step:7.5,side:11,samples:8,fade:[30,84,180,270]},
+  {step:15,side:9,samples:8,fade:[88,165,325,445]}
+];
+
+// One terrain sample (four texels) per cell. The vertex shader grows all its
+// blades from absolute cell coordinates, so revisiting a tile gives the same tufts.
+export function makeCoverTile(tx,ty,level,route){
+  const step=coverLevels[level].step,data=new Float32Array(64*16);
+  for(let j=0;j<8;j++)for(let i=0;i<8;i++){
+    const x=(tx*8+i+.5)*step,y=(ty*8+j+.5)*step,near=route.nearest(x,y);
+    const seg=near.segment,nx=seg?seg.dy/seg.len:0,ny=seg?-seg.dx/seg.len:0;
+    // At a junction the grade also changes along and across both approaches.
+    const banked=seg&&near.d<12&&(seg.bank||seg.dBank);
+    const [gx,gy]=banked||route.talus.rise(x,y)>.01
+      ?[route.surface(x+.5,y)-route.surface(x-.5,y),route.surface(x,y+.5)-route.surface(x,y-.5)]
+      :slopes(x,y);
+    const basin=mesaCover(x,y),aeolian=duneField(x,y);
+    data.set([x,y,route.surface(x,y,near),step,
+      gx,gy,shoreline(y)-x,Math.max(woods(x,y),pinarCover(x,y)),
+      near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d),near.pastEnd?4.42+near.pastEnd:near.offset,
+      Math.max(townGravel(x,y),route.yosemitePaved?.(x,y)??0),aeolian>.02?4+(1-aeolian)*.79+aeolian*duneCover(x,y):basin>=0?2+basin:Number(y< -405&&x>55&&x<585),level,route.forestFloor?.(x,y)??0],16*(j*8+i));
+  }
+  return data;
+}

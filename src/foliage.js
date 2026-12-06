@@ -1,0 +1,113 @@
+import {Cloud,TAU,random,rgb,shade} from './cloud.js';
+
+// A closed bark shell on a limb. Shorter offset fibres catch light along the
+// actual branch, including its underside when seen from the driver's seat.
+export function barkGrain(cloud,a,b,radius,rand,base,furrow,sections=6){
+  const d=b.map((v,i)=>v-a[i]),length=Math.hypot(...d);
+  if(length<.075)return;
+  const n=d.map(v=>v/length),h=Math.hypot(n[0],n[1]);
+  const u=h>1e-4?[-n[1]/h,n[0]/h,0]:[1,0,0];
+  const v=[n[1]*u[2]-n[2]*u[1],n[2]*u[0]-n[0]*u[2],n[0]*u[1]-n[1]*u[0]];
+  const p=(t,ang,r)=>a.map((value,i)=>value+d[i]*t+r*(u[i]*Math.cos(ang)+v[i]*Math.sin(ang)));
+  const phase=rand(0,TAU);
+  for(let k=0;k<sections;k++){
+    const angle=phase+TAU*k/sections+rand(-.16,.16);
+    for(let j=0;j<3;j++){
+      const t=(j+rand(.02,.31))/3,end=Math.min(.99,t+rand(.14,.37));
+      const r=radius*(1.92-.24*t),midVisible=k%3===0;
+      cloud.stroke(p(t,angle,r),p(end,angle+rand(-.14,.14),r*.95),radius*rand(.16,.27),
+        shade(midVisible?furrow:base,rand(.62,.95)),.98,midVisible?104:101,radius*.18);
+    }
+  }
+}
+
+// Keep trunk grain and the smallest split leaves in a contiguous near-only
+// range so distant instances never submit them to the GPU.
+export function treeLods(cloud,coarse){
+  const d=cloud.data,near=[],mid=[];
+  for(let i=coarse;i<cloud.count;i++){
+    const k=15*i,material=d[k+14],minor=Math.min(d[k+3],d[k+4]);
+    const close=material===101||(material!==104&&minor<.045&&d[k+5]<.052&&i%3!==0);
+    if(close&&material!==101)d[k+14]=102;
+    (close?near:mid).push(i);
+  }
+  const staging=new Float32Array((cloud.count-coarse)*15);
+  let k=0;
+  for(const list of [mid,near])for(const i of list){staging.set(d.subarray(15*i,15*i+15),k);k+=15}
+  d.set(staging,coarse*15);
+  return {cloud,coarse,medium:coarse+mid.length};
+}
+
+// Leaf-bearing twigs retain gaps between neighbours. These anisotropic splats
+// follow the growth direction instead of tracing concentric crown outlines.
+const oakWood=rgb('6b5c42');
+export function leafyTwig(cloud,root,a,len,up,r,leaf,rand,needle=false){
+  const tip=[root[0]+len*Math.cos(a),root[1]+len*Math.sin(a),root[2]+up];
+  cloud.stroke(root,tip,r* .23,oakWood,.93);
+  for(let j=0;j<5;j++){
+    const t=(j+rand(.08,.57))/5,bend=a+(j%2?1:-1)*rand(.55,1.02);
+    const p=root.map((v,k)=>v+(tip[k]-v)*t);
+    const branch=len*(.26+.26*Math.sin(Math.PI*t)),h=up*.20;
+    const q=[p[0]+Math.cos(bend)*branch,p[1]+Math.sin(bend)*branch,p[2]+h];
+    cloud.stroke(p,q,r*rand(.39,.75),shade(leaf,rand(.81,1.21)),.93,15,r*(needle?.39:.30));
+    if(j%2===0)cloud.add(...q,r*1.36,r*.58,r*(needle?.47:.31),shade(leaf,rand(.95,1.28)),bend+.25,.92,8,0,0,15);
+  }
+}
+
+export function makeEvergreenOak(seed){
+  const cloud=new Cloud(4800),rand=random(seed),stems=[],sprays=[];
+  const cork=rgb('655340'),ridge=rgb('8d785d'),crease=rgb('443d30');
+  const green=['3d4934','505f40','62724a','788254','929264'].map(rgb);
+  const at=(p,a,r,z)=>[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a),p[2]+z];
+  const branch=(a,b,r)=>{
+    cloud.stroke(a,b,r,cork,.99);
+    stems.push([a,b,r]);
+  };
+  const lean=rand(0,TAU),foot=[0,0,-.12],heel=at(foot,lean,.16,1.30);
+  const crotch=at(heel,lean+.54,.31,1.20),height=rand(.88,1.17);
+  branch(foot,heel,.29);branch(heel,crotch,.25);
+  for(let k=0;k<6;k++){
+    const a=lean+k*TAU/6+rand(-.28,.28);
+    branch(at(heel,a,.04,-.82),at(foot,a,rand(.48,1.00),.11),rand(.12,.19));
+  }
+  for(let i=0;i<6;i++){
+    const a=lean+i*TAU/6+rand(-.28,.28),level=rand(.28,.99);
+    const start=heel.map((v,k)=>v+level*(crotch[k]-v));
+    const high=i%3===0,elbow=at(start,a,rand(.41,.89),rand(.72,1.07)*height);
+    const turn=a+rand(-.70,.70),fork=at(elbow,turn,high?.63:rand(.9,1.45),(high?1.47:.86)*height);
+    branch(start,elbow,rand(.145,.215));branch(elbow,fork,rand(.113,.157));
+    for(let j=0;j<3;j++){
+      const dir=turn+(j-1)*.84+rand(-.38,.38);
+      const knob=at(fork,dir,rand(.50,1.15),rand(.15,.80)*height);
+      const twig=at(knob,dir+rand(-.46,.46),rand(.42,.91),rand(.42,.92)*height);
+      branch(fork,knob,rand(.061,.098));branch(knob,twig,rand(.033,.059));
+      for(let k=0;k<4;k++){
+        const bearing=dir+rand(-1.85,1.85),tip=at(twig,bearing,rand(.39,1.0),rand(.19,.81));
+        const size=rand(.52,.92),color=green[Math.floor(rand(0,4))];
+        cloud.stroke(twig,tip,.029,cork,.98);
+        cloud.add(...tip,size*.79,size*.63,size*.51,color,bearing,.85,8,0,0,100);
+        sprays.push([tip,bearing,size,color]);
+      }
+    }
+  }
+  const coarse=cloud.count;
+  for(const [a,b,r] of stems)barkGrain(cloud,a,b,r,rand,ridge,crease,r>.19?12:r>.09?6:3);
+  for(const [p,bearing,size,c] of sprays){
+    for(let i=0;i<8;i++){
+      const a=bearing+i*2.400+rand(-.68,.68),r=size*rand(.27,1.33);
+      const q=at(p,a,r,size*rand(-.43,.68)),n=a+rand(-.60,.60);
+      const end=at(q,n,size*rand(.28,.72),size*rand(-.16,.33));
+      cloud.stroke(p,q,.021+.015*size,ridge);
+      const col=shade(i===0?green[4]:c,rand(.78,1.17));
+      // Short oblique tufts give the crown substantial leaf area while keeping
+      // the dark branching gaps between neighbouring terminal shoots.
+      cloud.stroke(q,end,.113+.067*size,col,.86,15,.063+.037*size);
+      for(const side of [-1,1]){
+        const tip=at(end,n+side*.77,rand(.12,.28),rand(-.07,.15));
+        cloud.stroke(q,tip,.058,shade(col,rand(.86,1.18)),.93,15,.038);
+        cloud.add(...tip,.092,.049,.026,shade(col,rand(.95,1.25)),n+side,.95,8,0,0,15);
+      }
+    }
+  }
+  return treeLods(cloud,coarse);
+}

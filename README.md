@@ -1,0 +1,105 @@
+# Splatdrive – Sierra Roja
+
+Sierra Roja ist eine frei befahrbare WebGL-2-Welt aus Gaussian Splats. Das Straßennetz verbindet die Stadt Puerto Sol, die Küste Costa Clara, die Wüste am Arco Rojo, die Felder von Vega Dorada, den Kiefernwald Pinar Alto und den Aussichtspunkt Tunnel View. Der ursprüngliche Rundkurs ist Teil dieses Netzes. Die Weltkarte zeigt die befahrbaren Strecken.
+
+Du startest in Puerto Sol. Mit **M** öffnest du die Weltkarte und kannst direkt zu einem der sechs Orte reisen. Alle Orte sind auch auf der Straße und querfeldein erreichbar. Jenseits des Straßennetzes werden Boden, Gräser und Steine um das Fahrzeug nacherzeugt. An der Küste ist der Strand befahrbar. Gerät das Auto ins tiefe Wasser, setzt es am letzten trockenen Uferpunkt wieder auf.
+
+36 Verkehrsfahrzeuge befahren feste Routen in beiden Richtungen. Sie halten rechts, regeln ihren Abstand und berücksichtigen kreuzenden Verkehr. In der Stadt haben Gebäudewände und Palmen Kontaktflächen. Wolkenbänke, bodennaher Nebel in Küstenbuchten und Waldsenken, bestellte Felder, Brandung und Straßenmobiliar bestehen ebenfalls aus Splats.
+
+## Start
+
+Im Projektverzeichnis ausführen und anschließend [die Fahrdemo öffnen](http://127.0.0.1:8173).
+
+```bash
+python3 serve.py
+```
+
+Der Browser benötigt WebGL 2 mit aktiver Grafikbeschleunigung. Der lokale Spielserver speichert Ingame-Screenshots unter `/tmp` und archiviert eine identische Kopie direkt in `screenshots/`. Der kopierte Pfad verweist auf die Datei in `/tmp`. Dateiname und Telemetrie enthalten die Version der geöffneten Spielansicht.
+
+Spiel und Fahrzeugansicht zeigen dieselbe Programmversion. Der Server gleicht beim Öffnen die Inhalte des Programms mit dem letzten veröffentlichten Stand ab. Ein geänderter Stand erhält die nächste ganze Nummer. `python3 tools/version.py` führt denselben Abgleich von Hand aus. `./build-dist.sh` übernimmt die Nummer auch in die direkt von der Festplatte nutzbare Distribution. Der Versionsstand steht dauerhaft in `src/version.js`.
+
+## Fahrzeugmodell
+
+Das [isolierte Rallyefahrzeug](http://127.0.0.1:8173/src/fahrzeug.html) lässt sich drehen und zoomen. Mit den Reglern können beide Lenkrichtungen und die Raddrehung vorwärts und rückwärts betrachtet werden. Die [PLY-Datei in Grundstellung](models/rallye-07.ply) enthält die Karosserie als Teil 0 sowie die vier Räder als Teile 1 bis 4. Die Radnaben und Achsen stehen im PLY-Header, die Zuordnung jedes Splats im Feld `part_id`. Das Spiel bewegt die Splats dieser Gruppen auf der GPU. Die Modellansicht kann die PLY-Datei jederzeit neu exportieren.
+
+## Distribution
+
+Die fertige Demo lässt sich über `dist/index.html` direkt im Browser öffnen. Zum Veröffentlichen den Inhalt von `dist/` auf einen statischen Webserver kopieren. Die relativen Asset-Pfade funktionieren auch in einem Unterverzeichnis.
+
+Mit Node.js und npm lässt sich die Distribution neu erzeugen. Das Skript ruft esbuild in einer festgelegten Version auf.
+
+```bash
+./build-dist.sh
+```
+
+## Fahren
+
+| Eingabe | Funktion |
+| --- | --- |
+| W / ↑ | Beschleunigen |
+| S / ↓ | Bremsen, nach dem Anhalten rückwärtsfahren |
+| A und D / ← und → | Lenken |
+| Leertaste | Handbremse |
+| L | Frontscheinwerfer ein- oder ausschalten |
+| C | Verfolger, Rundumansicht und Motorhaube durchschalten |
+| Linke Maustaste im Spielbild halten und ziehen | Horizontal und vertikal umsehen. Beim Loslassen kehrt die Kamera sanft in die Fahransicht zurück. |
+| Mausrad in der Rundumansicht | Kameradistanz einstellen |
+| M | Weltkarte und Schnellreise |
+| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe und Sonnenstand |
+| Screenshot (oben in der Spielleiste) | PNG unter `/tmp` speichern und Pfad kopieren |
+| R | Am zuletzt gewählten Startort neu aufsetzen |
+
+Auf ebener Strecke erreicht das Fahrzeug rund 210 km/h auf Asphalt und 148 km/h auf losem Untergrund. Die Fahrphysik läuft mit 120 festen Schritten pro simulierter Sekunde. Das Einspurmodell koppelt den Kurvenradius an Tempo und Lenkeingabe. Beim Loslassen der Lenkung bleibt der Kurswinkel erhalten. Steigung, Bodenhaftung und Bremsen wirken auf die Geschwindigkeit. Beim Einsatz der Handbremse klingt seitlicher Schwung langsamer ab. Vier Bodenabtastungen bestimmen die Lage des Fahrzeugs an Kuppen und in überhöhten Kurven. Baumstämme haben vereinfachte Kontaktflächen. Die Felsformationen dienen in diesem Prototyp als Kulisse.
+
+## Grafik
+
+Fahrzeug, Fahrbahn, Gelände, Wald, Himmel, Sonne und Lichtkegel bestehen aus farbigen Gaußverteilungen mit Position, Orientierung, drei räumlichen Ausdehnungen und Deckkraft. JavaScript erzeugt die Splats der Landschaft beim Start und aktualisiert Boden und Nahdetails während der Fahrt. Die Verkehrsfahrzeuge teilen sich eine Splatvorlage auf der GPU. Der gescannte Straßenbaum in Puerto Sol wird ebenfalls ausschließlich als Gaussian Splats gezeichnet.
+
+Kiefern, Schirmkiefern, Olivenbäume und Palmen verwenden artspezifische Splatvorlagen. Die GPU setzt jede Instanz mit eigener Ausrichtung, Höhe und Färbung in die Landschaft. Nahe Kronen tragen zusätzliche Zweige und Blätter. In Puerto Sol gibt es verputzte Fassaden mit Fensterlaibungen, Balkonen, Läden und unterschiedlichen Dachformen.
+
+Der Baumscan steht links an der ersten Kreuzung in Puerto Sol (X 406,2 m, Y −56,1 m) und am nördlichen Kiesplatz (X 327,6 m, Y 87,2 m). Das Modell „Tree – Scaniverse 3D Gaussian Splat ply“ stammt von Kana (@kana2205). Für das Spiel wurden blau erfasste Himmelpunkte entfernt und aus den 279.910 farbigen PLY-Messpunkten zwei Detailstufen abgeleitet. Die lokale Punktverteilung bestimmt Ausrichtung und Ausdehnung der Splats. Die Nahansicht verwendet 81.521 Splats, die Fernansicht 4.246. [Original auf Sketchfab](https://sketchfab.com/3d-models/tree-scaniverse-3d-gaussian-splat-ply-6fa62a71aa184963a5082c4436e07920) · [Creative Commons Attribution](https://creativecommons.org/licenses/by/4.0/)
+
+Die CPU wählt Kacheln für das Kamerasichtfeld aus, simuliert Verkehr und Fahrphysik und übergibt Zeichenbefehle. Der Vertexshader erzeugt Gräser aus absoluten Geländeproben und prüft jeden Splat gegen das Sichtfeld. Feine Halme laufen zwischen 85 und 130 m aus. Gröbere Büschel überlappen bis 270 m und die fernste Stufe bis 445 m. Die Blickrichtung der Kamera bestimmt, welche Kacheln nachgeladen werden.
+
+Die GPU projiziert die räumliche Kovarianz jedes Splats auf die Bildebene. Für breite Splats in Kameranähe bestimmt sie die Dichte entlang des Sehstrahls. Auf Geräten mit Gleitkomma-Farbpuffern kombiniert sie die Farben tiefengewichtet und akkumuliert die optische Dicke für die Transparenz. Andere WebGL-2-Geräte verwenden eine stochastische Transparenz mit GPU-Tiefentest. Bremslichter, Scheinwerfer und sichtbare Lichtkegel werden im Shader gesteuert.
+
+Originalaufnahmen, Vergleichsansichten und Fotoreferenzen liegen zusammen im [Screenshot-Verzeichnis](screenshots/README.md).
+
+Für den Bildvergleich am nördlichen Ortsrand startet die [Vergleichsansicht von Puerto Sol](http://127.0.0.1:8173/#puerto-sol-nord) auf dem Kiesplatz. Die [Fotoreferenz und die Aufnahme aus dem Spiel](references/puerto-sol-nord/README.md) zeigen den Blick nach Westen bei 70 % Splat-Größe.
+
+## Fahrbahn
+
+Der Rundkurs und seine Verbindungsstraßen haben ein eigenes Höhenprofil. An Kuppen und in Senken ändert sich die Steigung allmählich. Fahrbahnbelag, Markierungen und Radaufstandspunkte verwenden dieselbe Höhe und Querneigung. An Einmündungen laufen die Randlinien bis an die gemeinsame Asphaltfläche. [Wüstenanstieg](http://127.0.0.1:8173/#wuestenanstieg) · [Waldkreuzung](http://127.0.0.1:8173/#waldkreuzung)
+
+## Tunnel View
+
+Auf der Weltkarte führt **Tunnel View** zur Tunnelausfahrt im Yosemite Valley. Bei der Schnellreise bleibt die gewählte Fahrkamera aktiv. Die gesonderten Fotostandorte öffnen die gerahmte Aussicht durch das Portal und den Blick vom Parkplatz. [Fahrt zum Tunnel](http://127.0.0.1:8173/#tunnel-view) · [Gerahmte Aussicht](http://127.0.0.1:8173/#tunnel-panorama) · [Talpanorama](http://127.0.0.1:8173/#yosemite-panorama)
+
+Vom Rundkurs führt eine rund 1,31 km lange Zufahrt zur vermessenen Wawona Road. Die Tunnelachse, die Kurven am Portal und beide Parkplatzzufahrten folgen NPS- und USGS-Daten. Die spielbare Straße endet rund 38 m hinter dem Ostportal. [Straßendaten](references/yosemite/strassen.md) · [Straßenende im Spiel](http://127.0.0.1:8173/#wawona-strassenende)
+
+Die Zufahrt führt durch niedrige, frei modellierte Granitrücken. Im inneren Tal bestimmen USGS-LiDAR von 2019 die großen Geländeformen und ESA WorldCover und Sentinel-2 die Verteilung von Wald und Lichtungen. Die Entfernungen sind für die Fahrwelt komprimiert. [Geländedaten](references/yosemite/lidar.md) · [Vegetationsdaten](references/yosemite/vegetation.md)
+
+## Wetter und Tageszeit
+
+Die drei Tasten **Sun & clouds**, **Thunderstorm** und **Night** schalten am aktuellen Standort zwischen Sonne mit ziehenden Wolken, Gewitter mit Starkregen und Nacht. Ein neues Spiel startet bei Tageslicht. Bei Schnellreise und Kamerawahl bleibt die Wetterauswahl erhalten. Die erste Eingabe aktiviert den Ton für den Donner.
+
+## Debugoverlay
+
+Mit **F2** lassen sich Transparenz, Splat-Größe, Himmelsrichtung und Höhe der Sonne während der Fahrt verstellen. **Reset to defaults** stellt 0 % Transparenz und 70 % Größe wieder her. „Submitted to GPU“ zählt die Kandidaten aus sichtbaren Kacheln. „In view“ ist eine asynchron gelesene GPU-Stichprobe vor dem Tiefentest, sofern Gleitkomma-Farbpuffer verfügbar sind. Der Weltzähler umfasst instanzierte Baum- und Fahrzeugsplats sowie die möglichen Halme und Bodendetails der geladenen Kacheln.
+
+„CPU · scene submission“ misst die Zeit im JavaScript-Aufruf für Kachelauswahl, Uploads und Zeichenbefehle. „GPU · render time“ misst die Zeichenpässe mit einer GPU-Zeitabfrage, sofern der Treiber sie unterstützt. Die Framezeit umfasst auch Simulation, Browser und Wartezeiten.
+
+## Screenshots für Feedback
+
+Die Anzeige links oben nennt die Spielerkoordinaten in Metern sowie Blickrichtung und Neigung der aktiven Kamera. Norden liegt bei 0°, Osten bei 90°. **Screenshot** speichert das gerenderte Bild mit diesen Angaben, Kameraposition, Sichtfeld und Splat-Einstellungen als PNG. Der Name folgt dem Muster `splatdrive-v<Versionsnummer>-….png`. Das Spiel zeigt den kopierten Pfad unter `/tmp` an. Das Bild liegt unter demselben Namen auch in `screenshots/`.
+
+Bei direkt geöffneter Offline-Datei versucht das Spiel zuerst den lokalen Screenshot-Dienst auf Port 8173. Unterstützt der Browser Schreibzugriff auf ausgewählte Ordner, lassen sich alternativ `/tmp` und der Projektordner `screenshots` einmal für die laufende Seite auswählen. Bei gesperrter Zwischenablage kann der angezeigte Pfad manuell kopiert werden.
+
+## Fahrverhalten prüfen
+
+Mit Node.js 22 oder neuer lässt sich der Regressionstest lokal ausführen.
+
+```bash
+node --experimental-default-type=module tests/driving.mjs
+node --experimental-default-type=module tests/world.mjs
+```
