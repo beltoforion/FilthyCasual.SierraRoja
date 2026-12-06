@@ -69,6 +69,18 @@ class Runs(unittest.TestCase):
             self.assertIn('-20.0 %', out.getvalue())
 
 
+    def test_image_over_tolerance_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = run_dir(Path(tmp) / 'a', ['x']), run_dir(Path(tmp) / 'b', ['x'])
+            changed = image()
+            changed[:10, :10] = 200          # 100 of 800 pixels far over the threshold
+            Image.fromarray(changed).save(b / 'x.png')
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = main([str(a), str(b)])
+        self.assertEqual(code, 1)
+        self.assertIn('1 Stationen über Toleranz', out.getvalue())
+
     def test_prefers_fastest_frame(self):
         with tempfile.TemporaryDirectory() as tmp:
             a = run_dir(Path(tmp) / 'a', ['eins'], gpu=10.0)

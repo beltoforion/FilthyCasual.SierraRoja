@@ -13,6 +13,7 @@
 //   depth     depth only, colour masked
 //   blend     blended over, depth-tested against the depth stages
 import {compileProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
+import {countBins} from './splat-shader.js';
 
 // Shader pass numbers of the volume; a game picks its own numbers for stages.
 export const passes={referenceDepth:1,accumulation:2,opaque:3};
@@ -32,7 +33,7 @@ void main(){
   float transmission=exp(-texelFetch(opticalDepth,p,0).r);
   result=vec4(mix(sum.rgb/max(sum.a,.00001),texelFetch(base,p,0).rgb,transmission),1.);
 }`;
-const countBins=1024,countInterval=850,timerInterval=700;
+const countInterval=850,timerInterval=700;
 
 // options.stages: [{name,mode}]; options.family: the splat shader family;
 // options.forceFallback renders as if float colour buffers were missing;

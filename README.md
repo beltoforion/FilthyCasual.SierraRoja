@@ -129,7 +129,7 @@ node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
 
 ### Messergebnis vom 6. Dezember 2026
 
-Verglichen wurde der Stand vor den Optimierungen (v198) mit v210, jeweils das schnellste Bild je Station bei 1500 × 700 Pixeln. Der Rechner war dabei nicht ganz frei (Last 2,7 bis 6,3 von 16 Kernen).
+Verglichen wurde der Stand vor den Optimierungen (v198) mit v210 bei 1500 × 700 Pixeln. Die Gesamtzeit ist der Median aus sieben Bildern je Station, die Zeiten je Durchgang stammen vom schnellsten Bild. Der Rechner war dabei nicht ganz frei (Last 2,7 bis 6,3 von 16 Kernen).
 
 | | v198 | v210 |
 |---|---|---|

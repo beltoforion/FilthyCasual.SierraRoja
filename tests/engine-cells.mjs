@@ -57,4 +57,6 @@ import {makeCellRing,makeCellGroups,groupBounds} from '../src/engine/cells.js';
   assert.equal(b.members.length,1);
   groups.clear();assert.equal([...groups.values()].length,0);
 }
+// A ring needs a centre cell: an even side would address slots outside its storage.
+assert.throws(()=>makeCellRing(4,10),/ungerade/);
 console.log('engine-cells ok');

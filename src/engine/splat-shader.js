@@ -29,6 +29,10 @@
 // The far plane lies at 2400 world units.
 export const passes={colour:0,referenceDepth:1,accumulation:2,opaque:3,groundDepth:4,surfaceDepth:5};
 
+// Bins of the splat counter. A half-float bin counts exactly to 2048, so
+// this many bins count 16.7 million splats per category without saturating.
+export const countBins=8192;
+
 export function buildSplatShader(hooks){
   const hook=name=>hooks[name]??'';
   const vertex=`#version 300 es
@@ -82,8 +86,8 @@ ${hook('visibility')}
   visible=visible && p.w>.0001 && z+bound>.13 && all(lessThanEqual(abs(side),z*halfFov+bound*sqrt(1.+halfFov*halfFov)));
   if(!visible){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
   if(countOnly){
-    int bin=(gl_InstanceID+firstSplat)%1024;
-    gl_Position=vec4((float(bin)+.5)/512.-1.,0.,0.,1.);gl_PointSize=1.;
+    int bin=(gl_InstanceID+firstSplat)%${countBins};
+    gl_Position=vec4((float(bin)+.5)/${countBins/2}.-1.,0.,0.,1.);gl_PointSize=1.;
     counter=vec4(1,0,0,0);
 ${hook('category')}
     return;

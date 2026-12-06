@@ -88,4 +88,14 @@ function frame(gl,content,volume,extra={}){
   assert.equal(sphereVisible(cam,1,1,0,600,0,1,550),false,'jenseits der Reichweite');
   assert.equal(sphereVisible(cam,1,1,0,600,0,1),true);
 }
+{ // The splat counter must not saturate: a half-float bin counts to 2048 exactly,
+  // so the bins have to hold the largest scene (about 5.4 million splats in one category).
+  const {countBins,buildSplatShader}=await import('../src/engine/splat-shader.js');
+  assert.ok(countBins*2048>=16e6,`${countBins} Fächer zählen nur bis ${countBins*2048}`);
+  const {vertex}=buildSplatShader({});
+  assert.ok(vertex.includes(`%${countBins};`)&&vertex.includes(`/${countBins/2}.-1.`),'der Shader verteilt auf dieselbe Zahl Fächer');
+  const gl=fakeGl();
+  makePipeline(gl,{stages:[],family:{use(){},release(){},uniform1i(){}},noTimer:true});
+  assert.ok(gl.calls.some(c=>c[0]==='texStorage2D'&&c[3]==='RGBA16F'&&c[4]===countBins&&c[5]===1),'das Zählziel ist so breit wie die Fächerzahl');
+}
 console.log('engine-pipeline ok');

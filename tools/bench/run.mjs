@@ -54,7 +54,7 @@ async function busyCores(){
   const d=b.map((v,i)=>v-a[i]),total=d.reduce((x,y)=>x+y,0),idle=d[3]+d[4];
   return (total-idle)/total*(readFileSync('/proc/cpuinfo','utf8').match(/^processor/gm).length);
 }
-// Jobs that ignore the lock still disturb timings: wait up to ten minutes for a quiet machine.
+// Jobs that ignore the lock still disturb timings: wait up to ten seconds for a quiet machine.
 async function waitQuiet(){
   let busy=0;
   for(let i=0;i<10;i++){
@@ -72,8 +72,8 @@ async function main(){
   let server,browser;
   const watchdog=setTimeout(async()=>{
     log(`Abbruch: Zeitlimit von ${LIMIT_MS/1000} s überschritten`);
-    try{await browser?.close()}catch{}
-    server?.kill();process.exit(3);
+    // Never wait here: a hung browser must not keep the run, the port or the lock alive.
+    server?.kill();browser?.close().catch(()=>{});process.exit(3);
   },LIMIT_MS);
   try{
     const quietCores=args.includes('--no-lock')||imagesOnly?null:await waitQuiet();
@@ -112,7 +112,7 @@ async function main(){
       },[station,imagesOnly?{warmup:1,samples:0}:{}]);
       const file=`${station.id}.png`;
       writeFileSync(join(out,file),Buffer.from(r.png.split(',')[1],'base64'));
-      results.push({id:r.id,passMs:r.passMs,gpuMs:r.gpuMs,cpuMs:r.cpuMs,submitted:r.submitted,uniform:r.uniform,file});
+      results.push({id:r.id,passMs:r.passMs,gpuMs:r.gpuMs,gpuMinMs:r.gpuMinMs,cpuMs:r.cpuMs,submitted:r.submitted,uniform:r.uniform,file});
       if(!imagesOnly)log(`${n+1}/${stations.length} ${station.id} ${r.gpuMs===null?'–':r.gpuMs.toFixed(2)+' ms'}`);
     }
     const summary={load:loadavg()[0],quietCores,locked:!!process.env.SPLAT_BENCH_LOCKED,version:info.version,renderer:info.renderer,floating:info.floating,timer:info.timer,
@@ -125,9 +125,10 @@ async function main(){
     if(errors.length)log('Konsolenfehler: '+errors.join(' | '));
     console.log(out);
   }finally{
-    clearTimeout(watchdog);
-    await browser?.close();
+    // The server first, and the watchdog stays armed until the browser is gone.
     server?.kill();
+    try{await browser?.close()}catch{}
+    clearTimeout(watchdog);
   }
 }
 

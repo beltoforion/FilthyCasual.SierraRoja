@@ -4,6 +4,7 @@
 // Each cell keeps a fixed slot (its index modulo the side), so a cell that
 // enters at one edge reuses the storage of the cell that left at the other.
 export function makeCellRing(side,size){
+  if(side%2!==1)throw Error(`Ein Zellring braucht eine ungerade Seitenlänge, nicht ${side}.`);
   const slots=new Array(side*side),half=(side-1)/2;
   const ring={side,size,slots,
     // Visits every cell whose distance band [near,far] from the eye it may touch
