@@ -247,12 +247,12 @@ export function addYosemiteTunnel(land,route,height,detail){
   }
   parapet(terrace.start+.5,terrace.edge,1,0,Math.floor((terrace.end-terrace.start)/.64));
   parapet(terrace.end,terrace.edge-.6,0,-1,7);
-  const parked=makeTrafficCar();
-  for(const [s,u,heading,col] of [[terrace.start+3.0,terrace.edge-3.25,tunnelHeading-pi*.5+.10,'773b36'],
-    [terrace.start+6.05,terrace.edge-3.15,tunnelHeading-pi*.5-.065,'d2d7d0']]){
+  for(const [s,u,heading,col,kind] of [[terrace.start+3.0,terrace.edge-3.25,tunnelHeading-pi*.5+.10,'773b36','estate'],
+    [terrace.start+6.05,terrace.edge-3.15,tunnelHeading-pi*.5-.065,'d2d7d0','jeep']]){
+    const parked=makeTrafficCar(kind);
     const [x,y]=xy(s,u),z=height(x,y)+.087,cc=cos(heading),ss=sin(heading),paintwork=rgb(col);
     for(let i=0;i<parked.count;i++){
-      const d=parked.data,k=i*15,c=d[k+14]===5?paintwork:[d[k+6],d[k+7],d[k+8]];
+      const d=parked.data,k=i*15,c=d[k+14]===5?paintwork.map(v=>v*d[k+6]*1.25):[d[k+6],d[k+7],d[k+8]];
       land.add(x+cc*d[k]+ss*d[k+1],y-ss*d[k]+cc*d[k+1],z+d[k+2],d[k+3],d[k+4],d[k+5],c,
         d[k+9]-heading,d[k+10],8,cc*d[k+12]+ss*d[k+13],-ss*d[k+12]+cc*d[k+13]);
     }

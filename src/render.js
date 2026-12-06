@@ -10,6 +10,7 @@ import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
 import {grid as surveyGrid} from './assets/yosemite-elevation.js';
 import {coverLevels,makeCoverTile} from './ground-cover.js';
 import {writeWheelPoses} from './wheels.js';
+import {trafficReach} from './traffic-cars.js';
 import {lightning,rainInstances,rainShader} from './weather.js';
 import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
@@ -482,8 +483,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==2){
     int npc=firstTree+instance/modelLength;
     mat4 pose=trafficPose[npc];orientation=mat3(pose);origin=pose[3].xyz;
-    const vec3 paint[6]=vec3[6](vec3(.35,.52,.52),vec3(.68,.35,.23),vec3(.82,.78,.62),vec3(.33,.40,.48),vec3(.64,.62,.44),vec3(.58,.68,.67));
-    if(surface.a==float(M_trafficPaint))color=paint[npc%6];
+    const vec3 paint[10]=vec3[10](vec3(.35,.52,.52),vec3(.68,.30,.20),vec3(.84,.80,.66),vec3(.24,.32,.44),vec3(.70,.62,.34),vec3(.58,.68,.67),
+      vec3(.86,.86,.84),vec3(.22,.36,.27),vec3(.52,.16,.15),vec3(.42,.43,.45));
+    // The model stores how bright each panel is; the car's number picks its colour.
+    if(surface.a==float(M_trafficPaint))color=paint[npc%10]*(color.r*1.25);
     if(surface.a==float(M_trafficTailLamp))color=mix(color*(night?.90:.77),vec3(1.,.125,.035),pose[3].w);
     if(surface.a==float(M_trafficHeadlamp))color=mix(color,vec3(1.,.98,.91),night?.94:.43);
   }
@@ -1043,7 +1046,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const poseData=new Float32Array(16*traffic.cars.length);
   const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
   const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64);
-  const baseCount=ground.count+sky.count+land.count+car.count+trafficCloud.count*traffic.cars.length+treeSplats+
+  const trafficTypes=trafficCloud.types??[{levels:Array(3).fill({first:0,count:trafficCloud.count})}];
+  const baseCount=ground.count+sky.count+land.count+car.count+traffic.cars.reduce((sum,v)=>sum+trafficTypes[(v.type??0)%trafficTypes.length].levels[0].count,0)+treeSplats+
     rockTiles.reduce((n,g)=>n+g.count*g.samples,0)+(route?rainInstances:0);
   const meta={unique:end-levels.reduce((n,l)=>n+l.ring.slots.length*64,0),total:baseCount,textureBytes,visible:null,submitted:0,
     skyVisible:null,carVisible:null,trafficVisible:null,cpuMs:0,gpuMs:null,trees:forest.trees.length};
@@ -1249,7 +1253,11 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     });
     for(let n=0;n<traffic.cars.length;n++){
       const v=traffic.cars[n];
-      if(tileVisible(cam,hf,vf,v.x,v.y,v.z+1,5))add(trafficAt,trafficCloud.count,2,trafficCloud.count,n);
+      if(!tileVisible(cam,hf,vf,v.x,v.y,v.z+1,5))continue;
+      // Each car in the detail its distance deserves.
+      const far=Math.hypot(v.x-cam.eye[0],v.y-cam.eye[1],v.z-cam.eye[2]),type=trafficTypes[(v.type??0)%trafficTypes.length];
+      const level=type.levels[far<trafficReach[0]?0:far<trafficReach[1]?1:2];
+      add(trafficAt+level.first,level.count,2,level.count,n);
     }
     const survey=groundBatches[2];
     const pavement=[...groundBatches.slice(0,2).flat(),...groundBatches.slice(3,5).flat()];

@@ -5,7 +5,8 @@ import {startThunder} from './weather.js';
 import {setupScreenshots} from './screenshot.js';
 import {programVersion} from './version.js';
 import {inTown,shoreline} from './regions.js';
-import {createTraffic,makeTrafficCar} from './traffic.js';
+import {createTraffic} from './traffic.js';
+import {makeTrafficFleet} from './traffic-cars.js';
 import {setupAtlas} from './atlas.js';
 import {makeRenderer} from './render.js';
 import {makeCourse,makeLandscape,makeSky,woods} from './world.js';
@@ -188,7 +189,7 @@ function telemetry(){
 }
 async function start(){
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-  const renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficCar(),route);
+  const renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficFleet(),route);
   bindRenderControls(renderer.settings);shots.ready();
   el('splats').textContent=numbers.format(renderer.modelCount);
   let prev=performance.now(),frames=0,since=prev,uiTime=0,accumulator=0,frameMs=16.7;

@@ -1,4 +1,5 @@
-import {Cloud,TAU,rgb,shade,clamp} from './cloud.js';
+import {clamp} from './cloud.js';
+import {makeTrafficModel,trafficTypeNames} from './traffic-cars.js';
 import {coastRoad,makePath} from './regions.js';
 
 // Round each corner before offsetting traffic to the right-hand lane.
@@ -28,7 +29,8 @@ export function createTraffic(route){
   for(const [path,count,cruise] of paths){
     for(let i=0;i<count;i++){
       const dir=i%2?-1:1;
-      const car={path,dir,s:(i+.32)*path.length/count,cruise:cruise+i%3,speed:cruise,braking:false};
+      // Five is coprime to the number of types, so neighbours differ and every type drives somewhere.
+      const car={path,dir,s:(i+.32)*path.length/count,cruise:cruise+i%3,speed:cruise,braking:false,type:cars.length*5%trafficTypeNames.length};
       cars.push(car);
     }
   }
@@ -69,52 +71,7 @@ export function createTraffic(route){
   return {cars,step};
 }
 
-export function makeTrafficCar(){
-  const c=new Cloud(4600),paint=rgb('bbc2b3'),dark=rgb('252b2c'),glass=rgb('354f59'),trim=rgb('dedacd');
-  const dot=(x,y,z,sx,sy,sz,col,mat=0)=>c.add(x,y,z,sx,sy,sz,col,0,.98,8,0,0,mat);
-  for(let j=0;j<=41;j++){
-    const y=-2+j*.10,w=.90-.14*(Math.abs(y)/2)**5,h=.91-.12*(Math.abs(y)/2)**3;
-    for(let k=0;k<52;k++){
-      const a=TAU*k/52,u=Math.cos(a),v=Math.sin(a);
-      const x=w*Math.sign(u)*Math.abs(u)**.48,z=.33+(h-.33)*(.5+.5*Math.sign(v)*Math.abs(v)**.45);
-      dot(x,y,z,.075,.078,.073,z<.42?dark:paint,z<.42?0:5);
-    }
-    if(y>=-1.42&&y<=1.05){
-      const f=clamp(Math.min((y+1.42)/.55,(1.05-y)/.58),0,1),rz=h+.56*f;
-      for(let k=-8;k<=8;k++)dot(k*.083,y,rz,.077,.081,.055,f>.94?paint:glass,f>.94?5:0);
-      for(const side of [-1,1])for(let k=0;k<=5;k++){
-        const t=k/5;
-        dot(side*(.81-.14*t),y,h+(rz-h)*t,.05,.077,.074,Math.abs(y+.2)<.085||t<.12?dark:glass);
-      }
-    }
-  }
-  // Close the end panels and add separate plate, grille and bumper samples.
-  for(const end of [-1,1]){
-    for(let k=-13;k<=13;k++)for(let row=0;row<8;row++){
-      const x=k*.054,z=.36+row*.055;
-      dot(x,end*2.006,z,.052,.043,.049,paint,5);
-    }
-    for(let k=-4;k<=4;k++)for(let row=0;row<3;row++)
-      dot(k*.045,end*2.062,.53+row*.038,.034,.018,.030,rgb('dbccae'));
-    if(end===1)for(let k=-7;k<=7;k++)for(let row=0;row<3;row++)
-      dot(k*.064,2.065,.66+row*.033,.048,.022,.021,dark);
-  }
-  for(const s of [-1,1]){
-    for(const y of [-1.25,1.22])for(let j=0;j<28;j++){
-      const a=j*TAU/28;
-      for(const r of [.06,.14,.22,.295])dot(s*.884,y+r*Math.cos(a),.34+r*Math.sin(a),.087,.067,.067,r<.18?trim:dark);
-    }
-    for(let k=0;k<5;k++){
-      const x=s*(.48+k*.059);
-      dot(x,-2.059,.69,.052,.025,.064,rgb('b33827'),6);
-      dot(x,2.057,.70,.053,.025,.061,rgb('d8dfe0'),96);
-      // A lens survives at medium range; the smaller optical centre gives
-      // the headlamp and stop lamp a brighter core when seen head-on.
-      dot(x,2.087,.708,.036,.009,.032,rgb('f6f7e9'),96);
-      dot(x,-2.085,.704,.032,.011,.033,rgb('df4531'),6);
-    }
-  }
-  for(let j=-9;j<=9;j++)for(const end of [-1,1])dot(j*.084,end*2.013,.48,.071,.061,.071,dark);
-  c.add(0,0,.06,.82,1.55,.03,dark,0,.69,7);
-  return c;
+// One traffic vehicle in full detail, for cars parked in the landscape.
+export function makeTrafficCar(name='saloon'){
+  return makeTrafficModel(name);
 }

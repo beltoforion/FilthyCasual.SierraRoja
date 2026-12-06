@@ -3,7 +3,8 @@
 import {programVersion} from './version.js';
 import {makeCourse,makeLandscape,makeSky} from './world.js';
 import {makeRallyCar} from './rally.js';
-import {createTraffic,makeTrafficCar} from './traffic.js';
+import {createTraffic} from './traffic.js';
+import {makeTrafficFleet} from './traffic-cars.js';
 import {resetVehicle} from './physics.js';
 import {makeRenderer} from './render.js';
 import {makeLocations} from './locations.js';
@@ -91,7 +92,7 @@ function gpuName(){
 
 const ready=(async()=>{
   await frameReady();
-  renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficCar(),route,
+  renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficFleet(),route,
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
   // Bring the GPU to its working clock before the first measured station.
   const first=view(stations[0]),started=performance.now();
@@ -111,7 +112,8 @@ async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
 }
 
 // Places the car anywhere in the world and leaves that view on the canvas, for inspection.
-async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0){
+// `view` ({eye,target}) replaces the chase camera, to look at something other than the player's car.
+async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=null){
   await ready;
   const spawn={x,y,angle};
   vehicle={headlights:true};
@@ -119,6 +121,7 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0){
   renderer.settings.weather=weather;
   const target=cameraTarget({vehicle,mode:stations[0].mode,follow:angle,radius:5.8,spawn,route});
   target.eye[2]+=lift;
+  if(view){target.eye=view.eye;target.target=view.target}
   const cam=cameraFrame(target.eye,target.target,target.fov,false);
   for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds:12});
@@ -134,7 +137,7 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0){
 }
 
 window.splatBench={
-  ready,census,look,
+  ready,census,look,cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),
   stations:()=>stations.map(s=>({...s})),
