@@ -16,14 +16,15 @@ assert.ok(Math.abs(car.x-startX)<.001,'Vollgas ohne Lenkeingabe muss die Spur ha
 assert.equal(car.angle,0);
 advance(.25,{gas:true,steer:1});
 assert.ok(car.angle>.03,'Rechtslenken muss die Fahrtrichtung unmittelbar ändern');
+advance(.5,{gas:true});
 const heading=car.angle;
-advance(1,{gas:true});
-assert.equal(car.angle,heading,'Loslassen muss die Drehbewegung beenden');
+advance(.4,{gas:true});
+assert.ok(Math.abs(car.angle-heading)<.005&&Math.abs(car.yawRate)<.01,'Loslassen muss die Drehbewegung beenden');
 advance(.1,{brake:true});
 assert.equal(car.brakeLights,true);
 advance(.1,{});
 assert.equal(car.brakeLights,false);
-advance(3,{hand:true});
+advance(6,{hand:true});
 assert.equal(car.speed,0);
 assert.equal(car.brakeLights,true);
 advance(1,{brake:true});

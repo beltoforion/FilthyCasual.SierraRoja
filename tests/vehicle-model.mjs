@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {defaultCar,newCar,placeCar,stepCar} from '../src/vehicle-model.js';
+
+// The model stands alone: it knows wheels and forces, not the world of the game.
+const source=readFileSync(new URL('../src/vehicle-model.js',import.meta.url),'utf8');
+const imports=[...source.matchAll(/from '([^']+)'/g)].map(m=>m[1]);
+assert.deepEqual(imports,['./wheels.js'],'vehicle-model.js darf nur die Radgeometrie importieren');
+
+const flat={height:()=>0,dirt:0};
+const idle={gas:false,brake:false,steer:0,hand:false};
+function drive(car,seconds,controls,terrain=flat,watch=null){
+  const input={...idle,...controls};
+  for(let i=0;i<Math.round(120*seconds);i++){stepCar(car,input,terrain,1/120);watch?.(car,i/120)}
+}
+const fresh=(terrain=flat,spawn={x:0,y:0,angle:0})=>placeCar(newCar(defaultCar),spawn,terrain);
+const drift=car=>Math.atan2(car.vx*Math.cos(car.angle)-car.vy*Math.sin(car.angle),Math.max(1,Math.abs(car.speed)));
+const finite=car=>['x','y','z','vx','vy','vz','angle','pitch','roll','yawRate'].every(k=>Number.isFinite(car[k]));
+
+// At rest the car sits on its springs and stays put.
+{
+  const car=fresh();
+  drive(car,2,{});
+  assert.ok(Math.abs(car.z-.015)<.004,`Ruhelage ${car.z}`);
+  assert.ok(car.wheels.travel.every(t=>Math.abs(t)<.004),'Federn in Ruhe ohne Auslenkung');
+  assert.equal(car.speed,0);
+  assert.equal(car.x,0);assert.equal(car.y,0);
+}
+
+// Every wheel has its own spring: a stone under the front left wheel compresses
+// that spring, while the neighbouring wheels on the same axle and side extend.
+{
+  const stone={height:(x,y)=>Math.hypot(x+.905,y-1.31)<.30?.06:0,dirt:0};
+  const car=fresh(stone);
+  drive(car,2,{},stone);
+  const [fl,fr,rl,rr]=car.wheels.travel;
+  assert.ok(fl>.01&&fr<-.01&&rl<-.01,`Federwege je Rad: ${[fl,fr,rl,rr].map(v=>v.toFixed(3))}`);
+  assert.ok(fl-fr>.025&&fl-rl>.025,'vorne links federt gegenüber seinen Nachbarn ein');
+  assert.ok(car.roll<-.002&&car.pitch>.002,'der Aufbau neigt sich nur leicht mit');
+  assert.ok(car.load[0]>car.load[1]*1.15,'das Rad auf dem Stein trägt mehr Last');
+}
+
+// Straight-line performance is unchanged; the car keeps its lane without input.
+for(const [dirt,topRange,timeRange] of [[0,[206,213],[3.1,3.7]],[1,[143,151],[5.6,6.4]]]){
+  const terrain={height:()=>0,dirt};
+  const car=fresh(terrain);
+  let time100=0;
+  drive(car,130,{gas:true},terrain,(c,t)=>{if(!time100&&c.speed*3.6>=100)time100=t});
+  assert.ok(time100>=timeRange[0]&&time100<=timeRange[1],`0-100 in ${time100.toFixed(2)} s (Schmutz ${dirt})`);
+  assert.ok(car.speed*3.6>=topRange[0]&&car.speed*3.6<=topRange[1],`Spitze ${(car.speed*3.6).toFixed(1)} km/h (Schmutz ${dirt})`);
+  assert.ok(Math.abs(car.x)<.01&&Math.abs(car.angle)<1e-3,'Geradeauslauf');
+}
+
+// Agile: clearly more rotation than the old model (0.72 rad/s at 72 km/h, 0.42 at 144 km/h),
+// and the front wheels visibly turn at speed (old: 1.6 degrees at 144 km/h).
+function cornering(speed){
+  const car=fresh();
+  car.vy=speed;car.speed=speed;
+  drive(car,.3,{});
+  let lock=0,slide=0;
+  drive(car,1.2,{steer:1},flat,c=>{lock=Math.max(lock,c.steerAngle);slide=Math.max(slide,Math.abs(drift(c)))});
+  return {car,lock,slide};
+}
+{
+  const slow=cornering(20),fast=cornering(40);
+  assert.ok(slow.car.yawRate>.86,`Gierrate bei 72 km/h: ${slow.car.yawRate.toFixed(2)}`);
+  assert.ok(fast.car.yawRate>.56,`Gierrate bei 144 km/h: ${fast.car.yawRate.toFixed(2)}`);
+  assert.ok(fast.lock>4*Math.PI/180,`Lenkeinschlag bei 144 km/h: ${(fast.lock*180/Math.PI).toFixed(1)} Grad`);
+  assert.ok(slow.slide<.30&&fast.slide<.30,'kein Dreher bei vollem Lenkeinschlag');
+  // Turn-in is immediate: a quarter second of steering already turns the car.
+  const car=fresh();car.vy=25;car.speed=25;
+  drive(car,.25,{gas:true,steer:1});
+  assert.ok(car.angle>.05,`Einlenken nach 0,25 s: ${car.angle.toFixed(3)}`);
+  // Releasing the key ends the rotation quickly.
+  drive(slow.car,.6,{});
+  assert.ok(Math.abs(slow.car.yawRate)<.05,`Gierrate 0,6 s nach dem Loslassen: ${slow.car.yawRate.toFixed(3)}`);
+  // Left mirrors right.
+  const left=fresh();left.vy=20;left.speed=20;
+  drive(left,1.2,{steer:-1});
+  assert.ok(left.yawRate<-.86&&left.angle<0);
+}
+
+// Tight turns at walking pace.
+{
+  const car=fresh();
+  drive(car,6,{gas:true,steer:1},flat,c=>{if(c.speed>5){c.vx*=5/c.speed;c.vy*=5/c.speed}});
+  assert.ok(Math.abs(car.angle)>5.5,`Wendekreis: ${car.angle.toFixed(2)} rad in 6 s`);
+}
+
+// The handbrake breaks the rear loose; the car catches itself after release.
+{
+  const car=fresh();car.vy=20;car.speed=20;
+  let slide=0;
+  drive(car,1.1,{steer:1,hand:true},flat,c=>{slide=Math.max(slide,Math.abs(drift(c)))});
+  assert.ok(slide>.22,`Heck bricht aus: ${slide.toFixed(2)} rad`);
+  drive(car,2.5,{gas:true});
+  assert.ok(Math.abs(drift(car))<.08&&Math.abs(car.yawRate)<.1,'fängt sich nach dem Loslassen');
+  // Held without steering it stops the car and keeps it there.
+  const stop=fresh();stop.vy=30;stop.speed=30;
+  drive(stop,6,{hand:true});
+  assert.equal(stop.speed,0);
+  assert.equal(stop.brakeLights,true);
+}
+
+// Brakes: 100 km/h to standstill in a short distance, then reverse.
+{
+  const car=fresh();car.vy=27.78;car.speed=27.78;
+  let stopped=0;
+  drive(car,4,{brake:true},flat,(c,t)=>{if(!stopped&&c.speed<=.05)stopped=t});
+  assert.ok(stopped>1.4&&stopped<2.6,`Bremszeit ${stopped.toFixed(2)} s`);
+  assert.ok(car.speed<0&&car.speed>=-7.6,'danach rückwärts');
+  drive(car,.1,{gas:true});
+  assert.equal(car.brakeLights,true);
+}
+
+// A crest sends the car into the air; it lands and settles.
+{
+  const ramp={height:(x,y)=>y<40?0:y<52?(y-40)*.16:y<52.5?1.92:0,dirt:0};
+  const car=fresh(ramp);
+  let air=0,highest=0;
+  drive(car,7,{gas:true},ramp,(c)=>{if(c.airborne)air+=1/120;highest=Math.max(highest,c.z);assert.ok(finite(c))});
+  assert.ok(air>.35,`Flugzeit ${air.toFixed(2)} s`);
+  assert.ok(highest>2,'hebt über die Kuppe ab');
+  drive(car,2,{},ramp);
+  assert.ok(Math.abs(car.z-.015)<.02&&!car.airborne,'steht nach der Landung wieder auf den Federn');
+}
+
+// On a hillside the body follows the ground and the car rolls downhill when released.
+{
+  const hill={height:(x,y)=>.2*y,dirt:0};
+  const car=fresh(hill,{x:0,y:10,angle:0});
+  assert.ok(Math.abs(car.pitch-Math.atan(.2))<.01);
+  drive(car,1.5,{},hill);
+  assert.equal(car.speed,0,'ohne Eingabe bleibt das Auto am Hang stehen');
+  drive(car,.3,{brake:true},hill);
+  drive(car,2,{brake:true},hill);
+  assert.ok(car.speed<-4,'rückwärts bergab beschleunigt es');
+  assert.ok(Math.abs(car.z-.2*car.y-.015)<.06);
+}
+console.log('Fahrmodell: Federung je Rad, Geradeauslauf, Agilität, Handbremse, Bremsen, Sprung und Hang geprüft.');
