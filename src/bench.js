@@ -110,8 +110,31 @@ async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
   return kinds;
 }
 
+// Places the car anywhere in the world and leaves that view on the canvas, for inspection.
+async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0){
+  await ready;
+  const spawn={x,y,angle};
+  vehicle={headlights:true};
+  resetVehicle(vehicle,route,spawn);
+  renderer.settings.weather=weather;
+  const target=cameraTarget({vehicle,mode:stations[0].mode,follow:angle,radius:5.8,spawn,route});
+  target.eye[2]+=lift;
+  const cam=cameraFrame(target.eye,target.target,target.fov,false);
+  for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
+  renderer.draw(cam,vehicle,false,{seconds:12});
+  const probe=document.createElement('canvas');probe.width=canvas.width;probe.height=canvas.height;
+  const ink=probe.getContext('2d');ink.drawImage(canvas,0,0);
+  // Mean colour of each requested rectangle [x,y,w,h], in canvas pixels of the finished frame.
+  const means=boxes.map(([bx,by,bw,bh])=>{
+    const d=ink.getImageData(bx,by,bw,bh).data,m=[0,0,0];
+    for(let i=0;i<d.length;i+=4){m[0]+=d[i];m[1]+=d[i+1];m[2]+=d[i+2]}
+    return m.map(v=>Math.round(v*4/d.length));
+  });
+  return {z:vehicle.z,eye:target.eye,submitted:renderer.meta.submitted,size:[canvas.width,canvas.height],means,cam};
+}
+
 window.splatBench={
-  ready,census,
+  ready,census,look,
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),
   stations:()=>stations.map(s=>({...s})),

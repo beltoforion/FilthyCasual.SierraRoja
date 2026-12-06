@@ -34,9 +34,10 @@ ivec3 groundTexel(int index){
 int coverIndex(ivec2 cell,int level){
   ivec2 tile=ivec2(floor(vec2(cell)*.125)),localCell=cell-tile*8;
   int side=coverSides[level];
-  // floorMod is defined on both sides of world zero. GLSL's signed % with
-  // a negative operand is undefined and aliases other physical terrain tiles.
-  ivec2 slot=tile-side*ivec2(floor(vec2(tile)/float(side)));
+  // GLSL's % is undefined for a negative operand, and a float division may
+  // round an exact multiple of the side to the wrong ring. Bias the tile into
+  // the positive range instead: there the integer remainder is exact.
+  ivec2 slot=(tile+side*65536)%side;
   return 64*(slot.x+slot.y*side)+localCell.x+8*localCell.y;
 }
 vec4 coverCell(ivec2 cell,int level){
