@@ -1,5 +1,4 @@
 import {duneField,duneRise,duneSoil} from './dunes.js';
-import {lavaField,lavaRelief,lavaTint} from './lava.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
 import {addYosemiteTunnel} from './yosemite-tunnel.js';
@@ -65,19 +64,19 @@ function naturalElevation(x,y) {
   const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The surveyed valley and its approach were modelled on the rolling ground and rise with it.
-  if(x<=185)return reshape(valleyTerrain(x,y,rolling),x,y)+lavaRelief(x,y);
+  if(x<=185)return reshape(valleyTerrain(x,y,rolling),x,y);
   const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
   const d=shoreline(y)-x,t=smooth((195-d)/130);
   const beach=clamp(d*.085,-3.6,13)+Math.sin(y*.048+d*.11)*.23*smooth(d/15);
-  return inland+(beach-inland)*t+duneRise(x,y)+lavaRelief(x,y);
+  return inland+(beach-inland)*t+duneRise(x,y);
 }
 export function elevation(x,y){
   return roadGrade.height(x,y,naturalElevation(x,y));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||lavaField(x,y)>0||roadGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -527,22 +526,23 @@ export function makeLandscape(route){
         shade(j===3?straw:sage,rubble(.75,1.12)),a,.97);
     }
   }
-  const green=rgb('555e43'),shadow=rgb('554936');
+  const shadow=rgb('554936');
   function obstacle(x,y,r){
     const key=Math.floor(x/20)+','+Math.floor(y/20);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
     route.obstacles.get(key).push({x,y,r});
   }
+  // Roadside cacti are drawn from the desert templates of the open country
+  // (ribbed saguaros, chollas, prickly pears), placed once those exist.
+  const roadsideCacti=[],cactusRandom=random(6203);
   function cactus(x,y,h){
-    const r=h*.066,base=elevation(x,y);
-    for(let z=0;z<h;z+=r*.91)land.add(x,y,base+z,r,r,r*1.4,shade(green,.91+.11*z/h));
-    for(const side of [-1,1]){
-      const z=base+h*rand(.37,.59);
-      for(let j=0;j<7;j++){
-        const t=j/6;land.add(x+side*h*.19*t,y,z+h*.075*t*t,r*.76,r*.76,r*.8,green);
-      }
-      for(let j=0;j<9;j++)land.add(x+side*h*.19,y,z+h*(.07+.22*j/8),r*.76,r*.76,r*.9,green);
-    }
+    rand(.37,.59);rand(.37,.59); // keeps the shared random stream as it was
+    const pick=cactusRandom(0,1),a=cactusRandom(0,TAU);
+    const [type,scale]=pick<.55?['saguaro',cactusRandom(2.6,6.8)/10]:pick<.78?['cholla',cactusRandom(1.0,2.0)]:['pricklyPear',cactusRandom(.8,1.5)];
+    roadsideCacti.push({type,x,y,z:elevation(x,y),scale,c:Math.cos(a),s:Math.sin(a),pick:cactusRandom(0,1)});
+    // A saguaro stops the car; low chollas and prickly pears are driven over.
+    if(type==='saguaro')obstacle(x,y,Math.max(.25,5.2*scale*.1));
+    const r=h*.066;
     floor(x+.15*h,y-.26*h,-.07,r*1.4,h*.36,.02,shadow,.5,.56,3);
   }
   const forest=makeForest();
@@ -610,9 +610,13 @@ export function makeLandscape(route){
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
   // Everything between the authored regions is open country, grown cell by cell.
   const wildModels=Object.assign(addWildFlora(forest.models),forest.index),fans=route.talus.formations;
+  for(const {type,pick,...t} of roadsideCacti){
+    const made=wildModels[type];
+    forest.trees.push({...t,model:made[Math.floor(pick*made.length)],tint:(.88+.2*pick)*(type==='saguaro'?1:-1)});
+  }
   const authored=(x,y)=>{
     if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y))return 1;
-    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||lavaField(x,y)>.05)return 1;
+    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
     return 0;
@@ -644,7 +648,7 @@ export function groundTint(x,y,route){
   }
   const gravel=townGravel(x,y);
   if(gravel>0)c=c.map((v,k)=>v+([.59,.53,.46][k]*light-v)*gravel);
-  return lavaTint(x,y,c);
+  return c;
 }
 export function makeGround(cx,cy,route){
   const {side,step,sigma}=groundLattice,half=side/2,cloud=new Cloud(side*side);

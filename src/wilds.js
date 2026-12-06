@@ -13,10 +13,10 @@ export const wildLimits={big:40,small:88};
 // name, chance per point, smallest and largest size in metres.
 // Large elements are tried every 8 m, small plants every 4 m.
 const recipes={
-  desert:{big:[['saguaro',.05,2.4,6.2],['boulderRed',.055,.5,2.4],['outcropRed',.014,1.2,3.6],['deadTree',.008,3,6],['juniper',.012,2,4]],
-    small:[['dryShrub',.11,.6,1.5],['goldGrass',.03,.6,1.1],['daisies',.006,.8,1.3]]},
+  desert:{big:[['saguaro',.05,2.4,7.5],['cholla',.025,.9,2.2],['ocotillo',.014,3,5.5],['boulderRed',.055,.5,2.4],['outcropRed',.014,1.2,3.6],['deadTree',.008,3,6],['juniper',.012,2,4]],
+    small:[['dryShrub',.10,.6,1.5],['pricklyPear',.035,.6,1.6],['barrel',.025,.35,1.0],['goldGrass',.03,.6,1.1],['daisies',.006,.8,1.3]]},
   badlands:{big:[['outcropRed',.035,1.4,4.8],['outcropGranite',.012,1.2,3.4],['boulderRed',.07,.6,2.8],['boulderGranite',.03,.5,2],['juniper',.022,2,4.5],['deadTree',.012,3,7]],
-    small:[['dryShrub',.11,.6,1.5],['goldGrass',.03,.6,1.1]]},
+    small:[['dryShrub',.11,.6,1.5],['pricklyPear',.012,.6,1.3],['goldGrass',.03,.6,1.1]]},
   savanna:{big:[['acacia',.04,5,9.5],['termite',.014,1.4,3.6],['boulderRed',.012,.5,1.8]],
     small:[['goldGrass',.33,.8,1.5],['dryShrub',.04,.7,1.4]]},
   lavender:{big:[['cypress',.028,6,13],['olive',.016,3.6,5.6],['boulderGranite',.008,.5,1.6]],
@@ -34,9 +34,9 @@ const recipes={
 };
 // Templates modelled 10 m tall are scaled by their height.
 const tall=new Set(['saguaro','deadTree','acacia','birchGold','birchFlame','cherry','snowFir','cypress','termite','menhir',
-  'pine','umbrella','olive','palm','palmFan','oak','juniper']);
+  'pine','umbrella','olive','palm','palmFan','oak','juniper','ocotillo']);
 // Radius of the solid foot as a share of the size, for collisions.
-const foot={saguaro:.055,termite:.2,menhir:.12,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
+const foot={saguaro:.055,cholla:.22,ocotillo:.02,termite:.2,menhir:.12,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
 
 function cellSeed(ix,iy){
   let h=Math.imul(ix,374761393)^Math.imul(iy,668265263);

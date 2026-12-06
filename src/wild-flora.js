@@ -113,29 +113,173 @@ function outcrop(seed,palette,snowy=false){
     }
   });
 }
-function saguaro(seed){
-  const green=rgb('55683f'),rib=rgb('7a8a58');
+// Saguaro: a ribbed column with arms that turn upwards. `arms` is how many it
+// has grown (0 for a young spear); a few carry white blossom or red fruit on top.
+function saguaro(seed,arms,bloom=0){
+  const skin=colours(['4e6a3b','587343','47613a']),rib=rgb('6d8550'),groove=rgb('2f4128');
+  const areole=rgb('d8cfb2'),flower=rgb('f6f1de'),fruit=rgb('b8403a');
   return template(seed,(cloud,rand)=>{
-    cloud.arms=[];
-    for(let z=.3;z<9.7;z+=.85)cloud.add(0,0,z,.52,.52,.66,shade(green,.86+.02*z));
-    cloud.add(0,0,9.75,.44,.44,.36,shade(green,1.08));
-    const arms=1+Math.floor(rand(0,2.6));
-    for(let k=0;k<arms;k++){
-      const a=rand(0,TAU),z=rand(3.2,5.6),out=rand(1.3,1.9),top=z+rand(2.2,3.6);
-      for(let t=.25;t<=1;t+=.25)cloud.add(Math.cos(a)*out*t,Math.sin(a)*out*t,z+.25*t*t,.36,.36,.34,shade(green,.9));
-      for(let h=z+.5;h<top;h+=.62)cloud.add(Math.cos(a)*out,Math.sin(a)*out,h,.36,.36,.48,shade(green,.9+.03*(h-z)));
-      cloud.arms.push([a,out,z,top]);
+    const height=rand(8.8,9.8),lean=rand(0,TAU),bend=rand(0,.35);
+    // The column as a polyline, slightly leaning and narrowing towards the crown.
+    const column=[];
+    for(let i=0;i<=12;i++){const t=i/12;column.push([Math.cos(lean)*bend*t*t,Math.sin(lean)*bend*t*t,-.15+height*t,.50*(1-.18*t*t)])}
+    cloud.parts=[column];
+    for(let i=0;i<arms;i++){
+      const a=i*TAU/arms+rand(-.5,.5),z=rand(2.6,5.4)+i*.35,out=rand(.85,1.45),rise=rand(1.6,3.8),r=rand(.30,.38);
+      const droop=rand(0,1)<.12,arm=[];
+      for(let k=0;k<=8;k++){
+        const t=k/8,elbow=Math.min(1,t*2.4),upward=Math.max(0,t-.32)/.68;
+        const reach=.42+out*Math.sin(elbow*Math.PI/2),h=droop?z+.9*elbow-rise*.5*upward*upward:z+.35*elbow+rise*upward;
+        arm.push([Math.cos(a)*reach,Math.sin(a)*reach,h,r*(1-.12*t)]);
+      }
+      cloud.parts.push(arm);
+    }
+    for(const part of cloud.parts)for(let k=0;k<part.length;k+=2){
+      const [x,y,z,r]=part[k];
+      cloud.add(x,y,z,r,r,part===column?.62:.40,shade(skin[k%3],.82+.03*k),0,.99);
     }
   },(cloud,rand)=>{
-    for(let k=0;k<9;k++){
-      const a=k*TAU/9;
-      for(let z=.8;z<9.4;z+=2.2)cloud.add(Math.cos(a)*.50,Math.sin(a)*.50,z+1,.035,.07,.98,shade(rib,rand(.85,1.1)),a,.93);
+    // Ribs on every part: pleats lit on the sun side, dark grooves between them,
+    // and a row of pale spine cushions along each crest.
+    for(const part of cloud.parts){
+      const ribs=part===cloud.parts[0]?14:7;
+      for(let j=0;j<ribs;j++){
+        const a=j*TAU/ribs,light=.80+.24*Math.cos(a-2.3);
+        for(let k=0;k<part.length-1;k+=2){
+          const [x0,y0,z0,r0]=part[k],[x1,y1,z1,r1]=part[Math.min(k+2,part.length-1)];
+          const p0=[x0+Math.cos(a)*r0,y0+Math.sin(a)*r0,z0],p1=[x1+Math.cos(a)*r1,y1+Math.sin(a)*r1,z1];
+          cloud.stroke(p0,p1,.055,shade(rib,light*rand(.94,1.06)),.97,0,.05);
+          const g=a+Math.PI/ribs,q0=[x0+Math.cos(g)*r0*.9,y0+Math.sin(g)*r0*.9,z0],q1=[x1+Math.cos(g)*r1*.9,y1+Math.sin(g)*r1*.9,z1];
+          if(k%4===0)cloud.stroke(q0,q1,.03,shade(groove,light),.9,0,.03);
+          for(let n=0;n<1;n++){
+            const t=.5,x=x0+(x1-x0)*t+Math.cos(a)*(r0*1.04),y=y0+(y1-y0)*t+Math.sin(a)*(r0*1.04);
+            cloud.add(x,y,z0+(z1-z0)*t,.024,.024,.03,shade(areole,rand(.8,1.05)),a,.9);
+          }
+        }
+      }
+      // The growing tip: woolly and pale, in season with blossom or fruit.
+      const [x,y,z,r]=part.at(-1);
+      cloud.add(x,y,z+.12,r*.8,r*.8,.14,shade(rgb('8d9a6a'),1.05),0,.95);
+      if(bloom)for(let n=0;n<3;n++){
+        const a=rand(0,TAU),d=r*rand(.2,.7);
+        cloud.add(x+Math.cos(a)*d,y+Math.sin(a)*d,z+.22,.09,.09,.06,bloom>1?fruit:flower,a,.95);
+      }
     }
-    for(const [a,out,z,top] of cloud.arms)for(let k=0;k<5;k++){
-      const b=k*TAU/5;
-      cloud.add(Math.cos(a)*out+Math.cos(b)*.34,Math.sin(a)*out+Math.sin(b)*.34,(z+top)*.5+.3,.03,.05,(top-z)*.42,rib,b,.92);
+    // Woody scars low on old plants.
+    for(let i=0;i<6;i++){
+      const a=rand(0,TAU);
+      cloud.add(Math.cos(a)*.5,Math.sin(a)*.5,rand(.1,1.2),.12,.04,rand(.15,.35),shade(rgb('8a7a5a'),rand(.8,1.1)),a+1.57,.9);
     }
-    for(let i=0;i<4;i++){const a=rand(0,TAU);cloud.add(Math.cos(a)*.25,Math.sin(a)*.25,10.05,.13,.13,.09,rgb('f4efdc'))}
+  });
+}
+// Barrel cactus, modelled 1 m tall: a squat ribbed drum, hooked red spines,
+// a crown of yellow flowers or fruit. A splat reaches about three times its
+// size, so sizes here are a third of the visible extent.
+function barrel(seed){
+  const skin=rgb('5d7340'),spine=colours(['c0583a','d48a4a','b8443a']),crown=colours(['f0c23a','e6a83a','d9802f']);
+  return template(seed,(cloud,rand)=>{
+    cloud.add(0,0,.36,.12,.12,.13,shade(skin,.85),0,.99);
+    cloud.add(0,0,.62,.09,.09,.06,shade(skin,1.0),0,.99);
+  },(cloud,rand)=>{
+    const ribs=18,profile=t=>.33*Math.sin(Math.PI*(.12+.80*t))+.02;
+    for(let j=0;j<ribs;j++){
+      const a=j*TAU/ribs,light=.78+.26*Math.cos(a-2.3);
+      for(let k=0;k<5;k++){
+        const t0=k/5,t1=(k+1)/5,r0=profile(t0),r1=profile(t1);
+        cloud.stroke([Math.cos(a)*r0,Math.sin(a)*r0,.80*t0],[Math.cos(a)*r1,Math.sin(a)*r1,.80*t1],.022,shade(skin,light),.97,0,.02);
+        const r=(r0+r1)/2,z=.80*(t0+t1)/2,tip=[Math.cos(a)*(r+.07),Math.sin(a)*(r+.07),z-.02];
+        cloud.stroke([Math.cos(a)*r,Math.sin(a)*r,z],tip,.005,spine[(j+k)%3],.95);
+      }
+    }
+    for(let i=0;i<9;i++){
+      const a=rand(0,TAU),d=rand(.03,.13);
+      cloud.add(Math.cos(a)*d,Math.sin(a)*d,.82,.022,.022,.016,crown[i%3],a,.95);
+    }
+  });
+}
+// Prickly pear, modelled 1 m tall: flat pads growing from pads, with tufts of
+// spines, magenta fruit along the upper rims and the odd yellow flower.
+function pricklyPear(seed){
+  const pad=colours(['6a8a4a','7a9a55','5c7c42']),tuft=rgb('e2d8b0'),fruit=rgb('a8265a'),flower=rgb('f2d24a');
+  return template(seed,(cloud,rand)=>{
+    cloud.pads=[];
+    // A pad is an oval of half width w and half height h, standing on (x,y,z).
+    const grow=(x,y,z,a,level)=>{
+      const w=rand(.08,.11)*(1-.1*level),h=w*rand(1.3,1.6),tilt=(rand(0,1)<.5?-1:1)*rand(.25,.95)*(level?1:.5);
+      const cx=x+Math.cos(a)*Math.sin(tilt)*h,cy=y+Math.sin(a)*Math.sin(tilt)*h,cz=z+Math.cos(tilt)*h;
+      cloud.pads.push([cx,cy,cz,w,h,a,tilt]);
+      if(level<2)for(let n=0;n<1+Math.floor(rand(0,2.6));n++){
+        const along=rand(-.8,.8);
+        grow(cx+Math.cos(a)*(Math.sin(tilt)*h*.9+along*w),cy+Math.sin(a)*(Math.sin(tilt)*h*.9+along*w),cz+Math.cos(tilt)*h*.85,a+rand(-1.1,1.1),level+1);
+      }
+    };
+    for(let n=0;n<3+Math.floor(rand(0,2));n++)grow(rand(-.22,.22),rand(-.22,.22),0,rand(0,TAU),0);
+    for(const [x,y,z,w,h,a,tilt] of cloud.pads){
+      // The pad leans in its own plane: a tilt along its width direction.
+      const sx=Math.cos(a)*Math.tan(tilt)*.6,sy=Math.sin(a)*Math.tan(tilt)*.6;
+      cloud.add(x,y,z,w*.42,.012,h*.42,shade(pad[Math.floor(z*9)%3],.80+.25*z),a,.99,8,sx,sy);
+    }
+  },(cloud,rand)=>{
+    for(const [x,y,z,w,h,a] of cloud.pads){
+      for(let n=0;n<6;n++){
+        const u=rand(-.7,.7),v=rand(-.75,.75),side=n%2?1:-1;
+        const px=x+Math.cos(a)*u*w-Math.sin(a)*.015*side,py=y+Math.sin(a)*u*w+Math.cos(a)*.015*side;
+        cloud.add(px,py,z+v*h*Math.sqrt(1-u*u),.008,.008,.008,tuft,a,.9);
+      }
+      if(z>.25&&rand(0,1)<.4)for(let n=0;n<3;n++){
+        const u=(n-1)*.55;
+        cloud.add(x+Math.cos(a)*u*w,y+Math.sin(a)*u*w,z+h*.95*Math.sqrt(1-u*u*.8),.014,.012,.02,rand(0,1)<.9?fruit:flower,a,.95);
+      }
+    }
+  });
+}
+// Teddy-bear cholla, modelled 1 m tall: a dark stem under short jointed arms
+// whose dense pale spines catch the light like fur.
+function cholla(seed){
+  const dead=rgb('3c342c'),joint=rgb('b9b27a'),glow=colours(['e8ddb0','f0e6c0','d8c890']);
+  return template(seed,(cloud,rand)=>{
+    cloud.stroke([0,0,-.05],[0,0,.5],.035,dead);
+    cloud.joints=[];
+    for(let i=0;i<7+Math.floor(rand(0,5));i++){
+      let p=[rand(-.02,.02),rand(-.02,.02),rand(.32,.52)],a=rand(0,TAU);
+      for(let k=0;k<3;k++){
+        const q=polar(p,a+rand(-.6,.6),rand(.05,.11),rand(.07,.12));
+        cloud.joints.push([p,q]);p=q;
+      }
+    }
+    for(const [p,q] of cloud.joints)cloud.stroke(p,q,.024,shade(joint,rand(.92,1.1)),.97,0,.024);
+  },(cloud,rand)=>{
+    for(const [p,q] of cloud.joints)for(let n=0;n<4;n++){
+      const t=(n+.5)/4,a=rand(0,TAU);
+      cloud.add(p[0]+(q[0]-p[0])*t+Math.cos(a)*.026,p[1]+(q[1]-p[1])*t+Math.sin(a)*.026,p[2]+(q[2]-p[2])*t,
+        .012,.012,.014,shade(glow[n%3],rand(.95,1.12)),a,.8);
+    }
+    // Fallen joints on the ground below.
+    for(let i=0;i<7;i++){const a=rand(0,TAU),r=rand(.15,.5);cloud.add(Math.cos(a)*r,Math.sin(a)*r,.02,.03,.014,.014,shade(glow[i%3],.8),a,.9)}
+  });
+}
+// Ocotillo, modelled 10 m tall: a fan of thin grey canes from one root, small
+// leaves after rain and scarlet flower plumes at the tips.
+function ocotillo(seed){
+  const cane=rgb('6f6a58'),leaf=rgb('6f8a3e'),plume=colours(['d8402a','e8602f','c43426']);
+  return template(seed,(cloud,rand)=>{
+    cloud.canes=[];
+    for(let i=0;i<11+Math.floor(rand(0,7));i++){
+      const a=rand(0,TAU),spread=rand(.08,.32),length=rand(6.5,10),cane_=[[0,0,0]];
+      for(let k=1;k<=5;k++){const t=k/5;cane_.push([Math.cos(a)*spread*length*t,Math.sin(a)*spread*length*t,length*t*(1-.05*t)])}
+      cloud.canes.push(cane_);
+      cloud.stroke(cane_[0],cane_[2],.075,shade(cane,rand(.9,1.08)),.97);
+      cloud.stroke(cane_[2],cane_[5],.055,shade(cane,rand(.9,1.08)),.97);
+    }
+  },(cloud,rand)=>{
+    for(const c of cloud.canes){
+      for(let k=1;k<5;k++)for(let n=0;n<3;n++){
+        const p=c[k],a=rand(0,TAU);
+        cloud.add(p[0]+Math.cos(a)*.1,p[1]+Math.sin(a)*.1,p[2]+rand(-.9,.9),.06,.03,.05,shade(leaf,rand(.85,1.15)),a,.9);
+      }
+      const tip=c.at(-1);
+      for(let n=0;n<3;n++)cloud.add(tip[0],tip[1],tip[2]+.15+n*.22,.11,.11,.16,plume[n],0,.95);
+    }
   });
 }
 function deadTree(seed){
@@ -202,30 +346,54 @@ function birch(seed,foliage){
     }
   });
 }
-function cherry(seed,petals){
-  const bark=rgb('4b3a33');
+// Japanese flowering cherry, modelled 10 m tall: a short dark trunk splits
+// into a few limbs that spread wide and low, so the crown is a broad umbrella
+// of blossom clouds with dark branches showing between them. `weeping` lets
+// curtains of blossom hang from the limbs down to the ground.
+function cherry(seed,petals,weeping=false){
+  const bark=rgb('3a2c29'),twig=rgb('4c3a34');
   return template(seed,(cloud,rand)=>{
-    const points=stem(cloud,rand,3.0,.34,bark,.5,3),fork=points.at(-1);
-    cloud.crown=[fork[0],fork[1],fork[2]+3.3];
-    for(let i=0;i<5;i++){
-      const a=i*TAU/5+rand(-.3,.3),end=polar(fork,a,rand(1.8,2.9),rand(1.6,3.0));
-      cloud.stroke(fork,end,.15,bark);
+    const trunk=rand(1.6,2.4),lean=rand(0,TAU),fork=[.3*Math.cos(lean),.3*Math.sin(lean),trunk];
+    cloud.stroke([0,0,-.2],[.12*Math.cos(lean),.12*Math.sin(lean),trunk*.55],.34,bark);
+    cloud.stroke([.12*Math.cos(lean),.12*Math.sin(lean),trunk*.55],fork,.30,bark);
+    cloud.knots=[];
+    const limbs=4+Math.floor(rand(0,3));
+    for(let i=0;i<limbs;i++){
+      const a=i*TAU/limbs+rand(-.35,.35),reach=rand(3.0,4.8)*(weeping?.8:1),rise=rand(2.6,4.4)*(weeping?1.25:1);
+      let p=fork;
+      for(let k=1;k<=3;k++){
+        const t=k/3,q=[fork[0]+Math.cos(a)*reach*t,fork[1]+Math.sin(a)*reach*t,fork[2]+rise*(1-(1-t)*(1-t))];
+        cloud.stroke(p,q,.20*(1.1-.6*t),shade(bark,rand(.9,1.1)));
+        if(k>1||limbs<5)cloud.knots.push([q,a,t]);
+        p=q;
+      }
     }
-    for(let i=0;i<13;i++){
-      const a=rand(0,TAU),up=rand(-1.5,1.9),r=rand(.4,3.0)*(1-.2*Math.abs(up));
-      cloud.add(cloud.crown[0]+Math.cos(a)*r,cloud.crown[1]+Math.sin(a)*r,cloud.crown[2]+up,rand(1.0,1.5),rand(.95,1.35),rand(.8,1.1),
-        shade(petals[i%petals.length],rand(.92,1.06)),a,.72,8,0,0,leafy);
-    }
+    // From afar: flat blossom clouds over the limbs, wider than they are tall.
+    for(const [q,a,t] of cloud.knots)
+      cloud.add(q[0],q[1],q[2]+.45,rand(1.0,1.35),rand(.85,1.15),rand(.5,.68),shade(petals[0],rand(.93,1.03)),a,.86,8,0,0,leafy);
   },(cloud,rand)=>{
-    for(let i=0;i<96;i++){
-      const a=rand(0,TAU),up=rand(-2.2,2.5),r=rand(1.2,3.9)*(1-.19*Math.abs(up));
-      cloud.add(cloud.crown[0]+Math.cos(a)*r,cloud.crown[1]+Math.sin(a)*r,cloud.crown[2]+up,rand(.17,.34),rand(.15,.28),rand(.13,.24),
-        shade(petals[i%petals.length],rand(.9,1.1)),a,.94,8,0,0,leafy);
+    for(const [q,a,t] of cloud.knots){
+      for(let n=0;n<3;n++){
+        const b=a+rand(-1.1,1.1),end=polar(q,b,rand(.9,1.7),weeping?rand(-.1,.4):rand(.1,.8));
+        cloud.stroke(q,end,.05,twig,.95);
+        // Blossom gathers in clumps along the twig, thickest at its end.
+        for(let m=0;m<7;m++){
+          const s=Math.sqrt(rand(.15,1)),c=[q[0]+(end[0]-q[0])*s,q[1]+(end[1]-q[1])*s,q[2]+(end[2]-q[2])*s];
+          const d=rand(.05,.38),e=rand(0,TAU),col=petals[m%petals.length];
+          cloud.add(c[0]+Math.cos(e)*d,c[1]+Math.sin(e)*d,c[2]+rand(-.12,.30),rand(.22,.38),rand(.19,.32),rand(.14,.24),
+            shade(col,rand(.92,1.08)*(.92+.1*t)),e,.97,8,0,0,leafy);
+        }
+        if(weeping)for(let k=1;k<=5;k++){
+          const z=end[2]-k*rand(.45,.6);
+          if(z<.5)break;
+          cloud.add(end[0]+rand(-.08,.08),end[1]+rand(-.08,.08),z,.10,.10,.24,shade(petals[k%petals.length],rand(.9,1.05)),a,.9,8,0,0,leafy);
+        }
+      }
     }
-    // Fallen petals around the trunk.
-    for(let i=0;i<18;i++){
-      const a=rand(0,TAU),r=rand(.6,4.6);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,.035,rand(.12,.24),rand(.10,.19),.018,shade(petals[i%petals.length],rand(.9,1.05)),a,.9);
+    // A carpet of fallen petals under the crown.
+    for(let i=0;i<46;i++){
+      const a=rand(0,TAU),r=rand(.5,5.2);
+      cloud.add(Math.cos(a)*r,Math.sin(a)*r,.03,rand(.14,.30),rand(.10,.22),.015,shade(petals[i%petals.length],rand(.88,1.02)),a,.85);
     }
   });
 }
@@ -413,12 +581,18 @@ export function addWildFlora(models){
   put('outcropRed',outcrop(8201,rock.red),outcrop(8202,rock.red),outcrop(8203,rock.red));
   put('outcropGranite',outcrop(8211,rock.granite),outcrop(8212,rock.granite));
   put('outcropSnow',outcrop(8221,rock.snow,true));
-  put('saguaro',saguaro(8301),saguaro(8302),saguaro(8303));
+  put('saguaro',saguaro(8301,2),saguaro(8302,3,1),saguaro(8303,1),saguaro(8304,0),saguaro(8305,4,1),saguaro(8306,2,1));
+  put('barrel',barrel(8311),barrel(8312));
+  put('pricklyPear',pricklyPear(8321),pricklyPear(8322),pricklyPear(8323));
+  put('cholla',cholla(8331),cholla(8332));
+  put('ocotillo',ocotillo(8341),ocotillo(8342));
   put('deadTree',deadTree(8401),deadTree(8402));
   put('acacia',acacia(8501),acacia(8502));
   put('birchGold',birch(8601,autumnGold),birch(8602,autumnGold));
   put('birchFlame',birch(8611,autumnFlame),birch(8612,autumnFlame));
-  put('cherry',cherry(8701,colours(['f2b9c8','f7d3dc','e79ab3'])),cherry(8702,colours(['fbe6ec','f6cdd8','ffffff'])));
+  // Somei-Yoshino (almost white), Kanzan (deep pink) and a weeping cherry.
+  const yoshino=colours(['fbe4ea','f7d2dc','ffffff','f1c4d1']),kanzan=colours(['f0a6bf','f6c1d2','e488a8','fbd6e1']);
+  put('cherry',cherry(8701,yoshino),cherry(8702,yoshino),cherry(8703,kanzan),cherry(8704,colours(['f5bccd','fad9e3','efa9c0']),true));
   put('snowFir',snowFir(8801),snowFir(8802));
   put('cypress',cypress(8901),cypress(8902));
   put('termite',termiteMound(9001));

@@ -260,11 +260,6 @@ ${trackShader}
 float trackPress=0.;
 ${vehicleLightShader}
 ${cityLighting}
-// The share of a lava field under moss (lavaMoss in lava.js).
-float lavaMoss(vec2 xy){
-  float spread=.5+.5*sin(xy.x*.023+1.7*sin(xy.y*.019))*cos(xy.y*.027-.6*sin(xy.x*.015));
-  return clamp(.42+.36*spread-.25*smoothstep(0.,1.,clamp((xy.x-250.)/90.,0.,1.)),.15,.85);
-}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -277,7 +272,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   float shore=slope.z-offset.x;
   bool dune=shore<50.;
   float density=clamp((region.y>.5?.20:dune?.48:.89)+soilMix*.16,0.,1.)*(1.-region.x)*(1.-.88*region.w);
-  bool inlandDune=region.y>=4.&&region.y<6.;
+  bool inlandDune=region.y>=4.;
   bool basin=region.y>=2.&&!inlandDune;
   if(inlandDune)density=.004+.54*(region.y-4.);
   if(basin)density*=smoothstep(.10,.70,region.y-2.);
@@ -290,36 +285,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   vec2 dir=vec2(cos(a),sin(a));
   p=vec4(terrain.xy+offset,terrain.z+dot(slope.xy,offset),1.);
   rotation=vec4(1,0,0,0);
-  if(region.y>=6.){
-    // Lava field: black, broken basalt blocks and sharp clinkers, most of them
-    // under pale grey-green cushions of woolly fringe-moss; far cells grow
-    // broad moss hummocks and dark clefts.
-    float lava=min(1.,region.y-6.),mossy=lavaMoss(terrain.xy),lit=.80+.40*noise(leaf,10u);
-    vec2 at=offset+dir*(.05+.45*noise(leaf,7u))*stepSize*(region.z>.5?.6:.35);
-    p=vec4(terrain.xy+at,terrain.z+dot(slope.xy,at),1.);
-    bool moss=noise(leaf,13u)<mossy*(blade<2?.55:1.05);
-    if(region.z>.5){
-      float wide=(region.z<1.5?1.1:2.3)*(.7+.6*noise(leaf,12u));
-      axes=vec4(wide,wide*(.55+.3*noise(leaf,14u)),wide*(moss?.30:.36),4.);
-      p.z+=axes.z*.35;
-      rotation=tilt(slope.xy,a);
-      surface=vec4((moss?vec3(.46,.49,.37):vec3(.095,.09,.085))*lit,float(moss?M_grass:M_ground));
-    }else if(moss){
-      float r=.22+.30*noise(leaf,12u);
-      axes=vec4(r,r*(.7+.3*noise(leaf,14u)),r*(.38+.2*noise(leaf,15u)),4.);
-      p.z+=.04+.10*noise(seed,16u)+axes.z*.3;
-      rotation=tilt(slope.xy,a);
-      vec3 pale=vec3(.55,.57,.45),deep=vec3(.36,.42,.27),dry=vec3(.62,.61,.52);
-      surface=vec4(mix(mix(deep,pale,noise(leaf,16u)),dry,.45*noise(seed,17u))*lit,float(M_grass));
-    }else{
-      float r=blade<2?.20+.32*noise(leaf,12u):.06+.12*noise(leaf,12u);
-      axes=vec4(r*(1.1+.8*noise(leaf,14u)),r*(.55+.4*noise(leaf,15u)),r*(.35+.4*noise(leaf,16u)),4.);
-      p.z+=r*.25+.08*noise(seed,16u);
-      rotation=tilt((vec2(noise(leaf,17u),noise(leaf,18u))-.5)*1.6,a);
-      surface=vec4(mix(vec3(.055,.052,.05),vec3(.17,.15,.135),noise(leaf,19u)*noise(leaf,20u))*(.85+.5*noise(leaf,21u)),float(M_ground));
-    }
-    p.w=roadDistance>6.4&&noise(seed,21u)<lava*1.15?.95:0.;
-  }else if(region.z>.5){
+  if(region.z>.5){
     vec2 shift=dir*(.06+.26*noise(leaf,7u))*stepSize;
     p.xyz+=vec3(shift,dot(slope.xy,shift)+h*.28);
     float wide=region.z<1.5?.28:.65;
