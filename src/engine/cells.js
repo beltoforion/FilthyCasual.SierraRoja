@@ -46,6 +46,20 @@ export function keptRuns(flags,count,maxGap,out){
   return runs;
 }
 
+// Sphere around balls given as x, y, z, r quadruples, centred on the middle of
+// the box of their centres. Tighter than the sphere of a whole cell when the
+// members fill only part of it.
+export function sphereAround(balls){
+  const lo=[1/0,1/0,1/0],hi=[-1/0,-1/0,-1/0];
+  for(let i=0;i<balls.length;i+=4)for(let k=0;k<3;k++){
+    lo[k]=Math.min(lo[k],balls[i+k]);hi[k]=Math.max(hi[k],balls[i+k]);
+  }
+  const x=(lo[0]+hi[0])*.5,y=(lo[1]+hi[1])*.5,z=(lo[2]+hi[2])*.5;
+  let r=0;
+  for(let i=0;i<balls.length;i+=4)r=Math.max(r,Math.hypot(balls[i]-x,balls[i+1]-y,balls[i+2]-z)+balls[i+3]);
+  return {x,y,z,r};
+}
+
 // Collects members into named cells and tracks the vertical extent and the
 // largest member radius of each, for a bounding sphere.
 export function makeCellGroups(){

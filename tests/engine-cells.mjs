@@ -76,4 +76,16 @@ assert.throws(()=>makeCellRing(4,10),/ungerade/);
   // Only the first count flags are read.
   assert.equal(keptRuns(Uint8Array.of(0,0,1,1),2,0,out),0);
 }
+{ // A group is culled by a sphere around what it really holds, not around its whole cell.
+  const {sphereAround}=await import('../src/engine/cells.js');
+  assert.deepEqual(sphereAround([3,4,5,2]),{x:3,y:4,z:5,r:2});
+  assert.deepEqual(sphereAround([0,0,0,1, 10,0,0,1]),{x:5,y:0,z:0,r:6});
+  // The largest ball decides, wherever it lies.
+  assert.deepEqual(sphereAround([0,0,0,1, 10,0,0,4, 5,0,8,0]),{x:5,y:0,z:4,r:Math.hypot(5,4)+4});
+  // Every ball lies inside.
+  const balls=Array.from({length:400},(_,i)=>Math.abs(Math.sin(i*12.9898)*43758.5453%1)*(i%4===3?2:40));
+  const s=sphereAround(balls);
+  for(let i=0;i<balls.length;i+=4)
+    assert.ok(Math.hypot(balls[i]-s.x,balls[i+1]-s.y,balls[i+2]-s.z)+balls[i+3]<=s.r+1e-9);
+}
 console.log('engine-cells ok');

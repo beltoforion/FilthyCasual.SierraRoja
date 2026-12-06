@@ -1,7 +1,7 @@
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
-import {makeCellRing,makeCellGroups,groupBounds,keptRuns} from './engine/cells.js';
+import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
@@ -921,7 +921,15 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   for(const g of groups.values()){
     const first=write;
     for(const i of g.members)packOne(land.data,i,write++,0);
-    const box=bounds(g,cell);
+    // A sphere around the splats the group really holds; most groups fill only
+    // part of their cell. Each splat counts with 1.6 times its drawn radius, as
+    // before, plus 3 m for mist, spray and rivulets that the shader moves.
+    const d=land.data,balls=new Float32Array(4*g.members.length);
+    g.members.forEach((i,n)=>{
+      const k=i*15;
+      balls[4*n]=d[k];balls[4*n+1]=d[k+1];balls[4*n+2]=d[k+2];balls[4*n+3]=Math.max(d[k+3],d[k+4],d[k+5])*2.8*1.6;
+    });
+    const box=sphereAround(balls);box.r+=3;
     if(g.layer===10)box.r+=beaconLength;
     spans.push({...box,layer:g.layer,first,count:g.members.length});
   }
