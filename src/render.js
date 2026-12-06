@@ -1,3 +1,4 @@
+import {makeShaderFamily} from './engine/shader-family.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
 import {grid as surveyGrid} from './assets/yosemite-elevation.js';
 import {coverLevels,makeCoverTile} from './ground-cover.js';
@@ -85,11 +86,11 @@ vec3 carShadowAt(vec2 xy){
 const vertex = `#version 300 es
 precision highp float;
 precision highp int;
+//@constants
 uniform highp sampler2DArray cloud;
-uniform int cloudRows, firstSplat, batchKind, modelLength, firstTree, treeCoarse, poseOffset;
+uniform int cloudRows, firstSplat, modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec2 splatStyle;
 uniform vec4 coverFade;
-uniform bool countOnly;
 flat out vec4 counter;
 uniform mat4 trafficPose[40];
 uniform mat4 wheelPose[4];
@@ -101,7 +102,7 @@ uniform vec3 sunDirection;
 uniform vec3 storm;
 uniform int roofCount;
 uniform vec4 rainRoofs[24];
-uniform int rockCount, pass, surveyOffset;
+uniform int rockCount, surveyOffset;
 uniform vec4 rockBounds[${shadowLimit}], rockScale[${shadowLimit}];
 uniform vec2 viewport;
 uniform mat3 bodyFrame;
@@ -847,6 +848,7 @@ void main() {
 const fragment = `#version 300 es
 precision highp float;
 precision highp int;
+//@constants
 flat in vec3 rayOrigin;
 in vec3 rayDirection;
 flat in int exact;
@@ -857,13 +859,11 @@ uniform vec3 eye,rightDir,upDir,forwardDir,carPos;
 uniform vec2 viewport;
 uniform float focal;
 uniform mat3 bodyFrame;
-uniform int pass;
 uniform highp sampler2DArray cloud;
 uniform vec2 splatStyle;
 uniform highp sampler2D nearestSurface;
 uniform int cloudRows;
 
-uniform bool countOnly;
 flat in vec4 counter;
 in vec2 local;
 in vec4 pigment;
@@ -1158,22 +1158,30 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       row+=h;left-=h;
     }
   }
-  const splats=program(gl,vertex,fragment);
-  const u=locations(gl,splats,'eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
-  const light=locations(gl,splats,'sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
-  const weather=locations(gl,splats,'storm roofCount rainRoofs[0] night lightningAnchor boreRoof streetlights[0] highestStreetlamp');
+  // Every pass and splat kind gets its own program with those two switches compiled in.
+  const splats=makeShaderFamily(gl,vertex,fragment,{pass:'int',batchKind:'int',countOnly:'bool'});
+  const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
+  const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
+  const light=names('sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
+  const weather=names('storm roofCount rainRoofs[0] night lightningAnchor boreRoof streetlights[0] highestStreetlamp');
   const boreRoof=route?[route.surface(...westPortal),route.surface(...eastPortal)]:[0,0];
   if(route?.streetlights){
-    gl.useProgram(splats);
-    gl.uniform4fv(weather['streetlights[0]'],route.streetlights);
+    splats.uniform4fv(weather['streetlights[0]'],route.streetlights);
     let highest=-Infinity;
     for(let i=2;i<route.streetlights.length;i+=4)highest=Math.max(highest,route.streetlights[i]);
-    gl.uniform1f(weather.highestStreetlamp,highest);
+    splats.uniform1f(weather.highestStreetlamp,highest);
   }
   const rainRoofData=new Float32Array(24*4);
   const floating=!options.forceFallback&&!!gl.getExtension('EXT_color_buffer_float');
   const compositeProgram=floating?program(gl,screenVertex,composite):null;
   const samplers=floating?locations(gl,compositeProgram,'base accumulation opticalDepth'):null;
+  if(route){
+    // Build the programs of a normal drive up front; the driver compiles them in parallel.
+    const main=[0,1,2,3,4,5,8,9,10],colour=floating?2:3;
+    const keys=[...[0,-3,-1,-2,7,6].map(kind=>[0,kind]),[4,-1],[4,-2],[5,0],[1,0],
+      ...(floating?main.map(kind=>[1,kind]):[]),...main.map(kind=>[colour,kind])];
+    splats.prepare(keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false})));
+  }
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
   const timer=options.noTimer?null:gl.getExtension('EXT_disjoint_timer_query_webgl2');
   let profileQueries=null,profileResult=null;
@@ -1196,7 +1204,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   }
   const poseData=new Float32Array(16*traffic.cars.length);
   const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
-  const wheelUniform=gl.getUniformLocation(splats,'wheelPose[0]'),wheelData=new Float32Array(64);
+  const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64);
   const baseCount=ground.count+sky.count+land.count+car.count+trafficCloud.count*traffic.cars.length+treeSplats+
     rockTiles.reduce((n,g)=>n+g.count*g.samples,0)+(route?rainInstances:0);
   const meta={unique:end-levels.reduce((n,l)=>n+l.slots.length*64,0),total:baseCount,textureBytes,visible:null,submitted:0,
@@ -1210,10 +1218,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   function sunlightAt(cam){
     const nearby=cam.eye[0]>surveyGrid.x-550&&cam.eye[0]<surveyGrid.x+surveyGrid.width*surveyGrid.step+550
       &&cam.eye[1]>surveyGrid.y-550&&cam.eye[1]<surveyGrid.y+surveyGrid.height*surveyGrid.step+550;
-    gl.uniform1i(light.surveyOffset,land.valleyHeights&&nearby?surveyOffset:-1);
+    splats.uniform1i(light.surveyOffset,land.valleyHeights&&nearby?surveyOffset:-1);
     const az=settings.sunAzimuth/deg,alt=settings.sunElevation/deg;
     const sx=Math.sin(az)*Math.cos(alt),sy=Math.cos(az)*Math.cos(alt),sz=Math.sin(alt);
-    gl.uniform3f(light.sunDirection,sx,sy,sz);
+    splats.uniform3f(light.sunDirection,sx,sy,sz);
     // Rank the projected shadow segment, including rocks outside the camera view.
     for(const f of casters){
       const ox=f.x-cam.eye[0],oy=f.y-cam.eye[1];
@@ -1231,10 +1239,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       rockBounds.set([f.x,f.y,f.z+f.h*height,f.arch?-1:1],i*4);
       rockScale.set([1/(f.rx*width),1/(f.ry*width),1/(f.h*height),weight],i*4);
     }
-    gl.uniform1i(light.rockCount,count);
+    splats.uniform1i(light.rockCount,count);
     if(count){
-      gl.uniform4fv(light['rockBounds[0]'],rockBounds);
-      gl.uniform4fv(light['rockScale[0]'],rockScale);
+      splats.uniform4fv(light['rockBounds[0]'],rockBounds);
+      splats.uniform4fv(light['rockScale[0]'],rockScale);
     }
   }
   let targets,query=null,nextTimer=0,groundX=0,groundY=0,loadedCover=0;
@@ -1369,40 +1377,43 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(timer&&!query&&!profiling&&began>=nextTimer){
       sample=gl.createQuery();gl.beginQuery(timer.TIME_ELAPSED_EXT,sample);nextTimer=began+700;
     }
-    gl.useProgram(splats);gl.bindVertexArray(vao);gl.viewport(0,0,w,h);
+    gl.bindVertexArray(vao);gl.viewport(0,0,w,h);
     sunlightAt(cam);
-    gl.uniform3fv(u.forwardDir,cam.forward);gl.uniform3fv(u.upDir,cam.up);gl.uniform3fv(u.rightDir,cam.right);
-    gl.uniform3fv(u.eye,cam.eye);gl.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
-    gl.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
-    if(poseData.length)gl.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);
+    splats.uniform3fv(u.forwardDir,cam.forward);splats.uniform3fv(u.upDir,cam.up);splats.uniform3fv(u.rightDir,cam.right);
+    splats.uniform3fv(u.eye,cam.eye);splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
+    splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
+    if(poseData.length)splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);
     nearbyTrafficLights(traffic.cars,cam.eye,localLightCars,lightDistances);
-    gl.uniform4fv(u.nearbyLightCars,localLightCars);
-    writeWheelPoses(wheelData,vehicle.wheels);gl.uniformMatrix4fv(wheelUniform,false,wheelData);
-    gl.uniform2f(u.viewport,w,h);gl.uniform1f(u.focal,h/(2*vf));gl.uniform1f(u.seconds,seconds);
-    gl.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
-    gl.uniform2f(u.splatStyle,settings.opacity,settings.size);
+    splats.uniform4fv(u.nearbyLightCars,localLightCars);
+    writeWheelPoses(wheelData,vehicle.wheels);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
+    splats.uniform2f(u.viewport,w,h);splats.uniform1f(u.focal,h/(2*vf));splats.uniform1f(u.seconds,seconds);
+    splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
+    splats.uniform2f(u.splatStyle,settings.opacity,settings.size);
     const strike=lightning(seconds,...cam.eye);
-    gl.uniform1i(weather.night,Number(night));
-    gl.uniform2f(weather.boreRoof,...boreRoof);
-    if(rain)gl.uniform3f(weather.lightningAnchor,...strike.anchor,route.surface(...strike.position));
-    gl.uniform3f(weather.storm,rain,strike.pulse,strike.site);
+    splats.uniform1i(weather.night,Number(night));
+    splats.uniform2f(weather.boreRoof,...boreRoof);
+    if(rain)splats.uniform3f(weather.lightningAnchor,...strike.anchor,route.surface(...strike.position));
+    splats.uniform3f(weather.storm,rain,strike.pulse,strike.site);
     let roofs=0;
     if(rain>.001)for(const box of route.rainShelters??[]){
       if(box[2]<cam.eye[0]-61||box[0]>cam.eye[0]+61||box[3]<cam.eye[1]-61||box[1]>cam.eye[1]+61)continue;
       rainRoofData.set(box,roofs*8);
       if(++roofs===12)break;
     }
-    gl.uniform1i(weather.roofCount,roofs);
-    if(roofs)gl.uniform4fv(weather['rainRoofs[0]'],rainRoofData);
-    gl.uniform1i(u.nearestSurface,3);
+    splats.uniform1i(weather.roofCount,roofs);
+    if(roofs)splats.uniform4fv(weather['rainRoofs[0]'],rainRoofData);
+    splats.uniform1i(u.nearestSurface,3);
     gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(u.cloudRows,height);gl.uniform1i(u.poseOffset,poseOffset);gl.uniform1i(u.countOnly,0);
+    splats.uniform1i(u.cloudRows,height);splats.uniform1i(u.poseOffset,poseOffset);
     const background={first:skyAt,count:sky.count,kind:0,length:1,firstTree:0};
+    let pass=0,counting=false;
     function batch(b,primitive=gl.TRIANGLE_STRIP){
-      gl.uniform1i(u.firstSplat,b.first);gl.uniform1i(u.modelLength,b.length);
-      gl.uniform1i(u.batchKind,b.kind);gl.uniform1i(u.firstTree,b.firstTree);
-      if(b.kind===3||b.kind===5||b.kind===8)gl.uniform1i(u.treeCoarse,b.coarse);
-      if(b.fade)gl.uniform4fv(u.coverFade,b.fade);
+      if(counting){splats.use({pass:2,countOnly:true});splats.uniform1i(u.batchKind,b.kind)}
+      else splats.use({pass,batchKind:b.kind,countOnly:false});
+      splats.uniform1i(u.firstSplat,b.first);splats.uniform1i(u.modelLength,b.length);
+      splats.uniform1i(u.firstTree,b.firstTree);
+      if(b.kind===3||b.kind===5||b.kind===8)splats.uniform1i(u.treeCoarse,b.coarse);
+      if(b.fade)splats.uniform4fv(u.coverFade,b.fade);
       gl.drawArraysInstanced(primitive,0,primitive===gl.POINTS?1:4,b.count);
     }
     phase('background');
@@ -1413,47 +1424,47 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     else gl.clearColor(.19,.21,.22,1);
     gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(u.pass,0);batch(background);if(ocean)batch(ocean);batch(terrain);for(const b of groundTiles)batch(b);
+    pass=0;batch(background);if(ocean)batch(ocean);batch(terrain);for(const b of groundTiles)batch(b);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);
     phase('groundDepth');
-    gl.colorMask(false,false,false,false);gl.uniform1i(u.pass,4);batch(terrain);for(const b of groundTiles)batch(b);
-    if(survey.length){gl.uniform1i(u.pass,1);for(const b of survey)batch(b);}
+    gl.colorMask(false,false,false,false);pass=4;batch(terrain);for(const b of groundTiles)batch(b);
+    if(survey.length){pass=1;for(const b of survey)batch(b);}
     gl.colorMask(true,true,true,true);gl.depthMask(false);gl.enable(gl.BLEND);
     phase('pavement');
-    gl.uniform1i(u.pass,0);for(const b of survey)batch(b);for(const b of pavement)batch(b);
+    pass=0;for(const b of survey)batch(b);for(const b of pavement)batch(b);
     gl.colorMask(false,false,false,false);gl.depthMask(true);gl.disable(gl.BLEND);
     // Opaque asphalt also owns depth. A neighbouring rock seen through the
     // cut must remain behind the actual road, including its banked edge.
     phase('asphaltDepth');
-    gl.uniform1i(u.pass,5);for(const b of groundBatches[4])batch(b);
+    pass=5;for(const b of groundBatches[4])batch(b);
     gl.colorMask(true,true,true,true);gl.depthMask(false);gl.enable(gl.BLEND);
     // A crest may hide the opposite road surface. Filter the grain, markings
     // and contact shadows against this road before blending them in colour.
     phase('details');
-    gl.uniform1i(u.pass,0);for(const b of details)batch(b);
+    pass=0;for(const b of details)batch(b);
     if(floating){
       // Find a local reference depth for each pixel, then blend neighbouring
       // Gaussians of that surface without a hard edge at the opacity threshold.
       phase('referenceDepth');
       gl.bindFramebuffer(gl.FRAMEBUFFER,targets.nearestFbo);
       gl.depthMask(true);gl.clear(gl.DEPTH_BUFFER_BIT);gl.disable(gl.BLEND);gl.colorMask(false,false,false,false);
-      gl.uniform1i(u.pass,1);for(const b of batches)batch(b);
+      pass=1;for(const b of batches)batch(b);
       phase('accumulation');
       gl.colorMask(true,true,true,true);gl.bindFramebuffer(gl.FRAMEBUFFER,targets.soft);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);
       gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
-      gl.uniform1i(u.pass,2);for(const b of batches)batch(b);
+      pass=2;for(const b of batches)batch(b);
       phase('composite');
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-      gl.useProgram(compositeProgram);
+      splats.release();gl.useProgram(compositeProgram);
       for(const [i,name] of ['base','accumulation','opticalDepth'].entries()){
         gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,targets.textures[i]);gl.uniform1i(samplers[name],i);
       }
       gl.drawArrays(gl.TRIANGLES,0,3);
     }else{
       phase('opaque');
-      gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1i(u.pass,3);
+      gl.depthMask(true);gl.disable(gl.BLEND);pass=3;
       for(const b of batches)batch(b);
     }
     phase(null);
@@ -1473,7 +1484,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       }
     }
     if(floating&&measure&&!counterFence&&began-lastCount>850){
-      gl.useProgram(splats);gl.uniform1i(u.countOnly,1);gl.bindFramebuffer(gl.FRAMEBUFFER,counterFbo);
+      counting=true;gl.bindFramebuffer(gl.FRAMEBUFFER,counterFbo);
       gl.viewport(0,0,1024,1);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       batch(background,gl.POINTS);for(const b of all)batch(b,gl.POINTS);

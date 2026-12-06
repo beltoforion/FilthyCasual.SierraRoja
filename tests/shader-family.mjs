@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {makeShaderFamily} from '../src/engine/shader-family.js';
+
+// A minimal stand-in for WebGL2 that records what a shader family does.
+function fakeGl(){
+  const calls=[],programs=[];
+  const gl={VERTEX_SHADER:1,FRAGMENT_SHADER:2,COMPILE_STATUS:3,LINK_STATUS:4,calls,programs,current:null,
+    createProgram(){const p={id:programs.length,sources:[]};programs.push(p);return p},
+    createShader:type=>({type}),
+    shaderSource(shader,source){shader.source=source},
+    compileShader(){},attachShader(p,shader){p.sources.push(shader.source)},deleteShader(){},linkProgram(){},
+    getShaderParameter:()=>true,getProgramParameter:()=>true,getShaderInfoLog:()=>'',getProgramInfoLog:()=>'',
+    getUniformLocation:(p,name)=>p.sources[0].includes(`uniform int ${name};`)||name==='eye'?`${p.id}:${name}`:null,
+    useProgram(p){gl.current=p;calls.push(['use',p.id])},
+    uniform1i(location,value){calls.push(['1i',location,value])},
+    uniform3fv(location,value){calls.push(['3fv',location,[...value]])},
+  };
+  return gl;
+}
+const vertex='#version 300 es\n//@constants\nuniform vec3 eye;\nvoid main(){}';
+const fragment='#version 300 es\n//@constants\nvoid main(){}';
+const types={pass:'int',kind:'int'};
+
+{ // Constants named in the key are compiled in; the others stay uniforms.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.use({pass:2});
+  const [vs,fs]=gl.programs[0].sources;
+  assert.match(vs,/const int pass=2;/);assert.match(vs,/uniform int kind;/);
+  assert.match(fs,/const int pass=2;/);
+  assert.ok(!vs.includes('//@constants'));
+  assert.ok(vs.startsWith('#version 300 es'),'Versionszeile bleibt die erste Zeile');
+}
+{ // The same key reuses its program.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.use({pass:1,kind:4});family.use({pass:2,kind:4});family.use({kind:4,pass:1});
+  assert.equal(gl.programs.length,2);
+  assert.deepEqual(gl.calls.filter(c=>c[0]==='use').map(c=>c[1]),[0,1,0]);
+}
+{ // A value set before a program is used reaches it when it is used.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.uniform3fv('eye',[1,2,3]);
+  assert.equal(gl.calls.length,0,'ohne aktives Programm wird nichts gesendet');
+  family.use({pass:1});
+  assert.deepEqual(gl.calls.at(-1),['3fv','0:eye',[1,2,3]]);
+}
+{ // A value set while a program is active reaches it at once and the others later, once each.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.use({pass:1});family.use({pass:2});
+  family.uniform3fv('eye',[4,5,6]);
+  assert.deepEqual(gl.calls.at(-1),['3fv','1:eye',[4,5,6]]);
+  family.use({pass:1});
+  assert.deepEqual(gl.calls.at(-1),['3fv','0:eye',[4,5,6]]);
+  const sent=gl.calls.length;
+  family.use({pass:2});family.use({pass:1});
+  assert.equal(gl.calls.length,sent+2,'unveränderte Werte werden nicht erneut gesendet');
+}
+{ // A uniform that became a constant is skipped; one that stayed a uniform is set.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.use({pass:1});
+  family.uniform1i('pass',5);family.uniform1i('kind',7);
+  assert.deepEqual(gl.calls.filter(c=>c[0]==='1i'),[['1i','0:kind',7]]);
+}
+{ // An unknown constant is a programming error.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  assert.throws(()=>family.use({colour:1}),/colour/);
+}
+{ // prepare() builds programs ahead of use without activating them.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.prepare([{pass:1},{pass:2}]);
+  assert.equal(gl.programs.length,2);assert.equal(gl.current,null);
+  family.use({pass:2});assert.equal(gl.programs.length,2);
+}
+console.log('shader-family ok');
