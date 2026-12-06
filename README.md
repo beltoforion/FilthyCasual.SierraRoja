@@ -127,6 +127,21 @@ node tools/bench/run.mjs                 # alle Stationen mit Zeiten, Ergebnis u
 node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
 ```
 
+### Messergebnis vom 6. Dezember 2026
+
+Verglichen wurde der Stand vor den Optimierungen (v198) mit v210, jeweils das schnellste Bild je Station bei 1500 × 700 Pixeln. Der Rechner war dabei nicht ganz frei (Last 2,7 bis 6,3 von 16 Kernen).
+
+| | v198 | v210 |
+|---|---|---|
+| GPU-Zeit im Mittel über 106 Stationen | 9,76 ms | 7,48 ms |
+| Langsamste Station (`baumstaemme`) | 18,55 ms | 13,28 ms |
+| Referenztiefe im Mittel | 2,59 ms | 1,18 ms |
+| Akkumulation im Mittel | 3,90 ms | 3,41 ms |
+
+Im Median sind es 23,4 % weniger GPU-Zeit; jede Station ist schneller geworden, je nach Station um 1 bis 33 %. Der Gewinn stammt aus drei Schritten zusammen (Tiefenpässe zeichnen nur den deckenden Kern, eigene Shaderprogramme je Durchgang und Splat-Art, Tiefenpässe ohne Farbberechnung); einzeln sind sie nicht gemessen.
+
+Ein dritter Lauf mit einem Sechzehntel der Pixel (375 × 175) brauchte im Mittel noch 4,85 ms. Rund zwei Drittel der GPU-Zeit hängen also an der Zahl der Splats und nicht an der Bildfläche: die Referenztiefe fast ganz (1,15 ms), die Akkumulation zu drei Vierteln (2,58 ms).
+
 ## Engine
 
 `src/engine/` enthält die Teile des Renderers, die nichts von Splatdrive wissen. Das Spiel importiert die Engine, nie umgekehrt; `tests/engine-imports.mjs` prüft das.
