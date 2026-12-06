@@ -19,7 +19,9 @@
 //               `coverageThroughPath`
 //   exactness   may override `exact` (0 linear footprint, 1 ray-exact,
 //               2 ray-exact with the surface check of the fragment hook)
-//   light       colour passes only: fog, weather and lamps on `pigment`
+//   light       colour passes only: fog, weather and lamps on `pigment`; may set
+//               `blendWeight` (default 1), which scales the splat's share of the
+//               colour in the volume against surfaces near it
 // Fragment hooks:
 //   fragmentDeclarations
 //   surfaceCheck  colour pass of exact==2 splats; may adjust `depth` or discard
@@ -53,6 +55,7 @@ out vec3 rayDirection;
 flat out int exact;
 flat out float viewDepth;
 flat out float opticalPath;
+flat out float blendWeight;
 // Frame of the rigid group the current splat belongs to.
 mat3 orientation;
 vec3 rotateQ(vec3 v, vec4 q) {
@@ -74,6 +77,7 @@ void main() {
   vec4 p,s,q,surface;
   vec3 color,origin=vec3(0);
   bool rigid=false,viewCentred=false;
+  blendWeight=1.;
 ${hook('source')}
   s.xyz*=splatStyle.y;p.w*=splatStyle.x;
   vec3 world=worldDir(p.xyz,rigid)+(rigid?origin:vec3(0));
@@ -172,6 +176,7 @@ in vec3 rayDirection;
 flat in int exact;
 flat in float viewDepth;
 flat in float opticalPath;
+flat in float blendWeight;
 uniform vec3 eye,rightDir,upDir,forwardDir;
 uniform vec2 viewport;
 uniform float focal;
@@ -222,7 +227,7 @@ ${hook('groundDepth')}
     // reveal the background through an opaque surface wherever a soft foreground tail overlaps it.
     float tolerance=.042+.005*max(0.,nearest);
     float proximity=max(.00001,exp(-max(0.,depth-nearest)/tolerance));
-    float weight=proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*(.25+3.*alpha*alpha);
+    float weight=proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*(.25+3.*alpha*alpha)*blendWeight;
     pixel=vec4(pigment.rgb,1.)*alpha*weight;
     thickness.r=-log(max(.001,1.-alpha));
   }else{

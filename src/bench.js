@@ -1,11 +1,12 @@
 // Reproducible renders for the benchmark: fixed places, cameras, weather and
 // shader time, no simulation. Driven by tools/bench/run.mjs through window.splatBench.
 import {programVersion} from './version.js';
-import {makeCourse,makeLandscape,makeSky} from './world.js';
+import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
-import {resetVehicle} from './physics.js';
+import {resetVehicle,stepVehicle} from './physics.js';
+import {makeWheelDust} from './wheel-dust.js';
 import {makeRenderer} from './render.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
@@ -136,7 +137,30 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   return {z:vehicle.z,eye:target.eye,submitted:renderer.meta.submitted,size:[canvas.width,canvas.height],means,cam};
 }
 
+// Drives the car from a place for `seconds` with the given input (or input(t)), with
+// the dust its wheels throw up, and leaves the chase view of the last moment on the canvas.
+async function drive(x,y,angle,seconds,input,weather='day',view=null){
+  await ready;
+  vehicle={headlights:true};
+  resetVehicle(vehicle,route,{x,y,angle});
+  renderer.settings.weather=weather;
+  const dust=makeWheelDust((x,y)=>groundTint(x,y,route));
+  let follow=angle;
+  for(let k=0;k<Math.round(seconds*120);k++){
+    stepVehicle(vehicle,typeof input==='function'?input(k/120):input,route,1/120);
+    if(k%2){dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60))}
+  }
+  vehicle.dust=dust.pack();
+  const target=cameraTarget({vehicle,mode:stations[0].mode,follow,radius:5.8,spawn:{x,y,angle},route});
+  if(view){target.eye=view(vehicle).eye;target.target=view(vehicle).target}
+  const cam=cameraFrame(target.eye,target.target,target.fov,false);
+  for(let i=0;i<30;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
+  renderer.draw(cam,vehicle,false,{seconds:12});
+  return {x:vehicle.x,y:vehicle.y,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
+}
+
 window.splatBench={
+  drive,
   ready,census,look,cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).

@@ -1,0 +1,122 @@
+// What the wheels throw up: dust clouds and clods of earth on loose ground,
+// tyre smoke on asphalt and spray once snow lies. Every particle is one
+// Gaussian splat; the CPU moves them and hands the records to the renderer.
+import {M} from './materials.js';
+
+export const dustLimit=2048;
+const DUST=0,CLOD=1,SMOKE=2,SNOW=3;
+// Per kind: life [s], size at birth and at the end [m], opacity, drag [1/s], lift [m/s²].
+const kinds=[
+  {life:[2.6,4.4],size:[.45,3.0],alpha:.27,drag:1.6,lift:.30},
+  {life:[.45,.85],size:[.045,.045],alpha:.95,drag:.25,lift:-9.81},
+  {life:[2.4,4.0],size:[.35,2.6],alpha:.25,drag:1.3,lift:.55},
+  {life:[.8,1.5],size:[.07,.55],alpha:.62,drag:1.6,lift:-3.8},
+];
+const wind=[.45,-.18];
+
+// groundColour(x,y) gives the colour of the ground under a wheel.
+export function makeWheelDust(groundColour,seed=1){
+  const n=dustLimit;
+  const pos=new Float32Array(3*n),vel=new Float32Array(3*n),colour=new Float32Array(3*n);
+  const age=new Float32Array(n),life=new Float32Array(n),size=new Float32Array(2*n),alpha=new Float32Array(n),floor=new Float32Array(n);
+  const kind=new Uint8Array(n);
+  const records=new Float32Array(n*16);
+  const carry=new Float32Array(16),last=new Float32Array(12);
+  let next=0,state=seed>>>0||1,primed=false;
+  const rand=(a=0,b=1)=>{state^=state<<13;state^=state>>>17;state^=state<<5;return a+(b-a)*((state>>>0)/4294967296)};
+
+  function spawn(type,x,y,z,vx,vy,vz,rgb,strength){
+    const i=next;next=(next+1)%n;
+    const k=kinds[type];
+    pos[3*i]=x;pos[3*i+1]=y;pos[3*i+2]=z;
+    vel[3*i]=vx;vel[3*i+1]=vy;vel[3*i+2]=vz;
+    colour.set(rgb,3*i);
+    age[i]=0;life[i]=rand(...k.life);kind[i]=type;floor[i]=z-.12;
+    const grow=type===DUST||type===SMOKE?.75+.5*strength:1;
+    size[2*i]=k.size[0]*rand(.8,1.2);size[2*i+1]=k.size[1]*rand(.75,1.25)*grow;
+    // Clouds stay below the renderer's surface threshold (.32): they blend softly and never hide what is behind them.
+    alpha[i]=Math.min(type===DUST||type===SMOKE?.30:1,k.alpha*rand(.8,1.12)*Math.min(1,.55+.45*strength));
+  }
+
+  // Emits for every wheel in contact with the ground, from its slip, its spin and the speed.
+  function emit(car,dt,snowCover=0){
+    if(!(dt>0))return;
+    const f=car.frame,{wheels}=car.spec,loose=car.dirt??0;
+    const right=[f[0],f[1]],forward=[f[3],f[4]];
+    for(let i=0;i<wheels.length;i++){
+      const x=car.x+right[0]*wheels[i].x+forward[0]*wheels[i].y,y=car.y+right[1]*wheels[i].x+forward[1]*wheels[i].y;
+      const z=car.ground[i];
+      // The contact point's own velocity, from its last position.
+      const wx=primed?(x-last[3*i])/dt:car.vx,wy=primed?(y-last[3*i+1])/dt:car.vy;
+      last[3*i]=x;last[3*i+1]=y;last[3*i+2]=z;
+      if(!(car.load[i]>0))continue;
+      const speed=Math.hypot(wx,wy),slip=car.wheels.slip[i],spin=car.wheels.spin[i];
+      const sp=Math.min(1.5,speed/25),sl=Math.min(2,slip/3),sn=Math.min(2,spin/5);
+      const rates=[
+        loose*(14*sp+22*sl+26*sn),
+        loose*(30*sn+12*sl),
+        (1-loose)*(9*Math.max(0,Math.min(2,(slip-2.6)/3))+24*Math.max(0,Math.min(2,(spin-1.0)/2.5))),
+        snowCover*((1+2*loose)*3*sp+8*sl+9*sn),
+      ];
+      const ground=rates[DUST]+rates[CLOD]>0?groundColour(x,y):null;
+      for(let type=0;type<4;type++){
+        let due=carry[4*i+type]+rates[type]*dt;
+        while(due>=1){
+          due-=1;
+          const strength=type===SMOKE?Math.max(sl,sn):Math.max(sp,sl,sn);
+          // Thrown backwards by a spinning tyre, out of the turn by a sliding one, and dragged along.
+          const back=-(spin*(type===CLOD?.8:.35)+(type===CLOD?2:.4));
+          const drag=type===CLOD?.55:.3;
+          let vx=wx*drag+forward[0]*back+rand(-.7,.7),vy=wy*drag+forward[1]*back+rand(-.7,.7);
+          const vz=type===CLOD?rand(2,4.2):type===SNOW?rand(1.2,2.8):rand(.4,1.4);
+          let rgb;
+          if(type===SMOKE)rgb=[.80,.80,.79];
+          else if(type===SNOW)rgb=[.93,.95,.98];
+          else if(type===CLOD)rgb=ground.map(c=>c*.55);
+          else rgb=ground.map(c=>c*.58+.36);
+          // Some puffs are darker, coarse soil; others fine and pale.
+          const b=type===DUST?(rand()<.3?rand(.72,.86):rand(.95,1.12)):rand(.9,1.08);
+          spawn(type,x+rand(-.15,.15),y+rand(-.15,.15),z+(type===CLOD?.18:.25),vx,vy,vz,rgb.map(c=>Math.min(1,c*b)),strength);
+        }
+        carry[4*i+type]=due;
+      }
+    }
+    primed=true;
+  }
+
+  function step(dt){
+    for(let i=0;i<n;i++){
+      if(age[i]>=life[i])continue;
+      age[i]+=dt;
+      const k=kinds[kind[i]],damp=Math.exp(-k.drag*dt);
+      vel[3*i]=(vel[3*i]-wind[0])*damp+wind[0];
+      vel[3*i+1]=(vel[3*i+1]-wind[1])*damp+wind[1];
+      vel[3*i+2]=vel[3*i+2]*(kind[i]===CLOD?1:damp)+k.lift*dt;
+      pos[3*i]+=vel[3*i]*dt;pos[3*i+1]+=vel[3*i+1]*dt;pos[3*i+2]+=vel[3*i+2]*dt;
+      // Clods and snow land and are gone; clouds settle on the ground.
+      if(pos[3*i+2]<floor[i]){
+        if(kind[i]===CLOD||kind[i]===SNOW)age[i]=life[i];
+        else{pos[3*i+2]=floor[i];vel[3*i+2]=Math.max(0,vel[3*i+2])}
+      }
+    }
+  }
+
+  // Writes the live particles as splat records (centre+opacity, half axes, rotation, colour+material).
+  function pack(){
+    let count=0;
+    for(let i=0;i<n;i++){
+      if(age[i]>=life[i])continue;
+      const t=age[i]/life[i],grown=1-(1-t)*(1-t);
+      const r=size[2*i]+(size[2*i+1]-size[2*i])*grown;
+      const fadeIn=Math.min(1,age[i]/.09),fade=(1-t)**1.6;
+      const o=16*count++;
+      records[o]=pos[3*i];records[o+1]=pos[3*i+1];records[o+2]=pos[3*i+2]+(kind[i]===DUST||kind[i]===SMOKE?r*.35:0);
+      records[o+3]=alpha[i]*fadeIn*fade;
+      records[o+4]=r;records[o+5]=r;records[o+6]=r*(kind[i]===DUST?.7:.85);records[o+7]=0;
+      records[o+8]=1;records[o+9]=0;records[o+10]=0;records[o+11]=0;
+      records[o+12]=colour[3*i];records[o+13]=colour[3*i+1];records[o+14]=colour[3*i+2];records[o+15]=M.wheelDust;
+    }
+    return {count,records};
+  }
+  return {emit,step,pack,clear:()=>{age.fill(0);life.fill(0);primed=false}};
+}

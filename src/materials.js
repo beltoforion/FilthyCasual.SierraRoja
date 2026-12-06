@@ -14,6 +14,7 @@ set(0,'plain',               // no material; becomes `ground` on the ground laye
   'roadVerge','asphalt',
   'carPaint','screenGlass','sideGlass',     // tested as one range
   'leafSpray','coniferMass','ground');
+set(18,'wheelDust');         // dust, smoke, clods and snow thrown up by the wheels
 set(32,'solidRock');
 // Sky content: everything from sunDisc upwards on a sky splat is special.
 set(34,'sunDisc','sunShaft','cumulus','cirrus');    // sunShaft carries its drop as a fraction

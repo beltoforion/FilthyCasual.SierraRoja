@@ -48,7 +48,7 @@ function collideWithTrunks(v,route){
 export function stepVehicle(v,input,road,dt){
   const near=road.nearest(v.x,v.y),shoulder=clamp(Math.max((near.d-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
   const dirt=shoulder*(1-(road.yosemitePaved?.(v.x,v.y)??0));
-  v.surface=dirt>.5?'Gelände':'Asphalt';
+  v.surface=dirt>.5?'Gelände':'Asphalt';v.dirt=dirt;
   const terrain=terrainOf(road,dirt);
   const oldX=v.x,oldY=v.y,oldZ=v.z;
   stepCar(v,input,terrain,dt);

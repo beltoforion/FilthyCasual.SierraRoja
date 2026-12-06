@@ -4,7 +4,8 @@
 //   terrain = {height(x,y) -> ground height in metres, dirt: 0 (asphalt) .. 1 (loose ground)}
 //   input   = {gas, brake, hand: booleans, steer: -1 (left) .. 1 (right)}
 // and reads the pose back from the car: x, y, z, angle (0 = +Y, clockwise),
-// pitch (nose up), roll (right side up), frame, speed, wheels {steering, rotation, travel}.
+// pitch (nose up), roll (right side up), frame, speed, wheels {steering, rotation, travel,
+// slip (sideways speed of each tyre, m/s), spin (how much faster each tyre turns than it rolls, m/s)}.
 //
 // Body coordinates in metres: +X right, +Y forward, +Z upward. Pairs like
 // [asphalt, dirt] are blended by terrain.dirt.
@@ -34,6 +35,9 @@ export const defaultCar={
   // Drive and resistance per unit mass.
   power:[11.0,8.2],powerSpeed:[94,85],rolling:[.68,1.55],drag:[.00103,.00160],
   driveRear:.70,brake:[15,9.5],
+  // All four wheels are driven. Pulling away under full throttle they spin up by
+  // this much surface speed (m/s), fading out as the car reaches launchFade (m/s).
+  launchSpin:[4.6,10.5],launchFade:[7.5,15],
   // Handbrake: the front brakes help when driving straight and let go in a turn.
   handFront:[.75,.25],
   reverseSpeed:7.5,reversePower:4.3,reverseDelay:.28,
@@ -51,7 +55,8 @@ export function newCar(spec=defaultCar){
     pitch:0,roll:0,pitchRate:0,rollRate:0,steer:0,steerAngle:0,speed:0,groundSpeed:0,
     reverseDelay:0,brakeLights:false,airborne:false,
     frame:[1,0,0,0,1,0,0,0,1],ground:new Float64Array(n),load:new Float64Array(n),
-    wheels:{steering:new Float64Array(n),rotation:new Float64Array(n),travel:new Float64Array(n)}};
+    wheels:{steering:new Float64Array(n),rotation:new Float64Array(n),travel:new Float64Array(n),
+      slip:new Float64Array(n),spin:new Float64Array(n)}};
 }
 
 // Column-major body axes (right, forward, up) in world coordinates.
@@ -155,7 +160,8 @@ function substep(car,control,terrain,h){
     const wf=vf-r*x,wr=vr+r*y;
     const along=wr*sd+wf*cd,across=wr*cd-wf*sd;
     const locked=control.hand&&!steers;
-    if(!locked)car.wheels.rotation[i]=(car.wheels.rotation[i]+along*h/spec.wheelRadius)%(2*Math.PI);
+    if(!locked)car.wheels.rotation[i]=(car.wheels.rotation[i]+(along+car.wheels.spin[i])*h/spec.wheelRadius)%(2*Math.PI);
+    car.wheels.slip[i]=car.load[i]>0?Math.abs(across):0;
     if(!(car.load[i]>0))continue;
     // A pulled handbrake leaves the rear tyres a fraction of their grip.
     const limit=mu*(steers?1:spec.rearGrip)*(locked?spec.slideGrip:1)*(car.load[i]+mass*aero/n);
@@ -258,6 +264,15 @@ export function stepCar(car,input,terrain,dt){
   car.steer=approach(car.steer,steer,(steer===0?spec.steerOut:spec.steerIn)*dt);
   control.handBrake=mix(spec.handFront,Math.abs(car.steer))*mix(spec.brake,dirt);
 
+  // Wheel spin when pulling away: the tyres turn faster than the car rolls. It only
+  // turns the wheels and throws dirt; the drive force itself is unchanged.
+  const launching=Boolean(input.gas)&&!opposing&&!both;
+  const spinGoal=launching?mix(spec.launchSpin,dirt)*clamp(1-abs/mix(spec.launchFade,dirt),0,1):0;
+  for(let i=0;i<spec.wheels.length;i++){
+    const locked=control.hand&&!spec.wheels[i].steers;
+    const goal=locked||!(car.load[i]>0)&&!launching?0:spinGoal*(spec.wheels[i].steers?1-spec.driveRear+.45:1);
+    car.wheels.spin[i]=approach(car.wheels.spin[i],goal,(goal>car.wheels.spin[i]?16:7)*dt);
+  }
   const steps=Math.max(1,Math.round(dt*240)),h=dt/steps;
   for(let k=0;k<steps;k++)substep(car,control,terrain,h);
 

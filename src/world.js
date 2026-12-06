@@ -625,6 +625,26 @@ export function makeLandscape(route){
 // Rebuild a camera-near patch on an absolute lattice. The same coordinates always
 // produce the same ground, even kilometres beyond the authored forest sections.
 export const groundLattice={side:96,step:12,sigma:9.3,snap:96};
+// The colour of the bare ground at a place: soil, forest floor, biome, beach and town gravel.
+export function groundTint(x,y,route){
+  const w=Math.max(woods(x,y),pinarCover(x,y));
+  const light=.94+.045*Math.sin(x*.053+y*.019)+.032*Math.cos(y*.069-x*.036);
+  let c=shade(soilColor(x,y,w),light);
+  const humus=route?.forestFloor?.(x,y)??0;
+  if(humus)c=c.map((v,k)=>v+([.40,.34,.25][k]*light-v)*humus*.76);
+  // Open country takes the soil of its biome: red sand, pale stone, snow.
+  if(route?.wilds)c=route.wilds.soil(x,y,c);
+  const shore=shoreline(y)-x,sea=shore<0;
+  if(shore<75){
+    const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];
+    const target=sea?water:[.85,.75,.56];
+    const blend=1-smooth((shore-40)/35);
+    c=c.map((v,k)=>v+(target[k]*light-v)*blend);
+  }
+  const gravel=townGravel(x,y);
+  if(gravel>0)c=c.map((v,k)=>v+([.59,.53,.46][k]*light-v)*gravel);
+  return c;
+}
 export function makeGround(cx,cy,route){
   const {side,step,sigma}=groundLattice,half=side/2,cloud=new Cloud(side*side);
   // A sample depends only on its place, so a lattice that has moved on keeps
@@ -638,22 +658,9 @@ export function makeGround(cx,cy,route){
       cloud.data.set(last.data.subarray(from,from+15),15*cloud.count++);
       continue;
     }
-    const x=cx+i*step,y=cy+j*step,w=Math.max(woods(x,y),pinarCover(x,y));
-    const light=.94+.045*Math.sin(x*.053+y*.019)+.032*Math.cos(y*.069-x*.036);
-    let c=shade(soilColor(x,y,w),light);
-    const humus=route?.forestFloor?.(x,y)??0;
-    if(humus)c=c.map((v,k)=>v+([.40,.34,.25][k]*light-v)*humus*.76);
-    // Open country takes the soil of its biome: red sand, pale stone, snow.
-    if(route?.wilds)c=route.wilds.soil(x,y,c);
+    const x=cx+i*step,y=cy+j*step;
+    let c=groundTint(x,y,route);
     const shore=shoreline(y)-x,sea=shore<0;
-    if(shore<75){
-      const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];
-      const target=sea?water:[.85,.75,.56];
-      const blend=1-smooth((shore-40)/35);
-      c=c.map((v,k)=>v+(target[k]*light-v)*blend);
-    }
-    const gravel=townGravel(x,y);
-    if(gravel>0)c=c.map((v,k)=>v+([.59,.53,.46][k]*light-v)*gravel);
     const uplift=route?.talus.rise(x,y)??0;
     let z=elevation(x,y),g=sea?[0,0]:slopes(x,y);
     if(!sea&&uplift>.005){

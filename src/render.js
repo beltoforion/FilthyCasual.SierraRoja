@@ -4,6 +4,7 @@ import {sphereVisible} from './engine/visibility.js';
 import {wildCell,wildLimits} from './wilds.js';
 import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
+import {dustLimit} from './wheel-dust.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
@@ -113,7 +114,7 @@ float snowNoise(vec2 x){
 bool snowable(int m){
   return m!=M_seaWater&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
     &&m!=M_mistBank&&!(m>=M_tailLampLens&&m<=M_brakeGlow)&&m!=M_trafficTailLamp&&m!=M_trafficHeadlamp
-    &&!(m>=M_streetlampBulb&&m<=M_streetlampGlow)&&!(m>=M_beaconLamp&&m<=M_beaconHalo)&&m!=M_rainDrop;
+    &&!(m>=M_streetlampBulb&&m<=M_streetlampGlow)&&!(m>=M_beaconLamp&&m<=M_beaconHalo)&&m!=M_rainDrop&&m!=M_wheelDust;
 }
 uniform int roofCount;
 uniform vec4 rainRoofs[24];
@@ -750,6 +751,13 @@ light:`  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=10&&snowab
   if(surface.a==float(M_seaWater))mist=min(.47,mist*.61);
   if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))mist*=mix(.57,1.,smoothstep(80.,275.,z));
   pigment.rgb=mix(color,vec3(.75,.78,.80),mist);
+  // Thin wheel dust stays below the surface threshold, so it needs more say in the
+  // colour of the volume than the ground right behind it.
+  if(surfaceType==M_wheelDust){
+    blendWeight=10.;
+    // A cloud the camera is inside would only veil the whole picture.
+    pigment.a*=smoothstep(2.,6.5,z);
+  }
   if(snow.y>.001&&!night){
     // A low, bright overcast while it snows: no sun, soft light and a white haze.
     if(sky){
@@ -939,11 +947,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const instanceTotal=forest.trees.length+understory.length+facades.instances.length+(wilds?wildSide*wildSide*wildRoom:0);
   const chosenOffset=Math.ceil((surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4))/2048)*2048;
   const chosenRows=Math.ceil(2*instanceTotal/2048);
+  // Behind them: the particles the wheels throw up, rewritten every frame.
+  const dustOffset=chosenOffset+chosenRows*2048,dustRows=dustLimit*4/2048;
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:chosenOffset+chosenRows*2048,
+      texels:dustOffset+dustRows*2048,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
@@ -1307,6 +1317,11 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     }
     add(playerAt,car.count,1);
     if(rain>.001||snowing)add(0,rainInstances,10,1);
+    const dust=vehicle.dust;
+    if(route&&dust?.count){
+      store.uploadRows(dustOffset/2048,Math.ceil(dust.count*4/2048),dust.records);
+      add(dustOffset/4,dust.count,0,1);
+    }
     traffic.cars.forEach((v,n)=>{
       const s=v.sin,c=v.cos,p=v.cp,q=v.sp;
       // The free corners of the matrix carry the roll of the wheels, their steering angle and the type.

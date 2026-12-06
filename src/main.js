@@ -2,6 +2,7 @@ import {inValley} from './yosemite.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {startThunder} from './weather.js';
+import {makeWheelDust} from './wheel-dust.js';
 import {setupScreenshots} from './screenshot.js';
 import {programVersion} from './version.js';
 import {inTown,shoreline} from './regions.js';
@@ -9,7 +10,7 @@ import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {setupAtlas} from './atlas.js';
 import {makeRenderer} from './render.js';
-import {makeCourse,makeLandscape,makeSky,woods} from './world.js';
+import {makeCourse,makeLandscape,makeSky,woods,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {forestHabitat} from './understory.js';
 import {fieldAt,inFarmland} from './farmland.js';
@@ -26,7 +27,7 @@ const thunder=startThunder();
 const mouseLook=attachCameraLook(canvas);
 const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
-const traffic=createTraffic(route);
+const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route));
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -58,7 +59,7 @@ function changeCamera(){
 }
 function reset(){
   mouseLook.reset();
-  resetVehicle(vehicle,route,spawn);
+  resetVehicle(vehicle,route,spawn);wheelDust.clear();
   follow=spawn.angle;pressed.clear();tell('Vehicle reset');
 }
 window.addEventListener('hashchange',()=>{
@@ -118,7 +119,7 @@ const map=setupAtlas(route,locations,p=>{
   const distance=vehicle.distance;
   mouseLook.reset();
   if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
-  spawn=p;resetVehicle(vehicle,route,p);
+  spawn=p;resetVehicle(vehicle,route,p);wheelDust.clear();
   vehicle.distance=distance;follow=p.angle;pressed.clear();atlas.close();tell(p.name);
 });
 el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
@@ -202,7 +203,10 @@ async function start(){
       traffic.step(dt,vehicle);
       accumulator+=dt;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
-      if(vehicle.recovered){tell('Vehicle recovered to shore');vehicle.recovered=false}
+      if(vehicle.recovered){tell('Vehicle recovered to shore');vehicle.recovered=false;wheelDust.clear()}
+      wheelDust.emit(vehicle,dt,snowCover);
+      wheelDust.step(dt);
+      vehicle.dust=wheelDust.pack();
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
     const cam=camera(now);
