@@ -3,6 +3,7 @@ import {buildSplatShader} from './engine/splat-shader.js';
 import {makePipeline} from './engine/pipeline.js';
 import {makeSplatStore} from './engine/splat-store.js';
 import {sphereVisible} from './engine/visibility.js';
+import {makeCellRing,makeCellGroups,groupBounds} from './engine/cells.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
 import {grid as surveyGrid} from './assets/yosemite-elevation.js';
 import {coverLevels,makeCoverTile} from './ground-cover.js';
@@ -830,9 +831,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const ground=route?makeGround(0,0,route):land,forest=land.forest;
   let end=ground.count;
   const levels=(route?coverLevels:[]).map(l=>{
-    const start=end,tileCount=64*l.samples,slots=new Array(l.side*l.side);
-    end+=slots.length*64;
-    return {...l,start,tileCount,slots};
+    const start=end,tileCount=64*l.samples,ring=makeCellRing(l.side,l.step*8);
+    end+=ring.slots.length*64;
+    return {...l,start,tileCount,ring};
   });
   const skyAt=end,landAt=skyAt+sky.count,playerAt=landAt+land.count,trafficAt=playerAt+car.count;
   end=trafficAt+trafficCloud.count;
@@ -870,31 +871,23 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   });
   models.forEach((m,i)=>pack(m.cloud,modelAt[i],0));
   for(const g of rockTiles)texture.set(g.records,g.first*16);
-  const groups=new Map();
-  function group(key,x,y,z,r){
-    if(!groups.has(key))groups.set(key,{indices:[],x,y,low:z,high:z,r:0});
-    const g=groups.get(key);
-    g.low=Math.min(g.low,z-r);g.high=Math.max(g.high,z+r);g.r=Math.max(g.r,r);
-    return g;
-  }
+  const groups=makeCellGroups(),group=groups.add;
   const spans=[],cell=48;
   for(let i=0;i<land.count;i++){
     const d=land.data,k=i*15,x=d[k],y=d[k+1],z=d[k+2];
     const ix=Math.floor(x/cell),iy=Math.floor(y/cell),r=Math.max(d[k+3],d[k+4],d[k+5])*2.8;
     const layer=d[k+11];
     const g=group(ix+','+iy+','+layer,(ix+.5)*cell,(iy+.5)*cell,z,r);
-    g.layer=layer;g.indices.push(i);
+    g.layer=layer;g.members.push(i);
   }
-  function bounds(g,size){
-    return {x:g.x,y:g.y,z:(g.low+g.high)*.5,r:Math.hypot(size*.71+g.r*1.6,(g.high-g.low)*.5+g.r*.6)};
-  }
+  const bounds=groupBounds;
   let write=landAt;
   for(const g of groups.values()){
     const first=write;
-    for(const i of g.indices)packOne(land.data,i,write++,0);
+    for(const i of g.members)packOne(land.data,i,write++,0);
     const box=bounds(g,cell);
     if(g.layer===10)box.r+=beaconLength;
-    spans.push({...box,layer:g.layer,first,count:g.indices.length});
+    spans.push({...box,layer:g.layer,first,count:g.members.length});
   }
   groups.clear();
   const treeSpans=[],treeCell=92;
@@ -910,16 +903,16 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       const g=group(ix+','+iy+','+model,(ix+.5)*size,(iy+.5)*size,
         t.z+(kind===5?1.65:kind===8?t.scale:5*t.scale),kind===5?3.5:(kind===8?3:8)*t.scale);
       g.size=size;
-      g.model=model;g.indices.push(t);
+      g.model=model;g.members.push(t);
       treeSplats+=models[model].cloud.count;
     }
     for(const g of groups.values()){
       const firstTree=pose;
-      for(const t of g.indices){
+      for(const t of g.members){
         texture.set([t.x,t.y,t.z,t.scale,t.c,t.s,t.tint,t.grade??t.width??1],4*poseOffset+8*pose++);
       }
       const m=models[g.model];
-      treeSpans.push({...bounds(g,g.size),first:modelAt[g.model],firstTree,trees:g.indices.length,
+      treeSpans.push({...bounds(g,g.size),first:modelAt[g.model],firstTree,trees:g.members.length,
         coarse:m.coarse,medium:m.medium??m.cloud.count,fine:m.cloud.count,kind});
     }
     groups.clear();
@@ -963,7 +956,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64);
   const baseCount=ground.count+sky.count+land.count+car.count+trafficCloud.count*traffic.cars.length+treeSplats+
     rockTiles.reduce((n,g)=>n+g.count*g.samples,0)+(route?rainInstances:0);
-  const meta={unique:end-levels.reduce((n,l)=>n+l.slots.length*64,0),total:baseCount,textureBytes,visible:null,submitted:0,
+  const meta={unique:end-levels.reduce((n,l)=>n+l.ring.slots.length*64,0),total:baseCount,textureBytes,visible:null,submitted:0,
     skyVisible:null,carVisible:null,trafficVisible:null,cpuMs:0,gpuMs:null,trees:forest.trees.length};
   const deg=180/Math.PI;
   const settings={opacity:1,size:.70,weather:'day',sunAzimuth:(360+deg*Math.atan2(sunlight[0],sunlight[1]))%360,
@@ -1020,30 +1013,22 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const snap=groundLattice.snap,cx=Math.round(cam.eye[0]/snap)*snap,cy=Math.round(cam.eye[1]/snap)*snap;
     if(route&&(cx!==groundX||cy!==groundY)){pack(makeGround(cx,cy,route),0,3);upload(0,ground.count);groundX=cx;groundY=cy}
     const terrain={first:0,count:ground.count,kind:-1,length:1,firstTree:0};
+    const tileSeen=(x,y,z,r)=>tileVisible(cam,hf,vf,x,y,z,r);
     for(let level=0;level<levels.length;level++){
-      const l=levels[level],size=l.step*8,half=(l.side-1)/2;
-      const tx=Math.floor(cam.eye[0]/size),ty=Math.floor(cam.eye[1]/size);
-      for(let dy=-half;dy<=half;dy++)for(let dx=-half;dx<=half;dx++){
-        const ix=tx+dx,iy=ty+dy,x=(ix+.5)*size,y=(iy+.5)*size;
-        const dist=Math.hypot(x-cam.eye[0],y-cam.eye[1]);
-        if(dist>l.fade[3]+size*.71||dist+size*.71<l.fade[0])continue;
-        const slot=((ix%l.side+l.side)%l.side)+l.side*((iy%l.side+l.side)%l.side);
-        const old=l.slots[slot],same=old&&old.ix===ix&&old.iy===iy;
-        const z=same?old.z:elevation(x,y);
-        if(!tileVisible(cam,hf,vf,x,y,z,size*.88+2))continue;
-        const first=l.start+slot*64;
-        if(!same){
-          store.uploadTexels(first*4,256,makeCoverTile(ix,iy,level,route));
-          if(!old)loadedCover+=l.tileCount;
-          l.slots[slot]={ix,iy,z};
+      const l=levels[level],size=l.ring.size;
+      l.ring.forEach(cam.eye,{near:l.fade[0],far:l.fade[3],height:elevation,visible:tileSeen},tile=>{
+        const first=l.start+tile.slot*64;
+        if(tile.fresh){
+          store.uploadTexels(first*4,256,makeCoverTile(tile.ix,tile.iy,level,route));
+          if(!tile.reused)loadedCover+=l.tileCount;
         }
         add(first,l.tileCount,4,l.samples,0,l.fade);
-        if(level===0&&dist<size*.71+41.){
-          for(const [side,reach] of [[10,41],[34,13]])if(dist<size*.71+reach){
+        if(level===0&&tile.distance<size*.71+41.){
+          for(const [side,reach] of [[10,41],[34,13]])if(tile.distance<size*.71+reach){
             grains.push({first,count:64*side*side,kind:7,length:side*side,firstTree:0});
           }
         }
-      }
+      });
     }
     for(const g of spans)if((g.layer!==10||night)&&seen(g)){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
