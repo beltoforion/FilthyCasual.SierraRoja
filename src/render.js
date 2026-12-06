@@ -1026,7 +1026,9 @@ export function makeVehicleRenderer(canvas,car){
   const empty={count:0,data:new Float32Array(0)};
   return makeRenderer(canvas,empty,{...empty,forest:{models:[],trees:[]}},car,{cars:[]},empty,null);
 }
-export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
+// options.forceFallback renders as if float colour buffers were missing;
+// options.noTimer hides GPU timer queries. Both exist for the benchmark page.
+export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,options={}) {
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',failIfMajorPerformanceCaveat:true});
   if(!gl)throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
   const ground=route?makeGround(0,0,route):land,forest=land.forest;
@@ -1160,11 +1162,29 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
     gl.uniform1f(weather.highestStreetlamp,highest);
   }
   const rainRoofData=new Float32Array(24*4);
-  const floating=!!gl.getExtension('EXT_color_buffer_float');
+  const floating=!options.forceFallback&&!!gl.getExtension('EXT_color_buffer_float');
   const compositeProgram=floating?program(gl,screenVertex,composite):null;
   const samplers=floating?locations(gl,compositeProgram,'base accumulation opticalDepth'):null;
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
-  const timer=gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const timer=options.noTimer?null:gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  let profileQueries=null,profileResult=null;
+  // Pending per-pass timings of the last profiled frame: null while the GPU is busy.
+  function readProfile(){
+    if(profileResult)return profileResult;
+    if(!profileQueries)return null;
+    if(gl.getParameter(timer.GPU_DISJOINT_EXT)){
+      for(const q of profileQueries)gl.deleteQuery(q.query);
+      profileQueries=null;return profileResult={available:false};
+    }
+    if(!profileQueries.every(q=>gl.getQueryParameter(q.query,gl.QUERY_RESULT_AVAILABLE)))return null;
+    const passMs={};
+    for(const q of profileQueries){
+      passMs[q.name]=(passMs[q.name]??0)+gl.getQueryParameter(q.query,gl.QUERY_RESULT)/1e6;
+      gl.deleteQuery(q.query);
+    }
+    profileQueries=null;
+    return profileResult={available:true,passMs};
+  }
   const poseData=new Float32Array(16*traffic.cars.length);
   const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
   const wheelUniform=gl.getUniformLocation(splats,'wheelPose[0]'),wheelData=new Float32Array(64);
@@ -1230,8 +1250,23 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,nearest,0);
     targets={depth,textures,nearest,nearestFbo,base:framebuffer(gl,[textures[0]],depth),soft:framebuffer(gl,textures.slice(1),depth)};
   }
-  function draw(cam,vehicle,measure=false){
-    const began=performance.now();
+  function draw(cam,vehicle,measure=false,frame={}){
+    const began=performance.now(),seconds=frame.seconds??began*.001;
+    const profiling=!!frame.profile;
+    let active=null;
+    if(profiling){
+      if(profileQueries)for(const q of profileQueries)gl.deleteQuery(q.query);
+      profileQueries=timer?[]:null;profileResult=timer?null:{available:false};
+    }
+    // Time each pass group separately; only one TIME_ELAPSED query may run at once.
+    const phase=name=>{
+      if(!profileQueries)return;
+      if(active)gl.endQuery(timer.TIME_ELAPSED_EXT);
+      active=null;
+      if(!name)return;
+      const query=gl.createQuery();gl.beginQuery(timer.TIME_ELAPSED_EXT,query);
+      active=query;profileQueries.push({name,query});
+    };
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
     const scale=Math.min(devicePixelRatio,1.35,1500/canvas.clientWidth);
     const w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.max(1,Math.round(canvas.clientHeight*scale));
@@ -1322,7 +1357,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
       }
     }
     let sample=null;
-    if(timer&&!query&&began>=nextTimer){
+    if(timer&&!query&&!profiling&&began>=nextTimer){
       sample=gl.createQuery();gl.beginQuery(timer.TIME_ELAPSED_EXT,sample);nextTimer=began+700;
     }
     gl.useProgram(splats);gl.bindVertexArray(vao);gl.viewport(0,0,w,h);
@@ -1334,10 +1369,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
     nearbyTrafficLights(traffic.cars,cam.eye,localLightCars,lightDistances);
     gl.uniform4fv(u.nearbyLightCars,localLightCars);
     writeWheelPoses(wheelData,vehicle.wheels);gl.uniformMatrix4fv(wheelUniform,false,wheelData);
-    gl.uniform2f(u.viewport,w,h);gl.uniform1f(u.focal,h/(2*vf));gl.uniform1f(u.seconds,began*.001);
+    gl.uniform2f(u.viewport,w,h);gl.uniform1f(u.focal,h/(2*vf));gl.uniform1f(u.seconds,seconds);
     gl.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     gl.uniform2f(u.splatStyle,settings.opacity,settings.size);
-    const strike=lightning(began*.001,...cam.eye);
+    const strike=lightning(seconds,...cam.eye);
     gl.uniform1i(weather.night,Number(night));
     gl.uniform2f(weather.boreRoof,...boreRoof);
     if(rain)gl.uniform3f(weather.lightningAnchor,...strike.anchor,route.surface(...strike.position));
@@ -1361,6 +1396,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
       if(b.fade)gl.uniform4fv(u.coverFade,b.fade);
       gl.drawArraysInstanced(primitive,0,primitive===gl.POINTS?1:4,b.count);
     }
+    phase('background');
     gl.bindFramebuffer(gl.FRAMEBUFFER,floating?targets.base:null);
     if(night)gl.clearColor(.045,.065,.09,1);
     else if(rain)gl.clearColor(.205,.245,.28,1);
@@ -1370,29 +1406,36 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
     gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform1i(u.pass,0);batch(background);if(ocean)batch(ocean);batch(terrain);for(const b of groundTiles)batch(b);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);
+    phase('groundDepth');
     gl.colorMask(false,false,false,false);gl.uniform1i(u.pass,4);batch(terrain);for(const b of groundTiles)batch(b);
     if(survey.length){gl.uniform1i(u.pass,1);for(const b of survey)batch(b);}
     gl.colorMask(true,true,true,true);gl.depthMask(false);gl.enable(gl.BLEND);
+    phase('pavement');
     gl.uniform1i(u.pass,0);for(const b of survey)batch(b);for(const b of pavement)batch(b);
     gl.colorMask(false,false,false,false);gl.depthMask(true);gl.disable(gl.BLEND);
     // Opaque asphalt also owns depth. A neighbouring rock seen through the
     // cut must remain behind the actual road, including its banked edge.
+    phase('asphaltDepth');
     gl.uniform1i(u.pass,5);for(const b of groundBatches[4])batch(b);
     gl.colorMask(true,true,true,true);gl.depthMask(false);gl.enable(gl.BLEND);
     // A crest may hide the opposite road surface. Filter the grain, markings
     // and contact shadows against this road before blending them in colour.
+    phase('details');
     gl.uniform1i(u.pass,0);for(const b of details)batch(b);
     if(floating){
       // Find a local reference depth for each pixel, then blend neighbouring
       // Gaussians of that surface without a hard edge at the opacity threshold.
+      phase('referenceDepth');
       gl.bindFramebuffer(gl.FRAMEBUFFER,targets.nearestFbo);
       gl.depthMask(true);gl.clear(gl.DEPTH_BUFFER_BIT);gl.disable(gl.BLEND);gl.colorMask(false,false,false,false);
       gl.uniform1i(u.pass,1);for(const b of batches)batch(b);
+      phase('accumulation');
       gl.colorMask(true,true,true,true);gl.bindFramebuffer(gl.FRAMEBUFFER,targets.soft);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);
       gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       gl.uniform1i(u.pass,2);for(const b of batches)batch(b);
+      phase('composite');
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
       gl.useProgram(compositeProgram);
       for(const [i,name] of ['base','accumulation','opticalDepth'].entries()){
@@ -1400,9 +1443,11 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
       }
       gl.drawArrays(gl.TRIANGLES,0,3);
     }else{
+      phase('opaque');
       gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1i(u.pass,3);
       for(const b of batches)batch(b);
     }
+    phase(null);
     if(sample){gl.endQuery(timer.TIME_ELAPSED_EXT);query=sample}
     // Reading four totals per bin avoids pulling millions of points back to the CPU.
     if(counterFence){
@@ -1430,5 +1475,5 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route) {
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);
     meta.cpuMs=performance.now()-began;
   }
-  return {draw,modelCount:baseCount,meta,settings};
+  return {draw,readProfile,modelCount:baseCount,meta,settings,floating,timer:!!timer};
 }
