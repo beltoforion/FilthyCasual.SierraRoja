@@ -46,15 +46,24 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     if(location===undefined){
       location=gl.getUniformLocation(entry.program,name);entry.locations.set(name,location);
     }
-    if(location!==null)gl[value.method](location,...value.args);
+    if(location===null)return;
+    // Fixed argument slots keep the per-draw path free of allocations.
+    switch(value.count){
+      case 1:gl[value.method](location,value.a);break;
+      case 2:gl[value.method](location,value.a,value.b);break;
+      case 3:gl[value.method](location,value.a,value.b,value.c);break;
+      default:gl[value.method](location,value.a,value.b,value.c,value.d);
+    }
   }
 
   const family={
     // Compile programs ahead of their first use.
     prepare(keys){for(const key of keys)build(key)},
-    // Activate the program for this key and bring its uniforms up to date.
+    // A handle for use(): look a key up once, not per draw call.
+    variant(key){return build(key)},
+    // Activate the program for this key or handle and bring its uniforms up to date.
     use(key){
-      const entry=build(key);
+      const entry=key.locations?key:build(key);
       if(entry===current)return;
       if(!entry.checked)check(entry);
       gl.useProgram(entry.program);current=entry;
@@ -66,9 +75,11 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     // Another program was activated behind the family's back.
     release(){current=null},
   };
-  for(const method of methods)family[method]=(name,...args)=>{
-    const value={method,args,version:++clock};
-    values.set(name,value);
+  for(const method of methods)family[method]=function(name,a,b,c,d){
+    let value=values.get(name);
+    if(!value)values.set(name,value={});
+    value.method=method;value.count=arguments.length-1;value.a=a;value.b=b;value.c=c;value.d=d;
+    value.version=++clock;
     if(current){send(current,name,value);current.synced=clock}
   };
   return family;

@@ -70,4 +70,18 @@ const types={pass:'int',kind:'int'};
   assert.equal(gl.programs.length,2);assert.equal(gl.current,null);
   family.use({pass:2});assert.equal(gl.programs.length,2);
 }
+{ // A handle from variant() activates the same program as its key.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  const handle=family.variant({pass:1,kind:4});
+  assert.equal(gl.current,null);
+  family.use(handle);family.use({pass:1,kind:4});
+  assert.equal(gl.programs.length,1);
+  assert.deepEqual(gl.calls.filter(c=>c[0]==='use').map(c=>c[1]),[0]);
+}
+{ // Matrix uniforms keep their transpose flag and data.
+  const gl=fakeGl();gl.uniformMatrix3fv=(location,transpose,data)=>gl.calls.push(['m3',location,transpose,data.length]);
+  const family=makeShaderFamily(gl,vertex,fragment,types);
+  family.use({pass:1});family.uniformMatrix3fv('eye',false,new Float32Array(9));
+  assert.deepEqual(gl.calls.at(-1),['m3','0:eye',false,9]);
+}
 console.log('shader-family ok');
