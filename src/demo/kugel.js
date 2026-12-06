@@ -1,10 +1,14 @@
-// Engine demo without any game code: a splat sphere under a red star.
+// Engine demo without any game code: a splat planet under a red star, with a
+// moon and a lit probe as moving splat groups.
 import {makeSplatRenderer} from '../engine/renderer.js';
-import {standardHooks,setEnvironment,types} from '../engine/standard.js';
+import {standardHooks,setEnvironment,types,materials} from '../engine/standard.js';
+import {makePoseTable} from '../engine/groups.js';
+import {nearestLights,setLights} from '../engine/lights.js';
 import {writeSplat,towards} from '../engine/splat-format.js';
 import {lookAt} from '../engine/camera.js';
 
-const radius=100,surfaceSplats=70000,hazeSplats=5000,stars=1800;
+const radius=100,surfaceSplats=70000,hazeSplats=5000,stars=1800,moonSplats=5000,probeSplats=24;
+const moonRadius=13,moon=0,probe=1;   // pose numbers of the two moving groups
 const sun=normalise([-.74,-.52,.42]);
 
 function normalise(v){const l=Math.hypot(...v);return v.map(n=>n/l)}
@@ -47,6 +51,21 @@ function build(records){
       rotation:towards(normal),colour:[.62,.50,.47],opacity:.045});
   }
   const world=i;
+  // Moving groups, modelled around their own origin: a cratered moon and a glowing probe.
+  const craters=makeRelief(31,16);
+  const moonSpacing=Math.sqrt(4*Math.PI*moonRadius*moonRadius/moonSplats);
+  for(let n=0;n<moonSplats;n++){
+    const z=1-2*(n+.5)/moonSplats,r=Math.sqrt(1-z*z),a=n*golden,normal=[r*Math.cos(a),r*Math.sin(a),z];
+    const shade=.42+.16*craters(normal)+.05*next();
+    writeSplat(records,i++,{position:normal.map(v=>v*moonRadius),axes:[moonSpacing*.9,moonSpacing*.9,.08],
+      rotation:towards(normal),colour:[shade,shade*.97,shade*.93],opacity:.97,type:types.group(moon)});
+  }
+  for(let n=0;n<probeSplats;n++){
+    const offset=[next()-.5,next()-.5,next()-.5].map(v=>v*.9),size=.35+.5*next();
+    writeSplat(records,i++,{position:offset,axes:[size,size,size],colour:[1,.93,.78],opacity:.5,
+      type:types.group(probe),material:materials.glow});
+  }
+  const moving=i-world,fixed=i;
   // Backdrop: stars and the red star itself, placed around the eye.
   for(let n=0;n<stars;n++){
     const dir=normalise([next()-.5,next()-.5,next()-.5]),size=.8+2.4*next()**3,warmth=next();
@@ -55,18 +74,20 @@ function build(records){
   }
   for(const [size,opacity,colour] of [[260,.10,[.9,.22,.12]],[120,.30,[1,.36,.2]],[58,.98,[1,.72,.52]]])
     writeSplat(records,i++,{position:sun.map(v=>v*1400),axes:[size,size,size],colour,opacity,type:types.backdrop});
-  return {world,backdrop:i-world};
+  return {world,moving,backdropAt:fixed,backdrop:i-fixed};
 }
 
 const canvas=document.querySelector('#scene');
 try{
-  const renderer=makeSplatRenderer(canvas,{hooks:standardHooks,capacity:surfaceSplats+hazeSplats+stars+3,
+  const renderer=makeSplatRenderer(canvas,{hooks:standardHooks,capacity:surfaceSplats+hazeSplats+moonSplats+probeSplats+stars+3,extraTexels:4,
     stages:[{name:'sky',mode:'backdrop'}]});
   const counts=build(renderer.store.staging);
   renderer.store.commit();
+  const poses=makePoseTable(renderer.store,renderer.helperTexel,2);
+  poses.bind(renderer.shader);
   setEnvironment(renderer.shader,{sun,sunColour:[1.25,.62,.42],ambient:[.035,.04,.06]});
   document.querySelector('#facts').textContent=
-    `${(counts.world+counts.backdrop).toLocaleString('de-DE')} Splats, beleuchtet von einem roten Stern.`;
+    `${(counts.world+counts.moving+counts.backdrop).toLocaleString('de-DE')} Splats unter einem roten Stern. Mond und Sonde sind bewegte Splat-Gruppen; die Sonde trägt ein Punktlicht.`;
 
   const view={azimuth:-1.55,elevation:.28,distance:330,spin:true};
   let drag=null;
@@ -80,15 +101,25 @@ try{
   });
   canvas.addEventListener('wheel',e=>{e.preventDefault();view.distance=clamp(view.distance*Math.exp(e.deltaY*.001),125,900)},{passive:false});
 
-  const sky=[{pass:0,batches:[{first:counts.world,count:counts.backdrop}]}],volume=[{first:0,count:counts.world}];
+  const sky=[{pass:0,batches:[{first:counts.backdropAt,count:counts.backdrop}]}];
+  const volume=[{first:0,count:counts.world},
+    {first:counts.world,count:counts.moving,bind:shader=>shader.uniform1i('batchGroup',0)}];
   // ?still renders a fixed view, for picture checks.
   const still=new URLSearchParams(location.search).has('still');
   let last=performance.now();
+  const spinZ=angle=>[Math.cos(angle/2),0,0,Math.sin(angle/2)];
   function frame(now){
     if(view.spin&&!still)view.azimuth+=(now-last)*.00005;
     last=now;
-    const c=Math.cos(view.elevation),eye=[Math.cos(view.azimuth)*c,Math.sin(view.azimuth)*c,Math.sin(view.elevation)].map(v=>v*view.distance);
-    renderer.render({camera:lookAt(eye,[0,0,0],.82),clear:[.012,.014,.022],content:{sky},volume,now});
+    // The moon circles in the equatorial plane; the probe flies a low, tilted orbit.
+    const t=still?12.7:now/1000,m=t*.05-1.1,o=t*.33;
+    poses.set(moon,{position:[Math.cos(m)*175,Math.sin(m)*175,22*Math.sin(m*.7)],rotation:spinZ(t*.08)});
+    const probeAt=[Math.cos(o)*109,Math.sin(o)*109*.62,Math.sin(o)*109*.78];
+    poses.set(probe,{position:probeAt});
+    poses.upload();
+    const cameraAt=[Math.cos(view.azimuth)*Math.cos(view.elevation),Math.sin(view.azimuth)*Math.cos(view.elevation),Math.sin(view.elevation)].map(v=>v*view.distance);
+    setLights(renderer.shader,nearestLights([{position:probeAt,reach:70,colour:[2.6,2.3,1.7]}],cameraAt));
+    renderer.render({camera:lookAt(cameraAt,[0,0,0],.82),clear:[.012,.014,.022],content:{sky},volume,now});
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

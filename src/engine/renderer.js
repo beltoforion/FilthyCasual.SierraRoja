@@ -69,5 +69,6 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     pipeline.render({width,height,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
       now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw});
   }
-  return {gl,shader,store,pipeline,render};
+  // helperTexel: first texel behind the splats, the start of the extraTexels area.
+  return {gl,shader,store,pipeline,render,helperTexel:capacity*splatTexels};
 }

@@ -12,6 +12,8 @@ assert.equal(canvas.asked[0],'webgl2');
 assert.equal(canvas.asked[1].failIfMajorPerformanceCaveat,true);
 assert.equal(canvas.asked[1].antialias,false);
 assert.equal(renderer.store.staging.length,1024*16,'1024 Splats zu je 16 Floats');
+// Helper data (poses, instance records) starts right after the splats.
+assert.equal(renderer.helperTexel,1024*4);
 renderer.store.commit();
 setEnvironment(renderer.shader,{sun:[0,0,1]});
 
