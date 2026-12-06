@@ -110,7 +110,7 @@ export function addCoastalPlants(forest,route,slopes,plant){
       const grade=Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
       const species=rand(0,1)<.70?kind:Math.floor(rand(0,4));
       forest.understory.push({model:first+2*species+Math.floor(rand(0,2)),x,y,z:route.surface(x,y),scale,
-        c:Math.cos(turn),s:Math.sin(turn),tint:rand(.87,1.11),grade});
+        c:Math.cos(turn),s:Math.sin(turn),tint:-rand(.87,1.11),grade});
     }
   }
   function palms(cx,cy,species,height){

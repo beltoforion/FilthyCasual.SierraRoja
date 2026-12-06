@@ -369,8 +369,8 @@ export function addFarmland(land,route,height){
       if(bare)continue;
       const flip=field.crop==='sunflower'||rand(0,1)<.5?0:Math.PI,a=field.rows+flip+(field.crop==='vine'?0:rand(-.04,.04));
       const scale=(.84+.16*clamp(edge/3.5,0,1))*rand(.93,1.06);
-      // A negative tint lets a car bend the plants over (see trackBend); vines stand on posts.
-      const tint=rand(.90,1.08)*(field.crop==='vine'?1:-1);
+      // A negative tint lets a car bend the plants over (see trackBend).
+      const tint=-rand(.90,1.08);
       forest.understory.push({model:first[field.crop]+variant,x,y,z:z-.02,scale,c:Math.cos(a),s:Math.sin(a),tint,grade});
     }
   }

@@ -137,7 +137,8 @@ export function addUnderstory(forest,route,woods,slopes){
     const grade=Math.round(clamp(gx,-1.27,1.27)*100)+128
       +256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
     instances.push({model:first+2*kind+Number(rand(0,1)>.5),x,y,z:route.surface(x,y,near),
-      scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.83,1.12),grade});
+      // Young pines, shrubs and ferns can be driven over (negative tint); deadwood and stones cannot.
+      scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.83,1.12)*(kind<=2?-1:1),grade});
   }
   function cluster(x,y,strength){
     const p=patch(x,y),a=rand(0,TAU);

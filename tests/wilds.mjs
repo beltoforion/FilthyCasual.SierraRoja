@@ -20,7 +20,8 @@ for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
   // Far to the south-west: open country, away from road, sea and the warm core.
   const c=wilds.cell(ix-80,iy-80);cells++;
   assert.ok(c.big.length<=wildLimits.big&&c.small.length<=wildLimits.small);
-  assert.equal(c.obstacles.length,c.big.length,'jedes große Element hat einen festen Fuß');
+  // Young junipers give way to a car (negative tint); every other large element is solid.
+  assert.equal(c.obstacles.length,c.big.filter(t=>t.tint>0).length,'jedes feste große Element hat einen festen Fuß');
   if(c.big.length+c.small.length===0)empty++;
   if(c.big.filter(t=>byModel.get(t.model)==='menhir').length>=9)circles++;
   for(const t of [...c.big,...c.small]){

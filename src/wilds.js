@@ -140,11 +140,14 @@ export function makeWilds({models,surface,slopes,authored,roads,habitat=()=>null
       const made=models[name];
       if(!made)return;
       const a=rand(0,TAU),scale=tall.has(name)?size/10:size;
-      const t={model:made[Math.floor(rand(0,made.length))],x,y,z:surface(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.10)};
+      // Small plants and young junipers give way to a car: a negative tint lets
+      // the shader bend them over where one has driven (see trackBend).
+      const yielding=isSmall||(name==='juniper'&&size<3.2);
+      const t={model:made[Math.floor(rand(0,made.length))],x,y,z:surface(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.10)*(yielding?-1:1)};
       if(isSmall){
         const [gx,gy]=slopes(x,y);
         t.grade=Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
-      }else obstacles.push({x,y,r:size*(foot[name]??.03)});
+      }else if(!yielding)obstacles.push({x,y,r:size*(foot[name]??.03)});
       list.push(t);
     }
     // A rare landmark: a ring of standing stones around a clearing.

@@ -365,6 +365,17 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     if(d<119.&&coverProfile(p.xy,0,profile))ground=mix(ground,profile.x,nearGroundFade(d));
     p.z+=ground-tangent;
   }
+  // Where wheels have run or the body has pushed through, tufts and moss lie
+  // pressed towards the ground: lower, shorter, a little darker.
+  if(tracksNear&&p.w>.001&&surface.a==float(M_grass)&&distance(p.xy,eye.xy)<70.){
+    float pressed=max(trackDepth(p.xy),.85*trackBend(p.xy).x);
+    if(pressed>.01){
+      float ground=terrain.z+dot(slope.xy,p.xy-terrain.xy);
+      p.z=ground+(p.z-ground)*(1.-.72*pressed);
+      axes.xyz*=1.-.38*pressed;
+      surface.rgb*=1.-.18*pressed;
+    }
+  }
   if(p.w>.001&&surface.a==float(M_grass)&&roadDistance<7.+stepSize){
     float clearance;
     if(coverRoadDistance(p.xy,0,clearance)||coverRoadDistance(p.xy,1,clearance))
@@ -510,7 +521,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     bool paved=surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint)||pavedGrain;
     if(trackPress>.003&&!paved){
       p.z-=.07*trackPress;
-      if(surface.a==float(M_grass)||batchKind==4){s.xyz*=1.-.55*trackPress;p.z-=.08*trackPress;}
+      if(surface.a==float(M_grass)&&batchKind!=4){s.xyz*=1.-.55*trackPress;p.z-=.08*trackPress;}
     }
   }
   if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
@@ -585,8 +596,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     // pushed through lie bent over in the direction it drove. Each splat turns
     // about the foot of its own stalk, so a group of plants is only partly flattened
     // at the edge of the swath. The splats stay the same; only their pose changes.
-    if(batchKind==8&&rot.z<0.&&tracksNear){
-      vec3 foot=vec3(p.xy,0.);
+    if((batchKind==8||batchKind==3)&&rot.z<0.&&tracksNear){
+      // A young tree falls as a whole about its root; small plants each about their own stalk.
+      vec3 foot=batchKind==3?vec3(0):vec3(p.xy,0.);
       vec2 bend=trackBend(origin.xy+(orientation*foot).xy);
       if(bend.x>.01){
         float h=fract(sin(dot(floor(foot.xy*2.)+origin.xy,vec2(12.9898,78.233)))*43758.5453);
