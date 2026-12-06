@@ -1,0 +1,202 @@
+# Splatdrive – Sierra Roja
+
+Sierra Roja ist eine frei befahrbare WebGL-2-Welt aus Gaussian Splats. Das Straßennetz verbindet die Stadt Puerto Sol, die Küste Costa Clara, die Wüste am Arco Rojo, die Felder von Vega Dorada, den Kiefernwald Pinar Alto und den Aussichtspunkt Tunnel View. Der ursprüngliche Rundkurs ist Teil dieses Netzes. Die Weltkarte zeigt die befahrbaren Strecken.
+
+Du startest in Puerto Sol. Mit **M** öffnest du die Weltkarte und kannst direkt zu einem der sechs Orte reisen. Alle Orte sind auch auf der Straße und querfeldein erreichbar. Jenseits des Straßennetzes werden Boden, Gräser und Steine um das Fahrzeug nacherzeugt. An der Küste ist der Strand befahrbar. Gerät das Auto ins tiefe Wasser, setzt es am letzten trockenen Uferpunkt wieder auf.
+
+36 Verkehrsfahrzeuge befahren feste Routen in beiden Richtungen. Sie halten rechts, regeln ihren Abstand und berücksichtigen kreuzenden Verkehr. In der Stadt haben Gebäudewände und Palmen Kontaktflächen. Wolkenbänke, bodennaher Nebel in Küstenbuchten und Waldsenken, bestellte Felder, Brandung und Straßenmobiliar bestehen ebenfalls aus Splats.
+
+## Start
+
+Im Projektverzeichnis ausführen und anschließend [die Fahrdemo öffnen](http://127.0.0.1:8173).
+
+```bash
+python3 serve.py
+```
+
+Der Browser benötigt WebGL 2 mit aktiver Grafikbeschleunigung. Der lokale Spielserver speichert Ingame-Screenshots unter `/tmp` und archiviert eine identische Kopie direkt in `screenshots/`. Der kopierte Pfad verweist auf die Datei in `/tmp`. Dateiname und Telemetrie enthalten die Version der geöffneten Spielansicht.
+
+Spiel und Fahrzeugansicht zeigen dieselbe Programmversion. Der Server gleicht beim Öffnen die Inhalte des Programms mit dem letzten veröffentlichten Stand ab. Ein geänderter Stand erhält die nächste ganze Nummer. `python3 tools/version.py` führt denselben Abgleich von Hand aus. `./build-dist.sh` übernimmt die Nummer auch in die direkt von der Festplatte nutzbare Distribution. Der Versionsstand steht dauerhaft in `src/version.js`.
+
+## Fahrzeugmodell
+
+Das [isolierte Rallyefahrzeug](http://127.0.0.1:8173/src/fahrzeug.html) lässt sich drehen und zoomen. Mit den Reglern können beide Lenkrichtungen und die Raddrehung vorwärts und rückwärts betrachtet werden. Die [PLY-Datei in Grundstellung](models/rallye-07.ply) enthält die Karosserie als Teil 0 sowie die vier Räder als Teile 1 bis 4. Die Radnaben und Achsen stehen im PLY-Header, die Zuordnung jedes Splats im Feld `part_id`. Das Spiel bewegt die Splats dieser Gruppen auf der GPU. Die Modellansicht kann die PLY-Datei jederzeit neu exportieren.
+
+## Distribution
+
+Die fertige Demo lässt sich über `dist/index.html` direkt im Browser öffnen. Zum Veröffentlichen den Inhalt von `dist/` auf einen statischen Webserver kopieren. Die relativen Asset-Pfade funktionieren auch in einem Unterverzeichnis.
+
+Mit Node.js und npm lässt sich die Distribution neu erzeugen. Das Skript ruft esbuild in einer festgelegten Version auf.
+
+```bash
+./build-dist.sh
+```
+
+## Fahren
+
+| Eingabe | Funktion |
+| --- | --- |
+| W / ↑ | Beschleunigen |
+| S / ↓ | Bremsen, nach dem Anhalten rückwärtsfahren |
+| A und D / ← und → | Lenken |
+| Leertaste | Handbremse |
+| L | Frontscheinwerfer ein- oder ausschalten |
+| C | Verfolger, Rundumansicht und Motorhaube durchschalten |
+| Linke Maustaste im Spielbild halten und ziehen | Horizontal und vertikal umsehen. Beim Loslassen kehrt die Kamera sanft in die Fahransicht zurück. |
+| Mausrad in der Rundumansicht | Kameradistanz einstellen |
+| M | Weltkarte und Schnellreise |
+| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe und Sonnenstand |
+| Screenshot (oben in der Spielleiste) | PNG unter `/tmp` speichern und Pfad kopieren |
+| R | Am zuletzt gewählten Startort neu aufsetzen |
+
+Auf ebener Strecke erreicht das Fahrzeug rund 210 km/h auf Asphalt und 148 km/h auf losem Untergrund. Die Fahrphysik läuft mit 120 festen Schritten pro simulierter Sekunde.
+
+Das Fahrmodell ist ein eigenständiges Modul (`src/vehicle-model.js`), das die Spielwelt nicht kennt: Es bekommt nur die Geländehöhe und den Untergrund und liefert Lage, Neigung und Federweg je Rad.
+
+- **Vier einzeln gefederte Räder:** Jedes Rad folgt seinem eigenen Stück Boden; der Aufbau nickt beim Bremsen und Beschleunigen, wankt in Kurven und kann abheben.
+- **Reifenkräfte statt festem Wendekreis:** Die Vorderräder schlagen so weit ein, wie die Haftung es zulässt. Bei 144 km/h dreht das Auto mit etwa 0,7 rad/s ein, auf Asphalt sind rund 2 g Querbeschleunigung möglich.
+- **Fahrhilfe:** Sie lenkt gegen, sobald das Heck weiter ausbricht als erlaubt. Mit der Handbremse verlieren die Hinterräder Haftung und das Heck kommt herum.
+
+`src/physics.js` bindet das Modell nur noch an das Spiel an (Hindernisse, Verkehr, Ufer, Getriebe). Baumstämme haben vereinfachte Kontaktflächen. Die Felsformationen dienen in diesem Prototyp als Kulisse.
+
+## Grafik
+
+Fahrzeug, Fahrbahn, Gelände, Wald, Himmel, Sonne und Lichtkegel bestehen aus farbigen Gaußverteilungen mit Position, Orientierung, drei räumlichen Ausdehnungen und Deckkraft. JavaScript erzeugt die Splats der Landschaft beim Start und aktualisiert Boden und Nahdetails während der Fahrt. Die Verkehrsfahrzeuge teilen sich eine Splatvorlage auf der GPU. Der gescannte Straßenbaum in Puerto Sol wird ebenfalls ausschließlich als Gaussian Splats gezeichnet.
+
+Kiefern, Schirmkiefern, Olivenbäume und Palmen verwenden artspezifische Splatvorlagen. Die GPU setzt jede Instanz mit eigener Ausrichtung, Höhe und Färbung in die Landschaft. Nahe Kronen tragen zusätzliche Zweige und Blätter. In Puerto Sol gibt es verputzte Fassaden mit Fensterlaibungen, Balkonen, Läden und unterschiedlichen Dachformen.
+
+Der Baumscan steht links an der ersten Kreuzung in Puerto Sol (X 406,2 m, Y −56,1 m) und am nördlichen Kiesplatz (X 327,6 m, Y 87,2 m). Das Modell „Tree – Scaniverse 3D Gaussian Splat ply“ stammt von Kana (@kana2205). Für das Spiel wurden blau erfasste Himmelpunkte entfernt und aus den 279.910 farbigen PLY-Messpunkten zwei Detailstufen abgeleitet. Die lokale Punktverteilung bestimmt Ausrichtung und Ausdehnung der Splats. Die Nahansicht verwendet 81.521 Splats, die Fernansicht 4.246. [Original auf Sketchfab](https://sketchfab.com/3d-models/tree-scaniverse-3d-gaussian-splat-ply-6fa62a71aa184963a5082c4436e07920) · [Creative Commons Attribution](https://creativecommons.org/licenses/by/4.0/)
+
+Die CPU wählt Kacheln für das Kamerasichtfeld aus, simuliert Verkehr und Fahrphysik und übergibt Zeichenbefehle. Der Vertexshader erzeugt Gräser aus absoluten Geländeproben und prüft jeden Splat gegen das Sichtfeld. Feine Halme laufen zwischen 85 und 130 m aus. Gröbere Büschel überlappen bis 270 m und die fernste Stufe bis 445 m. Die Blickrichtung der Kamera bestimmt, welche Kacheln nachgeladen werden.
+
+Die GPU projiziert die räumliche Kovarianz jedes Splats auf die Bildebene. Für breite Splats in Kameranähe bestimmt sie die Dichte entlang des Sehstrahls. Auf Geräten mit Gleitkomma-Farbpuffern kombiniert sie die Farben tiefengewichtet und akkumuliert die optische Dicke für die Transparenz. Andere WebGL-2-Geräte verwenden eine stochastische Transparenz mit GPU-Tiefentest. Bremslichter, Scheinwerfer und sichtbare Lichtkegel werden im Shader gesteuert.
+
+Originalaufnahmen, Vergleichsansichten und Fotoreferenzen liegen zusammen im [Screenshot-Verzeichnis](screenshots/README.md).
+
+Für den Bildvergleich am nördlichen Ortsrand startet die [Vergleichsansicht von Puerto Sol](http://127.0.0.1:8173/#puerto-sol-nord) auf dem Kiesplatz. Die [Fotoreferenz und die Aufnahme aus dem Spiel](references/puerto-sol-nord/README.md) zeigen den Blick nach Westen bei 70 % Splat-Größe.
+
+## Felder
+
+Zehn Felder mit zusammen 132.000 m² liegen um die Farmstraße, nördlich der Stadt und im Südwesten (`src/farmland.js`): Sonnenblumen, Mais, Lavendel, Weizen, Wein, Kohl, Gerste, Roggen, Raps und eine Stoppelwiese mit Strohballen. Die Felder enden an Straßen, an der Stadt und am roten Wüstental.
+
+Jedes Feld besteht aus Pflanzgruppen in Reihen, die als Instanzen weniger Vorlagen gezeichnet werden. Eine Vorlage hat drei Detailstufen: einzelne Halme, Blüten und Blätter bis 42 m, den Pflanzenkörper bis 93 m und darüber wenige weiche Flächen. Die Strohballen sind Hindernisse.
+
+## Fahrbahn
+
+Der Rundkurs und seine Verbindungsstraßen haben ein eigenes Höhenprofil. An Kuppen und in Senken ändert sich die Steigung allmählich. Fahrbahnbelag, Markierungen und Radaufstandspunkte verwenden dieselbe Höhe und Querneigung. An Einmündungen laufen die Randlinien bis an die gemeinsame Asphaltfläche. [Wüstenanstieg](http://127.0.0.1:8173/#wuestenanstieg) · [Waldkreuzung](http://127.0.0.1:8173/#waldkreuzung)
+
+## Tunnel View
+
+Auf der Weltkarte führt **Tunnel View** zur Tunnelausfahrt im Yosemite Valley. Bei der Schnellreise bleibt die gewählte Fahrkamera aktiv. Die gesonderten Fotostandorte öffnen die gerahmte Aussicht durch das Portal und den Blick vom Parkplatz. [Fahrt zum Tunnel](http://127.0.0.1:8173/#tunnel-view) · [Gerahmte Aussicht](http://127.0.0.1:8173/#tunnel-panorama) · [Talpanorama](http://127.0.0.1:8173/#yosemite-panorama)
+
+Vom Rundkurs führt eine rund 1,31 km lange Zufahrt zur vermessenen Wawona Road. Die Tunnelachse, die Kurven am Portal und beide Parkplatzzufahrten folgen NPS- und USGS-Daten. Die spielbare Straße endet rund 38 m hinter dem Ostportal. [Straßendaten](references/yosemite/strassen.md) · [Straßenende im Spiel](http://127.0.0.1:8173/#wawona-strassenende)
+
+Die Zufahrt führt durch niedrige, frei modellierte Granitrücken. Im inneren Tal bestimmen USGS-LiDAR von 2019 die großen Geländeformen und ESA WorldCover und Sentinel-2 die Verteilung von Wald und Lichtungen. Die Entfernungen sind für die Fahrwelt komprimiert. [Geländedaten](references/yosemite/lidar.md) · [Vegetationsdaten](references/yosemite/vegetation.md)
+
+## Wetter und Tageszeit
+
+Die drei Tasten **Sun & clouds**, **Thunderstorm** und **Night** schalten am aktuellen Standort zwischen Sonne mit ziehenden Wolken, Gewitter mit Starkregen und Nacht. Ein neues Spiel startet bei Tageslicht. Bei Schnellreise und Kamerawahl bleibt die Wetterauswahl erhalten. Die erste Eingabe aktiviert den Ton für den Donner.
+
+## Debugoverlay
+
+Mit **F2** lassen sich Transparenz, Splat-Größe, Himmelsrichtung und Höhe der Sonne während der Fahrt verstellen. **Reset to defaults** stellt 0 % Transparenz und 70 % Größe wieder her. „Submitted to GPU“ zählt die Kandidaten aus sichtbaren Kacheln. „In view“ ist eine asynchron gelesene GPU-Stichprobe vor dem Tiefentest, sofern Gleitkomma-Farbpuffer verfügbar sind. Der Weltzähler umfasst instanzierte Baum- und Fahrzeugsplats sowie die möglichen Halme und Bodendetails der geladenen Kacheln.
+
+„CPU · scene submission“ misst die Zeit im JavaScript-Aufruf für Kachelauswahl, Uploads und Zeichenbefehle. „GPU · render time“ misst die Zeichenpässe mit einer GPU-Zeitabfrage, sofern der Treiber sie unterstützt. Die Framezeit umfasst auch Simulation, Browser und Wartezeiten.
+
+## Screenshots für Feedback
+
+Die Anzeige links oben nennt die Spielerkoordinaten in Metern sowie Blickrichtung und Neigung der aktiven Kamera. Norden liegt bei 0°, Osten bei 90°. **Screenshot** speichert das gerenderte Bild mit diesen Angaben, Kameraposition, Sichtfeld und Splat-Einstellungen als PNG. Der Name folgt dem Muster `splatdrive-v<Versionsnummer>-….png`. Das Spiel zeigt den kopierten Pfad unter `/tmp` an. Das Bild liegt unter demselben Namen auch in `screenshots/`.
+
+Bei direkt geöffneter Offline-Datei versucht das Spiel zuerst den lokalen Screenshot-Dienst auf Port 8173. Unterstützt der Browser Schreibzugriff auf ausgewählte Ordner, lassen sich alternativ `/tmp` und der Projektordner `screenshots` einmal für die laufende Seite auswählen. Bei gesperrter Zwischenablage kann der angezeigte Pfad manuell kopiert werden.
+
+## Fahrverhalten prüfen
+
+Mit Node.js 22 oder neuer lässt sich der Regressionstest lokal ausführen.
+
+```bash
+node tests/vehicle-model.mjs
+node --experimental-default-type=module tests/driving.mjs
+node --experimental-default-type=module tests/world.mjs
+```
+
+## Bildvergleich und Messlauf
+
+Die [Messseite](http://127.0.0.1:8173/src/bench.html) rendert 106 feste Stationen auf der echten Grafikkarte. Eine Station besteht aus Standort, Kamera, Wetter und Zeitpunkt. Wolken, Verkehr und Shader-Zeit stehen dabei still, sodass derselbe Stand immer dieselben Bilder liefert.
+
+**Bildvergleich.** Jede Änderung am Renderer wird gegen die Bilder des Stands davor geprüft:
+
+```bash
+npm install
+node tools/bench/run.mjs --images --out /tmp/vorher     # vor der Änderung
+node tools/bench/run.mjs --images --out /tmp/nachher    # nach der Änderung
+python3 tools/bench/compare.py /tmp/vorher /tmp/nachher
+node tools/bench/run.mjs --images --fallback            # Rauchtest ohne Gleitkomma-Farbpuffer
+```
+
+`--images` rendert jede Station einmal und misst keine Zeit; der Lauf dauert etwa eine Minute. `compare.py` meldet je Station die größte Abweichung, den Anteil der Pixel über der Schwelle und die mittlere Abweichung. Die Grenzen stehen in `tools/bench/tolerance.json` (höchstens 0,05 % der Pixel dürfen um mehr als 8 Stufen abweichen). Liegt eine Station darüber, endet der Vergleich mit Fehler.
+
+**Zeitmessung.** Ohne `--images` misst der Lauf zusätzlich die GPU-Zeit je Durchgang und schreibt sie nach `results.json`. Die Zeiten sind nur aussagekräftig, wenn der Rechner sonst nichts tut. Der Lauf wartet deshalb je Sperrdatei höchstens zwei Minuten auf `/tmp/rechnerlast.gate` und `/tmp/rechnerlast.lock` (andere schwere Aufträge können sie mit `flock -s` geteilt halten) und bricht nach vier Minuten ab, falls er hängt.
+
+```bash
+node tools/bench/run.mjs                 # alle Stationen mit Zeiten, Ergebnis unter /tmp/splat-bench/
+node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
+```
+
+### Messergebnis vom 6. Dezember 2026
+
+Verglichen wurde der Stand vor den Optimierungen (v198) mit v210 bei 1500 × 700 Pixeln. Die Gesamtzeit ist der Median aus sieben Bildern je Station, die Zeiten je Durchgang stammen vom schnellsten Bild. Der Rechner war dabei nicht ganz frei (Last 2,7 bis 6,3 von 16 Kernen).
+
+| | v198 | v210 |
+|---|---|---|
+| GPU-Zeit im Mittel über 106 Stationen | 9,76 ms | 7,48 ms |
+| Langsamste Station (`baumstaemme`) | 18,55 ms | 13,28 ms |
+| Referenztiefe im Mittel | 2,59 ms | 1,18 ms |
+| Akkumulation im Mittel | 3,90 ms | 3,41 ms |
+
+Im Median sind es 23,4 % weniger GPU-Zeit; jede Station ist schneller geworden, je nach Station um 1 bis 33 %. Der Gewinn stammt aus drei Schritten zusammen (Tiefenpässe zeichnen nur den deckenden Kern, eigene Shaderprogramme je Durchgang und Splat-Art, Tiefenpässe ohne Farbberechnung); einzeln sind sie nicht gemessen.
+
+Ein dritter Lauf mit einem Sechzehntel der Pixel (375 × 175) brauchte im Mittel noch 4,85 ms. Rund zwei Drittel der GPU-Zeit hängen also an der Zahl der Splats und nicht an der Bildfläche: die Referenztiefe fast ganz (1,15 ms), die Akkumulation zu drei Vierteln (2,58 ms).
+
+### Nur noch übergeben, was sichtbar sein kann
+
+Seit v217 wählt der Renderer vor dem Zeichnen aus, statt ganze Gruppen und Kacheln an die GPU zu geben und den Shader verwerfen zu lassen. Der Shader ist dabei unverändert; es fehlen nur Splats, die er ohnehin verworfen hätte.
+
+- **Bäume, Unterholz und Fassaden:** jede Instanz einzeln nach Sichtkegel und eigener Detailstufe.
+- **Kies und Bodenbewuchs:** jede der 64 Zellen einer Kachel nach Sichtkegel und Ausblenddistanz.
+- **Felsen:** Blöcke von 16 Flächen nach Sichtkegel; die feinen Splitter nur für Blöcke näher als 68 m.
+
+Gezählt wurde mit `splatBench.census(id)` auf der Messseite, das übergebene und sichtbare Splats je Art liefert:
+
+| Station | übergeben in v210 | übergeben jetzt | davon sichtbar |
+|---|---|---|---|
+| `baumstaemme` | 5,28 Mio. | 3,17 Mio. | 2,43 Mio. |
+| `puerto-sol-nord` | 3,62 Mio. | 2,12 Mio. | 1,55 Mio. |
+| `tunnel-view` | 2,44 Mio. | 1,68 Mio. | 1,61 Mio. |
+
+Die Zahl sichtbarer Splats ist je Art exakt gleich geblieben. Die Werte „übergeben jetzt“ sind aus den Zählungen der einzelnen Schritte zusammengerechnet. Eine Zeitmessung dieser Schritte steht aus.
+
+## Engine
+
+`src/engine/` enthält die Teile des Renderers, die nichts von Splatdrive wissen. Das Spiel importiert die Engine, nie umgekehrt; `tests/engine-imports.mjs` prüft das.
+
+| Modul | Aufgabe |
+|---|---|
+| `splat-shader.js` | Shaderkern: Splat platzieren, verwerfen, Kovarianz projizieren, Gauß-Verlauf je Durchgang ausgeben. Inhalte hängen GLSL an festen Punkten ein. |
+| `shader-family.js` | Aus einer Shaderquelle entstehen spezialisierte Programme je Durchgang und Splat-Art. |
+| `pipeline.js` | Zeichenablauf als Liste von Durchgängen, Referenztiefe, Akkumulation, Composite, Fallback, GPU-Zeit und Splat-Zähler. |
+| `splat-store.js` | GPU-Speicher für Splats und Hilfsdaten mit Seitenumbruch. |
+| `cells.js` | Gestreamter Zellring um die Kamera und Zellgruppen mit Hüllkugel. |
+| `renderer.js` | Fassade: Kontext, Speicher, Programme und Zeichenablauf in einem Objekt (`makeSplatRenderer`). |
+| `standard.js` | Standard-Bausteine für Inhalte ohne eigenes GLSL: gespeicherte Splats, bewegte Gruppen, Sonnenlicht, Punkt- und Spotlichter, Nebel. |
+| `groups.js` | Bewegte Splat-Gruppen: Posentabelle „Gruppe N hat Pose M“, beliebig viele Gruppen je Vorlage. |
+| `materials.js` | Materialien mit Namen: Die Engine vergibt die Nummern und liefert dem Shader benannte Konstanten (`M_<name>`). |
+| `lights.js` | Allgemeine Lichtliste (Punkt- und Spotlichter), höchstens acht je Bild, Auswahl nach Nähe. |
+| `splat-format.js` | Datensatz eines Splats im GPU-Speicher und Umrechnung aus erzeugten Splats. |
+| `instances.js` | Instanz-Datensatz und Wahl der Detailstufe. |
+| `shadow-casters.js` | Rangfolge vereinfachter Schattenkörper. |
+| `camera.js` | Kamera aus Auge, Ziel und Bildwinkel. |
+| `visibility.js` | Sichtbarkeitstest für Hüllkugeln. |
+
+Die [Engine-Demo](http://127.0.0.1:8173/src/demo/kugel.html) (`src/demo/`) zeigt einen Splat-Planeten unter einem roten Stern, mit Mond und beleuchteter Sonde als bewegten Gruppen, und benutzt nur die Engine, keinen Code des Spiels.
+
+`src/render.js` ist der Splatdrive-Renderer auf dieser Engine: Er packt die Welt in den Speicher, stellt je Bild die Inhalte der Durchgänge zusammen und liefert das spielspezifische GLSL (Bewuchs, Lack, Wetter, Lichter).

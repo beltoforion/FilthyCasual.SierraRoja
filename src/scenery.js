@@ -9,6 +9,7 @@ import {gridX,gridY,shoreline,inTown} from './regions.js';
 import {makeFacades,stucco} from './facades.js';
 import {plantMediterraneanGrove} from './mediterranean-grove.js';
 import {addCornfield} from './cornfield.js';
+import {addFarmland,fieldAt} from './farmland.js';
 
 export function populateZones(cloud,route,height,plant){
   const rand=random(3419),cream=rgb('e5d6b3'),iron=rgb('343c40');
@@ -271,22 +272,12 @@ export function addMistAndFields(cloud,route,height){
   }
   const ochre=rgb('c5a052'),green=rgb('869154'),soil=rgb('9c7951');
   addCornfield(cloud,route,height);
-  for(const [cx,cy,w,d,c] of [[232,-56,144,75,green],[187,-152,125,83,ochre],[269,-252,125,76,green]]){
-    for(let u=-w/2;u<w/2;u+=2.4)for(let v=-d/2;v<d/2;v+=3){
-      const x=cx+u,y=cy+v,z=height(x,y);
-      cloud.add(x,y,z,1.8,2.3,.09,soil,0,.97,3);
-      cloud.add(x,y,z+.30,.48,2.15,.22,shade(c,rand(.85,1.08)),0,.98,8);
-      for(let j=0;j<7;j++){
-        const dx=rand(-.4,.4),dy=rand(-1.5,1.5),h=rand(.41,.78);
-        cloud.add(x+dx,y+dy,z+h*.66,.057,.068,h*.32,shade(c,rand(.85,1.17)),0,.96,8,0,0,8);
-      }
-    }
-  }
+  addFarmland(cloud,route,height);
   // Larger tussocks and their seed heads carry the roadside vegetation into the distance.
   for(const road of route.roads)for(let s=0;s<road.length;s+=.80){
     const p=road.at(s),off=rand(6.6,31)*(rand(0,1)<.5?-1:1);
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
-    if(inTown(x,y)||shoreline(y)-x<8||route.nearest(x,y).d<6.2)continue;
+    if(inTown(x,y)||shoreline(y)-x<8||route.nearest(x,y).d<6.2||fieldAt(x,y))continue;
     const basin=mesaValley(x,y)>.08;
     const z=height(x,y),h=rand(.21,.76),dry=y< -400&&x>55||basin;
     const col=shade(dry?ochre:green,rand(.68,1.10));

@@ -4,7 +4,7 @@ const greens=['465934','536c39','688044','768e49','869950'].map(rgb);
 const dry=rgb('ada369'),pollen=rgb('c5b887'),husks=rgb('718640'),stem=rgb('6d8346');
 const point=(p,a,r,h)=>[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a),p[2]+h];
 const rowSpace=.90,spacing=.48,cols=4,rows=2;
-const bounds={west:164.5,east:281.5,south:13,north:73};
+export const cornBounds={west:164.5,east:281.5,south:13,north:73};
 
 function patchModel(seed){
   const cloud=new Cloud(1800),rand=random(seed),stalks=[];
@@ -69,7 +69,7 @@ function patchModel(seed){
 }
 
 export function addCornfield(land,route,height){
-  const {west,east,south,north}=bounds,forest=land.forest,first=forest.models.length;
+  const {west,east,south,north}=cornBounds,forest=land.forest,first=forest.models.length;
   const soil=['725b41','82674b','967b56','796749'].map(rgb),rand=random(0x7143a8);
   for(let k=0;k<6;k++)forest.models.push(patchModel(359+k*137));
   for(let j=0;j<Math.floor((north-south)/(rows*rowSpace));j++){
