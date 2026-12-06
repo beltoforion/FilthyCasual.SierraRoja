@@ -169,7 +169,8 @@ window.splatBench={
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).
   snow:cover=>{renderer.settings.snowCover=cover},
-  clearTracks:()=>{for(const k of benchTracks.tiles.keys())benchTracks.dirty.add(k);benchTracks.tiles.clear()},
+  // The same reset as the game's "Reset Environment" button.
+  clearTracks:()=>benchTracks.clearAll(),
   wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),

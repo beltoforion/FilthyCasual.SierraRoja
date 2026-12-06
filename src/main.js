@@ -31,9 +31,11 @@ const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
 const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route)),tracks=makeTracks();
 vehicle.tracks=tracks;
-// Tracks and flattened plants outlast the visit; "Clear tracks" starts afresh.
+// Tracks and flattened plants outlast the visit. "Reset Environment" undoes
+// everything driving has changed in the splats: ruts, pushed snow, bent plants,
+// and the dust still in the air; the store is emptied as well.
 const worldMemory=rememberTracks(tracks);
-document.getElementById('clear-tracks')?.addEventListener('click',()=>worldMemory.clear());
+document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear()});
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
