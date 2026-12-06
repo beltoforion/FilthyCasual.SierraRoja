@@ -134,15 +134,23 @@ Läuft verzahnt mit Phase 1. Jede Optimierung wird gleich in der Engine-Struktur
 - **Splat-Speicher.** Verwaltung des GPU-Speichers für Splats, Instanzdaten und Hilfsdaten (heute die eine Texture-Array). Reservieren, Freigeben, Hochladen in Teilen, Seitenumbruch bei kleiner maximaler Texturhöhe (wie heute in `upload`).
 - **Splat-Vorlagen.** Statische Splat-Wolken (Baum, Fassade, Auto, gescannter Baum aus PLY) mit optionalen Detailstufen (heute `fine`/`medium`/`coarse`).
 - **Instanzen.** Platzierung von Vorlagen mit Position, Drehung, Skalierung, Tönung; Gruppierung in Zellen für Sichtbarkeit (heute `instanceGroups`, `treeSpans`).
-- **Prozedurale Splat-Erzeuger.** Splats, die die GPU aus Parametern und Gelände-Stichproben erzeugt (heute Bodenbewuchs, Kies, Felsen, Regen, Ozean, Geländeraster). Ein Erzeuger liefert GLSL-Code für das Erzeugen und die Anzahl Splats pro Instanz; die Engine baut daraus ein eigenes Programm.
+- **Prozedurale Splat-Erzeuger.** Splats, die die GPU aus Parametern und, falls vorhanden, Gelände-Stichproben erzeugt (heute Bodenbewuchs, Kies, Felsen, Regen, Ozean). Ein Erzeuger liefert GLSL-Code für das Erzeugen und die Anzahl Splats pro Instanz; die Engine baut daraus ein eigenes Programm.
 - **Splat-Arten.** Jede Art (statisch, instanziert, prozedural, bewegte Gruppe) hat ihr Shaderprogramm aus gemeinsamen Bausteinen: Projektion, Beleuchtung, Schatten, Lichter, Nebel/Wetter. Ersetzt `batchKind`.
 - **Bewegte Splat-Gruppen.** Splat-Gruppen mit eigener Transformation pro Bild (heute Räder über den Splat-Typ 5–8; `part_id` existiert nur im PLY-Export; Verkehrsautos über `trafficPose`, Fahrzeugaufbau über `bodyFrame`). Allgemein als „Gruppe N hat Matrix M“. Das ist die Grundlage für spätere Figuren.
-- **Gestreamte Welt.** Kacheln um die Kamera, Laden und Verwerfen, Ringpuffer-Slots (heute Bodenkacheln, Geländeraster). Die Engine kennt Kacheln und Prioritäten, das Spiel liefert den Inhalt.
+- **Gestreamte Welt.** Raumzellen um die Kamera, Laden und Verwerfen, Ringpuffer-Slots (heute Bodenkacheln). Die Engine kennt Zellen und Prioritäten, das Spiel liefert den Inhalt.
+- **Gelände (optionales Modul).** *(Entscheidung des Nutzers)* Für Welten mit Boden. Spiele ohne Boden (Gasplanet, Innenraum) lassen das Modul weg, und die Pipeline setzt es nirgends voraus. Das Modul umfasst:
+  - gestreamte Höhen- und Materialkacheln;
+  - Boden-Splats, die die GPU aus diesen Kacheln erzeugt, statt fertige Splats zu speichern (heute das Geländeraster `groundLattice` und das Vermessungsgelände). Das ist eine bewusste Splat-Optimierung: kompakte Daten, Splats entstehen erst auf der GPU;
+  - Höhen- und Materialabfragen für Physik, Kamera und Platzierung aus derselben Quelle wie das Bild (heute `route.surface`, `elevation`), damit nichts schwebt oder einsinkt;
+  - Bodenproben für Erzeuger wie Gras und Kies.
+
+  Überhänge, Höhlen und Bögen sind keine Geländedaten, sondern gewöhnliche Splat-Inhalte.
+- **Wolkenschichten.** Allgemeiner Splat-Inhalt: Schichten in vorgegebener Höhe, die mit einem Wind ziehen. Verallgemeinert den heutigen Wolkenzug (`wind*seconds`); Splatdrive bleibt bildgleich.
 - **Materialien.** Registrierte Materialien statt fester Nummern im Shader (heute `surfaceType` 1–104). Die Engine vergibt die Nummern; das Spiel registriert seine Materialien mit Namen.
 - **Lichter.** Allgemeine Lichtliste (Punkt- und Spotlichter, Leuchtstärke, Farbe) mit begrenzter Anzahl pro Bild und Auswahl nach Nähe durch die Engine. Lichtformen, die das allgemeine Modell nicht bildgleich abbildet (Scheinwerferkeulen, Leuchtfeuer), kommen als Spiel-Bausteine (siehe „Spiel-GLSL in der Engine“).
 - **Umgebung.** Sonnenstand, Himmel, Wetterparameter (Regenstärke, Blitz, Nacht) als Engine-Eingaben. Was ein Gewitter ist, entscheidet das Spiel; die Engine stellt die Stellgrößen bereit.
 - **Schattenwerfer.** Allgemeine Liste vereinfachter Schattenkörper (heute Felsformationen und Bögen, Auto-Schatten) mit Auswahl nach Bedeutung (heute `sunlightAt`-Ranking).
-- **Zeichenablauf.** Die Durchgänge (Hintergrund, Gelände, Straße, Details, Referenztiefe, Akkumulation, Composite) als feste Pipeline der Engine. Das Spiel meldet Inhalte an, nicht Durchgänge.
+- **Zeichenablauf.** Die Durchgänge (Hintergrund, Gelände, Straße, Details, Referenztiefe, Akkumulation, Composite) als Pipeline der Engine. Das Spiel meldet Inhalte an, nicht Durchgänge. Die Pipeline ist eine Liste von Durchgängen, in die sich weitere Zeichenwege einhängen lassen. Durchgänge ohne Inhalt (z. B. Gelände in einer Welt ohne Boden) entfallen.
 - **Messung.** GPU-Zeit je Durchgang und Splat-Zähler als Teil der Engine; das F2-Overlay des Spiels zeigt sie an.
 
 ### Spiel-GLSL in der Engine *(Entscheidung von Claude)*
@@ -185,7 +193,7 @@ Gebaut wird es als eigenes Projekt. Die Engine muss es aber tragen können:
 - **Umschalten zur Laufzeit wird von Anfang an vorgesehen** (Entscheidung des Nutzers). Die Engine-Struktur aus Phase 2 baut Programmsätze und Puffer von Beginn an modusfähig, auch solange nur der Arcade-Modus existiert. Die Engine verwaltet dafür Shaderprogramme je Splat-Art **und** je Modus sowie modusabhängige Zwischenpuffer, einschließlich HDR-Puffern und einer Belichtungsstufe im Composite. Programme des anderen Modus werden im Hintergrund übersetzt (`KHR_parallel_shader_compile`), damit der Wechsel nicht ruckelt.
 - **Bedeutung der Splat-Farbe pro Inhalt.** Splat-Inhalte geben an, ob ihre Farbe ein abgestimmter Anzeigewert ist (Splatdrive, bleibt bildgleich) oder eine Oberflächenhelligkeit (Albedo, linear) für physikalische Beleuchtung. Splatdrive wird nicht auf Albedo umgestellt.
 - **Umgebung allgemein statt irdisch.** Sternfarbe bzw. Spektrum, Sternhelligkeit, Atmosphärenparameter, Sternenhimmel und große Himmelskörper sind Eingaben der Engine. Kein Himmel ist fest auf die Erde abgestimmt.
-- **Gelände aus bestehenden Modellen** (Höhenmodelle, Orthofotos, Fremdmodelle) wird von externen Werkzeugen in Splat-Kacheln umgewandelt; die Engine wandelt nicht selbst um. Die Engine lädt solche Kacheln gestreamt vom Server und zeigt Quelle und Auflösung als Metadaten an. Die Daten werden nicht ergänzt oder verschönert.
+- **Gelände aus bestehenden Modellen** (Höhenmodelle, Orthofotos, Fremdmodelle) wird von externen Werkzeugen umgewandelt: Höhenfelder in Gelände-Kacheln (Höhe, Albedo, Material), alles andere in Splat-Kacheln. Die Engine wandelt nicht selbst um. Sie lädt solche Kacheln gestreamt vom Server und zeigt Quelle und Auflösung als Metadaten an. Die Daten werden nicht ergänzt oder verschönert.
 - **Echter Maßstab ohne Stauchung.** Positionen werden relativ zur Kamera gerechnet, damit Kilometer-Entfernungen keine Ungenauigkeit erzeugen.
 - **Einbettung in eine Webseite.** Die Engine läuft in einem beliebigen Element der Seite, nicht nur bildschirmfüllend. Auf schwächeren Besuchergeräten muss der Arcade-Modus brauchbar laufen. Das betrifft eine spätere Performance-Runde und ändert die Ziele von Phase 1 nicht.
 
@@ -196,7 +204,15 @@ Gewünscht, aber zurückgestellt (Entscheidung des Nutzers): ein Flug durch die 
 - Licht im Volumen;
 - Welten ganz ohne Gelände.
 
-Die Engine-Struktur soll diese Ergänzung nicht verbauen. Insbesondere darf die Pipeline keinen Geländeraster voraussetzen, und weitere Zeichenwege müssen sich hinzufügen lassen. Gebaut wird nichts davon.
+Umgesetzt werden nur die einfachen Teile, als Teil von Phase 2 *(Entscheidung des Nutzers)*:
+- Gelände ist optional;
+- die Pipeline ist um Zeichenwege erweiterbar;
+- Wolkenschichten mit Wind sind ein allgemeiner Splat-Inhalt.
+
+Zurückgestellt bleiben:
+- der Zeichenweg für Medien mit der Kamera darin;
+- Licht im Volumen;
+- eine Wettersimulation.
 
 ## Dem Builder überlassen
 
