@@ -108,9 +108,11 @@ for(let n=0;n<9600&&runIn+distance<desertRoad.length-3;n++){
 assert.ok(distance>434&&desertCar.speed>15,'Wüstenanstieg und Einmündung in normaler Fahrt erreicht');
 assert.ok(peakPitchRate<.35,'Sprung des Straßenprofils unter der Vorderachse');
 // Three independent sightlines constrain the orientation, vertical scale and summit relief.
-assert.ok(elevation(-1168.26,-958.13)>94,'El Capitan muss den Talboden deutlich überragen');
-assert.ok(elevation(-952.77,-1009.68)>85,'Half Dome muss im hinteren Tal liegen');
-assert.ok(elevation(-1220,-1011)<17,'Sohle des Yosemite Valley');
+// The valley lies 1.9 km inland and rose with the land around it; its relief is what counts.
+const valleyFloor=elevation(-1220,-1011);
+assert.ok(elevation(-1168.26,-958.13)>valleyFloor+77,'El Capitan muss den Talboden deutlich überragen');
+assert.ok(elevation(-952.77,-1009.68)>valleyFloor+68,'Half Dome muss im hinteren Tal liegen');
+assert.ok(valleyFloor>10&&valleyFloor<40,'Sohle des Yosemite Valley');
 const loop=route.roads[0],intersection=loop.points[112*4];
 const branch=route.roads.find(road=>road.points.at(-1)===intersection),approach=branch.at(branch.length);
 let surveySplats=0,paintedEdges=0,paintedDashes=0;

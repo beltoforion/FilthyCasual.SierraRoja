@@ -31,10 +31,41 @@ function basinRelief(x,y){
   return region*(-4.5*Math.exp(-wash*wash/280)+5.7*smooth((bench-48)/15)+8.4*smooth((bench-94)/17)
     +8*smooth((bench-152)/21)+1.4*Math.cos(x*.054+y*.031));
 }
+// 0 in the region with roads and authored places, 1 far away from it.
+function backcountry(x,y){
+  const dx=Math.max(-1900-x,x-700,0),dy=Math.max(-1000-y,y-1900,0);
+  return smooth((Math.hypot(dx,dy)-300)/1700);
+}
+// Mountain ranges of the backcountry: winding ridges on broad massifs. They keep away from the coast.
+function mountains(x,y){
+  const far=backcountry(x,y)*smooth((shoreline(y)-x-250)/1600);
+  if(!far)return 0;
+  const wave=Math.sin(x/830+1.3*Math.sin(y/1270))*Math.cos(y/1010+.9*Math.sin(x/1490)),ridge=1.02-Math.sqrt(wave*wave+.0004);
+  const massif=.5+.5*Math.sin(x/2900-y/3700+1.1);
+  return far*(95*ridge*ridge*ridge*(.35+.65*massif)+40*massif+16*Math.sin(x/317+y/411)*Math.sin(y/283-x/523));
+}
+// The sea lies at height 0. The rolling ground is tilted so that it climbs inland, and its
+// hollows fill up to plains that still fall towards the coast: every valley drains to the sea
+// and no land lies below it.
+const plainSoftness=5;
+const inlandRise=h=>.012*h*h/(h+200),plainLevel=d=>1.8+.0055*Math.max(0,d);
+function reshape(raw,x,y){
+  const d=shoreline(y)-x,plain=plainLevel(d),t=(raw+inlandRise(Math.max(0,d-150))-plain)/plainSoftness;
+  return t>30?plain+t*plainSoftness:plain+plainSoftness*Math.log1p(Math.exp(t));
+}
+// Gradient of reshape() for ground whose raw height and gradient are known.
+function reshapeSlope(raw,gx,gy,x,y){
+  const d=shoreline(y)-x,h=Math.max(0,d-150),along=26/129*Math.cos(y/129)+10/52*Math.cos(y/52);
+  const rise=.012*(h*h+400*h)/((h+200)*(h+200)),plain=d>0?.0055:0;
+  const share=1/(1+Math.exp(-(raw+inlandRise(h)-plainLevel(d))/plainSoftness));
+  return [-plain+share*(gx-rise+plain),plain*along+share*(gy+(rise-plain)*along)];
+}
 function naturalElevation(x,y) {
-  const original=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
-    +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y);
-  if(x<=185)return valleyTerrain(x,y,original);
+  const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
+    +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
+  // The surveyed valley and its approach were modelled on the rolling ground and rise with it.
+  if(x<=185)return reshape(valleyTerrain(x,y,rolling),x,y);
+  const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
   const d=shoreline(y)-x,t=smooth((195-d)/130);
@@ -45,10 +76,11 @@ export function elevation(x,y){
   return roadGrade.height(x,y,naturalElevation(x,y));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||(x< -805&&y< -750)||x>184||(y< -220&&y> -830&&x> -420))return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
-  return [a/128+b/79-2*(x+830)*peak/97000,19/145*Math.cos(y/145)+a/190-b/101-2*(y-870)*peak/97000];
+  const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
+  return reshapeSlope(raw,a/128+b/79-2*(x+830)*peak/97000,19/145*Math.cos(y/145)+a/190-b/101-2*(y-870)*peak/97000,x,y);
 }
 const groves=[[18,284,174,180],[80,889,220,320],[-810,1480,370,240],[-1210,954,265,280],[-1450,190,228,270],[-770,-410,250,180]];
 export function woods(x,y) {

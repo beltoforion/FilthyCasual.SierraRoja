@@ -94,6 +94,7 @@ export function makeRoadGrade(paths,terrain){
   // Continue the shared junction surface into each approach before fitting its
   // grade again. At an acute fork, this gives the diverging arms enough road
   // to reach their respective levels without a short hump at the pavement rim.
+  const rim=[];
   for(const n of nodes){
     n.lo=n.hi=n.h;
     const patches=junctions.get(key(Math.floor(n.x/cell),Math.floor(n.y/cell)));
@@ -101,8 +102,22 @@ export function makeRoadGrade(paths,terrain){
       const dx=n.x-patch.x,dy=n.y-patch.y;
       if(dx*dx+dy*dy<=23*23&&!n.fixed){
         const z=patch.h+patch.gx*dx+patch.gy*dy;
-        n.floor=n.ceiling=z;n.fixed=true;
+        n.floor=n.ceiling=z;n.fixed=true;rim.push([n,patch,0]);
       }
+    }
+  }
+  // A vertical curve leads into every junction: along the first 40 m of each arm the road may
+  // leave the plane of the junction only by a height that grows with the square of the distance.
+  // Without it an arm that climbs at the limit meets the junction in a kink.
+  for(let i=0;i<rim.length;i++){
+    const [n,patch,run]=rim[i];
+    for(const {p,len} of n.links){
+      const far=run+len;
+      if(p.fixed||far>40||p.runIn<=far)continue;
+      p.runIn=far;
+      const z=patch.h+patch.gx*(p.x-patch.x)+patch.gy*(p.y-patch.y),room=.0015*far*far;
+      p.floor=Math.max(p.floor,z-room);p.ceiling=Math.min(p.ceiling,Math.max(p.floor,z+room));
+      rim.push([p,patch,far]);
     }
   }
   fit();

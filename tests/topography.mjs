@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {elevation,slopes} from '../src/world.js';
+import {shoreline} from '../src/regions.js';
+
+// The sea lies at height 0 east of the shoreline. Behind the beach no land lies below it.
+let lowest=Infinity,lowestAt=null,count=0;
+for(let y=-9000;y<=9000;y+=83)for(let x=-9000;x<shoreline(y)-30;x+=89){
+  const z=elevation(x,y);count++;
+  if(z<lowest){lowest=z;lowestAt=[x,y]}
+}
+assert.ok(lowest>=.8,`Land unter dem Meeresspiegel: ${lowest.toFixed(1)} m bei ${lowestAt}`);
+
+// The land rises inland: plains at the coast, hills behind them, highlands far away.
+const band=(from,to)=>{
+  let sum=0,n=0;
+  for(let y=-9000;y<=9000;y+=211)for(let d=from;d<to;d+=97){sum+=elevation(shoreline(y)-d,y);n++}
+  return sum/n;
+};
+const coast=band(250,900),hills=band(1500,2600),highland=band(4500,7000);
+assert.ok(coast<16&&hills>coast+8&&highland>hills+25,`Küste ${coast.toFixed(0)} m, Hügel ${hills.toFixed(0)} m, Hochland ${highland.toFixed(0)} m`);
+
+// Valleys drain to the sea: the lowest ground at each distance from the coast keeps rising inland.
+// This holds from the coast to the foothills; among the mountains the valleys wind around the massifs.
+let before=-Infinity;
+for(let d=300;d<=3200;d+=175){
+  let floor=Infinity;
+  for(let y=-9000;y<=9000;y+=47)floor=Math.min(floor,elevation(shoreline(y)-d,y));
+  assert.ok(floor>before-1.5,`Talboden fällt landeinwärts ab bei ${d} m: ${floor.toFixed(1)} nach ${before.toFixed(1)}`);
+  before=Math.max(before,floor);
+}
+
+// Far from the roads there are real mountains, not the same wave again and again.
+let peak=0;
+for(let y=-9000;y<=9000;y+=131)for(let x=-9000;x<-3500;x+=137)peak=Math.max(peak,elevation(x,y));
+assert.ok(peak>150,`höchster Berg im Hinterland nur ${peak.toFixed(0)} m`);
+
+// The slope the game reports is the slope of this ground, everywhere.
+let worst=0;
+for(let i=0;i<4000;i++){
+  const x=-9000+((i*7919)%9500),y=-9000+((i*104729)%18000);
+  if(shoreline(y)-x<30)continue;
+  const [sx,sy]=slopes(x,y),h=.25;
+  const nx=(elevation(x+h,y)-elevation(x-h,y))/(2*h),ny=(elevation(x,y+h)-elevation(x,y-h))/(2*h);
+  worst=Math.max(worst,Math.abs(sx-nx),Math.abs(sy-ny));
+}
+assert.ok(worst<.02,`Neigung weicht ab: ${worst.toFixed(3)}`);
+
+console.log(`topography ok: tiefster Punkt ${lowest.toFixed(1)} m, Küste ${coast.toFixed(0)} m, Hügel ${hills.toFixed(0)} m, Hochland ${highland.toFixed(0)} m, Gipfel ${peak.toFixed(0)} m (${count} Proben)`);

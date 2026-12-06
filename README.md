@@ -103,6 +103,10 @@ An der Küste stehen Palmen und Dünengras, selten ein Steinkreis. Eine Zelle mi
 
 Das Geländeraster in der Ferne wird beim Weiterfahren nicht mehr ganz neu berechnet, sondern nur der neue Randstreifen (rund 7 statt 37 ms alle 96 m).
 
+## Topografie
+
+Das Meer liegt auf Höhe 0, und hinter dem Strand liegt kein Land darunter. Das hügelige Gelände ist landeinwärts gekippt (rund 1,2 % Anstieg), und seine Senken füllen sich zu Ebenen, die mit 0,55 % zur Küste abfallen: Jedes Tal entwässert zum Meer. An der Küste liegen Ebenen und flache Hügel, dahinter Hügelland um 50 m, im Hinterland Bergzüge bis über 250 m. Das vermessene Yosemite Valley und seine Zufahrt steigen mit dem Land. Straßen laufen mit einer Ausrundung von 40 m in jede Einmündung. `node tests/topography.mjs` prüft das.
+
 ## Fahrbahn
 
 Der Rundkurs und seine Verbindungsstraßen haben ein eigenes Höhenprofil. An Kuppen und in Senken ändert sich die Steigung allmählich. Fahrbahnbelag, Markierungen und Radaufstandspunkte verwenden dieselbe Höhe und Querneigung. An Einmündungen laufen die Randlinien bis an die gemeinsame Asphaltfläche. [Wüstenanstieg](http://127.0.0.1:8173/#wuestenanstieg) · [Waldkreuzung](http://127.0.0.1:8173/#waldkreuzung)
