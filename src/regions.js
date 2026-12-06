@@ -79,7 +79,34 @@ export function makePath(points,closed=false,bankRunoff=0){
   return {points,closed,segments:seg,length,at};
 }
 
+// Replaces every corner of a polyline by a circular arc, so a road bends instead of kinking.
+// The arc's tangent points stay within the middle of each leg; the end points are kept.
+export function roundCorners(points,radius=90,step=4){
+  const out=[points[0]];
+  for(let i=1;i<points.length-1;i++){
+    const [px,py]=points[i-1],[cx,cy]=points[i],[nx,ny]=points[i+1];
+    const ax=cx-px,ay=cy-py,bx=nx-cx,by=ny-cy,la=Math.hypot(ax,ay),lb=Math.hypot(bx,by);
+    const turn=Math.atan2(ax*by-ay*bx,ax*bx+ay*by),half=Math.tan(Math.abs(turn)/2);
+    if(Math.abs(turn)<1e-4){out.push(points[i]);continue}
+    const r=Math.min(radius,.45*Math.min(la,lb)/half),reach=r*half;
+    const sx=cx-ax/la*reach,sy=cy-ay/la*reach,side=Math.sign(turn);
+    // Centre of the arc lies to the inside of the turn, one radius away from the first tangent point.
+    const ox=sx-side*ay/la*r,oy=sy+side*ax/la*r,start=Math.atan2(sy-oy,sx-ox);
+    const n=Math.max(2,Math.ceil(Math.abs(turn)*r/step));
+    for(let k=0;k<=n;k++){const a=start+turn*k/n;out.push([ox+Math.cos(a)*r,oy+Math.sin(a)*r])}
+  }
+  out.push(points[points.length-1]);
+  return out;
+}
+
 export const southTownRoad=[[416,-96],[416,-250],[363,-422],[310,-550],[310,-710]];
+// The desert road leaves the coast and bends past the south town; the town road joins it
+// exactly on its rounded bend, so neither has a kink and the junction stays closed.
+const desertCorners=[[coastRoad(-650),-650],[570,-715],[460,-736],[310,-710],[180,-765]];
+const desertHead=roundCorners(desertCorners);
+const junction=desertHead.reduce((best,p,i)=>Math.hypot(p[0]-310,p[1]+710)<Math.hypot(desertHead[best][0]-310,desertHead[best][1]+710)?i:best,0);
+export const desertToTown=desertHead.slice(0,junction+1);
+export const townRoadPoints=roundCorners([...southTownRoad.slice(0,-1),desertHead[junction]]);
 
 export function connections(end,south){
   const coast=Array.from({length:111},(_,i)=>[coastRoad(i*10-650),i*10-650]);
@@ -89,8 +116,8 @@ export function connections(end,south){
     makePath([[0,0],[320,0]]),
     makePath([[512,0],[coastRoad(0),0]]),
     makePath(coast),
-    makePath([[coastRoad(-650),-650],[570,-715],[460,-736],[310,-710],[180,-765],south]),
-    makePath(southTownRoad),
-    makePath([[coastRoad(450),450],[570,535],[420,610],[320,742],end])
+    makePath(roundCorners([...desertCorners,south])),
+    makePath(townRoadPoints),
+    makePath(roundCorners([[coastRoad(450),450],[570,535],[420,610],[320,742],end]))
   ];
 }

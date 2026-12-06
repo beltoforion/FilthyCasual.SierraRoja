@@ -1,6 +1,6 @@
 import {clamp} from './cloud.js';
 import {makeTrafficModel,trafficTypeNames} from './traffic-cars.js';
-import {coastRoad,makePath} from './regions.js';
+import {coastRoad,makePath,desertToTown,townRoadPoints} from './regions.js';
 
 // Round each corner before offsetting traffic to the right-hand lane.
 function circuit(vertices){
@@ -23,7 +23,7 @@ export function createTraffic(route){
     [circuit([[320,-96],[320,48],[464,48],[464,-96]]),5,8],
     [circuit([[368,-48],[512,-48],[512,96],[368,96]]),5,8],
     [circuit([[416,-96],[416,96],[512,96],[512,-96]]),4,7],
-    [circuit([[416,0],...coastal,[570,-715],[460,-736],[310,-710],[310,-550],[363,-422],[416,-250]]),10,14],
+    [circuit([[416,0],...coastal,...desertToTown.slice(1),...townRoadPoints.slice(0,-1).reverse()]),10,14],
     [route.roads[0],12,16]
   ];
   for(const [path,count,cruise] of paths){

@@ -1,5 +1,5 @@
 import {clamp} from './cloud.js';
-import {southTownRoad,smooth} from './regions.js';
+import {townRoadPoints,smooth} from './regions.js';
 
 // Each barchan has a curving crest, two horns, a long windward face and a
 // shorter slip face. The columns are crest centre, half-span, rise and bearing.
@@ -25,8 +25,8 @@ for(const [x,y,w,h,a] of crests){
       const k=key(i,j);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(dune);
     }
 }
-const road=southTownRoad.slice(1).map(([x,y],i)=>{
-  const [a,b]=southTownRoad[i],dx=x-a,dy=y-b;
+const road=townRoadPoints.slice(1).map(([x,y],i)=>{
+  const [a,b]=townRoadPoints[i],dx=x-a,dy=y-b;
   return {a,b,dx,dy,inv:1/(dx*dx+dy*dy)};
 });
 export function duneField(x,y){

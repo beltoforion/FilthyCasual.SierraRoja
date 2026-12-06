@@ -94,8 +94,8 @@ stepVehicle(tunnelCar,{gas:true,steer:0},route,1/120);
 assert.equal(tunnelCar.surface,'Asphalt','Befestigter nördlicher Parkplatz');
 // Run the actual suspension across the desert terraces and into the merge.
 // Both front wheels must meet the same rounded vertical curve at the junction.
-const desertRoad=route.roads.find(road=>road.points.some(([x,y])=>x===180&&y===-765));
-const runIn=650,desertStart=desertRoad.at(runIn),desertCar={};
+const desertRoad=route.roads.find(road=>road.points.some(([x,y])=>Math.hypot(x-180,y+765)<12));
+const runIn=desertRoad.length-437,desertStart=desertRoad.at(runIn),desertCar={};
 resetVehicle(desertCar,route,{x:desertStart.x,y:desertStart.y,angle:Math.atan2(-desertStart.ny,desertStart.nx)});
 let distance=0,peakPitchRate=0;
 for(let n=0;n<9600&&runIn+distance<desertRoad.length-3;n++){
