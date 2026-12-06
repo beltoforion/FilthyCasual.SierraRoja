@@ -189,6 +189,15 @@ Gebaut wird es als eigenes Projekt. Die Engine muss es aber tragen können:
 - **Echter Maßstab ohne Stauchung.** Positionen werden relativ zur Kamera gerechnet, damit Kilometer-Entfernungen keine Ungenauigkeit erzeugen.
 - **Einbettung in eine Webseite.** Die Engine läuft in einem beliebigen Element der Seite, nicht nur bildschirmfüllend. Auf schwächeren Besuchergeräten muss der Arcade-Modus brauchbar laufen. Das betrifft eine spätere Performance-Runde und ändert die Ziele von Phase 1 nicht.
 
+### Zurückgestellt: Flug durch Gasplaneten-Atmosphären
+
+Gewünscht, aber zurückgestellt (Entscheidung des Nutzers): ein Flug durch die Jupiteratmosphäre oder die eines simulierten Gasplaneten. Dafür bräuchte die Engine:
+- einen eigenen Zeichenweg für Medien, in denen die Kamera steckt, mit Reihenfolge von vorn nach hinten;
+- Licht im Volumen;
+- Welten ganz ohne Gelände.
+
+Die Engine-Struktur soll diese Ergänzung nicht verbauen. Insbesondere darf die Pipeline keinen Geländeraster voraussetzen, und weitere Zeichenwege müssen sich hinzufügen lassen. Gebaut wird nichts davon.
+
 ## Dem Builder überlassen
 
 - Ob gezeichnete Blitze, Verkehr und Wolken für die Zeitwerte deterministisch genug sind. Falls nicht, wird der jeweilige Zufall im Messmodus mit festem Startwert erzeugt.
