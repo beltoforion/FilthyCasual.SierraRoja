@@ -108,6 +108,8 @@ node --experimental-default-type=module tests/world.mjs
 
 Der Messlauf rendert 106 feste Stationen auf der echten Grafikkarte. Eine Station besteht aus Standort, Kamera, Wetter und Zeitpunkt. Wolken, Verkehr und Shader-Zeit stehen dabei still. Der Lauf misst die GPU-Zeit je Zeichendurchgang und speichert ein Bild je Station. Er benötigt Node.js 22, Google Chrome und eine NVIDIA-Grafikkarte. Der Lauf öffnet ein sichtbares Chrome-Fenster und startet einen eigenen Spielserver auf Port 8174.
 
+Damit andere Rechenarbeit die Zeiten nicht verfälscht, wartet der Lauf auf eine Sperre. Schwere Aufträge anderer Programme auf diesem Rechner starten mit `flock /tmp/rechnerlast.gate true && flock -s /tmp/rechnerlast.lock <befehl>`. Der Messlauf schließt das Gate, wartet, bis laufende Aufträge fertig sind, und misst dann allein. `--no-lock` misst sofort. Die Systemlast steht als `load` in `results.json`.
+
 ```bash
 npm install
 node tools/bench/run.mjs                 # alle Stationen, Ergebnis unter /tmp/splat-bench/

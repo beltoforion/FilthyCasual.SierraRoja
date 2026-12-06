@@ -2,9 +2,14 @@
 // Benchmark run: renders every station of src/bench.html in a visible Chrome on
 // the real GPU and stores GPU timings plus one PNG per station.
 //
-//   node tools/bench/run.mjs [--port 8174] [--out DIR] [--only id1,id2] [--fallback]
+//   node tools/bench/run.mjs [--port 8174] [--out DIR] [--only id1,id2] [--fallback] [--no-lock]
+//
+// Heavy jobs of other sessions on this machine share /tmp/rechnerlast.lock
+// (flock -s) after passing /tmp/rechnerlast.gate. The run closes the gate and
+// waits for the lock exclusively, so builds neither start nor run while it measures.
 import {spawn} from 'node:child_process';
 import {mkdirSync,writeFileSync} from 'node:fs';
+import {loadavg} from 'node:os';
 import {createServer} from 'node:net';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -19,6 +24,7 @@ const fallback=args.includes('--fallback');
 const WIDTH=1500,HEIGHT=700;
 
 class Fatal extends Error{}
+const GATE='/tmp/rechnerlast.gate',LOCK='/tmp/rechnerlast.lock';
 const log=text=>process.stderr.write(text+'\n');
 
 function portFree(p){
@@ -80,7 +86,7 @@ async function main(){
       results.push({id:r.id,passMs:r.passMs,gpuMs:r.gpuMs,cpuMs:r.cpuMs,submitted:r.submitted,uniform:r.uniform,file});
       log(`${n+1}/${stations.length} ${station.id} ${r.gpuMs===null?'–':r.gpuMs.toFixed(2)+' ms'}`);
     }
-    const summary={version:info.version,renderer:info.renderer,floating:info.floating,timer:info.timer,
+    const summary={load:loadavg()[0],version:info.version,renderer:info.renderer,floating:info.floating,timer:info.timer,
       width:info.width,height:info.height,started,finished:new Date().toISOString(),errors,stations:results};
     if(fallback){
       const checks=results.map(r=>({id:r.id,passed:!r.uniform}));
@@ -95,7 +101,15 @@ async function main(){
   }
 }
 
-main().catch(e=>{
+function underLock(){
+  process.stderr.write('Warte auf Rechnerlast-Sperre …\n');
+  const child=spawn('flock',['-x',GATE,'flock','-x',LOCK,process.execPath,...process.argv.slice(1)],
+    {stdio:'inherit',env:{...process.env,SPLAT_BENCH_LOCKED:'1'}});
+  child.on('exit',code=>process.exit(code??1));
+}
+
+if(!process.env.SPLAT_BENCH_LOCKED&&!args.includes('--no-lock'))underLock();
+else main().catch(e=>{
   log(e instanceof Fatal?'Abbruch: '+e.message:e.stack);
   process.exit(e instanceof Fatal?2:1);
 });
