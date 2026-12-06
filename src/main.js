@@ -3,6 +3,7 @@ import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {startThunder} from './weather.js';
 import {makeWheelDust} from './wheel-dust.js';
+import {makeTracks} from './tracks.js';
 import {setupScreenshots} from './screenshot.js';
 import {programVersion} from './version.js';
 import {inTown,shoreline} from './regions.js';
@@ -27,7 +28,8 @@ const thunder=startThunder();
 const mouseLook=attachCameraLook(canvas);
 const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
-const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route));
+const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route)),tracks=makeTracks();
+vehicle.tracks=tracks;
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -59,7 +61,7 @@ function changeCamera(){
 }
 function reset(){
   mouseLook.reset();
-  resetVehicle(vehicle,route,spawn);wheelDust.clear();
+  resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
   follow=spawn.angle;pressed.clear();tell('Vehicle reset');
 }
 window.addEventListener('hashchange',()=>{
@@ -119,7 +121,7 @@ const map=setupAtlas(route,locations,p=>{
   const distance=vehicle.distance;
   mouseLook.reset();
   if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
-  spawn=p;resetVehicle(vehicle,route,p);wheelDust.clear();
+  spawn=p;resetVehicle(vehicle,route,p);wheelDust.clear();tracks.clearPath();
   vehicle.distance=distance;follow=p.angle;pressed.clear();atlas.close();tell(p.name);
 });
 el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
@@ -207,6 +209,8 @@ async function start(){
       wheelDust.emit(vehicle,dt,snowCover);
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();
+      tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
+      if(weatherMode==='snow')tracks.fill(dt);
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
     const cam=camera(now);

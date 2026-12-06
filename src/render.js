@@ -5,6 +5,7 @@ import {wildCell,wildLimits} from './wilds.js';
 import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
 import {dustLimit} from './wheel-dust.js';
+import {makeTrackWindow,trackShader,trackTexels} from './tracks.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
@@ -254,6 +255,9 @@ vec4 tilt(vec2 gradient,float angle){
 }
 ${groundGridShader}
 ${rainShader}
+${trackShader}
+// How deeply the current splat is pressed by tyre tracks (set in the source hook).
+float trackPress=0.;
 ${vehicleLightShader}
 ${cityLighting}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
@@ -461,6 +465,18 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
   if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
   if(batchKind==10)growRain(instance,p,s,q,surface);
+  // Tyre tracks press the ground splats near the camera: soil and sand sink into
+  // ruts and grass is flattened. Paved splats only lose their snow (light hook).
+  if(tracksNear&&!rigid&&(batchKind==-1||batchKind==-2||batchKind==4||batchKind==7||surface.a==float(M_ground)
+      ||surface.a==float(M_grass)||surface.a==float(M_duneSand)||surface.a==float(M_roadVerge)||surface.a==float(M_valleyTerrain)
+      ||surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint))&&distance(p.xy,eye.xy)<70.){
+    trackPress=trackDepth(p.xy);
+    bool paved=surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint)||pavedGrain;
+    if(trackPress>.003&&!paved){
+      p.z-=.07*trackPress;
+      if(surface.a==float(M_grass)||batchKind==4){s.xyz*=1.-.55*trackPress;p.z-=.08*trackPress;}
+    }
+  }
   if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
   color=surface.rgb;
   if(surface.a==float(M_seaWater)){
@@ -730,7 +746,11 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   // Dense survey samples integrate the subpixel filter in optical depth.
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;`,
-light:`  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=6&&batchKind!=10&&snowable(surfaceType)){
+light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
+  // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
+  // The first pass shows at once; each further pass darkens the rut a little more.
+  if(trackPress>.003&&!pavedSplat)color*=mix(vec3(1),vec3(.58,.53,.48),sqrt(trackPress));
+  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=6&&batchKind!=10&&snowable(surfaceType)){
     // Snow settles first on flat, upward-facing splats and in patches, then covers the slopes.
     vec3 lens=vec3(length(ax),length(ay),length(az));
     vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
@@ -745,9 +765,13 @@ light:`  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=6&&batchKi
     bool road=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
     float amount=snow.x*1.18*(.22+.78*smoothstep(.35,.93,up))*(road?.85:1.);
     float cover=smoothstep(drift-.09,drift+.09,mix(.04,1.,amount)-.08);
+    // Wheels push thin snow aside down to the ground; deep snow is only packed down.
+    cover*=clamp(1.-trackPress*(1.3-.65*snow.x),0.,1.);
+    if(road)color*=1.-.25*trackPress*snow.x;
     if(foliage)cover*=snowHash(world.xy*3.1+world.z)<.5?.95:.12;
     float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
     vec3 fresh=vec3(.88,.91,.96)*(.80+.20*up)+.05*sparkle;
+    fresh*=1.-.13*trackPress;
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
     color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
   }
@@ -953,11 +977,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const chosenRows=Math.ceil(2*instanceTotal/2048);
   // Behind them: the particles the wheels throw up, rewritten every frame.
   const dustOffset=chosenOffset+chosenRows*2048,dustRows=dustLimit*4/2048;
+  // Then the tyre tracks around the camera, which the ground splats read.
+  const trackOffset=dustOffset+dustRows*2048;
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:dustOffset+dustRows*2048,
+      texels:trackOffset+trackTexels,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
@@ -967,6 +993,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     throw error;
   }
   const {gl,store,pipeline}=renderer,splats=renderer.shader;
+  const trackWindow=makeTrackWindow(store,trackOffset);
   const textureBytes=store.bytes;
   let texture=store.staging;
   function packOne(data,n,i,kind){
@@ -1325,6 +1352,11 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(route&&dust?.count){
       store.uploadRows(dustOffset/2048,Math.ceil(dust.count*4/2048),dust.records);
       add(dustOffset/4,dust.count,0,1);
+    }
+    if(route){
+      const tracks=vehicle.tracks,[tx,ty]=trackWindow.update(tracks,cam.eye[0],cam.eye[1]);
+      splats.uniform2f('trackWindow',tx,ty);splats.uniform1i('trackOffset',trackOffset);
+      splats.uniform1i('tracksNear',Number((tracks?.tiles.size??0)>0));
     }
     traffic.cars.forEach((v,n)=>{
       const s=v.sin,c=v.cos,p=v.cp,q=v.sp;

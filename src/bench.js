@@ -7,6 +7,9 @@ import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {makeWheelDust} from './wheel-dust.js';
+import {makeTracks} from './tracks.js';
+// Tracks stay between drives, so repeated passes over the same ground can be checked.
+const benchTracks=makeTracks();
 import {makeRenderer} from './render.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
@@ -117,7 +120,7 @@ async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
 async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=null){
   await ready;
   const spawn={x,y,angle};
-  vehicle={headlights:true};
+  vehicle={headlights:true,tracks:benchTracks};
   resetVehicle(vehicle,route,spawn);
   renderer.settings.weather=weather;
   const target=cameraTarget({vehicle,mode:stations[0].mode,follow:angle,radius:5.8,spawn,route});
@@ -141,14 +144,15 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
 // the dust its wheels throw up, and leaves the chase view of the last moment on the canvas.
 async function drive(x,y,angle,seconds,input,weather='day',view=null){
   await ready;
-  vehicle={headlights:true};
+  vehicle={headlights:true,tracks:benchTracks};
   resetVehicle(vehicle,route,{x,y,angle});
+  benchTracks.clearPath();
   renderer.settings.weather=weather;
   const dust=makeWheelDust((x,y)=>groundTint(x,y,route));
   let follow=angle;
   for(let k=0;k<Math.round(seconds*120);k++){
     stepVehicle(vehicle,typeof input==='function'?input(k/120):input,route,1/120);
-    if(k%2){dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60))}
+    if(k%2){dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);benchTracks.roll(vehicle,renderer.settings.snowCover);follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60))}
   }
   vehicle.dust=dust.pack();
   const target=cameraTarget({vehicle,mode:stations[0].mode,follow,radius:5.8,spawn:{x,y,angle},route});
@@ -165,6 +169,7 @@ window.splatBench={
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).
   snow:cover=>{renderer.settings.snowCover=cover},
+  clearTracks:()=>{for(const k of benchTracks.tiles.keys())benchTracks.dirty.add(k);benchTracks.tiles.clear()},
   wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),

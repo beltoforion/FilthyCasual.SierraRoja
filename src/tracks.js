@@ -1,0 +1,123 @@
+// Tyre tracks. Every wheel that rolls over loose ground, or over a road with
+// snow on it, presses the ground in a 25 cm grid; each further pass presses it
+// deeper until the rut is worn in. The splats of the ground read this map in
+// the shader: soil darkens and sinks, grass lies flat, snow is pushed aside.
+export const trackCell=.25,trackTile=64,trackSlots=8;
+const tileSpan=trackCell*trackTile;
+
+export function makeTracks(){
+  const tiles=new Map(),dirty=new Set();
+  // Per vehicle and wheel: last contact point and the cells it pressed recently,
+  // so one pass presses a cell once however slowly the wheel crosses it.
+  const vehicles=new Map();
+  const key=(tx,ty)=>tx+','+ty;
+  function tile(tx,ty){
+    const k=key(tx,ty);
+    let t=tiles.get(k);
+    if(!t){t={tx,ty,data:new Uint8Array(trackTile*trackTile)};tiles.set(k,t)}
+    return t;
+  }
+  function press(ix,iy,amount,seen){
+    const id=ix*1048576+iy;
+    if(seen.includes(id))return;
+    seen.push(id);if(seen.length>48)seen.shift();
+    const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),t=tile(tx,ty);
+    const i=(iy-ty*trackTile)*trackTile+(ix-tx*trackTile);
+    t.data[i]=Math.min(255,t.data[i]+amount);
+    dirty.add(key(tx,ty));
+  }
+  // Presses the path of each wheel since the last call. wheels: [{x,y,down,dig}],
+  // dig 1 for a rolling tyre, more for one that spins or slides.
+  function rollWheels(id,wheels){
+    let state=vehicles.get(id);
+    if(!state){state={last:[],recent:wheels.map(()=>[])};vehicles.set(id,state)}
+    wheels.forEach(({x,y,down,dig},w)=>{
+      const from=state.last[w];state.last[w]=[x,y];
+      if(!from||!down)return;
+      const d=Math.hypot(x-from[0],y-from[1]);
+      if(d<.01||d>3)return;
+      const amount=Math.round(32*dig),half=.13*Math.min(1.6,dig);
+      for(let s=0;s<=d;s+=.1){
+        const px=from[0]+(x-from[0])*s/d,py=from[1]+(y-from[1])*s/d;
+        const x0=Math.floor((px-half)/trackCell),x1=Math.floor((px+half)/trackCell);
+        const y0=Math.floor((py-half)/trackCell),y1=Math.floor((py+half)/trackCell);
+        for(let iy=y0;iy<=y1;iy++)for(let ix=x0;ix<=x1;ix++)press(ix,iy,amount,state.recent[w]);
+      }
+    });
+  }
+  // The player's car: tracks off the road, and on any ground once snow lies.
+  function roll(car,snowCover=0){
+    const loose=(car.dirt??0)>.5;
+    if(!loose&&snowCover<.04){vehicles.delete('player');return}
+    const f=car.frame;
+    rollWheels('player',car.spec.wheels.map((w,i)=>({x:car.x+f[0]*w.x+f[3]*w.y,y:car.y+f[1]*w.x+f[4]*w.y,
+      down:car.load[i]>0,dig:1+Math.min(1.5,(car.wheels.spin[i]+car.wheels.slip[i])/5)})));
+  }
+  // Traffic keeps to the roads, so it leaves tracks only in snow.
+  function rollTraffic(cars,snowCover=0){
+    if(snowCover<.04)return;
+    cars.forEach((c,n)=>{
+      const fx=c.sin,fy=c.cos,rx=c.cos,ry=-c.sin;
+      rollWheels(n,[[-.78,1.32],[.78,1.32],[-.78,-1.28],[.78,-1.28]].map(([a,b])=>
+        ({x:c.x+rx*a+fx*b,y:c.y+ry*a+fy*b,down:true,dig:1})));
+    });
+  }
+  // Falling snow fills the tracks again, in about two and a half minutes.
+  let filling=0;
+  function fill(dt){
+    filling+=dt*255/150;
+    const step=Math.floor(filling);
+    if(!step)return;
+    filling-=step;
+    for(const [k,t] of tiles){
+      let any=false;
+      for(let i=0;i<t.data.length;i++)if(t.data[i]){t.data[i]=Math.max(0,t.data[i]-step);any=true}
+      if(any)dirty.add(k);else tiles.delete(k);
+    }
+  }
+  return {roll,rollTraffic,fill,tiles,dirty,tileAt:(tx,ty)=>tiles.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
+}
+
+// Keeps a 128 m window of the tracks around the camera in the splat store, behind
+// the splats: 64 tiles of 1024 texels (four values each). The window wraps around
+// (each tile has a fixed slot), so moving only rewrites the tiles that came into view.
+export const trackTexels=trackSlots*trackSlots*trackTile*trackTile/4;
+export function makeTrackWindow(store,offset){
+  const owner=new Array(trackSlots*trackSlots).fill(null);
+  const values=new Float32Array(trackTile*trackTile),zero=new Float32Array(trackTile*trackTile);
+  // Returns the first tile of the window, which the shader needs to know what is inside.
+  function update(tracks,x,y){
+    const cx=Math.floor(x/tileSpan)-trackSlots/2+1,cy=Math.floor(y/tileSpan)-trackSlots/2+1;
+    for(let ty=cy;ty<cy+trackSlots;ty++)for(let tx=cx;tx<cx+trackSlots;tx++){
+      const sx=((tx%trackSlots)+trackSlots)%trackSlots,sy=((ty%trackSlots)+trackSlots)%trackSlots,slot=sy*trackSlots+sx;
+      const k=tx+','+ty;
+      if(owner[slot]===k&&!tracks?.dirty.has(k))continue;
+      const t=tracks?.tileAt(tx,ty);
+      if(t)for(let i=0;i<values.length;i++)values[i]=t.data[i]/255;
+      store.uploadTexels(offset+slot*trackTile*trackTile/4,trackTile*trackTile/4,t?values:zero);
+      owner[slot]=k;tracks?.dirty.delete(k);
+    }
+    return [cx,cy];
+  }
+  return {update};
+}
+
+// GLSL: how deep the tracks are at a place (0 none, 1 worn in), smoothed between cells.
+export const trackShader=`
+uniform vec2 trackWindow;
+uniform int trackOffset;
+uniform bool tracksNear;
+float trackCellAt(ivec2 c){
+  ivec2 tile=ivec2(floor(vec2(c)/${trackTile}.));
+  ivec2 t=tile-ivec2(trackWindow);
+  if(any(lessThan(t,ivec2(0)))||any(greaterThanEqual(t,ivec2(${trackSlots}))))return 0.;
+  ivec2 slot=((tile%${trackSlots})+${trackSlots})%${trackSlots},local=c-tile*${trackTile};
+  int index=local.y*${trackTile}+local.x;
+  int texel=trackOffset+(slot.y*${trackSlots}+slot.x)*${trackTile*trackTile/4}+index/4;
+  return texelFetch(cloud,ivec3(texel%2048,(texel/2048)%cloudRows,texel/2048/cloudRows),0)[index%4];
+}
+float trackDepth(vec2 xy){
+  vec2 g=xy/${trackCell}-.5;
+  ivec2 c=ivec2(floor(g));vec2 f=fract(g);
+  return mix(mix(trackCellAt(c),trackCellAt(c+ivec2(1,0)),f.x),mix(trackCellAt(c+ivec2(0,1)),trackCellAt(c+ivec2(1,1)),f.x),f.y);
+}`;
