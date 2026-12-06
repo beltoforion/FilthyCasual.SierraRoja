@@ -21,6 +21,8 @@ const option=(name,fallback)=>{const i=args.indexOf(name);return i<0?fallback:ar
 const port=Number(option('--port','8174'));
 const only=option('--only',null)?.split(',');
 const fallback=args.includes('--fallback');
+// --images renders every station once without any timing: a picture check, not a measurement.
+const imagesOnly=args.includes('--images');
 const WIDTH=1500,HEIGHT=700;
 
 class Fatal extends Error{}
@@ -72,7 +74,7 @@ async function main(){
     server?.kill();process.exit(3);
   },LIMIT_MS);
   try{
-    const quietCores=args.includes('--no-lock')?null:await waitQuiet();
+    const quietCores=args.includes('--no-lock')||imagesOnly?null:await waitQuiet();
     server=await startServer();
     browser=await chromium.launch({channel:'chrome',headless:false,args:['--ignore-gpu-blocklist']});
     const page=await browser.newPage({viewport:{width:WIDTH,height:HEIGHT},deviceScaleFactor:1});
@@ -95,8 +97,8 @@ async function main(){
     mkdirSync(out,{recursive:true});
     const started=new Date().toISOString(),results=[];
     for(const [n,station] of stations.entries()){
-      const r=await page.evaluate(async s=>{
-        const r=await window.splatBench.render(s);
+      const r=await page.evaluate(async ([s,options])=>{
+        const r=await window.splatBench.render(s,options);
         // A uniform image means nothing was drawn.
         const image=await createImageBitmap(await (await fetch(r.png)).blob());
         const probe=new OffscreenCanvas(64,32).getContext('2d');
@@ -105,11 +107,11 @@ async function main(){
         let uniform=true;
         for(let i=4;i<px.length;i+=4)if(Math.abs(px[i]-px[0])+Math.abs(px[i+1]-px[1])+Math.abs(px[i+2]-px[2])>6){uniform=false;break}
         return {...r,uniform};
-      },station);
+      },[station,imagesOnly?{warmup:1,samples:0}:{}]);
       const file=`${station.id}.png`;
       writeFileSync(join(out,file),Buffer.from(r.png.split(',')[1],'base64'));
       results.push({id:r.id,passMs:r.passMs,gpuMs:r.gpuMs,cpuMs:r.cpuMs,submitted:r.submitted,uniform:r.uniform,file});
-      log(`${n+1}/${stations.length} ${station.id} ${r.gpuMs===null?'–':r.gpuMs.toFixed(2)+' ms'}`);
+      if(!imagesOnly)log(`${n+1}/${stations.length} ${station.id} ${r.gpuMs===null?'–':r.gpuMs.toFixed(2)+' ms'}`);
     }
     const summary={load:loadavg()[0],quietCores,locked:!!process.env.SPLAT_BENCH_LOCKED,version:info.version,renderer:info.renderer,floating:info.floating,timer:info.timer,
       width:info.width,height:info.height,started,finished:new Date().toISOString(),errors,stations:results};
@@ -145,7 +147,7 @@ function underLock(){
   });
 }
 
-if(!process.env.SPLAT_BENCH_LOCKED&&!args.includes('--no-lock'))underLock();
+if(!process.env.SPLAT_BENCH_LOCKED&&!args.includes('--no-lock')&&!imagesOnly)underLock();
 else main().catch(e=>{
   log(e instanceof Fatal?'Abbruch: '+e.message:e.stack);
   process.exit(e instanceof Fatal?2:1);

@@ -744,9 +744,18 @@ void main() {
   // Attenuating their peak alpha first would make a distant granite wall translucent.
   if(surfaceType==49&&pass==0)opticalPath*=kernelCoverage;
   else p.w*=kernelCoverage;
+  // A depth pass keeps a fragment only where the Gaussian reaches its opacity
+  // threshold. Bound the quad to that core instead of the full 2.8 sigma tail.
+  float reach=2.8;
+  if(pass==1||pass==4||pass==5){
+    float threshold=pass==4?.23:.32;
+    float peak=opticalPath>0.?log(max(.002,1.-p.w))*opticalPath/log(1.-threshold):p.w/threshold;
+    if(!(peak>1.)){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
+    reach=min(2.8,1.02*sqrt(2.*log(peak))+.02);
+  }
   // Cholesky factor of the screen covariance maps a unit Gaussian onto its ellipse.
   float l=sqrt(xx), m=xy/l;
-  local=vec2((gl_VertexID%2)*2-1,(gl_VertexID/2)*2-1)*2.8;
+  local=vec2((gl_VertexID%2)*2-1,(gl_VertexID/2)*2-1)*reach;
   vec2 offset=vec2(l*local.x,m*local.x+sqrt(max(.09,yy-m*m))*local.y);
   gl_Position=vec4((slope*focal+offset)*2./viewport,0,1);
   // Near a broad ellipsoid the linear projection can extend across the horizon.
@@ -754,12 +763,12 @@ void main() {
   exact=s.w==3.?2:surfaceType==67?1:(z<14.*max(s.x,max(s.y,s.z))?1:0);
   rayDirection=vec3(0);rayOrigin=vec3(0);
   if(exact>0) {
-    vec3 fw=vec3(dot(forwardDir,ax),dot(forwardDir,ay),dot(forwardDir,az))*2.8;
-    vec3 rw=vec3(dot(rightDir,ax),dot(rightDir,ay),dot(rightDir,az))*2.8;
-    vec3 uw=vec3(dot(upDir,ax),dot(upDir,ay),dot(upDir,az))*2.8;
+    vec3 fw=vec3(dot(forwardDir,ax),dot(forwardDir,ay),dot(forwardDir,az))*reach;
+    vec3 rw=vec3(dot(rightDir,ax),dot(rightDir,ay),dot(rightDir,az))*reach;
+    vec3 uw=vec3(dot(upDir,ax),dot(upDir,ay),dot(upDir,az))*reach;
     vec2 center=vec2(dot(delta,rightDir),dot(delta,upDir));
     float zz=z*z-dot(fw,fw);
-    vec2 nd=local/2.8;
+    vec2 nd=local/reach;
     if(z>0. && zz>.0001){
       vec2 mid=(center*z-vec2(dot(fw,rw),dot(fw,uw)))/zz;
       vec2 halfWidth=sqrt(max(vec2(0),mid*mid-(center*center-vec2(dot(rw,rw),dot(uw,uw)))/zz));
