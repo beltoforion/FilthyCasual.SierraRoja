@@ -783,10 +783,10 @@ void main() {
   float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
   if(surface.a==58.)mist=min(.47,mist*.61);
   if(surface.a>=70.&&surface.a<=73.)mist*=mix(.57,1.,smoothstep(80.,275.,z));
+  // Depth-only passes consume Gaussian density and projected depth. Their colour
+  // output is masked, so the compiler may drop every colour computation above.
+  if(pass==1||pass==4||pass==5){pigment=vec4(0.,0.,0.,p.w);return;}
   pigment=vec4(mix(color,vec3(.75,.78,.80),mist),p.w);
-  // Depth-only passes consume Gaussian density and projected depth. Their
-  // fragment programs never read radiance from the light sources.
-  if(pass==1||pass==4||pass==5)return;
   if(storm.x>.001){
     if(sky&&surface.a<80.){
       float elev=clamp(normalize(delta).z,0.,1.);
@@ -950,7 +950,7 @@ void main(){
     if(pass==4)depth=groundOcclusion(depth);
     float bias=pass==5?.16+.010*depth:pass==4?1.4+.065*depth:(.09+.004*depth)*(-log(alpha));
     gl_FragDepth=clamp((depth+bias)/2400.,0.,1.);
-    pixel=vec4(pigment.rgb,1.);
+    pixel=vec4(0.,0.,0.,1.);
   }else if(pass==2){
     float nearest=texelFetch(nearestSurface,ivec2(gl_FragCoord.xy),0).r*2400.;
     // Depth changes the colour weight only. Scaling the coverage here would
