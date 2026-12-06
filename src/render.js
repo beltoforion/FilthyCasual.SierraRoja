@@ -335,6 +335,8 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
 }
 // Each grain is an independently positioned, coloured ellipsoid. Only the
 // terrain cell and its road tangent are streamed; the lattice is world-locked.
+// Set by growGravel for grains that lie on the paved surface (they carry the plain material).
+bool pavedGrain=false;
 void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   int side=int(sqrt(float(modelLength))+.5);
   float stepSize=p.w/float(side);
@@ -349,6 +351,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   float cleared;
   if(xy.x< -1210.&&xy.y< -725.&&road<10.&&coverRoadDistance(xy,0,cleared))road=min(road,cleared);
   float bank=road<4.42?1.:0.,span=length(xy-eye.xy);
+  pavedGrain=bank>.5;
   float fade=side>=24?1.-smoothstep(8.,13.,span):smoothstep(6.,12.,span)*(1.-smoothstep(29.,41.,span));
   float size=(.21+.40*noise(salt,4u))*stepSize;
   float mottling=.83+.28*noise(salt,3u)+.03*sin(xy.x*1.7+xy.y*.6);
@@ -727,7 +730,7 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   // Dense survey samples integrate the subpixel filter in optical depth.
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;`,
-light:`  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=10&&snowable(surfaceType)){
+light:`  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=6&&batchKind!=10&&snowable(surfaceType)){
     // Snow settles first on flat, upward-facing splats and in patches, then covers the slopes.
     vec3 lens=vec3(length(ax),length(ay),length(az));
     vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
@@ -738,14 +741,15 @@ light:`  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=10&&snowab
     // Needles and leaves hold snow on their upper sides; dark gaps stay between the clumps.
     if(foliage)up=max(up,.80);
     float drift=.55*snowNoise(world.xy*.075)+.30*snowNoise(world.xy*.37+17.)+.15*snowNoise(world.xy*1.9+41.);
-    bool road=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint;
-    float amount=snow.x*1.18*(.22+.78*smoothstep(.35,.93,up))*(road?.62:1.);
+    // Grains on the asphalt must match it, or the near road looks snowier than the road ahead.
+    bool road=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
+    float amount=snow.x*1.18*(.22+.78*smoothstep(.35,.93,up))*(road?.85:1.);
     float cover=smoothstep(drift-.09,drift+.09,mix(.04,1.,amount)-.08);
     if(foliage)cover*=snowHash(world.xy*3.1+world.z)<.5?.95:.12;
     float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
     vec3 fresh=vec3(.88,.91,.96)*(.80+.20*up)+.05*sparkle;
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
-    color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.35)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
+    color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
   }
   float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
   if(surface.a==float(M_seaWater))mist=min(.47,mist*.61);
