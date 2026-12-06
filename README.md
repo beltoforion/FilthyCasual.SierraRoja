@@ -142,6 +142,24 @@ Im Median sind es 23,4 % weniger GPU-Zeit; jede Station ist schneller geworden, 
 
 Ein dritter Lauf mit einem Sechzehntel der Pixel (375 × 175) brauchte im Mittel noch 4,85 ms. Rund zwei Drittel der GPU-Zeit hängen also an der Zahl der Splats und nicht an der Bildfläche: die Referenztiefe fast ganz (1,15 ms), die Akkumulation zu drei Vierteln (2,58 ms).
 
+### Nur noch übergeben, was sichtbar sein kann
+
+Seit v217 wählt der Renderer vor dem Zeichnen aus, statt ganze Gruppen und Kacheln an die GPU zu geben und den Shader verwerfen zu lassen. Der Shader ist dabei unverändert; es fehlen nur Splats, die er ohnehin verworfen hätte.
+
+- **Bäume, Unterholz und Fassaden:** jede Instanz einzeln nach Sichtkegel und eigener Detailstufe.
+- **Kies und Bodenbewuchs:** jede der 64 Zellen einer Kachel nach Sichtkegel und Ausblenddistanz.
+- **Felsen:** Blöcke von 16 Flächen nach Sichtkegel; die feinen Splitter nur für Blöcke näher als 68 m.
+
+Gezählt wurde mit `splatBench.census(id)` auf der Messseite, das übergebene und sichtbare Splats je Art liefert:
+
+| Station | übergeben in v210 | übergeben jetzt | davon sichtbar |
+|---|---|---|---|
+| `baumstaemme` | 5,28 Mio. | 3,17 Mio. | 2,43 Mio. |
+| `puerto-sol-nord` | 3,62 Mio. | 2,12 Mio. | 1,55 Mio. |
+| `tunnel-view` | 2,44 Mio. | 1,68 Mio. | 1,61 Mio. |
+
+Die Zahl sichtbarer Splats ist je Art exakt gleich geblieben. Die Werte „übergeben jetzt“ sind aus den Zählungen der einzelnen Schritte zusammengerechnet. Eine Zeitmessung dieser Schritte steht aus.
+
 ## Engine
 
 `src/engine/` enthält die Teile des Renderers, die nichts von Splatdrive wissen. Das Spiel importiert die Engine, nie umgekehrt; `tests/engine-imports.mjs` prüft das.
