@@ -138,6 +138,8 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
 
 window.splatBench={
   ready,census,look,cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
+  // Turns and steers the wheels of all traffic cars, to check them in a still picture.
+  wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),
   stations:()=>stations.map(s=>({...s})),

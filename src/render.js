@@ -97,6 +97,7 @@ const hooks={
 vertexDeclarations:`${materials.glsl()}uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
 uniform mat4 trafficPose[40];
+uniform vec4 trafficWheel[8];
 uniform mat4 wheelPose[4];
 uniform float seconds;
 mat3 rockFrame;
@@ -483,6 +484,16 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==2){
     int npc=firstTree+instance/modelLength;
     mat4 pose=trafficPose[npc];orientation=mat3(pose);origin=pose[3].xyz;
+    if(s.w>=5.){
+      // A wheel: roll about its axle, and steer the front pair about the upright through the hub.
+      int wheel=int(s.w)-5;
+      vec4 geometry=trafficWheel[int(pose[2].w)];
+      vec3 hub=vec3((wheel%2==0?-1.:1.)*geometry.w,wheel<2?geometry.x:geometry.y,geometry.z),arm=p.xyz-hub;
+      float roll=pose[0].w,steer=wheel<2?pose[1].w:0.;
+      arm.yz=vec2(cos(roll)*arm.y+sin(roll)*arm.z,cos(roll)*arm.z-sin(roll)*arm.y);
+      arm.xy=vec2(cos(steer)*arm.x+sin(steer)*arm.y,cos(steer)*arm.y-sin(steer)*arm.x);
+      p.xyz=hub+arm;
+    }
     const vec3 paint[10]=vec3[10](vec3(.35,.52,.52),vec3(.68,.30,.20),vec3(.84,.80,.66),vec3(.24,.32,.44),vec3(.70,.62,.34),vec3(.58,.68,.67),
       vec3(.86,.86,.84),vec3(.22,.36,.27),vec3(.52,.16,.15),vec3(.42,.43,.45));
     // The model stores how bright each panel is; the car's number picks its colour.
@@ -911,6 +922,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     for(let i=0;i<cloud.count;i++)packOne(cloud.data,i,first+i,kind);
   }
   pack(ground,0,3);pack(sky,skyAt,2);pack(car,playerAt,1);pack(trafficCloud,trafficAt,1);
+  trafficCloud.wheelSpans?.forEach(({first,count,index})=>{
+    for(let n=first;n<first+count;n++)texture[(trafficAt+n)*16+7]=5+index;
+  });
   car.wheels?.forEach(({first,count},i)=>{
     for(let n=first;n<first+count;n++)texture[(playerAt+n)*16+7]=5+i;
   });
@@ -1024,7 +1038,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
-  const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
+  const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] trafficWheel[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
   const light=names('sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
   const weather=names('storm roofCount rainRoofs[0] night lightningAnchor boreRoof streetlights[0] highestStreetlamp');
   const boreRoof=route?[route.surface(...westPortal),route.surface(...eastPortal)]:[0,0];
@@ -1046,6 +1060,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const poseData=new Float32Array(16*traffic.cars.length);
   const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
   const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64);
+  const wheelGeometry=new Float32Array(32);
+  (trafficCloud.types??[]).forEach((t,i)=>wheelGeometry.set([t.hub.front,t.hub.rear,t.hub.R,t.hub.x],4*i));
   const trafficTypes=trafficCloud.types??[{levels:Array(3).fill({first:0,count:trafficCloud.count})}];
   const baseCount=ground.count+sky.count+land.count+car.count+traffic.cars.reduce((sum,v)=>sum+trafficTypes[(v.type??0)%trafficTypes.length].levels[0].count,0)+treeSplats+
     rockTiles.reduce((n,g)=>n+g.count*g.samples,0)+(route?rainInstances:0);
@@ -1249,7 +1265,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(rain>.001)add(0,rainInstances,10,1);
     traffic.cars.forEach((v,n)=>{
       const s=v.sin,c=v.cos,p=v.cp,q=v.sp;
-      poseData.set([c,-s,0,0,s*p,c*p,q,0,-s*q,-c*q,p,0,v.x,v.y,v.z,Number(v.braking)],16*n);
+      // The free corners of the matrix carry the roll of the wheels, their steering angle and the type.
+      const type=(v.type??0)%trafficTypes.length,R=trafficTypes[type].hub?.R??.3;
+      poseData.set([c,-s,0,((v.rolled??0)/R)%(2*Math.PI),s*p,c*p,q,v.steer??0,-s*q,-c*q,p,type,v.x,v.y,v.z,Number(v.braking)],16*n);
     });
     for(let n=0;n<traffic.cars.length;n++){
       const v=traffic.cars[n];
@@ -1273,7 +1291,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     sunlightAt(cam);
     splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
     splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
-    if(poseData.length)splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);
+    if(poseData.length){splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);splats.uniform4fv(u['trafficWheel[0]'],wheelGeometry)}
     nearbyTrafficLights(traffic.cars,cam.eye,localLightCars,lightDistances);
     splats.uniform4fv(u.nearbyLightCars,localLightCars);
     writeWheelPoses(wheelData,vehicle.wheels);splats.uniformMatrix4fv(wheelUniform,false,wheelData);

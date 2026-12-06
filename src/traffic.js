@@ -30,7 +30,7 @@ export function createTraffic(route){
     for(let i=0;i<count;i++){
       const dir=i%2?-1:1;
       // Five is coprime to the number of types, so neighbours differ and every type drives somewhere.
-      const car={path,dir,s:(i+.32)*path.length/count,cruise:cruise+i%3,speed:cruise,braking:false,type:cars.length*5%trafficTypeNames.length};
+      const car={path,dir,s:(i+.32)*path.length/count,cruise:cruise+i%3,speed:cruise,braking:false,rolled:0,steer:0,type:cars.length*5%trafficTypeNames.length};
       cars.push(car);
     }
   }
@@ -66,7 +66,15 @@ export function createTraffic(route){
       car.braking=target<car.speed-.25;
       car.speed+=clamp(target-car.speed,-8*dt,2.1*dt);
     }
-    for(const car of cars){car.s+=car.speed*car.dir*dt;place(car)}
+    for(const car of cars){
+      const before=car.angle,ds=car.speed*dt;
+      car.s+=ds*car.dir;place(car);
+      // The wheels roll with the distance and steer with the bend of the path.
+      car.rolled+=ds;
+      const turn=Math.atan2(Math.sin(car.angle-before),Math.cos(car.angle-before));
+      const want=ds>1e-4?clamp(Math.atan(2.6*turn/ds),-.6,.6):car.steer;
+      car.steer+=clamp(want-car.steer,-2.5*dt,2.5*dt);
+    }
   }
   return {cars,step};
 }

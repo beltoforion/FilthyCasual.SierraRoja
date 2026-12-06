@@ -257,12 +257,15 @@ function build(spec,level){
   }
 
   // Wheels in their arches.
-  const tw=.092,outer=W-.012,xc=outer-tw,rim=R-.118;
+  // Tyre and wheel form a group of their own, so the renderer can turn and steer them.
+  const tw=.092,outer=W-.012,xc=outer-tw,rim=R-.118,spans=[];
   for(const side of [-1,1])for(const wy of spec.wheels){
     const at=(px,pr,a)=>[side*(xc+px),wy+pr*Math.cos(a),R+pr*Math.sin(a)];
+    const first=c.count,close=()=>spans.push({index:(wy===spec.wheels[0]?0:2)+(side>0?1:0),first,count:c.count-first});
     if(far){
       for(let i=0;i<8;i++)tiny(...at(0,R*.60,i*TAU/8+.39),R*.40,col.rubber);
       tiny(...at(tw*.6,0,0),R*.34,spec.wheelStyle==='white'?col.white:col.steel);
+      close();
       continue;
     }
     const n=fine?Math.round(TAU*R/.027):24,size=fine?.019:.045;
@@ -287,6 +290,7 @@ function build(spec,level){
       }
     }
     if(fine)for(let i=0;i<n;i++)tiny(...at(tw-.004,rim+.004,i*TAU/n),.011,spec.wheelStyle==='white'?col.white:col.chrome);
+    close();
     // The dark lining of the arch and its lip.
     const lining=fine?.05:.10;
     for(let a=-.35;a<Math.PI+.35;a+=lining/(R+.045))for(let x=W-.07;x>W-.32;x-=lining){
@@ -354,6 +358,8 @@ function build(spec,level){
   spec.extra?.({fine,far,d,dot,tiny,box,sideX,topAt,paint});
   // The shadow under the car.
   c.add(0,middle,.06,W*.95,half*.78,.03,col.dark,0,.69,7);
+  c.wheelSpans=spans.sort((a,b)=>a.index-b.index);
+  c.hub={x:xc,front:spec.wheels[0],rear:spec.wheels[1],R};
   return c;
 }
 
@@ -366,8 +372,10 @@ export function makeTrafficModel(name='saloon',level=0){
 export function makeTrafficFleet(){
   const parts=specs.map(spec=>[0,1,2].map(level=>build(spec,level)));
   const fleet=new Cloud(parts.flat().reduce((sum,p)=>sum+p.count,0));
-  fleet.types=specs.map((spec,i)=>({name:spec.name,wheels:spec.wheels,length:spec.front-spec.rear,levels:parts[i].map(part=>{
+  fleet.wheelSpans=[];
+  fleet.types=specs.map((spec,i)=>({name:spec.name,wheels:spec.wheels,length:spec.front-spec.rear,hub:parts[i][0].hub,levels:parts[i].map(part=>{
     const first=fleet.count;
+    for(const span of part.wheelSpans)fleet.wheelSpans.push({...span,first:first+span.first});
     fleet.data.set(part.data.subarray(0,part.count*15),first*15);
     fleet.count+=part.count;
     return {first,count:part.count};

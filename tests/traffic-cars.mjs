@@ -74,6 +74,45 @@ const traffic=createTraffic(makeCourse());
 const seen=new Set(traffic.cars.map(c=>c.type));
 assert.ok(traffic.cars.every(c=>Number.isInteger(c.type)&&c.type>=0&&c.type<types.length));
 assert.equal(seen.size,types.length,'jeder Typ fährt irgendwo');
+// Wheels are groups of their own, so they can turn and steer: four per level,
+// front left, front right, rear left, rear right, each gathered around its hub.
+assert.equal(fleet.wheelSpans.length,types.length*3*4);
+for(const [n,span] of fleet.wheelSpans.entries()){
+  const type=types[Math.floor(n/12)],level=type.levels[Math.floor(n/4)%3],d=fleet.data;
+  assert.equal(span.index,n%4);
+  assert.ok(span.first>=level.first&&span.first+span.count<=level.first+level.count&&span.count>=5,type.name);
+  const hub=[(span.index%2?1:-1)*type.hub.x,span.index<2?type.hub.front:type.hub.rear,type.hub.R];
+  for(let i=span.first;i<span.first+span.count;i++){
+    const k=i*15;
+    assert.ok(Math.hypot(d[k+1]-hub[1],d[k+2]-hub[2])<type.hub.R+.02&&Math.abs(d[k]-hub[0])<.14,`${type.name}: Radsplat abseits der Nabe`);
+    // Round samples turn without changing shape.
+    assert.ok(d[k+3]===d[k+4]&&d[k+4]===d[k+5]);
+  }
+}
+// On the road the wheels roll with the distance driven and steer into bends.
+{
+  const town=createTraffic(makeCourse()),player={x:3000,y:3000,angle:0,speed:0};
+  let steered=0,straight=0;
+  const start=town.cars.map(c=>c.s);
+  for(let i=0;i<600;i++){
+    town.step(.05,player);
+    for(const c of town.cars){
+      assert.ok(Math.abs(c.steer)<=.6001&&Number.isFinite(c.rolled));
+      if(Math.abs(c.steer)>.08)steered++;
+      if(Math.abs(c.steer)<.01)straight++;
+    }
+  }
+  for(const [i,c] of town.cars.entries())assert.ok(Math.abs(c.rolled-Math.abs(c.s-start[i]))<.5,'die Räder rollen so weit, wie das Auto fährt');
+  assert.ok(steered>200&&straight>2000,`Lenkeinschlag in Kurven (${steered}) und Geradeauslauf (${straight})`);
+  // A right-hand bend steers to the right: the heading grows while the wheels point that way.
+  const c=town.cars[0];let agree=0,turns=0;
+  for(let i=0;i<2000;i++){
+    const before=c.angle;town.step(.05,player);
+    const turn=Math.atan2(Math.sin(c.angle-before),Math.cos(c.angle-before));
+    if(Math.abs(turn)>.004){turns++;if(Math.sign(turn)===Math.sign(c.steer))agree++}
+  }
+  assert.ok(turns>20&&agree>turns*.8,`Lenkrichtung folgt der Kurve (${agree} von ${turns})`);
+}
 // Parked cars are still built from a single cloud.
 assert.ok(makeTrafficCar().count>=14000);
 console.log(`traffic-cars ok: ${types.map(t=>`${t.name} ${t.levels.map(l=>l.count).join('/')}`).join(', ')}`);
