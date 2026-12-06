@@ -138,7 +138,6 @@ Mit Node.js 22 oder neuer lässt sich der Regressionstest lokal ausführen.
 ```bash
 node tests/vehicle-model.mjs
 node tests/offroad.mjs
-node --experimental-default-type=module tests/driving.mjs
 node --experimental-default-type=module tests/world.mjs
 ```
 
