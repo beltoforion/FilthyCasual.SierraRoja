@@ -1,4 +1,5 @@
 import {makeShaderFamily} from './engine/shader-family.js';
+import {buildSplatShader} from './engine/splat-shader.js';
 import {makePipeline} from './engine/pipeline.js';
 import {makeSplatStore} from './engine/splat-store.js';
 import {sphereVisible} from './engine/visibility.js';
@@ -86,40 +87,24 @@ vec3 carShadowAt(vec2 xy){
   return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact);
 }`;
 
-const vertex = `#version 300 es
-precision highp float;
-precision highp int;
-//@constants
-uniform highp sampler2DArray cloud;
-uniform int cloudRows, firstSplat, modelLength, firstTree, treeCoarse, poseOffset;
-uniform vec2 splatStyle;
+const {vertex,fragment}=buildSplatShader({
+vertexDeclarations:`uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
-flat out vec4 counter;
 uniform mat4 trafficPose[40];
 uniform mat4 wheelPose[4];
 uniform float seconds;
-mat3 orientation;
 mat3 rockFrame;
-uniform vec3 eye, rightDir, upDir, forwardDir, carPos;
+uniform vec3 carPos;
 uniform vec3 sunDirection;
 uniform vec3 storm;
 uniform int roofCount;
 uniform vec4 rainRoofs[24];
 uniform int rockCount, surveyOffset;
 uniform vec4 rockBounds[${shadowLimit}], rockScale[${shadowLimit}];
-uniform vec2 viewport;
 uniform mat3 bodyFrame;
 uniform vec2 lamps;
-uniform float focal;
 
-out vec2 local;
-out vec4 pigment;
-flat out vec3 rayOrigin;
-out vec3 rayDirection;
-flat out int exact;
-flat out float viewDepth;
 flat out vec3 groundCenter;
-flat out float opticalPath;
 
 ${carShadow}
 // The metric height field is shared with the suspension and terrain Gaussians.
@@ -197,12 +182,6 @@ float rockShade(vec3 point){
     if(blocked>.995)break;
   }
   return blocked;
-}
-vec3 rotateQ(vec3 v, vec4 q) {
-  return v + 2. * cross(q.yzw, cross(q.yzw, v) + q.x*v);
-}
-vec3 worldDir(vec3 p, bool moving) {
-  return moving ? orientation*p : p;
 }
 uint scramble(uint n){
   n^=n>>16u;n*=0x7feb352du;n^=n>>15u;n*=0x846ca68bu;return n^(n>>16u);
@@ -404,10 +383,9 @@ int groundIndex(int instance){
   ivec2 eyeCell=ivec2(floor(eye.xy/groundStep+.5)-groundOffset(eye.xy));
   cell=(cell+eyeCell+width+width/2)%width;
   return cell.y*width+cell.x;
-}
-void main() {
-  int instance=gl_InstanceID;
-  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/modelLength:batchKind>=2?instance%modelLength:instance;
+}`,
+// One splat per instance: fetch it or grow it, then move and tint it.
+source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/modelLength:batchKind>=2?instance%modelLength:instance;
   ivec2 coverXY=ivec2(0);
   if(batchKind==-3)modelIndex=0;
   if(batchKind==-1)modelIndex=groundIndex(instance);
@@ -418,10 +396,10 @@ void main() {
   }
   int k=(firstSplat+modelIndex)*4;
   ivec3 uv=ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows);
-  vec4 p=texelFetch(cloud,uv,0), s=texelFetch(cloud,uv+ivec3(1,0,0),0);
+  p=texelFetch(cloud,uv,0);s=texelFetch(cloud,uv+ivec3(1,0,0),0);
   groundCenter=vec3(p.xy,s.x);
-  vec4 q=texelFetch(cloud,uv+ivec3(2,0,0),0);
-  vec4 surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
+  q=texelFetch(cloud,uv+ivec3(2,0,0),0);
+  surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
   if(batchKind==-3){
     // A distant sheet of world-locked marine Gaussians reaches the visible
     // horizon. The ordinary terrain levels provide the near, shallow water.
@@ -462,7 +440,7 @@ void main() {
   if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
   if(batchKind==10)growRain(instance,p,s,q,surface);
   if(surface.a==43.)p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
-  vec3 color=surface.rgb;
+  color=surface.rgb;
   if(surface.a==58.){
     float depth=max(0.,-coastDistance(p.xy));
     vec3 shallows=mix(vec3(.38,.66,.63),vec3(.105,.47,.51),smoothstep(0.,25.,depth));
@@ -476,7 +454,7 @@ void main() {
     vec3 lampView=normalize(transpose(bodyFrame)*(eye-carPos)-p.xyz);
     p.w*=smoothstep(-.02,.16,lampView.y);
   }
-  vec3 origin=carPos;orientation=bodyFrame;
+  origin=carPos;orientation=bodyFrame;
   if(batchKind==1&&s.w>=5.){
     mat4 wheel=wheelPose[int(s.w)-5];
     p.xyz-=wheel[3].xyz;
@@ -621,33 +599,21 @@ void main() {
   }
   if(surface.a==7.)p.x+=1.8*sin(seconds*.10+p.y*.021);
   if(surface.a==8.)p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
-  bool moving=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
-  bool sky=s.w==2.;
-  s.xyz*=splatStyle.y;p.w*=splatStyle.x;
-  vec3 world=worldDir(p.xyz,moving)+(moving?origin:vec3(0));
-  vec3 delta=world-(sky?vec3(0):eye);
-  float z=dot(delta,forwardDir);viewDepth=z;
-  vec2 side=vec2(dot(delta,rightDir),dot(delta,upDir)), halfFov=viewport/(2.*focal);
-  float bound=2.8*max(s.x,max(s.y,s.z));
-  if(s.w==4.){
+  rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
+  viewCentred=s.w==2.;
+  bool moving=rigid,sky=viewCentred;`,
+visibility:`  if(s.w==4.){
     float d=length(delta.xy);
     p.w*=(coverFade.y>0.?smoothstep(coverFade.x,coverFade.y,d):1.)*(1.-smoothstep(coverFade.z,coverFade.w,d));
   }
-  bool visible=p.w>.0001 && z+bound>.13 && all(lessThanEqual(abs(side),z*halfFov+bound*sqrt(1.+halfFov*halfFov)))
-    && (sky||batchKind==-3||dot(delta.xy,delta.xy)<550.*550.);
+  // Nothing beyond 550 m is drawn, except the sky and the open sea.
+  if(!(sky||batchKind==-3||dot(delta.xy,delta.xy)<550.*550.))visible=false;
   // The earth is one-sided. A camera below an extrapolated tangent would
   // otherwise see its broad underside as a floating ellipse against the sky.
   if((s.w==3.||surface.a==49.)&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
-  if(pass==5&&surface.a!=11.)visible=false;
-  if(!visible){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
-  if(countOnly){
-    int bin=(gl_InstanceID+firstSplat)%1024;
-    gl_Position=vec4((float(bin)+.5)/512.-1.,0.,0.,1.);gl_PointSize=1.;
-    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);
-    return;
-  }
-  int surfaceType=int(surface.a);
-  if(batchKind==4||batchKind==7||surfaceType==11||surfaceType==17)color*=carShadowAt(world.xy);
+  if(pass==5&&surface.a!=11.)visible=false;`,
+category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
+shade:`  if(batchKind==4||batchKind==7||surfaceType==11||surfaceType==17)color*=carShadowAt(world.xy);
   if(batchKind==1&&surfaceType>=12&&surfaceType<=14){
     vec3 localView=normalize(transpose(bodyFrame)*(eye-world));
     vec3 n;
@@ -722,74 +688,17 @@ void main() {
       headlightGlow=vec3(${drivingLight.color.map(v=>v.toFixed(2)).join(',')})*receiver*(.205*mainPower+.58*roofPower);
       if(!night)color+=headlightGlow*.31;
     }
-  }
-  vec2 slope=vec2(dot(delta,rightDir),dot(delta,upDir))/max(z,.08);
-  // Project the three principal axes with the perspective Jacobian and form J Sigma J^T.
-  vec3 jx=(rightDir-slope.x*forwardDir)*focal/max(z,.08);
-  vec3 jy=(upDir-slope.y*forwardDir)*focal/max(z,.08);
-  vec3 ax=worldDir(rotateQ(vec3(s.x,0,0),q),moving);
-  vec3 ay=worldDir(rotateQ(vec3(0,s.y,0),q),moving);
-  vec3 az=worldDir(rotateQ(vec3(0,0,s.z),q),moving);
-  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]*s.z;}
-  opticalPath=0.;
-  // A grazing sightline crosses a longer column of soil. Integrate its density
-  // for colour while leaving the terrain depth pass on its calibrated coverage.
-  if(((s.w==3.||surfaceType==49)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==7||surfaceType==8||surfaceType==32||surfaceType==43||(surfaceType>=40&&surfaceType<=42)||sky&&p.w<.9){
-    vec3 v=normalize(delta);
-    vec3 inv=vec3(dot(v,ax)/(s.x*s.x),dot(v,ay)/(s.y*s.y),dot(v,az)/(s.z*s.z));
-    opticalPath=clamp(1./(max(.00001,length(inv))*min(s.x,min(s.y,s.z))),.30,3.);
-  }
-  vec3 a=vec3(dot(jx,ax),dot(jx,ay),dot(jx,az));
-  vec3 b=vec3(dot(jy,ax),dot(jy,ay),dot(jy,az));
-  float rawX=dot(a,a),rawY=dot(b,b),xy=dot(a,b);
-  float xx=rawX+.22, yy=rawY+.22;
-  float kernelCoverage=sqrt(clamp(dot(cross(a,b),cross(a,b))/max(.000001,xx*yy-xy*xy),0.,1.));
-  // Integrate the subpixel filter in optical depth for dense survey samples.
-  // Attenuating their peak alpha first would make a distant granite wall translucent.
-  if(surfaceType==49&&pass==0)opticalPath*=kernelCoverage;
-  else p.w*=kernelCoverage;
-  // A depth pass keeps a fragment only where the Gaussian reaches its opacity
-  // threshold. Bound the quad to that core instead of the full 2.8 sigma tail.
-  float reach=2.8;
-  if(pass==1||pass==4||pass==5){
-    float threshold=pass==4?.23:.32;
-    float peak=opticalPath>0.?log(max(.002,1.-p.w))*opticalPath/log(1.-threshold):p.w/threshold;
-    if(!(peak>1.)){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
-    reach=min(2.8,1.02*sqrt(2.*log(peak))+.02);
-  }
-  // Cholesky factor of the screen covariance maps a unit Gaussian onto its ellipse.
-  float l=sqrt(xx), m=xy/l;
-  local=vec2((gl_VertexID%2)*2-1,(gl_VertexID/2)*2-1)*reach;
-  vec2 offset=vec2(l*local.x,m*local.x+sqrt(max(.09,yy-m*m))*local.y);
-  gl_Position=vec4((slope*focal+offset)*2./viewport,0,1);
-  // Near a broad ellipsoid the linear projection can extend across the horizon.
-  // Bound its perspective silhouette, then evaluate its density along the actual ray.
-  exact=s.w==3.?2:surfaceType==67?1:(z<14.*max(s.x,max(s.y,s.z))?1:0);
-  rayDirection=vec3(0);rayOrigin=vec3(0);
-  if(exact>0) {
-    vec3 fw=vec3(dot(forwardDir,ax),dot(forwardDir,ay),dot(forwardDir,az))*reach;
-    vec3 rw=vec3(dot(rightDir,ax),dot(rightDir,ay),dot(rightDir,az))*reach;
-    vec3 uw=vec3(dot(upDir,ax),dot(upDir,ay),dot(upDir,az))*reach;
-    vec2 center=vec2(dot(delta,rightDir),dot(delta,upDir));
-    float zz=z*z-dot(fw,fw);
-    vec2 nd=local/reach;
-    if(z>0. && zz>.0001){
-      vec2 mid=(center*z-vec2(dot(fw,rw),dot(fw,uw)))/zz;
-      vec2 halfWidth=sqrt(max(vec2(0),mid*mid-(center*center-vec2(dot(rw,rw),dot(uw,uw)))/zz));
-      nd=clamp((mid+nd*halfWidth)*2.*focal/viewport,-1.,1.);
-    }
-    gl_Position=vec4(nd,0,1);
-    vec3 ray=forwardDir+(rightDir*nd.x*viewport.x+upDir*nd.y*viewport.y)/focal*.5;
-    mat3 inverseAxes=transpose(mat3(ax/(s.x*s.x),ay/(s.y*s.y),az/(s.z*s.z)));
-    rayOrigin=inverseAxes*(-delta);rayDirection=inverseAxes*ray;
-  }
-  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
+  }`,
+axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]*s.z;}`,
+medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke or cloud.
+  thick=((s.w==3.||surfaceType==49)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==7||surfaceType==8||surfaceType==32||surfaceType==43||(surfaceType>=40&&surfaceType<=42)||sky&&p.w<.9;
+  // Dense survey samples integrate the subpixel filter in optical depth.
+  coverageThroughPath=surfaceType==49&&pass==0;`,
+exactness:`  if(s.w==3.)exact=2;else if(surfaceType==67)exact=1;`,
+light:`  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
   if(surface.a==58.)mist=min(.47,mist*.61);
   if(surface.a>=70.&&surface.a<=73.)mist*=mix(.57,1.,smoothstep(80.,275.,z));
-  // Depth-only passes consume Gaussian density and projected depth. Their colour
-  // output is masked, so the compiler may drop every colour computation above.
-  if(pass==1||pass==4||pass==5){pigment=vec4(0.,0.,0.,p.w);return;}
-  pigment=vec4(mix(color,vec3(.75,.78,.80),mist),p.w);
+  pigment.rgb=mix(color,vec3(.75,.78,.80),mist);
   if(storm.x>.001){
     if(sky&&surface.a<80.){
       float elev=clamp(normalize(delta).z,0.,1.);
@@ -845,33 +754,11 @@ void main() {
     vec3 bounced=roadVehicleLight(world);
     float exposure=night?1.:mix(.047,.37,storm.x);
     pigment.rgb+=bounced*exposure*(.55+.80*dot(surface.rgb,vec3(.26,.64,.10)));
-  }
-
-}`;
-const fragment = `#version 300 es
-precision highp float;
-precision highp int;
-//@constants
-flat in vec3 rayOrigin;
-in vec3 rayDirection;
-flat in int exact;
-flat in float viewDepth;
-flat in vec3 groundCenter;
-flat in float opticalPath;
-uniform vec3 eye,rightDir,upDir,forwardDir,carPos;
-uniform vec2 viewport;
-uniform float focal;
+  }`,
+fragmentDeclarations:`flat in vec3 groundCenter;
+uniform vec3 carPos;
 uniform mat3 bodyFrame;
-uniform highp sampler2DArray cloud;
-uniform vec2 splatStyle;
-uniform highp sampler2D nearestSurface;
-uniform int cloudRows;
 
-flat in vec4 counter;
-in vec2 local;
-in vec4 pigment;
-layout(location=0) out vec4 pixel;
-layout(location=1) out vec4 thickness;
 ${groundGridShader}
 float groundHeight(ivec2 cell){
   int i=cell.x+groundSide*cell.y;
@@ -920,56 +807,14 @@ float groundOcclusion(float depth){
     depth-=error/derivative;
   }
   discard;
-}
-void main(){
-  if(countOnly){gl_FragDepth=.5;pixel=counter;thickness=vec4(0);return;}
-  float r=dot(local,local),depth=viewDepth;
-  if(exact>0){
-    if(dot(rayOrigin,rayDirection)>=0.) discard;
-    depth=-dot(rayOrigin,rayDirection)/dot(rayDirection,rayDirection);
-    vec3 perp=cross(rayOrigin,rayDirection);
-    r=dot(perp,perp)/dot(rayDirection,rayDirection);
-  }
-  if(r>7.84) discard;
-  if(exact==2&&pass==0){
-    // A broad Gaussian on a steep convexity can put its far tail above the
+}`,
+surfaceCheck:`    // A broad Gaussian on a steep convexity can put its far tail above the
     // hillside in front of it. Verify the supported surface before shading.
     vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
     vec3 hit=eye+depth*ray;
-    if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);
-  }
-  float radial=exp(-.5*r);
-  float alpha=radial*pigment.a;
-  if(opticalPath>0.){
-    float extinction=-log(max(.002,1.-pigment.a));
-    alpha=1.-exp(-extinction*opticalPath*radial);
-  }
-  gl_FragDepth=clamp(depth/2400.,0.,1.);
-  thickness=vec4(0);
-  if(pass==0){
-    pixel=vec4(pigment.rgb*alpha,alpha);
-  }else if(pass==1||pass==4||pass==5){
-    if(alpha<(pass==4?.23:.32))discard;
-    if(pass==4)depth=groundOcclusion(depth);
-    float bias=pass==5?.16+.010*depth:pass==4?1.4+.065*depth:(.09+.004*depth)*(-log(alpha));
-    gl_FragDepth=clamp((depth+bias)/2400.,0.,1.);
-    pixel=vec4(0.,0.,0.,1.);
-  }else if(pass==2){
-    float nearest=texelFetch(nearestSurface,ivec2(gl_FragCoord.xy),0).r*2400.;
-    // Depth changes the colour weight only. Scaling the coverage here would
-    // reveal the sky through an opaque canopy wherever a soft foreground tail overlaps it.
-    float tolerance=.042+.005*max(0.,nearest);
-    float proximity=max(.00001,exp(-max(0.,depth-nearest)/tolerance));
-    float weight=proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*(.25+3.*alpha*alpha);
-    pixel=vec4(pigment.rgb,1.)*alpha*weight;
-    thickness.r=-log(max(.001,1.-alpha));
-  }else{
-    // Screen-door transparency on hardware without renderable floating point textures.
-    float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))+viewDepth*.031));
-    if(alpha<=noise)discard;
-    pixel=vec4(pigment.rgb,1.);
-  }
-}`;
+    if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`,
+groundDepth:`      depth=groundOcclusion(depth);`,
+});
 
 // Whole tiles are tested on the CPU; nothing beyond 550 m is drawn.
 const tileVisible=(cam,hf,vf,x,y,z,r)=>sphereVisible(cam,hf,vf,x,y,z,r,550);
