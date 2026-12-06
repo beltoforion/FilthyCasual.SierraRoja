@@ -169,6 +169,26 @@ Weltgenerierung (Gelände, Straßen, Regionen, Vegetation, Stadt), Fahrphysik, V
 - **Innenräume:** Die gestreamte Welt ist nicht auf ein einziges Geländeraster festgelegt; die Pipeline kann Inhalte ohne Gelände zeichnen (heute schon in der Fahrzeugansicht).
 - Weder Skelettanimation noch Portale noch Innenraum-Sichtbarkeit werden in diesem Projekt gebaut.
 
+## Zweiter Anwendungsfall: Planeten-Applet (Architektur vorsehen, nicht bauen)
+
+Geplant ist ein Applet für die Webseite des Nutzers. Besucher reisen zu Planeten und sehen sich dort um.
+
+- **Planeten des Sonnensystems:** nur dort, wo gute Oberflächendaten vorliegen. Annahme von Claude: Landeplätze von einigen Kilometern mit hochauflösenden Höhenmodellen, z. B. HiRISE oder LRO; eventuell ein Blick aus der Umlaufbahn mit globalen Daten. Eine vollständige Planetenkugel ist nicht vorgesehen.
+- **Simulierte Planeten:** auch solche um einen roten Zwergstern.
+- **Wissenschaftlicher Anspruch:** Das Applet ist streng wissenschaftlich.
+
+Gebaut wird es als eigenes Projekt. Die Engine muss es aber tragen können:
+
+- **Zwei Darstellungsmodi, beide ausschließlich aus Splats.**
+  - *Physikmodus:* physikalisch korrektes Licht aus dem Sternspektrum, Lichtstreuung aus Zusammensetzung und Dichte der Atmosphäre, hoher Helligkeitsumfang (HDR) im ganzen Zeichenablauf, festgelegte Belichtung. Er darf langsamer sein.
+  - *Arcade-Modus:* dieselbe Physik, vereinfacht gerechnet, z. B. vorberechneter Himmel und Sternfarbe als RGB. Er darf Dinge weglassen, aber nichts erfinden, was der Physikmodus nicht zeigt. Er ist das Ziel der Performancearbeit.
+- **Umschalten zur Laufzeit ist erwünscht.** Die Engine verwaltet dafür Shaderprogramme je Splat-Art **und** je Modus sowie modusabhängige Zwischenpuffer, einschließlich HDR-Puffern und einer Belichtungsstufe im Composite. Programme des anderen Modus werden im Hintergrund übersetzt (`KHR_parallel_shader_compile`), damit der Wechsel nicht ruckelt.
+- **Bedeutung der Splat-Farbe pro Inhalt.** Splat-Inhalte geben an, ob ihre Farbe ein abgestimmter Anzeigewert ist (Splatdrive, bleibt bildgleich) oder eine Oberflächenhelligkeit (Albedo, linear) für physikalische Beleuchtung. Splatdrive wird nicht auf Albedo umgestellt.
+- **Umgebung allgemein statt irdisch.** Sternfarbe bzw. Spektrum, Sternhelligkeit, Atmosphärenparameter, Sternenhimmel und große Himmelskörper sind Eingaben der Engine. Kein Himmel ist fest auf die Erde abgestimmt.
+- **Gelände aus bestehenden Modellen** (Höhenmodelle, Orthofotos, Fremdmodelle) wird von externen Werkzeugen in Splat-Kacheln umgewandelt; die Engine wandelt nicht selbst um. Die Engine lädt solche Kacheln gestreamt vom Server und zeigt Quelle und Auflösung als Metadaten an. Die Daten werden nicht ergänzt oder verschönert.
+- **Echter Maßstab ohne Stauchung.** Positionen werden relativ zur Kamera gerechnet, damit Kilometer-Entfernungen keine Ungenauigkeit erzeugen.
+- **Einbettung in eine Webseite.** Die Engine läuft in einem beliebigen Element der Seite, nicht nur bildschirmfüllend. Auf schwächeren Besuchergeräten muss der Arcade-Modus brauchbar laufen. Das betrifft eine spätere Performance-Runde und ändert die Ziele von Phase 1 nicht.
+
 ## Dem Builder überlassen
 
 - Ob gezeichnete Blitze, Verkehr und Wolken für die Zeitwerte deterministisch genug sind. Falls nicht, wird der jeweilige Zufall im Messmodus mit festem Startwert erzeugt.
