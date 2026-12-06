@@ -8,14 +8,33 @@ function circuit(vertices){
   for(let i=0;i<vertices.length;i++){
     const p=vertices[i],prev=vertices[(i+vertices.length-1)%vertices.length],next=vertices[(i+1)%vertices.length];
     const l=Math.hypot(prev[0]-p[0],prev[1]-p[1]),r=Math.hypot(next[0]-p[0],next[1]-p[1]);
-    const d=Math.min(5,l*.3,r*.3);
+    // 8 m legs: about 5.7 m radius on the centre line, 3.7 m on the inner lane.
+    const d=Math.min(8,l*.3,r*.3);
     const a=p.map((v,k)=>v+(prev[k]-v)*d/l),b=p.map((v,k)=>v+(next[k]-v)*d/r);
-    for(let n=0;n<9;n++){
-      const t=n/8;
+    for(let n=0;n<17;n++){
+      const t=n/16;
       points.push(p.map((v,k)=>a[k]*(1-t)**2+v*2*t*(1-t)+b[k]*t*t));
     }
   }
-  return makePath(points,true);
+  return makePath(smoothLoop(points),true);
+}
+// Resamples a closed line every metre and blurs it over about 5 m, so that no
+// corner is tighter than a car can follow, however densely it was drawn.
+function smoothLoop(points){
+  // `next` is how far into the current piece the next sample lies.
+  const out=[];
+  let next=0;
+  for(let i=0;i<points.length;i++){
+    const a=points[i],b=points[(i+1)%points.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    for(;next<len;next+=1)out.push([a[0]+(b[0]-a[0])*next/len,a[1]+(b[1]-a[1])*next/len]);
+    next-=len;
+  }
+  let line=out;
+  for(let k=0;k<40;k++){
+    const n=line.length;
+    line=line.map((p,i)=>{const a=line[(i+n-1)%n],b=line[(i+1)%n];return [(a[0]+2*p[0]+b[0])/4,(a[1]+2*p[1]+b[1])/4]});
+  }
+  return line;
 }
 export function createTraffic(route){
   const cars=[],coastal=Array.from({length:66},(_,i)=>[coastRoad(-10*i),-10*i]);
@@ -34,10 +53,14 @@ export function createTraffic(route){
       cars.push(car);
     }
   }
+  // The lane follows the centre line at a fixed offset. Heading and offset come
+  // from the direction over 2.4 m of path, not from the segment under the car:
+  // a segment's normal jumps at every vertex and the car would hop sideways.
   function place(car){
-    const p=car.path.at(car.s),ahead=car.path.at(car.s+car.dir*.9);
-    car.angle=Math.atan2(ahead.x-p.x,ahead.y-p.y);
-    car.x=p.x+p.nx*car.dir*1.95;car.y=p.y+p.ny*car.dir*1.95;
+    const p=car.path.at(car.s),back=car.path.at(car.s-1.2),front=car.path.at(car.s+1.2);
+    const tx=front.x-back.x,ty=front.y-back.y,len=Math.hypot(tx,ty)||1,nx=ty/len,ny=-tx/len;
+    car.angle=Math.atan2(car.dir*tx,car.dir*ty);
+    car.x=p.x+nx*car.dir*1.95;car.y=p.y+ny*car.dir*1.95;
     car.z=route.surface(car.x,car.y);
     car.sin=Math.sin(car.angle);car.cos=Math.cos(car.angle);
     const dz=route.surface(car.x+car.sin,car.y+car.cos)-car.z;
@@ -48,7 +71,8 @@ export function createTraffic(route){
     const agents=[...cars,player];
     for(const [i,car] of cars.entries()){
       let target=car.cruise;
-      const look=car.path.at(car.s+car.dir*10);
+      // Look far enough ahead to slow down for a corner in time.
+      const look=car.path.at(car.s+car.dir*(6+1.3*car.speed));
       if(Math.abs(Math.sin(car.angle)*look.nx-Math.cos(car.angle)*(-look.ny))>.24)target=Math.min(target,5);
       for(const [j,other] of agents.entries()){
         if(j===i)continue;
