@@ -8,7 +8,7 @@
 // (flock -s) after passing /tmp/rechnerlast.gate. The run closes the gate and
 // waits for the lock exclusively, so builds neither start nor run while it measures.
 import {spawn} from 'node:child_process';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {loadavg} from 'node:os';
 import {createServer} from 'node:net';
 import {dirname,join,resolve} from 'node:path';
@@ -43,11 +43,36 @@ async function startServer(){
   server.kill();
   throw new Fatal('Spielserver antwortet nicht');
 }
+// Busy cores over one second, from /proc/stat.
+async function busyCores(){
+  const sample=()=>readFileSync('/proc/stat','utf8').split('\n')[0].split(/\s+/).slice(1).map(Number);
+  const a=sample();await new Promise(r=>setTimeout(r,1000));const b=sample();
+  const d=b.map((v,i)=>v-a[i]),total=d.reduce((x,y)=>x+y,0),idle=d[3]+d[4];
+  return (total-idle)/total*(readFileSync('/proc/cpuinfo','utf8').match(/^processor/gm).length);
+}
+// Jobs that ignore the lock still disturb timings: wait up to ten minutes for a quiet machine.
+async function waitQuiet(){
+  let busy=0;
+  for(let i=0;i<10;i++){
+    busy=await busyCores();
+    if(busy<1.5)return busy;
+  }
+  log(`Rechner bleibt beschäftigt (${busy.toFixed(1)} Kerne); messe trotzdem, Minimum je Station bleibt aussagekräftig.`);
+  return busy;
+}
 const stamp=()=>new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
 
+// A run that hangs must never keep the shared lock: stop everything after the limit.
+const LIMIT_MS=240000;
 async function main(){
   let server,browser;
+  const watchdog=setTimeout(async()=>{
+    log(`Abbruch: Zeitlimit von ${LIMIT_MS/1000} s überschritten`);
+    try{await browser?.close()}catch{}
+    server?.kill();process.exit(3);
+  },LIMIT_MS);
   try{
+    const quietCores=args.includes('--no-lock')?null:await waitQuiet();
     server=await startServer();
     browser=await chromium.launch({channel:'chrome',headless:false,args:['--ignore-gpu-blocklist']});
     const page=await browser.newPage({viewport:{width:WIDTH,height:HEIGHT},deviceScaleFactor:1});
@@ -86,7 +111,7 @@ async function main(){
       results.push({id:r.id,passMs:r.passMs,gpuMs:r.gpuMs,cpuMs:r.cpuMs,submitted:r.submitted,uniform:r.uniform,file});
       log(`${n+1}/${stations.length} ${station.id} ${r.gpuMs===null?'–':r.gpuMs.toFixed(2)+' ms'}`);
     }
-    const summary={load:loadavg()[0],version:info.version,renderer:info.renderer,floating:info.floating,timer:info.timer,
+    const summary={load:loadavg()[0],quietCores,locked:!!process.env.SPLAT_BENCH_LOCKED,version:info.version,renderer:info.renderer,floating:info.floating,timer:info.timer,
       width:info.width,height:info.height,started,finished:new Date().toISOString(),errors,stations:results};
     if(fallback){
       const checks=results.map(r=>({id:r.id,passed:!r.uniform}));
@@ -96,16 +121,28 @@ async function main(){
     if(errors.length)log('Konsolenfehler: '+errors.join(' | '));
     console.log(out);
   }finally{
+    clearTimeout(watchdog);
     await browser?.close();
     server?.kill();
   }
 }
 
+const fail=e=>{
+  log(e instanceof Fatal?'Abbruch: '+e.message:e.stack);
+  process.exit(e instanceof Fatal?2:1);
+};
+// Wait at most LOCK_WAIT seconds per file; without the lock the run measures anyway.
+const LOCK_WAIT='120',NO_LOCK=75;
 function underLock(){
-  process.stderr.write('Warte auf Rechnerlast-Sperre …\n');
-  const child=spawn('flock',['-x',GATE,'flock','-x',LOCK,process.execPath,...process.argv.slice(1)],
+  log('Warte auf Rechnerlast-Sperre …');
+  const child=spawn('flock',['-w',LOCK_WAIT,'-E',String(NO_LOCK),'-x',GATE,
+    'flock','-w',LOCK_WAIT,'-E',String(NO_LOCK),'-x',LOCK,process.execPath,...process.argv.slice(1)],
     {stdio:'inherit',env:{...process.env,SPLAT_BENCH_LOCKED:'1'}});
-  child.on('exit',code=>process.exit(code??1));
+  child.on('exit',code=>{
+    if(code!==NO_LOCK)process.exit(code??1);
+    log('Sperre nicht bekommen; messe ohne Sperre.');
+    main().catch(fail);
+  });
 }
 
 if(!process.env.SPLAT_BENCH_LOCKED&&!args.includes('--no-lock'))underLock();

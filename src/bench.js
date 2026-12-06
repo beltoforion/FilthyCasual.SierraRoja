@@ -44,12 +44,16 @@ function view(s){
   return cameraFrame(target.eye,target.target,target.fov,false);
 }
 function draw(cam,s,profile=false){renderer.draw(cam,vehicle,false,{seconds:s.seconds,profile})}
+// Keep drawing while the timer result is pending: an idle GPU lowers its clock
+// and the next sample would measure the ramp instead of the scene.
 async function profiled(cam,s){
   draw(cam,s,true);
-  for(;;){
+  for(let frames=0;;frames++){
+    await frameReady();
     const result=renderer.readProfile();
     if(result)return result.available?result.passMs:null;
-    await frameReady();
+    if(frames>240)throw Error('GPU-Zeitmessung für '+s.id+' kommt nicht zurück');
+    draw(cam,s);
   }
 }
 const median=values=>{
@@ -57,7 +61,7 @@ const median=values=>{
   return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;
 };
 
-async function render(s,{warmup=4,samples=7}={}){
+async function render(s,{warmup=8,samples=7}={}){
   const cam=view(s);
   for(let i=0;i<warmup;i++){draw(cam,s);await frameReady()}
   const runs=[];
@@ -66,15 +70,17 @@ async function render(s,{warmup=4,samples=7}={}){
     if(!passMs)break;
     runs.push(passMs);
   }
-  let passMs=null,gpuMs=null;
+  // The minimum is robust against other load on the machine; the median shows the typical frame.
+  let passMs=null,gpuMs=null,gpuMinMs=null;
   if(runs.length){
     passMs={};
-    for(const name of Object.keys(runs[0]))passMs[name]=median(runs.map(r=>r[name]??0));
-    gpuMs=median(runs.map(r=>Object.values(r).reduce((a,b)=>a+b,0)));
+    for(const name of Object.keys(runs[0]))passMs[name]=Math.min(...runs.map(r=>r[name]??0));
+    const totals=runs.map(r=>Object.values(r).reduce((a,b)=>a+b,0));
+    gpuMs=median(totals);gpuMinMs=Math.min(...totals);
   }
   draw(cam,s);
   const png=canvas.toDataURL('image/png');
-  return {id:s.id,passMs,gpuMs,cpuMs:renderer.meta.cpuMs,submitted:renderer.meta.submitted,png};
+  return {id:s.id,passMs,gpuMs,gpuMinMs,cpuMs:renderer.meta.cpuMs,submitted:renderer.meta.submitted,png};
 }
 
 function gpuName(){
@@ -87,7 +93,9 @@ const ready=(async()=>{
   await frameReady();
   renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficCar(),route,
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
-  draw(view(stations[0]),stations[0]);
+  // Bring the GPU to its working clock before the first measured station.
+  const first=view(stations[0]),started=performance.now();
+  while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
 })();
 
 window.splatBench={

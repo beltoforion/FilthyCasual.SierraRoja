@@ -38,6 +38,11 @@ def rgb(path):
     return np.asarray(Image.open(path).convert('RGB'))
 
 
+def gpu_time(station):
+    """Fastest sampled frame when recorded: it is robust against other load on the machine."""
+    return station.get('gpuMinMs') or station.get('gpuMs')
+
+
 def change(old, new):
     if old is None or new is None or old == 0:
         return None
@@ -80,7 +85,8 @@ def main(argv=None):
         else:
             metrics = image_metrics(ia, ib, tolerance['pixel_threshold'])
         passed = within(metrics, tolerance)
-        gain = change(a['gpuMs'], b['gpuMs'])
+        ta, tb = gpu_time(a), gpu_time(b)
+        gain = change(ta, tb)
         if gain is not None:
             changes.append(gain)
         passes = sorted(set(a.get('passMs') or {}) | set(b.get('passMs') or {}))
@@ -88,7 +94,7 @@ def main(argv=None):
                           for p in passes)
         print(f'{"OK  " if passed else "FAIL"} {sid}: Bild max {metrics["max_diff"]} '
               f'über {metrics["over"]:.5f} mittel {metrics["mean_diff"]:.3f} | GPU '
-              f'{a["gpuMs"] or 0:.2f} → {b["gpuMs"] or 0:.2f} ms {percent(gain)} | {detail}')
+              f'{ta or 0:.2f} → {tb or 0:.2f} ms {percent(gain)} | {detail}')
         if not passed:
             failed.append(sid)
             if args.diff_dir and ia.shape == ib.shape:

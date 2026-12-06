@@ -1260,7 +1260,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     }
     // Time each pass group separately; only one TIME_ELAPSED query may run at once.
     const phase=name=>{
-      if(!profileQueries)return;
+      if(!profiling||!profileQueries)return;
       if(active)gl.endQuery(timer.TIME_ELAPSED_EXT);
       active=null;
       if(!name)return;

@@ -69,5 +69,19 @@ class Runs(unittest.TestCase):
             self.assertIn('-20.0 %', out.getvalue())
 
 
+    def test_prefers_fastest_frame(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = run_dir(Path(tmp) / 'a', ['eins'], gpu=10.0)
+            b = run_dir(Path(tmp) / 'b', ['eins'], gpu=30.0)
+            for run, fastest in ((a, 10.0), (b, 5.0)):
+                data = json.loads((run / 'results.json').read_text())
+                data['stations'][0]['gpuMinMs'] = fastest
+                (run / 'results.json').write_text(json.dumps(data))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                main([str(a), str(b)])
+            self.assertIn('-50.0 %', out.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()
