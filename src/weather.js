@@ -105,7 +105,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float spread=far?.070:.029,length=far?.48:.16+.12*jitter.y;
   p=vec4(at,opacity);s=vec4(spread,spread*.82,length,0.);
   q=tilt(-velocity.xy/velocity.z,0.);
-  material=vec4(mix(vec3(.59,.68,.72),vec3(.83,.88,.90),jitter.z),85.);
+  material=vec4(mix(vec3(.59,.68,.72),vec3(.83,.88,.90),jitter.z),float(M_rainDrop));
 }
 `;
 

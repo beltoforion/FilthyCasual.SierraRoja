@@ -1,0 +1,36 @@
+// Splatdrive's materials. A splat stores its material's number; the shader
+// tests it as M_<name>. The numbers are fixed by this order because the
+// generators still write them as numbers, and some tests rely on the order
+// (see the notes); null marks a number without a material.
+import {makeMaterials} from './engine/materials.js';
+
+const names=new Array(108).fill(null);
+const set=(first,...list)=>list.forEach((name,i)=>{names[first+i]=name});
+set(0,'plain',               // no material; becomes `ground` on the ground layers 3–7
+  'tailLampLens','headlampReflector','headlampBeam','brakeGlow',   // player car lamps
+  'trafficPaint','trafficTailLamp',
+  'mistBank','grass',        // thick, drifting or swaying
+  'farStandIn',              // coarse stand-in shown only at a distance
+  'roadVerge','asphalt',
+  'carPaint','screenGlass','sideGlass',     // tested as one range
+  'leafSpray','coniferMass','ground');
+set(32,'solidRock');
+// Sky content: everything from sunDisc upwards on a sky splat is special.
+set(34,'sunDisc','sunShaft','cumulus','cirrus');    // sunShaft carries its drop as a fraction
+set(40,'waterfallRivulet','waterfallSpray','waterfallSheet',   // one range; the first two carry a fraction
+  'mesaFar','sandstoneDetail');
+set(48,'graniteDetail','valleyTerrain');
+set(58,'seaWater');
+set(67,'mountainRoadPaint');
+set(70,'pineCrown','pineTuft','oliveLeaf','oliveCrown');       // one range; olive from oliveLeaf upwards
+// Weather in the sky: stormCloud to the last bolt form one range.
+set(80,'stormCloud','rainShaft','lightningBolt','lightningBolt1','lightningBolt2','rainDrop','star',
+  'streetlampBulb','windowGlassFar','windowGlass','streetlampGlow');
+set(93,'beaconLamp','beaconBeam','beaconHalo',                 // one range; beaconBeam carries its range as a fraction
+  'trafficHeadlamp');
+set(100,'foliageMass','barkGrain','nearFoliage');
+set(104,'duneSand',          // also given to every third bark furrow in foliage.js
+  'cornCrown','cornPlant','cornDetail');
+
+export const materials=makeMaterials(names);
+export const M=materials.id;

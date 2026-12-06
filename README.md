@@ -141,6 +141,7 @@ node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
 | `renderer.js` | Fassade: Kontext, Speicher, Programme und Zeichenablauf in einem Objekt (`makeSplatRenderer`). |
 | `standard.js` | Standard-Bausteine für Inhalte ohne eigenes GLSL: gespeicherte Splats, bewegte Gruppen, Sonnenlicht, Punkt- und Spotlichter, Nebel. |
 | `groups.js` | Bewegte Splat-Gruppen: Posentabelle „Gruppe N hat Pose M“, beliebig viele Gruppen je Vorlage. |
+| `materials.js` | Materialien mit Namen: Die Engine vergibt die Nummern und liefert dem Shader benannte Konstanten (`M_<name>`). |
 | `lights.js` | Allgemeine Lichtliste (Punkt- und Spotlichter), höchstens acht je Bild, Auswahl nach Nähe. |
 | `splat-format.js` | Datensatz eines Splats im GPU-Speicher und Umrechnung aus erzeugten Splats. |
 | `instances.js` | Instanz-Datensatz und Wahl der Detailstufe. |

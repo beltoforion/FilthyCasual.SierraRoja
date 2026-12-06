@@ -1,4 +1,5 @@
 import {makeSplatRenderer} from './engine/renderer.js';
+import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
 import {makeCellRing,makeCellGroups,groupBounds} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
@@ -90,7 +91,7 @@ vec3 carShadowAt(vec2 xy){
 
 // Splatdrive's content for the engine's splat shader.
 const hooks={
-vertexDeclarations:`uniform int modelLength, firstTree, treeCoarse, poseOffset;
+vertexDeclarations:`${materials.glsl()}uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
 uniform mat4 trafficPose[40];
 uniform mat4 wheelPose[4];
@@ -205,7 +206,7 @@ void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotati
   float bed=at.z+.05*at.x-.027*at.y+.25*sin(.32*at.x+.24*at.y);
   float seam=abs(fract(bed*2.7+.13*sin(.73*at.x)-.08*sin(.81*at.y))-.5)*2.;
   float joint=abs(fract(.38*at.x-.49*at.y+.13*at.z+.08*sin(.47*at.z))-.5)*2.;
-  bool granite=surface.a==48.;
+  bool granite=surface.a==float(M_graniteDetail);
   if(granite){
     seam=abs(fract(.44*at.x+.31*at.y-.18*at.z+.17*sin(.74*at.y+.29*at.z))-.5)*2.;
     joint=abs(fract(.16*at.x-.27*at.y+.55*at.z+.12*cos(.62*at.x))-.5)*2.;
@@ -271,12 +272,12 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     axes=vec4(wide*(.75+.60*noise(leaf,12u)),wide*.64,h*.41,4.);
     p.w=grass&&abs(road.w+dot(offset+shift,road.xy))>6.2&&shore-shift.x>8.?.91:0.;
     if(road.z>80.&&grass)p.w=.91;
-    rotation=tilt(vec2(0),a);surface=vec4(tint*(.77+.35*noise(leaf,3u)),8.);
+    rotation=tilt(vec2(0),a);surface=vec4(tint*(.77+.35*noise(leaf,3u)),float(M_grass));
   }else if(grass){
     float height=h*(.52+.75*noise(leaf,8u)),r=.02+.17*noise(leaf,11u);
     vec2 bend=dir*height*.52+vec2(.10*(noise(seed,7u)-.5),0.);
     p.xyz+=vec3(dir*r,dot(slope.xy,dir*r));
-    surface=vec4(tint*(.78+.41*noise(leaf,10u)),8.);
+    surface=vec4(tint*(.78+.41*noise(leaf,10u)),float(M_grass));
     if(blade==0&&!basin){
       p.z+=.046;axes=vec4(.27,.20,.085,4.);p.w=.76;surface.rgb*=.72;
     }else if(blade==blades-1&&noise(seed,18u)>.60){
@@ -292,7 +293,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     p.xyz+=vec3(jitter,dot(slope.xy,jitter)+.031);
     float r=.014+.05*noise(leaf,8u);
     axes=vec4(r*1.6,r,r*(roadDistance<5.7?.18:.55),4.);
-    surface=vec4((roadDistance<5.7?vec3(.49,.48,.45):vec3(.61,.55,.47))*(.72+.50*noise(leaf,9u)),0.);
+    surface=vec4((roadDistance<5.7?vec3(.49,.48,.45):vec3(.61,.55,.47))*(.72+.50*noise(leaf,9u)),float(M_plain));
     p.w=blade<2?(roadDistance<5.7?.38:.70):0.;
     if(shore<0.){p.z=.055;axes.xyz=vec3(.027,.27,.012);surface.rgb=vec3(.68,.83,.79);p.w=.17;}
   }
@@ -310,7 +311,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     if(d<119.&&coverProfile(p.xy,0,profile))ground=mix(ground,profile.x,nearGroundFade(d));
     p.z+=ground-tangent;
   }
-  if(p.w>.001&&surface.a==8.&&roadDistance<7.+stepSize){
+  if(p.w>.001&&surface.a==float(M_grass)&&roadDistance<7.+stepSize){
     float clearance;
     if(coverRoadDistance(p.xy,0,clearance)||coverRoadDistance(p.xy,1,clearance))
       p.w*=smoothstep(4.65,5.75,clearance);
@@ -365,7 +366,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   rotation=tilt(axes.xy,inlandDune?rippleAngle:noise(salt,5u)*6.2832);
   axes=vec4(size,size*(.50+.34*noise(salt,8u)),size*mix(.24,.083,bank),0.);
   if(inlandDune)axes.xyz*=vec3(1.46,.92,1.05);
-  surface=vec4(col,inlandDune?104.:0.);
+  surface=vec4(col,float(inlandDune?M_duneSand:M_plain));
 }
 // Walk square rings from the outside in. Along a viewing ray the distance
 // from the eye grows monotonically, even when the terrain rises and falls.
@@ -411,7 +412,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     float openSea=smoothstep(-32.,88.,-coastDistance(xy));
     p=vec4(xy,0.,.997*openSea*smoothstep(310.,454.,d));
     s=vec4(spacing*.99,spacing*.99,.16,0.);
-    q=vec4(1,0,0,0);surface=vec4(.085,.35,.43,58.);
+    q=vec4(1,0,0,0);surface=vec4(.085,.35,.43,float(M_seaWater));
   }
   if(batchKind==-2){
     // Reuse the same 3D terrain samples that anchor the vegetation. Their
@@ -432,7 +433,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     q=tilt(grade,atan(grade.y,grade.x+.0000001));
     s=vec4(sigma*sqrt(1.+dot(grade,grade)),sigma,near?.074:.105,3.);
     groundCenter.z=sigma;
-    if(shore<=0.)surface.a=58.;else if(surface.a==58.)surface=vec4(.82,.74,.60,17.);
+    if(shore<=0.)surface.a=float(M_seaWater);else if(surface.a==float(M_seaWater))surface=vec4(.82,.74,.60,float(M_ground));
     p.z=shore>0.?p.z-(near?.047:.11):0.;
   }else if(batchKind==-1){
     p.w*=1.-middleGroundFade(distance(p.xy,eye.xy));
@@ -441,18 +442,18 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
   if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
   if(batchKind==10)growRain(instance,p,s,q,surface);
-  if(surface.a==43.)p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
+  if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
   color=surface.rgb;
-  if(surface.a==58.){
+  if(surface.a==float(M_seaWater)){
     float depth=max(0.,-coastDistance(p.xy));
     vec3 shallows=mix(vec3(.38,.66,.63),vec3(.105,.47,.51),smoothstep(0.,25.,depth));
     color=mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
   }
-  if(surface.a==1.) color=mix(color*.67,vec3(1.,.165,.055),lamps.y);
-  if(surface.a==2.) color=mix(color,vec3(.68,.75,.84)+color*.27,lamps.x);
-  if(surface.a==3.) p.w*=lamps.x*.22;
-  if(surface.a==4.) p.w*=lamps.y;
-  if(batchKind==1&&(surface.a==2.||surface.a==3.)){
+  if(surface.a==float(M_tailLampLens)) color=mix(color*.67,vec3(1.,.165,.055),lamps.y);
+  if(surface.a==float(M_headlampReflector)) color=mix(color,vec3(.68,.75,.84)+color*.27,lamps.x);
+  if(surface.a==float(M_headlampBeam)) p.w*=lamps.x*.22;
+  if(surface.a==float(M_brakeGlow)) p.w*=lamps.y;
+  if(batchKind==1&&(surface.a==float(M_headlampReflector)||surface.a==float(M_headlampBeam))){
     vec3 lampView=normalize(transpose(bodyFrame)*(eye-carPos)-p.xyz);
     p.w*=smoothstep(-.02,.16,lampView.y);
   }
@@ -473,15 +474,15 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     vec2 projected=sampleXY-incoming.xy/max(.25,incoming.z)*h;
     p=vec4(projected,.025,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x)));
     s=vec4(.224,.219,.016,0.);q=vec4(1,0,0,0);
-    surface=vec4(.10,.091,.088,0.);color=surface.rgb;
+    surface=vec4(.10,.091,.088,float(M_plain));color=surface.rgb;
   }
   if(batchKind==2){
     int npc=firstTree+instance/modelLength;
     mat4 pose=trafficPose[npc];orientation=mat3(pose);origin=pose[3].xyz;
     const vec3 paint[6]=vec3[6](vec3(.35,.52,.52),vec3(.68,.35,.23),vec3(.82,.78,.62),vec3(.33,.40,.48),vec3(.64,.62,.44),vec3(.58,.68,.67));
-    if(surface.a==5.)color=paint[npc%6];
-    if(surface.a==6.)color=mix(color*(night?.90:.77),vec3(1.,.125,.035),pose[3].w);
-    if(surface.a==96.)color=mix(color,vec3(1.,.98,.91),night?.94:.43);
+    if(surface.a==float(M_trafficPaint))color=paint[npc%6];
+    if(surface.a==float(M_trafficTailLamp))color=mix(color*(night?.90:.77),vec3(1.,.125,.035),pose[3].w);
+    if(surface.a==float(M_trafficHeadlamp))color=mix(color,vec3(1.,.98,.91),night?.94:.43);
   }
   if(batchKind==3||batchKind==5||batchKind==8){
     int pk=poseOffset+2*(firstTree+instance/modelLength);
@@ -496,14 +497,14 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       orientation[0].z=dot(grade,orientation[0].xy);
       orientation[1].z=dot(grade,orientation[1].xy);
     }
-    if(surface.a==15.||surface.a==16.){
+    if(surface.a==float(M_leafSpray)||surface.a==float(M_coniferMass)){
       vec3 crown=orientation*normalize(vec3(p.xy,p.z-5.8*pos.w));
       color*=.85+.22*dot(crown,normalize(${sunVector}));
     }
-    if(surface.a>=70.&&surface.a<=73.){
-      bool olive=surface.a>=72.;
+    if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown)){
+      bool olive=surface.a>=float(M_oliveLeaf);
       vec3 crown=orientation*normalize(vec3(p.xy,.66*(p.z-(olive?4.8:5.7)*pos.w)));
-      float light=clamp(.27+.77*dot(crown,normalize(${sunVector}))+(surface.a==71.?.16:0.),0.,1.);
+      float light=clamp(.27+.77*dot(crown,normalize(${sunVector}))+(surface.a==float(M_pineTuft)?.16:0.),0.,1.);
       float dry=clamp((rot.z-.88)/.22,0.,1.);
       color*=mix(vec3(.71,.74,.72),olive?vec3(1.13,1.11,1.03):vec3(1.24,1.15,.84),light);
       color*=vec3(.96+.09*dry,1.,1.04-.11*dry);
@@ -511,9 +512,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     float d=distance(pos.xy,eye.xy);
     float farMix=batchKind==8?smoothstep(52.,93.,d):batchKind==5?smoothstep(54.,90.,d):smoothstep(100.,175.,d);
     if(batchKind==8)p.w*=1.-smoothstep(168.,212.,d);
-    if(surface.a==101.||surface.a==102.)p.w*=1.-smoothstep(25.,42.,d);
-    if(surface.a==16.)p.w*=mix(.48,1.,farMix);
-    if(batchKind==3&&(surface.a==100.||surface.a==70.||surface.a==73.)){
+    if(surface.a==float(M_barkGrain)||surface.a==float(M_nearFoliage))p.w*=1.-smoothstep(25.,42.,d);
+    if(surface.a==float(M_coniferMass))p.w*=mix(.48,1.,farMix);
+    if(batchKind==3&&(surface.a==float(M_foliageMass)||surface.a==float(M_pineCrown)||surface.a==float(M_oliveCrown))){
       // The old distant crowns used to mask the branches in front of the
       // player. Trade their optical density for the finer, connected shoots.
       float canopy=smoothstep(38.,161.,d);
@@ -521,43 +522,43 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       s.xyz*=mix(.64,1.,canopy);
     }
     if(modelIndex>=treeCoarse)p.w*=1.-farMix;
-    else if(surface.a==9.||surface.a==88.)p.w*=farMix;
+    else if(surface.a==float(M_farStandIn)||surface.a==float(M_windowGlassFar))p.w*=farMix;
   }
-  if(s.w==2.&&surface.a>=34.){
+  if(s.w==2.&&surface.a>=float(M_sunDisc)){
     vec3 sun=normalize(${sunVector});
     // Rotate positive Z onto the sun; this quaternion also aligns the scattering ellipsoids.
     float w=sqrt((1.+sun.z)*.5);
     vec4 toSun=vec4(w,-sun.y/(2.*w),sun.x/(2.*w),0.);
-    if(surface.a==86.){
+    if(surface.a==float(M_star)){
       p.w*=float(night);
-    }else if(surface.a>=80.){
+    }else if(surface.a>=float(M_stormCloud)){
       p.w*=storm.x;
-      if(surface.a==80.||surface.a==81.){
+      if(surface.a==float(M_stormCloud)||surface.a==float(M_rainShaft)){
         p.xy=mod(p.xy+vec2(.80,.31)*seconds-eye.xy+cloudPeriod*.5,cloudPeriod)-cloudPeriod*.5;
         p.z-=eye.z;
         p.w*=1.-smoothstep(cloudPeriod*.40,cloudPeriod*.50,max(abs(p.x),abs(p.y)));
         color*=1.+.65*storm.y;
       }else{
-        p.w*=int(surface.a)==82+int(storm.z)?storm.y:0.;
+        p.w*=int(surface.a)==M_lightningBolt+int(storm.z)?storm.y:0.;
         p.xyz+=lightningAnchor-eye;
       }
-    }else if(surface.a==34.){
+    }else if(surface.a==float(M_sunDisc)){
       p.xyz=rotateQ(p.xyz,toSun);q=toSun;
       p.w*=1.-storm.x;
       if(night){color=vec3(.69,.75,.80);if(s.x>10.)p.w*=.16;}
     }else{
-      vec2 wind=surface.a==37.?vec2(4.3,1.52):vec2(2.85,.88);
+      vec2 wind=surface.a==float(M_cirrus)?vec2(4.3,1.52):vec2(2.85,.88);
       p.xy=mod(p.xy+wind*seconds-eye.xy+1320.,2640.)-1320.;
       p.z-=eye.z;
       // Fade distant banks into haze before they cross the repeating boundary.
       float edge=max(abs(p.x),abs(p.y));
       p.w*=1.-smoothstep(1020.,1310.,edge);
-      if(int(surface.a)==35){
+      if(int(surface.a)==M_sunShaft){
         float drop=fract(surface.a)*512.;
         p.xyz-=sun*drop/max(.24,sun.z);q=toSun;s.z/=max(.24,sun.z);
         float forwardScatter=.43+.91*pow(max(0.,dot(normalize(p.xyz),sun)),3.);
         p.w*=forwardScatter*(night?0.:1.-storm.x);
-      }else if(surface.a==36.){
+      }else if(surface.a==float(M_cumulus)){
         vec3 normal=rotateQ(vec3(0,0,1),q);
         float direct=smoothstep(-.40,.86,dot(normal,sun));
         color*=mix(vec3(.74,.81,.91),vec3(1.,1.,.99),direct);
@@ -565,42 +566,42 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       color=mix(color,vec3(.76,.80,.83),.25*smoothstep(630.,1220.,length(p.xy)));
     }
   }
-  if(surface.a==90.)p.w*=float(night);
-  if(surface.a>=93.&&surface.a<=95.){
+  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
+  if(surface.a>=float(M_beaconLamp)&&surface.a<=float(M_beaconHalo)){
     float angle=6.28318530718*seconds/${beaconPeriod}.;
     vec2 axis=vec2(cos(angle),sin(angle));
     float sweep=pow(max(0.,dot(axis,normalize(eye.xy-p.xy))),42.);
     p.w*=float(night);
-    if(int(surface.a)==94){
+    if(int(surface.a)==M_beaconBeam){
       float range=fract(surface.a)*512.;
       p.xy+=axis*range;p.z-=range*.007;
       q=vec4(cos(.5*angle),0.,0.,sin(.5*angle));
       p.w*=.80+.45*sweep;
-    }else if(surface.a==95.)p.w*=.20+2.8*sweep;
+    }else if(surface.a==float(M_beaconHalo))p.w*=.20+2.8*sweep;
   }
-  if(surface.a==104.){
+  if(surface.a==float(M_duneSand)){
     vec3 n=rotateQ(vec3(0,0,1),q);
     float incidence=max(0.,dot(n,sunDirection));
     color*=mix(vec3(.43,.39,.38),vec3(1.13,1.12,1.05),smoothstep(.26,1.,incidence));
     float shelter=clamp(.055*(p.z+12.),0.,1.)*(1.-incidence);
     color=mix(color,color*vec3(.86,.87,.94),shelter);
   }
-  if(surface.a==49.){
+  if(surface.a==float(M_valleyTerrain)){
     vec3 n=rotateQ(vec3(0,0,1),q);
     color*=.72+.35*max(0.,dot(n,sunDirection));
   }
-  if(int(surface.a)==40){
+  if(int(surface.a)==M_waterfallRivulet){
     float cycle=fract(seconds*1.14+fract(surface.a));
     p.xyz-=rotateQ(vec3(0,0,(cycle-.5)*3.1),q);
     p.w*=.18+.82*sin(3.141593*cycle);
-  }else if(int(surface.a)==41){
+  }else if(int(surface.a)==M_waterfallSpray){
     float seed=fract(surface.a),cycle=fract(seconds*(.52+.20*seed)+seed);
     vec2 spread=vec2(-.48,.877)+.65*vec2(cos(seed*39.),sin(seed*39.));
     p.xy+=spread*cycle*1.34;p.z+=1.46*cycle*(1.-.55*cycle);
     s.xyz*=.76+.69*cycle;p.w*=sin(3.141593*cycle);
   }
-  if(surface.a==7.)p.x+=1.8*sin(seconds*.10+p.y*.021);
-  if(surface.a==8.)p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
+  if(surface.a==float(M_mistBank))p.x+=1.8*sin(seconds*.10+p.y*.021);
+  if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;`,
@@ -612,15 +613,15 @@ visibility:`  if(s.w==4.){
   if(!(sky||batchKind==-3||dot(delta.xy,delta.xy)<550.*550.))visible=false;
   // The earth is one-sided. A camera below an extrapolated tangent would
   // otherwise see its broad underside as a floating ellipse against the sky.
-  if((s.w==3.||surface.a==49.)&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
-  if(pass==5&&surface.a!=11.)visible=false;`,
+  if((s.w==3.||surface.a==float(M_valleyTerrain))&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
+  if(pass==5&&surface.a!=float(M_asphalt))visible=false;`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
-shade:`  if(batchKind==4||batchKind==7||surfaceType==11||surfaceType==17)color*=carShadowAt(world.xy);
-  if(batchKind==1&&surfaceType>=12&&surfaceType<=14){
+shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)color*=carShadowAt(world.xy);
+  if(batchKind==1&&surfaceType>=M_carPaint&&surfaceType<=M_sideGlass){
     vec3 localView=normalize(transpose(bodyFrame)*(eye-world));
     vec3 n;
-    if(surfaceType==13)n=normalize(vec3(p.x*.12,p.y<0.?-.63:.70,.82));
-    else if(surfaceType==14)n=normalize(vec3(sign(p.x),0.,.31));
+    if(surfaceType==M_screenGlass)n=normalize(vec3(p.x*.12,p.y<0.?-.63:.70,.82));
+    else if(surfaceType==M_sideGlass)n=normalize(vec3(sign(p.x),0.,.31));
     else{
       float top=smoothstep(.43,.88,p.z),side=smoothstep(.67,.99,abs(p.x));
       n=normalize(vec3(sign(p.x)*side,sign(p.y)*smoothstep(1.65,2.09,abs(p.y)),
@@ -630,8 +631,8 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==11||surfaceType==17)color*=
     vec3 sun=normalize(${sunVector});
     float fresnel=pow(1.-clamp(dot(n,localView),0.,1.),4.);
     vec3 environment=mix(vec3(.32,.28,.22),vec3(.65,.77,.85),smoothstep(-.09,.20,refl.z));
-    float gloss=pow(max(0.,dot(refl,sun)),surfaceType==12?54.:85.);
-    if(surfaceType==12){
+    float gloss=pow(max(0.,dot(refl,sun)),surfaceType==M_carPaint?54.:85.);
+    if(surfaceType==M_carPaint){
       color*=.78+.22*max(0.,dot(bodyFrame*n,sun));
       float sheen=pow(max(0.,dot(refl,sun)),10.);
       color=mix(color,environment,.05+.25*fresnel)+vec3(1.,.92,.76)*(.55*gloss+.07*sheen);
@@ -658,9 +659,9 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==11||surfaceType==17)color*=
       cabin=mix(cabin,vec3(.083,.090,.089)+vec3(edgeLight)*.48,upholstery*.89);
       float horizon=smoothstep(-.05,.08,refl.z+.035*sin(11.*refl.x)+.018*cos(27.*refl.y));
       vec3 glassSky=mix(vec3(.20,.24,.25),environment,horizon);
-      float film=surfaceType==13?(p.y<0.?.26:.15):.19;
+      float film=surfaceType==M_screenGlass?(p.y<0.?.26:.15):.19;
       color=mix(cabin,glassSky,film+.40*fresnel)+vec3(.60*gloss)+.10*(color-vec3(.20));
-      if(surfaceType==13&&p.y<0.){
+      if(surfaceType==M_screenGlass&&p.y<0.){
         float wire=1.-smoothstep(.045,.15,abs(fract((p.y+1.33)*10.)-.5));
         color=mix(color,vec3(.34,.32,.28),.24*wire);
       }
@@ -693,31 +694,31 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==11||surfaceType==17)color*=
   }`,
 axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]*s.z;}`,
 medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke or cloud.
-  thick=((s.w==3.||surfaceType==49)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==7||surfaceType==8||surfaceType==32||surfaceType==43||(surfaceType>=40&&surfaceType<=42)||sky&&p.w<.9;
+  thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9;
   // Dense survey samples integrate the subpixel filter in optical depth.
-  coverageThroughPath=surfaceType==49&&pass==0;`,
-exactness:`  if(s.w==3.)exact=2;else if(surfaceType==67)exact=1;`,
+  coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
+exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;`,
 light:`  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
-  if(surface.a==58.)mist=min(.47,mist*.61);
-  if(surface.a>=70.&&surface.a<=73.)mist*=mix(.57,1.,smoothstep(80.,275.,z));
+  if(surface.a==float(M_seaWater))mist=min(.47,mist*.61);
+  if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))mist*=mix(.57,1.,smoothstep(80.,275.,z));
   pigment.rgb=mix(color,vec3(.75,.78,.80),mist);
   if(storm.x>.001){
-    if(sky&&surface.a<80.){
+    if(sky&&surface.a<float(M_stormCloud)){
       float elev=clamp(normalize(delta).z,0.,1.);
       vec3 overcast=mix(vec3(.26,.292,.321),vec3(.103,.125,.165),smoothstep(.0,.73,elev));
-      if(surfaceType==0)pigment.rgb=overcast;
+      if(surfaceType==M_plain)pigment.rgb=overcast;
       else pigment.rgb=.68*overcast+vec3(.080,.085,.095)*dot(color,vec3(.30,.55,.15));
     }else if(!sky){
-      if(surfaceType!=85){
+      if(surfaceType!=M_rainDrop){
         float luminance=dot(color,vec3(.27,.58,.15));
         pigment.rgb=mix(color,vec3(luminance),.35)*vec3(.36,.405,.46);
-        if(surfaceType==11||surfaceType==17||batchKind==7)
+        if(surfaceType==M_asphalt||surfaceType==M_ground||batchKind==7)
           pigment.rgb=mix(pigment.rgb*.79,vec3(.17,.21,.23),.24*(1.-abs(normalize(delta).z)));
       }
       pigment.rgb=mix(pigment.rgb,vec3(.205,.245,.28),1.-exp(-.014*max(z-7.,0.)));
       pigment.rgb+=headlightGlow*.95;
     }
-    if(storm.y>.001&&(surface.a<82.||surface.a>84.)){
+    if(storm.y>.001&&(surface.a<float(M_lightningBolt)||surface.a>float(M_lightningBolt2))){
       vec3 source=strikeCenter();
       float flash=sky?.10+.90*pow(max(0.,dot(normalize(delta),normalize(source-eye))),3.5):
         .12+.88*exp(-distance(world,source)*.006);
@@ -726,21 +727,21 @@ light:`  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
   }
   if(night){
     if(sky){
-      if(surfaceType!=34&&surfaceType!=86){
+      if(surfaceType!=M_sunDisc&&surfaceType!=M_star){
         float h=clamp(normalize(delta).z,0.,1.);
         vec3 atmosphere=mix(vec3(.054,.080,.125),vec3(.010,.019,.050),smoothstep(.01,.60,h));
-        pigment.rgb=surfaceType==0?atmosphere:atmosphere+color*vec3(.028,.033,.040);
+        pigment.rgb=surfaceType==M_plain?atmosphere:atmosphere+color*vec3(.028,.033,.040);
       }
     }else{
       vec3 ambient=mix(color*vec3(.13,.17,.22),vec3(.039,.058,.086),mist);
-      float emit=batchKind==1?(surfaceType==2?lamps.x:surfaceType==1?.36+.64*lamps.y:surfaceType==3?lamps.x:surfaceType==4?lamps.y:0.):0.;
-      if(batchKind==2&&surfaceType==6)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
-      if(batchKind==2&&surfaceType==96)emit=1.;
+      float emit=batchKind==1?(surfaceType==M_headlampReflector?lamps.x:surfaceType==M_tailLampLens?.36+.64*lamps.y:surfaceType==M_headlampBeam?lamps.x:surfaceType==M_brakeGlow?lamps.y:0.):0.;
+      if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
+      if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
       pigment.rgb=mix(ambient,color,emit)+headlightGlow*3.2;
       pigment.rgb+=color*streetIllumination(world)*.72;
-      if(surfaceType==87||surfaceType==90)pigment.rgb=vec3(1.,.88,.62);
-      if(surfaceType==93||surfaceType==94||surfaceType==95)pigment.rgb=surface.rgb;
-      if(batchKind==5&&(surfaceType==88||surfaceType==89)){
+      if(surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow)pigment.rgb=vec3(1.,.88,.62);
+      if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo)pigment.rgb=surface.rgb;
+      if(batchKind==5&&(surfaceType==M_windowGlassFar||surfaceType==M_windowGlass)){
         uint room=scramble(uint(int(floor(origin.x*5.)))*19349663u^uint(int(floor(origin.y*5.)))*73856093u^uint(int(floor(origin.z*2.))));
         float on=noise(room,11u);
         if(on>.44){
@@ -751,7 +752,7 @@ light:`  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
       }
     }
   }
-  if(!sky&&!moving&&(surfaceType==10||surfaceType==11||surfaceType==17||surfaceType==49||surfaceType==67||batchKind==7)
+  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_valleyTerrain||surfaceType==M_mountainRoadPaint||batchKind==7)
       &&(pass==0||pass==2||pass==3)){
     vec3 bounced=roadVehicleLight(world);
     float exposure=night?1.:mix(.047,.37,storm.x);
@@ -865,7 +866,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   function packOne(data,n,i,kind){
     // Road and ground layers without a material of their own take the ground material.
     const layer=data[15*n+11],groundLayer=kind===0&&layer>=3&&layer<=7;
-    packSplat(texture,i,data,n,kind,data[15*n+14]||(groundLayer?17:0));
+    packSplat(texture,i,data,n,kind,data[15*n+14]||(groundLayer?M.ground:M.plain));
   }
   function pack(cloud,first,kind){
     if(cloud.packed){texture.set(cloud.packed,first*16);return}
