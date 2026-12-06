@@ -1,0 +1,20 @@
+// The splat record in GPU memory and the conversion from authored splats.
+//
+// Authored splat (15 floats): centre x,y,z; half axes sx,sy,sz; colour r,g,b;
+// yaw about the vertical; opacity; layer; ground gradient gx,gy; material.
+// Stored record (16 floats, four texels):
+//   centre.xyz, opacity | half axes.xyz, type | rotation quaternion (w,x,y,z) | colour.rgb, material
+export const sourceFloats=15,recordFloats=16;
+
+// Writes authored splat n of `source` as record i of `records`. The gradient
+// tilts the splat's vertical axis onto the slope before the yaw is applied.
+export function packSplat(records,i,source,n,type,material=source[sourceFloats*n+14]){
+  const k=sourceFloats*n,j=recordFloats*i;
+  records[j]=source[k];records[j+1]=source[k+1];records[j+2]=source[k+2];records[j+3]=source[k+10];
+  records[j+4]=source[k+3];records[j+5]=source[k+4];records[j+6]=source[k+5];records[j+7]=type;
+  const gx=source[k+12],gy=source[k+13],a=source[k+9]*.5,cs=Math.cos(a),sn=Math.sin(a);
+  const len=Math.hypot(gx,gy,1),qw=Math.sqrt((1+1/len)*.5),qx=gy/(len*2*qw),qy=-gx/(len*2*qw);
+  records[j+8]=qw*cs;records[j+9]=qx*cs+qy*sn;records[j+10]=qy*cs-qx*sn;records[j+11]=qw*sn;
+  records[j+12]=source[k+6];records[j+13]=source[k+7];records[j+14]=source[k+8];
+  records[j+15]=material;
+}

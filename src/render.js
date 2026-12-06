@@ -4,6 +4,9 @@ import {makePipeline} from './engine/pipeline.js';
 import {makeSplatStore} from './engine/splat-store.js';
 import {sphereVisible} from './engine/visibility.js';
 import {makeCellRing,makeCellGroups,groupBounds} from './engine/cells.js';
+import {packSplat} from './engine/splat-format.js';
+import {rankShadowCasters} from './engine/shadow-casters.js';
+import {packInstance,instanceFloats,detailCount} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
 import {grid as surveyGrid} from './assets/yosemite-elevation.js';
 import {coverLevels,makeCoverTile} from './ground-cover.js';
@@ -851,15 +854,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const height=store.height,textureBytes=store.bytes;
   let texture=store.staging;
   function packOne(data,n,i,kind){
-    const k=15*n,j=16*i;
-    texture[j]=data[k];texture[j+1]=data[k+1];texture[j+2]=data[k+2];texture[j+3]=data[k+10];
-    texture[j+4]=data[k+3];texture[j+5]=data[k+4];texture[j+6]=data[k+5];texture[j+7]=kind;
-    const gx=data[k+12],gy=data[k+13],a=data[k+9]*.5,cs=Math.cos(a),sn=Math.sin(a);
-    const len=Math.hypot(gx,gy,1),qw=Math.sqrt((1+1/len)*.5),qx=gy/(len*2*qw),qy=-gx/(len*2*qw);
-    texture[j+8]=qw*cs;texture[j+9]=qx*cs+qy*sn;texture[j+10]=qy*cs-qx*sn;texture[j+11]=qw*sn;
-    texture[j+12]=data[k+6];texture[j+13]=data[k+7];texture[j+14]=data[k+8];
-    const groundLayer=kind===0&&data[k+11]>=3&&data[k+11]<=7;
-    texture[j+15]=data[k+14]||(groundLayer?17:0);
+    // Road and ground layers without a material of their own take the ground material.
+    const layer=data[15*n+11],groundLayer=kind===0&&layer>=3&&layer<=7;
+    packSplat(texture,i,data,n,kind,data[15*n+14]||(groundLayer?17:0));
   }
   function pack(cloud,first,kind){
     if(cloud.packed){texture.set(cloud.packed,first*16);return}
@@ -909,11 +906,12 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     for(const g of groups.values()){
       const firstTree=pose;
       for(const t of g.members){
-        texture.set([t.x,t.y,t.z,t.scale,t.c,t.s,t.tint,t.grade??t.width??1],4*poseOffset+8*pose++);
+        packInstance(texture,4*poseOffset+instanceFloats*pose++,t,t.grade??t.width??1);
       }
       const m=models[g.model];
+      const medium=m.medium??m.cloud.count,fine=m.cloud.count;
       treeSpans.push({...bounds(g,g.size),first:modelAt[g.model],firstTree,trees:g.members.length,
-        coarse:m.coarse,medium:m.medium??m.cloud.count,fine:m.cloud.count,kind});
+        coarse:m.coarse,medium,fine,kind,levels:[[42,fine],[kind===8?93:kind===5?90:175,medium]]});
     }
     groups.clear();
   }
@@ -972,18 +970,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const sx=Math.sin(az)*Math.cos(alt),sy=Math.cos(az)*Math.cos(alt),sz=Math.sin(alt);
     splats.uniform3f(light.sunDirection,sx,sy,sz);
     // Rank the projected shadow segment, including rocks outside the camera view.
-    for(const f of casters){
-      const ox=f.x-cam.eye[0],oy=f.y-cam.eye[1];
-      const dx=-sx*f.h/sz,dy=-sy*f.h/sz;
-      const t=Math.max(0,Math.min(1,-(ox*dx+oy*dy)/Math.max(.0001,dx*dx+dy*dy)));
-      const x=ox+t*dx,y=oy+t*dy,r=Math.max(f.rx,f.ry),d=Math.hypot(x,y);
-      const front=(x*cam.forward[0]+y*cam.forward[1])/Math.max(1,d);
-      f.score=(r+.47*f.h)*(.79+.21*front)/Math.max(8,d-r);
-    }
-    casters.sort((a,b)=>b.score-a.score);
-    const count=Math.min(shadowLimit,casters.length),cut=casters[count]?.score??0;
+    const count=rankShadowCasters(casters,cam,[sx,sy,sz],shadowLimit);
     for(let i=0;i<count;i++){
-      const f=casters[i],weight=Math.min(1,(f.score-cut)/Math.max(.00001,.26*cut));
+      const f=casters[i],weight=f.weight;
       const width=f.arch?1:.91,height=f.arch?.50:.47;
       rockBounds.set([f.x,f.y,f.z+f.h*height,f.arch?-1:1],i*4);
       rockScale.set([1/(f.rx*width),1/(f.ry*width),1/(f.h*height),weight],i*4);
@@ -1044,8 +1033,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     for(const g of treeSpans)if(seen(g)){
       const d=Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1]);
       if(g.kind===8&&d-g.r>212)continue;
-      const near=d-g.r;
-      const n=near<42?g.fine:near<(g.kind===8?93:g.kind===5?90:175)?g.medium:g.coarse;
+      const n=detailCount(d-g.r,g.levels,g.coarse);
       add(g.first,n*g.trees,g.kind,n,g.firstTree,null,g.coarse);
     }
     add(playerAt,car.count,1);
