@@ -9,7 +9,8 @@
 //   switches     further compile-time switches {name:'int'|'bool'|...}; a batch
 //                names its values in batch.switches
 //   stages       stages of the opaque world before the volume (see pipeline.js)
-//   capacity     number of splats the store holds; extraTexels adds helper data
+//   capacity     number of splats the store holds; extraTexels adds helper data;
+//                `texels` instead sets the store's total size directly
 //   context      attributes merged into the WebGL context request
 //   forceFallback, noTimer   see pipeline.js
 import {buildSplatShader} from './splat-shader.js';
@@ -17,13 +18,13 @@ import {makeShaderFamily} from './shader-family.js';
 import {makeSplatStore,splatTexels} from './splat-store.js';
 import {makePipeline} from './pipeline.js';
 
-export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacity,extraTexels=0,context={},
+export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacity=0,extraTexels=0,texels=capacity*splatTexels+extraTexels,context={},
     forceFallback=false,noTimer=false}){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',...context});
   if(!gl)throw Error('WebGL 2 with hardware acceleration is required.');
   const {vertex,fragment}=buildSplatShader(hooks);
   const shader=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',...switches});
-  const store=makeSplatStore(gl,capacity*splatTexels+extraTexels);
+  const store=makeSplatStore(gl,texels);
   const pipeline=makePipeline(gl,{stages,family:shader,forceFallback,noTimer});
   // Program handles per switch set and pass. Reuse a batch's `switches` object
   // across frames so its programs are looked up once.
@@ -36,9 +37,16 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   }
   // A batch is {first,count,switches?,bind?}: a run of instances drawn with one
   // program. bind(shader) may set uniforms for this batch.
+  // Counting uses one program for all batches; there the switches are plain uniforms.
+  let counter=null;
   function draw(batch,pass,counting){
-    const handles=handlesFor(batch.switches),slot=counting?6:pass;
-    shader.use(handles[slot]??=shader.variant({...batch.switches,pass,countOnly:counting}));
+    if(counting){
+      shader.use(counter??=shader.variant({pass,countOnly:true}));
+      for(const name in batch.switches)shader.uniform1i(name,batch.switches[name]);
+    }else{
+      const handles=handlesFor(batch.switches);
+      shader.use(handles[pass]??=shader.variant({...batch.switches,pass,countOnly:false}));
+    }
     shader.uniform1i('firstSplat',batch.first);
     batch.bind?.(shader);
     gl.drawArraysInstanced(counting?gl.POINTS:gl.TRIANGLE_STRIP,0,counting?1:4,batch.count);

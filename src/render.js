@@ -1,7 +1,4 @@
-import {makeShaderFamily} from './engine/shader-family.js';
-import {buildSplatShader} from './engine/splat-shader.js';
-import {makePipeline} from './engine/pipeline.js';
-import {makeSplatStore} from './engine/splat-store.js';
+import {makeSplatRenderer} from './engine/renderer.js';
 import {sphereVisible} from './engine/visibility.js';
 import {makeCellRing,makeCellGroups,groupBounds} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
@@ -91,7 +88,8 @@ vec3 carShadowAt(vec2 xy){
   return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact);
 }`;
 
-const {vertex,fragment}=buildSplatShader({
+// Splatdrive's content for the engine's splat shader.
+const hooks={
 vertexDeclarations:`uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
 uniform mat4 trafficPose[40];
@@ -818,7 +816,7 @@ surfaceCheck:`    // A broad Gaussian on a steep convexity can put its far tail 
     vec3 hit=eye+depth*ray;
     if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`,
 groundDepth:`      depth=groundOcclusion(depth);`,
-});
+};
 
 // Whole tiles are tested on the CPU; nothing beyond 550 m is drawn.
 const tileVisible=(cam,hf,vf,x,y,z,r)=>sphereVisible(cam,hf,vf,x,y,z,r,550);
@@ -829,8 +827,6 @@ export function makeVehicleRenderer(canvas,car){
 // options.forceFallback renders as if float colour buffers were missing;
 // options.noTimer hides GPU timer queries. Both exist for the benchmark page.
 export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,options={}) {
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',failIfMajorPerformanceCaveat:true});
-  if(!gl)throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
   const ground=route?makeGround(0,0,route):land,forest=land.forest;
   let end=ground.count;
   const levels=(route?coverLevels:[]).map(l=>{
@@ -850,8 +846,21 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   });
   const understory=forest.understory??[];
   const poseOffset=end*4,surveyOffset=poseOffset+2*(forest.trees.length+understory.length+facades.instances.length);
-  const store=makeSplatStore(gl,surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4));
-  const height=store.height,textureBytes=store.bytes;
+  // Every pass and splat kind gets its own program with the kind compiled in.
+  let renderer;
+  try{
+    renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
+      texels:surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4),
+      // The stages that prepare the opaque world, in drawing order.
+      stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
+        {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
+      context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer});
+  }catch(error){
+    if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
+    throw error;
+  }
+  const {gl,store,pipeline}=renderer,splats=renderer.shader;
+  const textureBytes=store.bytes;
   let texture=store.staging;
   function packOne(data,n,i,kind){
     // Road and ground layers without a material of their own take the ground material.
@@ -923,8 +932,6 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   store.commit();
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
-  // Every pass and splat kind gets its own program with those two switches compiled in.
-  const splats=makeShaderFamily(gl,vertex,fragment,{pass:'int',batchKind:'int',countOnly:'bool'});
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
   const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
   const light=names('sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
@@ -937,10 +944,6 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform1f(weather.highestStreetlamp,highest);
   }
   const rainRoofData=new Float32Array(24*4);
-  // The stages that prepare the opaque world, in drawing order.
-  const pipeline=makePipeline(gl,{family:splats,forceFallback:options.forceFallback,noTimer:options.noTimer,
-    stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
-      {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}]});
   const floating=pipeline.floating;
   if(route){
     // Build the programs of a normal drive up front; the driver compiles them in parallel.
@@ -984,8 +987,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     }
   }
   let groundX=0,groundY=0,loadedCover=0;
-  // Program handles by pass and splat kind (kinds run from -3 to 10).
-  const variants=[];let counter=null;
+  // One switch set per splat kind (kinds run from -3 to 10); the engine keeps the programs.
+  const kindSwitches=[];
+  function bindBatch(shader){
+    shader.uniform1i(u.modelLength,this.length);shader.uniform1i(u.firstTree,this.firstTree);
+    if(this.kind===3||this.kind===5||this.kind===8)shader.uniform1i(u.treeCoarse,this.coarse);
+    if(this.fade)shader.uniform4fv(u.coverFade,this.fade);
+  }
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
@@ -1058,16 +1066,14 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const all=[...(ocean?[ocean]:[]),terrain,...groundTiles,...survey,...pavement,...details,...batches];
     meta.total=baseCount+loadedCover;meta.submitted=sky.count+all.reduce((n,b)=>n+b.count,0);
     sunlightAt(cam);
-    splats.uniform3fv(u.forwardDir,cam.forward);splats.uniform3fv(u.upDir,cam.up);splats.uniform3fv(u.rightDir,cam.right);
-    splats.uniform3fv(u.eye,cam.eye);splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
+    splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
     splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
     if(poseData.length)splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);
     nearbyTrafficLights(traffic.cars,cam.eye,localLightCars,lightDistances);
     splats.uniform4fv(u.nearbyLightCars,localLightCars);
     writeWheelPoses(wheelData,vehicle.wheels);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
-    splats.uniform2f(u.viewport,w,h);splats.uniform1f(u.focal,h/(2*vf));splats.uniform1f(u.seconds,seconds);
+    splats.uniform1f(u.seconds,seconds);
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
-    splats.uniform2f(u.splatStyle,settings.opacity,settings.size);
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));
     splats.uniform2f(weather.boreRoof,...boreRoof);
@@ -1081,20 +1087,12 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     }
     splats.uniform1i(weather.roofCount,roofs);
     if(roofs)splats.uniform4fv(weather['rainRoofs[0]'],rainRoofData);
-    splats.uniform1i(u.nearestSurface,3);
-    splats.uniform1i(u.cloudRows,height);splats.uniform1i(u.poseOffset,poseOffset);
+    splats.uniform1i(u.poseOffset,poseOffset);
     const background={first:skyAt,count:sky.count,kind:0,length:1,firstTree:0};
-    function batch(b,pass,counting){
-      if(counting){splats.use(counter??=splats.variant({pass,countOnly:true}));splats.uniform1i(u.batchKind,b.kind)}
-      else splats.use(variants[pass*16+b.kind+3]??=splats.variant({pass,batchKind:b.kind,countOnly:false}));
-      splats.uniform1i(u.firstSplat,b.first);splats.uniform1i(u.modelLength,b.length);
-      splats.uniform1i(u.firstTree,b.firstTree);
-      if(b.kind===3||b.kind===5||b.kind===8)splats.uniform1i(u.treeCoarse,b.coarse);
-      if(b.fade)splats.uniform4fv(u.coverFade,b.fade);
-      gl.drawArraysInstanced(counting?gl.POINTS:gl.TRIANGLE_STRIP,0,counting?1:4,b.count);
-    }
+    // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
+    for(const b of [background,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
     const clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:route?[.88,.77,.67]:[.19,.21,.22];
-    pipeline.render({width:w,height:h,clear,now:began,profile:!!frame.profile,draw:batch,
+    renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       content:{
         background:[{pass:0,batches:[background,...(ocean?[ocean]:[]),terrain,...groundTiles]}],
         groundDepth:[{pass:4,batches:[terrain,...groundTiles]},{pass:1,batches:survey}],
