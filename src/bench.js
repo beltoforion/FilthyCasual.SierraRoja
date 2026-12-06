@@ -99,10 +99,10 @@ const ready=(async()=>{
 })();
 
 // Submitted and visible splats of one station by splat kind (see batchKind in render.js).
-async function census(id){
+async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
   await ready;
   const s=stations.find(x=>x.id===id),cam=view(s),kinds={};
-  for(let kind=-3;kind<=10;kind++){
+  for(const kind of only){
     const started=performance.now();
     while(performance.now()-started<1900){renderer.draw(cam,vehicle,true,{seconds:s.seconds,countKind:kind});await frameReady()}
     if(renderer.meta.kindSubmitted)kinds[kind]={submitted:renderer.meta.kindSubmitted,visible:renderer.meta.visible};

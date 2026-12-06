@@ -1,7 +1,7 @@
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
-import {makeCellRing,makeCellGroups,groupBounds} from './engine/cells.js';
+import {makeCellRing,makeCellGroups,groupBounds,keptRuns} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
@@ -833,8 +833,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const levels=(route?coverLevels:[]).map(l=>{
     const start=end,tileCount=64*l.samples,ring=makeCellRing(l.side,l.step*8);
     end+=ring.slots.length*64;
-    return {...l,start,tileCount,ring};
+    // Centre, height and slope of every resident cell, for choosing cells per frame.
+    return {...l,start,tileCount,ring,cells:new Float32Array(ring.slots.length*256)};
   });
+  const coverKeep=new Uint8Array(64),coverRuns=new Uint8Array(128);
   const skyAt=end,landAt=skyAt+sky.count,playerAt=landAt+land.count,trafficAt=playerAt+car.count;
   end=trafficAt+trafficCloud.count;
   const facades=land.facades??{models:[],instances:[]};
@@ -1040,6 +1042,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const vf=Math.tan(cam.fov/2),hf=vf*w/h;
     const seen=g=>tileVisible(cam,hf,vf,g.x,g.y,g.z,g.r);
     const batches=[],groundBatches=[[],[],[],[],[],[],[],[]],grains=[];
+    const cellKeep=coverKeep,cellRuns=coverRuns;
     function add(first,count,kind=0,length=1,firstTree=0,fade=null,coarse=0){
       batches.push({first,count,kind,length,firstTree,fade,coarse});
     }
@@ -1052,14 +1055,48 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       const l=levels[level],size=l.ring.size;
       l.ring.forEach(cam.eye,{near:l.fade[0],far:l.fade[3],height:elevation,visible:tileSeen},tile=>{
         const first=l.start+tile.slot*64;
+        const cells=l.cells,at=tile.slot*256;
         if(tile.fresh){
-          store.uploadTexels(first*4,256,makeCoverTile(tile.ix,tile.iy,level,route));
+          const records=makeCoverTile(tile.ix,tile.iy,level,route);
+          store.uploadTexels(first*4,256,records);
+          for(let i=0;i<64;i++){
+            cells[at+4*i]=records[16*i];cells[at+4*i+1]=records[16*i+1];cells[at+4*i+2]=records[16*i+2];
+            cells[at+4*i+3]=Math.hypot(records[16*i+4],records[16*i+5]);
+          }
           if(!tile.reused)loadedCover+=l.tileCount;
         }
-        add(first,l.tileCount,4,l.samples,0,l.fade);
+        // The shader grows the blades and grains of a cell and then drops those
+        // outside the view or their fade distances. Cells where it would drop
+        // all of them stay here; the rest go out as contiguous runs.
+        const ex=cam.eye[0],ey=cam.eye[1],step=l.step;
+        const inside=sphereVisible(cam,hf,vf,tile.x,tile.y,tile.z,-(size*.75+4));
+        if(inside&&tile.distance+size*.71<l.fade[3]&&(l.fade[1]<=0||tile.distance-size*.71>l.fade[0]))
+          add(first,l.tileCount,4,l.samples,0,l.fade);
+        else{
+          // A blade lies at most .74 steps beside its cell centre, plus its own length.
+          const reach=.74*step+.6;
+          for(let i=0;i<64;i++){
+            const x=cells[at+4*i],y=cells[at+4*i+1],dx=Math.abs(x-ex),dy=Math.abs(y-ey);
+            cellKeep[i]=Math.hypot(Math.max(dx-reach,0),Math.max(dy-reach,0))<l.fade[3]&&
+              (l.fade[1]<=0||Math.hypot(dx+reach,dy+reach)>l.fade[0])&&
+              sphereVisible(cam,hf,vf,x,y,cells[at+4*i+2],(1.42*reach)*(1+cells[at+4*i+3])+.5*step+3)?1:0;
+          }
+          const runs=keptRuns(cellKeep,64,Math.floor(1000/l.samples),cellRuns);
+          for(let k=0;k<runs;k++)add(first+cellRuns[2*k],(cellRuns[2*k+1]-cellRuns[2*k])*l.samples,4,l.samples,0,l.fade);
+        }
         if(level===0&&tile.distance<size*.71+41.){
-          for(const [side,reach] of [[10,41],[34,13]])if(tile.distance<size*.71+reach){
-            grains.push({first,count:64*side*side,kind:7,length:side*side,firstTree:0});
+          // Fine grains fade out by 13 m, coarse ones exist between 6 and 41 m.
+          for(const [side,reach,inner] of [[10,41,6],[34,13,0]])if(tile.distance<size*.71+reach){
+            const half=step*.5+.02;
+            for(let i=0;i<64;i++){
+              const x=cells[at+4*i],y=cells[at+4*i+1],dx=Math.abs(x-ex),dy=Math.abs(y-ey);
+              cellKeep[i]=Math.hypot(Math.max(dx-half,0),Math.max(dy-half,0))<reach&&
+                Math.hypot(dx+half,dy+half)>inner&&
+                sphereVisible(cam,hf,vf,x,y,cells[at+4*i+2],(1.42*half+.4)*(1+cells[at+4*i+3])+2)?1:0;
+            }
+            const length=side*side,runs=keptRuns(cellKeep,64,Math.floor(1000/length),cellRuns);
+            for(let k=0;k<runs;k++)
+              grains.push({first:first+cellRuns[2*k],count:(cellRuns[2*k+1]-cellRuns[2*k])*length,kind:7,length,firstTree:0});
           }
         }
       });

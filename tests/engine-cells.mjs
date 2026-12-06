@@ -59,4 +59,21 @@ import {makeCellRing,makeCellGroups,groupBounds} from '../src/engine/cells.js';
 }
 // A ring needs a centre cell: an even side would address slots outside its storage.
 assert.throws(()=>makeCellRing(4,10),/ungerade/);
+{ // Kept cells of a tile go to the GPU as few contiguous runs.
+  const {keptRuns}=await import('../src/engine/cells.js');
+  const out=new Uint8Array(16),runs=(text,gap)=>{
+    const n=keptRuns(Uint8Array.from(text,c=>+(c==='x')),text.length,gap,out);
+    return Array.from(out.subarray(0,2*n));
+  };
+  assert.deepEqual(runs('........',0),[]);
+  assert.deepEqual(runs('xxxxxxxx',0),[0,8]);
+  assert.deepEqual(runs('.xx..x.x',0),[1,3,5,6,7,8]);
+  // A short gap costs fewer splats than another draw call: bridge it.
+  assert.deepEqual(runs('.xx..x.x',1),[1,3,5,8]);
+  assert.deepEqual(runs('.xx..x.x',2),[1,8]);
+  // Leading and trailing dropped cells are never bridged.
+  assert.deepEqual(runs('...x....',8),[3,4]);
+  // Only the first count flags are read.
+  assert.equal(keptRuns(Uint8Array.of(0,0,1,1),2,0,out),0);
+}
 console.log('engine-cells ok');

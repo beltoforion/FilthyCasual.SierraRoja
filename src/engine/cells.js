@@ -30,6 +30,22 @@ export function makeCellRing(side,size){
   return ring;
 }
 
+// Turns per-entry keep flags into contiguous runs [from,to), written as pairs
+// into out; returns the number of runs. A gap of at most maxGap dropped
+// entries between two kept ones is bridged, because a few wasted splats cost
+// less than another draw call.
+export function keptRuns(flags,count,maxGap,out){
+  let runs=0,from=-1,last=-1;
+  for(let i=0;i<count;i++){
+    if(!flags[i])continue;
+    if(from>=0&&i-last-1>maxGap){out[2*runs]=from;out[2*runs+1]=last+1;runs++;from=i}
+    if(from<0)from=i;
+    last=i;
+  }
+  if(from>=0){out[2*runs]=from;out[2*runs+1]=last+1;runs++}
+  return runs;
+}
+
 // Collects members into named cells and tracks the vertical extent and the
 // largest member radius of each, for a bounding sphere.
 export function makeCellGroups(){
