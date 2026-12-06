@@ -57,6 +57,13 @@ vec3 rotateQ(vec3 v, vec4 q) {
 vec3 worldDir(vec3 p, bool moving) {
   return moving ? orientation*p : p;
 }
+// Reads the stored record of one splat (see splat-format.js).
+void fetchSplat(int index,out vec4 p,out vec4 s,out vec4 q,out vec4 surface){
+  int k=index*4;
+  ivec3 uv=ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows);
+  p=texelFetch(cloud,uv,0);s=texelFetch(cloud,uv+ivec3(1,0,0),0);
+  q=texelFetch(cloud,uv+ivec3(2,0,0),0);surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
+}
 ${hook('vertexDeclarations')}
 void main() {
   int instance=gl_InstanceID;

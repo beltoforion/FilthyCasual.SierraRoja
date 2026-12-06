@@ -18,3 +18,16 @@ export function packSplat(records,i,source,n,type,material=source[sourceFloats*n
   records[j+12]=source[k+6];records[j+13]=source[k+7];records[j+14]=source[k+8];
   records[j+15]=material;
 }
+
+// Writes record i directly. rotation is a unit quaternion (w,x,y,z) that turns
+// the splat's local axes into the world; see towards() for a common case.
+export function writeSplat(records,i,{position,axes,rotation=[1,0,0,0],colour,opacity=1,type=0,material=0}){
+  records.set([...position,opacity,...axes,type,...rotation,...colour,material],recordFloats*i);
+}
+// The rotation that turns the local Z axis onto the unit vector n.
+export function towards(n){
+  const w=1+n[2];
+  if(w<1e-6)return [0,1,0,0];
+  const length=Math.hypot(w,n[1],n[0]);
+  return [w/length,-n[1]/length,n[0]/length,0];
+}

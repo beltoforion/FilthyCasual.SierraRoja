@@ -1,0 +1,65 @@
+// The engine in one object: context, splat memory, shader programs and pipeline.
+//
+//   const renderer=makeSplatRenderer(canvas,{hooks,capacity});
+//   packSplat(renderer.store.staging,...); renderer.store.commit();
+//   renderer.render({camera,volume:[{first:0,count}]});
+//
+// options:
+//   hooks        content hooks of the splat shader (see splat-shader.js)
+//   switches     further compile-time switches {name:'int'|'bool'|...}; a batch
+//                names its values in batch.switches
+//   stages       stages of the opaque world before the volume (see pipeline.js)
+//   capacity     number of splats the store holds; extraTexels adds helper data
+//   context      attributes merged into the WebGL context request
+//   forceFallback, noTimer   see pipeline.js
+import {buildSplatShader} from './splat-shader.js';
+import {makeShaderFamily} from './shader-family.js';
+import {makeSplatStore,splatTexels} from './splat-store.js';
+import {makePipeline} from './pipeline.js';
+
+export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacity,extraTexels=0,context={},
+    forceFallback=false,noTimer=false}){
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',...context});
+  if(!gl)throw Error('WebGL 2 with hardware acceleration is required.');
+  const {vertex,fragment}=buildSplatShader(hooks);
+  const shader=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',...switches});
+  const store=makeSplatStore(gl,capacity*splatTexels+extraTexels);
+  const pipeline=makePipeline(gl,{stages,family:shader,forceFallback,noTimer});
+  // Program handles per switch set and pass. Reuse a batch's `switches` object
+  // across frames so its programs are looked up once.
+  const handlesBySwitches=new WeakMap(),plain=[];
+  function handlesFor(switchValues){
+    if(!switchValues)return plain;
+    let handles=handlesBySwitches.get(switchValues);
+    if(!handles)handlesBySwitches.set(switchValues,handles=[]);
+    return handles;
+  }
+  // A batch is {first,count,switches?,bind?}: a run of instances drawn with one
+  // program. bind(shader) may set uniforms for this batch.
+  function draw(batch,pass,counting){
+    const handles=handlesFor(batch.switches),slot=counting?6:pass;
+    shader.use(handles[slot]??=shader.variant({...batch.switches,pass,countOnly:counting}));
+    shader.uniform1i('firstSplat',batch.first);
+    batch.bind?.(shader);
+    gl.drawArraysInstanced(counting?gl.POINTS:gl.TRIANGLE_STRIP,0,counting?1:4,batch.count);
+  }
+
+  // frame: {camera:{eye,forward,right,up,fov}, width?, height?, clear?, content?, volume?,
+  //   style?:{opacity,size}, now?, profile?, count?}
+  function render(frame){
+    const {camera,style={opacity:1,size:1}}=frame;
+    const scale=Math.min(globalThis.devicePixelRatio??1,1.5);
+    const width=frame.width??Math.max(1,Math.round(canvas.clientWidth*scale));
+    const height=frame.height??Math.max(1,Math.round(canvas.clientHeight*scale));
+    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
+    gl.activeTexture(gl.TEXTURE0);store.bind();
+    shader.uniform3fv('eye',camera.eye);shader.uniform3fv('forwardDir',camera.forward);
+    shader.uniform3fv('rightDir',camera.right);shader.uniform3fv('upDir',camera.up);
+    shader.uniform2f('viewport',width,height);shader.uniform1f('focal',height/(2*Math.tan(camera.fov/2)));
+    shader.uniform1i('cloudRows',store.height);shader.uniform1i('nearestSurface',3);
+    shader.uniform2f('splatStyle',style.opacity,style.size);
+    pipeline.render({width,height,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
+      now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw});
+  }
+  return {gl,shader,store,pipeline,render};
+}

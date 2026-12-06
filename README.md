@@ -138,6 +138,14 @@ node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
 | `pipeline.js` | Zeichenablauf als Liste von Durchgängen, Referenztiefe, Akkumulation, Composite, Fallback, GPU-Zeit und Splat-Zähler. |
 | `splat-store.js` | GPU-Speicher für Splats und Hilfsdaten mit Seitenumbruch. |
 | `cells.js` | Gestreamter Zellring um die Kamera und Zellgruppen mit Hüllkugel. |
+| `renderer.js` | Fassade: Kontext, Speicher, Programme und Zeichenablauf in einem Objekt (`makeSplatRenderer`). |
+| `standard.js` | Standard-Bausteine für Inhalte ohne eigenes GLSL: gespeicherte Splats, Sonnenlicht, Nebel. |
+| `splat-format.js` | Datensatz eines Splats im GPU-Speicher und Umrechnung aus erzeugten Splats. |
+| `instances.js` | Instanz-Datensatz und Wahl der Detailstufe. |
+| `shadow-casters.js` | Rangfolge vereinfachter Schattenkörper. |
+| `camera.js` | Kamera aus Auge, Ziel und Bildwinkel. |
 | `visibility.js` | Sichtbarkeitstest für Hüllkugeln. |
+
+Die [Engine-Demo](http://127.0.0.1:8173/src/demo/kugel.html) (`src/demo/`) zeigt eine Splat-Kugel unter einem roten Stern und benutzt nur die Engine, keinen Code des Spiels.
 
 `src/render.js` ist der Splatdrive-Renderer auf dieser Engine: Er packt die Welt in den Speicher, stellt je Bild die Inhalte der Durchgänge zusammen und liefert das spielspezifische GLSL (Bewuchs, Lack, Wetter, Lichter).

@@ -45,3 +45,18 @@ import {detailCount,packInstance,instanceFloats} from '../src/engine/instances.j
   assert.deepEqual([...target.subarray(8)].map(v=>+v.toFixed(5)),[1,2,3,4,.6,.8,.5,7]);
 }
 console.log('engine-content ok');
+{ // Direct records and the rotation onto a direction.
+  const {writeSplat,towards}=await import('../src/engine/splat-format.js');
+  const rotate=(v,[w,x,y,z])=>{            // v + 2 q × (q × v + w v), as in the shader
+    const c=[y*v[2]-z*v[1]+w*v[0],z*v[0]-x*v[2]+w*v[1],x*v[1]-y*v[0]+w*v[2]];
+    return [v[0]+2*(y*c[2]-z*c[1]),v[1]+2*(z*c[0]-x*c[2]),v[2]+2*(x*c[1]-y*c[0])];
+  };
+  for(const n of [[1,0,0],[0,1,0],[0,0,1],[0,0,-1],[.6,0,.8],[-.48,.64,-.6]]){
+    const turned=rotate([0,0,1],towards(n));
+    assert.ok(turned.every((v,i)=>Math.abs(v-n[i])<1e-9),`Z wird auf ${n} gedreht`);
+  }
+  const records=new Float32Array(32);
+  writeSplat(records,1,{position:[1,2,3],axes:[4,5,6],colour:[.5,.25,.125],opacity:.5,type:2,material:9});
+  assert.deepEqual([...records.subarray(16)],[1,2,3,.5,4,5,6,2,1,0,0,0,.5,.25,.125,9]);
+}
+console.log('engine-content: direct records ok');
