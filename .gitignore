@@ -8,3 +8,6 @@ dist/
 # Screenshots and reference images are large (about 580 MB) and stay local; only the index is versioned
 screenshots/*
 !screenshots/README.md
+
+# Node tooling for the benchmark
+node_modules/

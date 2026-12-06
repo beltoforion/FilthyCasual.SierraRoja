@@ -1,0 +1,11 @@
+{
+  "name": "filthycasual-splatdrive",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "node tools/bench/run.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.60.0"
+  }
+}

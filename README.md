@@ -103,3 +103,17 @@ Mit Node.js 22 oder neuer lässt sich der Regressionstest lokal ausführen.
 node --experimental-default-type=module tests/driving.mjs
 node --experimental-default-type=module tests/world.mjs
 ```
+
+## Messlauf
+
+Der Messlauf rendert 106 feste Stationen auf der echten Grafikkarte. Eine Station besteht aus Standort, Kamera, Wetter und Zeitpunkt. Wolken, Verkehr und Shader-Zeit stehen dabei still. Der Lauf misst die GPU-Zeit je Zeichendurchgang und speichert ein Bild je Station. Er benötigt Node.js 22, Google Chrome und eine NVIDIA-Grafikkarte. Der Lauf öffnet ein sichtbares Chrome-Fenster und startet einen eigenen Spielserver auf Port 8174.
+
+```bash
+npm install
+node tools/bench/run.mjs                 # alle Stationen, Ergebnis unter /tmp/splat-bench/
+node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
+node tools/bench/run.mjs --fallback      # Rauchtest ohne Gleitkomma-Farbpuffer
+python3 tools/bench/compare.py ALT NEU   # Bildgleichheit und Zeitgewinn zweier Läufe
+```
+
+Die [Messseite](http://127.0.0.1:8173/src/bench.html) lässt sich auch direkt öffnen und über `window.splatBench` bedienen. Die Baseline und die Toleranz der Bildgleichheit beschreibt [docs/bench/baseline.md](docs/bench/baseline.md).
