@@ -145,6 +145,13 @@ Läuft verzahnt mit Phase 1. Jede Optimierung wird gleich in der Engine-Struktur
   - Bodenproben für Erzeuger wie Gras und Kies.
 
   Überhänge, Höhlen und Bögen sind keine Geländedaten, sondern gewöhnliche Splat-Inhalte.
+
+  **Veränderbares Gelände** *(Wunsch des Nutzers, vorgemerkt, noch nicht gebaut)*. Anwendungen: Erdgeschichte im Zeitraffer aus der Außenansicht (Gebirgsbildung, ein Gletscher, der in ein Tal vorstößt) und ein Erdbeben, bei dem die Erde entlang einer Störungszone aufreißt und sich das Gelände großflächig, aber vor allem entlang der Spalte ändert. Daraus folgt für das Modul:
+  - Die Höhen- und Materialkacheln sind zeitabhängig. Eine Simulation außerhalb der Engine liefert geänderte Kacheln; die Engine berechnet nichts Geologisches.
+  - Eine geänderte Kachel wird einzeln neu hochgeladen. Weil die Boden-Splats erst auf der GPU aus den Kacheln entstehen, kostet eine Änderung nur die betroffenen Kacheln; ein Riss entlang einer Linie ist damit billig, ein Zeitraffer der ganzen Landschaft lädt je Bild nur einen Teil der Kacheln neu.
+  - Physik, Kamera und Platzierung fragen dieselbe, aktuelle Höhe ab. Inhalte, die auf dem Boden stehen (Bäume, Felsen, Gebäude), brauchen eine Regel, ob sie mitwandern, kippen oder verschwinden.
+  - Eis und Wasser sind eigene Splat-Schichten über dem Höhenfeld (Gletscher, See), keine Geländedaten.
+  - Offen: Kanten mit Versatz (eine Bruchstufe) lassen sich mit einem Höhenfeld nur bis zur Senkrechten darstellen; eine klaffende Spalte mit Überhang wäre gewöhnlicher Splat-Inhalt.
 - **Wolkenschichten.** Allgemeiner Splat-Inhalt: Schichten in vorgegebener Höhe, die mit einem Wind ziehen. Verallgemeinert den heutigen Wolkenzug (`wind*seconds`); Splatdrive bleibt bildgleich.
 - **Materialien.** Registrierte Materialien statt fester Nummern im Shader (heute `surfaceType` 1–104). Die Engine vergibt die Nummern; das Spiel registriert seine Materialien mit Namen.
 - **Lichter.** Allgemeine Lichtliste (Punkt- und Spotlichter, Leuchtstärke, Farbe) mit begrenzter Anzahl pro Bild und Auswahl nach Nähe durch die Engine. Lichtformen, die das allgemeine Modell nicht bildgleich abbildet (Scheinwerferkeulen, Leuchtfeuer), kommen als Spiel-Bausteine (siehe „Spiel-GLSL in der Engine“).
