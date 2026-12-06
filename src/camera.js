@@ -1,0 +1,41 @@
+const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+
+// Eye, look target and field of view for the chase (0), orbit (1) and hood (2) cameras.
+export function cameraTarget({vehicle,mode,follow,radius,spawn,route}){
+  const v=vehicle;
+  let eye,target,fov=.86;
+  if(mode===1){
+    const a=.87+v.angle,r=Math.cos(.26)*radius;
+    eye=[v.x+Math.sin(a)*r,v.y-Math.cos(a)*r,.78+Math.sin(.26)*radius];
+    target=[v.x,v.y,.83];
+  }else if(mode===2){
+    const s=Math.sin(v.angle),c=Math.cos(v.angle);
+    const frame=spawn.framedView?clamp(1-Math.hypot(v.x-spawn.x,v.y-spawn.y)/10,0,1):0;
+    const eyeHeight=1.43+.57*frame,lookHeight=1.09+frame*(2+19.12*Math.tan(6*Math.PI/180)-1.09);
+    eye=[v.x+s*.88,v.y+c*.88,eyeHeight];target=[v.x+s*20,v.y+c*20,lookHeight];
+    fov=1.04+(47*Math.PI/180-1.04)*frame;
+  }else{
+    const c=Math.cos(follow),s=Math.sin(follow),motion=Math.min(Math.abs(v.speed)/12,1);
+    const side=2.95*(1-.82*motion),back=5.65+motion*1.35;
+    eye=[v.x+c*side-s*back,v.y-s*side-c*back,2.0+motion*.84];
+    target=[v.x+s*1.25,v.y+c*1.25,1.10+motion*.08];
+  }
+  eye[2]+=v.z;
+  target[2]+=v.z;
+  if(mode!==1){
+    const along=(x,y)=>(x-v.x)*Math.sin(v.angle)+(y-v.y)*Math.cos(v.angle);
+    eye[2]+=along(eye[0],eye[1])*Math.tan(v.pitch);
+    target[2]+=along(target[0],target[1])*Math.tan(v.pitch);
+  }
+  eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+.25);
+  return {eye,target,fov};
+}
+
+export function cameraFrame(eye,target,fov,portrait){
+  if(portrait)fov+=.28;
+  const dir=target.map((n,i)=>n-eye[i]),len=Math.hypot(...dir),forward=dir.map(n=>n/len);
+  const horiz=Math.hypot(forward[0],forward[1]);
+  const right=[forward[1]/horiz,-forward[0]/horiz,0];
+  const up=[-forward[0]*forward[2]/horiz,-forward[1]*forward[2]/horiz,horiz];
+  return {eye,forward,right,up,fov};
+}

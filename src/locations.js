@@ -1,0 +1,52 @@
+import {tunnelView,valleyView,tunnelPanorama} from './yosemite.js';
+import {places} from './regions.js';
+
+// Map destinations and the fixed photo positions used for comparisons and benchmarks.
+export function makeLocations(route){
+  const locations=[...places,tunnelView].map(p=>({...p}));
+  const forest=route.at(1150);
+  Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
+  const photoLocations=new Map([
+  ['#gewitter',{...locations[1],weather:'storm'}],
+  ['#kuestenpalmen',{x:682.6,y:-647.4,angle:48.25*Math.PI/180}],
+  ['#leuchtturm-nacht',{x:539,y:-80.7,angle:71.85*Math.PI/180,weather:'night'}],
+  ['#leuchtturm',{x:575.3,y:-38.4,angle:76.45*Math.PI/180}],
+  ['#maisfeld',{x:298,y:4.6,angle:286.45*Math.PI/180}],
+  ['#desierto-duenen',{x:407.7,y:-285.1,angle:203.15*Math.PI/180}],
+  ['#desierto-mesatal',{x:90.3,y:13.5,angle:291.85*Math.PI/180}],
+  ['#desierto-waldsaum',{x:305.6,y:129.7,angle:281.65*Math.PI/180}],
+  ['#puerto-sol-fernlicht',{x:520.8,y:-19.4,angle:346.85*Math.PI/180,weather:'night'}],
+  ['#puerto-sol-lichtprobe',{x:515.2,y:-2.7,angle:227.05*Math.PI/180,weather:'night'}],
+  ['#puerto-sol-nacht',{x:423.2,y:-93.1,angle:75.55*Math.PI/180,weather:'night'}],
+  ['#puerto-sol-baumdetails',{x:312,y:121.4,angle:313.05*Math.PI/180}],
+  ['#puerto-sol-nord',{x:359.9,y:117.9,angle:-89.25*Math.PI/180}],
+  ['#puerto-sol-asphalt',{x:417.8,y:-70.8,angle:360.05*Math.PI/180}],
+  ['#puerto-sol-markt',{x:498.1,y:-113.3,angle:281.55*Math.PI/180}],
+  ['#tunnel-view',tunnelView],['#yosemite-panorama',valleyView],
+  ['#tunnel-panorama',tunnelPanorama],
+  ['#tunnel-fahrbahn',{x:-1367.4,y:-1003.8,angle:107.25*Math.PI/180}],
+  ['#tunnel-gegenfahrt',{x:-1390.9,y:-995.5,angle:281.95*Math.PI/180}],
+  ['#wawona-westportal',{x:-1430.6,y:-988.6,angle:259.75*Math.PI/180}],
+  ['#wawona-nachtfahrt',{x:-1533,y:-893.7,angle:365.25*Math.PI/180,weather:'night'}],
+  ['#wawona-strassenbelag',{x:-1495,y:-1000.5,angle:367.95*Math.PI/180}],
+  ['#wawona-waldhang',{x:-1563.3,y:-1024.8,angle:72.25*Math.PI/180}],
+  ['#wawona-vorland',{x:-1492.2,y:-728.0,angle:162.85*Math.PI/180}],
+  ['#wawona-einfahrt',{x:-1483.7,y:-969.7,angle:109.25*Math.PI/180}],
+  ['#wawona-strassenende',{x:-1326.4,y:-1030.0,angle:116.35*Math.PI/180}],
+  ['#wawona-ostportal',{x:-1335.4,y:-1025.6,angle:329.85*Math.PI/180}],
+  ['#waldkurve',{x:154.9,y:541.6,angle:23.05*Math.PI/180}],
+  ['#waldkreuzung',{x:160.7,y:927.1,angle:177.35*Math.PI/180}],
+  ['#kiefernhang',{x:218.6,y:665.7,angle:145.25*Math.PI/180}],
+  ['#baumstaemme',{x:59.1,y:254.2,angle:198.45*Math.PI/180}],
+  ['#wuestenanstieg',{x:-84.5,y:-670.8,angle:286.85*Math.PI/180}],
+  ['#wuestenboeschung',{x:-349.1,y:-576.5,angle:333.35*Math.PI/180}],
+  ['#sandsteinbogen',{x:309.3,y:-660.9,angle:178.15*Math.PI/180}],
+  ['#baumfarbe',{x:-3.6,y:37.8,angle:16.05*Math.PI/180}],
+  ['#felsbogen-defekt',{x:133.5,y:25.7,angle:334.55*Math.PI/180}],
+  ['#felsnah',{x:78.6,y:31.1,angle:31.55*Math.PI/180}],
+  ['#felsstrasse',{x:9.8,y:-102.5,angle:338.75*Math.PI/180}],
+  ['#wuestental',{x:61.7,y:-222.8,angle:222.75*Math.PI/180}],
+  ['#desierto-anfahrt',{x:100.7,y:1.1,angle:90.45*Math.PI/180}]
+]);
+  return {locations,photoLocations};
+}

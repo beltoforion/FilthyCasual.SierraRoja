@@ -1,8 +1,10 @@
-import {inValley,tunnelView,valleyView,tunnelPanorama} from './yosemite.js';
+import {inValley} from './yosemite.js';
+import {makeLocations} from './locations.js';
+import {cameraTarget,cameraFrame} from './camera.js';
 import {startThunder} from './weather.js';
 import {setupScreenshots} from './screenshot.js';
 import {programVersion} from './version.js';
-import {places,inTown,shoreline} from './regions.js';
+import {inTown,shoreline} from './regions.js';
 import {createTraffic,makeTrafficCar} from './traffic.js';
 import {setupAtlas} from './atlas.js';
 import {makeRenderer} from './render.js';
@@ -22,51 +24,7 @@ const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
 const traffic=createTraffic(route);
 route.traffic=traffic.cars;
-const locations=[...places,tunnelView].map(p=>({...p}));
-const forest=route.at(1150);
-Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
-const photoLocations=new Map([
-  ['#gewitter',{...locations[1],weather:'storm'}],
-  ['#kuestenpalmen',{x:682.6,y:-647.4,angle:48.25*Math.PI/180}],
-  ['#leuchtturm-nacht',{x:539,y:-80.7,angle:71.85*Math.PI/180,weather:'night'}],
-  ['#leuchtturm',{x:575.3,y:-38.4,angle:76.45*Math.PI/180}],
-  ['#maisfeld',{x:298,y:4.6,angle:286.45*Math.PI/180}],
-  ['#desierto-duenen',{x:407.7,y:-285.1,angle:203.15*Math.PI/180}],
-  ['#desierto-mesatal',{x:90.3,y:13.5,angle:291.85*Math.PI/180}],
-  ['#desierto-waldsaum',{x:305.6,y:129.7,angle:281.65*Math.PI/180}],
-  ['#puerto-sol-fernlicht',{x:520.8,y:-19.4,angle:346.85*Math.PI/180,weather:'night'}],
-  ['#puerto-sol-lichtprobe',{x:515.2,y:-2.7,angle:227.05*Math.PI/180,weather:'night'}],
-  ['#puerto-sol-nacht',{x:423.2,y:-93.1,angle:75.55*Math.PI/180,weather:'night'}],
-  ['#puerto-sol-baumdetails',{x:312,y:121.4,angle:313.05*Math.PI/180}],
-  ['#puerto-sol-nord',{x:359.9,y:117.9,angle:-89.25*Math.PI/180}],
-  ['#puerto-sol-asphalt',{x:417.8,y:-70.8,angle:360.05*Math.PI/180}],
-  ['#puerto-sol-markt',{x:498.1,y:-113.3,angle:281.55*Math.PI/180}],
-  ['#tunnel-view',tunnelView],['#yosemite-panorama',valleyView],
-  ['#tunnel-panorama',tunnelPanorama],
-  ['#tunnel-fahrbahn',{x:-1367.4,y:-1003.8,angle:107.25*Math.PI/180}],
-  ['#tunnel-gegenfahrt',{x:-1390.9,y:-995.5,angle:281.95*Math.PI/180}],
-  ['#wawona-westportal',{x:-1430.6,y:-988.6,angle:259.75*Math.PI/180}],
-  ['#wawona-nachtfahrt',{x:-1533,y:-893.7,angle:365.25*Math.PI/180,weather:'night'}],
-  ['#wawona-strassenbelag',{x:-1495,y:-1000.5,angle:367.95*Math.PI/180}],
-  ['#wawona-waldhang',{x:-1563.3,y:-1024.8,angle:72.25*Math.PI/180}],
-  ['#wawona-vorland',{x:-1492.2,y:-728.0,angle:162.85*Math.PI/180}],
-  ['#wawona-einfahrt',{x:-1483.7,y:-969.7,angle:109.25*Math.PI/180}],
-  ['#wawona-strassenende',{x:-1326.4,y:-1030.0,angle:116.35*Math.PI/180}],
-  ['#wawona-ostportal',{x:-1335.4,y:-1025.6,angle:329.85*Math.PI/180}],
-  ['#waldkurve',{x:154.9,y:541.6,angle:23.05*Math.PI/180}],
-  ['#waldkreuzung',{x:160.7,y:927.1,angle:177.35*Math.PI/180}],
-  ['#kiefernhang',{x:218.6,y:665.7,angle:145.25*Math.PI/180}],
-  ['#baumstaemme',{x:59.1,y:254.2,angle:198.45*Math.PI/180}],
-  ['#wuestenanstieg',{x:-84.5,y:-670.8,angle:286.85*Math.PI/180}],
-  ['#wuestenboeschung',{x:-349.1,y:-576.5,angle:333.35*Math.PI/180}],
-  ['#sandsteinbogen',{x:309.3,y:-660.9,angle:178.15*Math.PI/180}],
-  ['#baumfarbe',{x:-3.6,y:37.8,angle:16.05*Math.PI/180}],
-  ['#felsbogen-defekt',{x:133.5,y:25.7,angle:334.55*Math.PI/180}],
-  ['#felsnah',{x:78.6,y:31.1,angle:31.55*Math.PI/180}],
-  ['#felsstrasse',{x:9.8,y:-102.5,angle:338.75*Math.PI/180}],
-  ['#wuestental',{x:61.7,y:-222.8,angle:222.75*Math.PI/180}],
-  ['#desierto-anfahrt',{x:100.7,y:1.1,angle:90.45*Math.PI/180}]
-]);
+const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
 let weatherMode=spawn.weather??'day';
 const weatherButtons=document.querySelectorAll('button[data-weather]');
@@ -202,39 +160,9 @@ function bindRenderControls(settings){
   apply();
 }
 function camera(now){
-  const v=vehicle;
-  let eye,target,fov=.86;
-  if(mode===1){
-    const a=.87+v.angle,r=Math.cos(.26)*radius;
-    eye=[v.x+Math.sin(a)*r,v.y-Math.cos(a)*r,.78+Math.sin(.26)*radius];
-    target=[v.x,v.y,.83];
-  }else if(mode===2){
-    const s=Math.sin(v.angle),c=Math.cos(v.angle);
-    const frame=spawn.framedView?clamp(1-Math.hypot(v.x-spawn.x,v.y-spawn.y)/10,0,1):0;
-    const eyeHeight=1.43+.57*frame,lookHeight=1.09+frame*(2+19.12*Math.tan(6*Math.PI/180)-1.09);
-    eye=[v.x+s*.88,v.y+c*.88,eyeHeight];target=[v.x+s*20,v.y+c*20,lookHeight];
-    fov=1.04+(47*Math.PI/180-1.04)*frame;
-  }else{
-    const c=Math.cos(follow),s=Math.sin(follow),motion=Math.min(Math.abs(v.speed)/12,1);
-    const side=2.95*(1-.82*motion),back=5.65+motion*1.35;
-    eye=[v.x+c*side-s*back,v.y-s*side-c*back,2.0+motion*.84];
-    target=[v.x+s*1.25,v.y+c*1.25,1.10+motion*.08];
-  }
-  eye[2]+=v.z;
-  target[2]+=v.z;
-  if(mode!==1){
-    const along=(x,y)=>(x-v.x)*Math.sin(v.angle)+(y-v.y)*Math.cos(v.angle);
-    eye[2]+=along(eye[0],eye[1])*Math.tan(v.pitch);
-    target[2]+=along(target[0],target[1])*Math.tan(v.pitch);
-  }
-  eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+.25);
+  const {eye,target,fov}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
   if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+.25);
-  if(canvas.clientWidth<canvas.clientHeight)fov+=.28;
-  const dir=target.map((n,i)=>n-eye[i]),len=Math.hypot(...dir),forward=dir.map(n=>n/len);
-  const horiz=Math.hypot(forward[0],forward[1]);
-  const right=[forward[1]/horiz,-forward[0]/horiz,0];
-  const up=[-forward[0]*forward[2]/horiz,-forward[1]*forward[2]/horiz,horiz];
-  return {eye,forward,right,up,fov};
+  return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight);
 }
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
 const degrees=r=>r*180/Math.PI;
