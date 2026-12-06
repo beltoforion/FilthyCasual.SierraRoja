@@ -1,6 +1,7 @@
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
+import {wildCell,wildLimits} from './wilds.js';
 import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
@@ -874,7 +875,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const understory=forest.understory??[];
   const poseOffset=end*4,surveyOffset=poseOffset+2*(forest.trees.length+understory.length+facades.instances.length);
   // The instances chosen for a frame are written behind everything else, from a row start.
-  const instanceTotal=forest.trees.length+understory.length+facades.instances.length;
+  // Open country is streamed: a ring of cells around the eye, each with room
+  // for the most elements a cell can hold.
+  const wilds=route.wilds,wildSide=21,wildReach=640,wildRoom=wildLimits.big+wildLimits.small;
+  const instanceTotal=forest.trees.length+understory.length+facades.instances.length+(wilds?wildSide*wildSide*wildRoom:0);
   const chosenOffset=Math.ceil((surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4))/2048)*2048;
   const chosenRows=Math.ceil(2*instanceTotal/2048);
   // Every pass and splat kind gets its own program with the kind compiled in.
@@ -999,6 +1003,18 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const chosenRecords=new Float32Array(chosenRows*2048*4),chosenFirst=(chosenOffset*4-4*poseOffset)/instanceFloats;
   const bucketSpan=new Array(9*models.length);
   for(const g of treeSpans)bucketSpan[g.bucket]=g;
+  const wildRing=wilds?makeCellRing(wildSide,wildCell):null,wildCells=new Array(wildSide*wildSide),wildFirst=pose;
+  // What the frame needs to draw a template as a tree (3) or a small plant (8).
+  function wildSpan(kind,model){
+    const bucket=3*((kind===3?0:1)*models.length+model);
+    if(!bucketSpan[bucket]){
+      const m=models[model];
+      if(!extents.has(m))extents.set(m,templateExtent(m));
+      bucketSpan[bucket]={first:modelAt[model],coarse:m.coarse,medium:m.medium??m.cloud.count,fine:m.cloud.count,
+        kind,extent:extents.get(m),far:kind===8?93:175,bucket};
+    }
+    return bucketSpan[bucket];
+  }
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
   store.commit();
   texture=new Float32Array(ground.count*16);
@@ -1186,6 +1202,35 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         const own=d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0;
         chosen.keep(g.bucket+Math.max(groupLevel,own),g.firstTree+i);
       }
+    }
+    if(wildRing){
+      // A cell is generated when it first comes into view, a few per frame.
+      let fresh=8;
+      const near=(x,y,z,r)=>tileVisible(cam,hf,vf,x,y,z+10,r+22);
+      wildRing.forEach(cam.eye,{near:0,far:wildReach,height:elevation,visible:near},tile=>{
+        const base=wildFirst+tile.slot*wildRoom;
+        if(tile.fresh){
+          wildCells[tile.slot]=null;
+          if(fresh--<=0){wildRing.slots[tile.slot]=undefined;return}
+          const made=wildCells[tile.slot]=wilds.cell(tile.ix,tile.iy);
+          made.big.forEach((t,i)=>packInstance(instanceRecords,instanceFloats*(base+i),t,1));
+          made.small.forEach((t,i)=>packInstance(instanceRecords,instanceFloats*(base+wildLimits.big+i),t,t.grade));
+        }
+        const c=wildCells[tile.slot];
+        if(!c)return;
+        for(let i=0;i<c.big.length;i++){
+          const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]);
+          if(d>wildReach||!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*larger+2))continue;
+          chosen.keep(g.bucket+(d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0),base+i);
+        }
+        if(tile.distance<212+wildCell*.71)for(let i=0;i<c.small.length;i++){
+          const t=c.small[i],d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]);
+          if(d>=212.01)continue;
+          const g=wildSpan(8,t.model),e=g.extent;
+          if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2))continue;
+          chosen.keep(g.bucket+(d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0),base+wildLimits.big+i);
+        }
+      });
     }
     const kept=chosen.finish(instanceRecords,chosenRecords);
     if(kept)store.uploadRows(chosenOffset/2048,Math.ceil(2*kept/2048),chosenRecords);

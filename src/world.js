@@ -4,13 +4,17 @@ import {addValleyForest} from './yosemite-forest.js';
 import {addYosemiteTunnel} from './yosemite-tunnel.js';
 import {addWawonaSigns} from './wawona-signs.js';
 import {addBridalveil} from './yosemite-water.js';
-import {addGraniteValley,graniteHeight,mouth,valleyCoverage,valleyTerrain,valleyView} from './yosemite.js';
+import {addGraniteValley,graniteHeight,inValley,mouth,valleyCoverage,valleyTerrain,valleyView} from './yosemite.js';
 import {makeRoadGrade} from './road-grade.js';
 import {bedding,makeTalus,makeRockDetail} from './geology.js';
 import {circuitToWorld,connections,makePath,inTown,townGravel,shoreline,smooth} from './regions.js';
 import {wawonaAccess,wawonaMain,wawonaBranches,turnoutCoverage} from './yosemite-road.js';
 import {makeForest} from './trees.js';
-import {addUnderstory} from './understory.js';
+import {addUnderstory,forestHabitat} from './understory.js';
+import {addWildFlora} from './wild-flora.js';
+import {makeWilds} from './wilds.js';
+import {inFarmland} from './farmland.js';
+import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
 import {addPinarSlope,pinarCover,pinarRelief} from './pinar-slope.js';
 import {populateZones,addMistAndFields} from './scenery.js';
@@ -571,6 +575,17 @@ export function makeLandscape(route){
   addPinarSlope(land,route,slopes,obstacle);
   addMistAndFields(land,route,elevation);
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
+  // Everything between the authored regions is open country, grown cell by cell.
+  const wildModels=Object.assign(addWildFlora(forest.models),forest.index),fans=route.talus.formations;
+  const authored=(x,y)=>{
+    if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y))return 1;
+    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05)return 1;
+    // Mesas and the debris fans around them.
+    for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
+    return 0;
+  };
+  route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,roads:route.roads,
+    habitat:(x,y)=>forestHabitat(x,y,woods(x,y))>.45?'pines':null});
   return land;
 }
 
@@ -580,12 +595,24 @@ export function makeLandscape(route){
 export const groundLattice={side:96,step:12,sigma:9.3,snap:96};
 export function makeGround(cx,cy,route){
   const {side,step,sigma}=groundLattice,half=side/2,cloud=new Cloud(side*side);
+  // A sample depends only on its place, so a lattice that has moved on keeps
+  // the samples it shares with the one before and computes the new strip.
+  const last=route?.lastGround,di=last?(cx-last.cx)/step:0,dj=last?(cy-last.cy)/step:0;
+  const shared=last&&Number.isInteger(di)&&Number.isInteger(dj);
   for(let j=-half;j<half;j++)for(let i=-half;i<half;i++){
+    const pi=i+di,pj=j+dj;
+    if(shared&&pi>=-half&&pi<half&&pj>=-half&&pj<half){
+      const from=15*((pj+half)*side+pi+half);
+      cloud.data.set(last.data.subarray(from,from+15),15*cloud.count++);
+      continue;
+    }
     const x=cx+i*step,y=cy+j*step,w=Math.max(woods(x,y),pinarCover(x,y));
     const light=.94+.045*Math.sin(x*.053+y*.019)+.032*Math.cos(y*.069-x*.036);
     let c=shade(soilColor(x,y,w),light);
     const humus=route?.forestFloor?.(x,y)??0;
     if(humus)c=c.map((v,k)=>v+([.40,.34,.25][k]*light-v)*humus*.76);
+    // Open country takes the soil of its biome: red sand, pale stone, snow.
+    if(route?.wilds)c=route.wilds.soil(x,y,c);
     const shore=shoreline(y)-x,sea=shore<0;
     if(shore<75){
       const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];
@@ -606,5 +633,6 @@ export function makeGround(cx,cy,route){
     const coarseOpacity=.99*(1-smooth(valleyCoverage(x,y)));
     cloud.add(x,y,sea?0:z-.20,sigma,sigma,.105,c,0,coarseOpacity,2,...g,duneField(x,y)>.01?104:shore>65?10:sea?58:17);
   }
+  if(route)route.lastGround={cx,cy,data:cloud.data};
   return cloud;
 }

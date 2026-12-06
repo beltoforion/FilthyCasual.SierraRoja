@@ -21,16 +21,17 @@ function climate(x,y,size,seed){
   return clamp(.5+(n-.5)*2.3,0,1);
 }
 
-// warm, wet: where the biome sits in the climate; soil: ground colour.
+// warm, wet: where the biome sits in the climate; soil: ground colour;
+// bare: share of the ground that carries no grass.
 export const biomes=[
-  {key:'desert',  name:'Desierto Rojo',       type:'Desert',    warm:.84,wet:.14,soil:[.73,.50,.36]},
-  {key:'badlands',name:'Tierras de Piedra',   type:'Badlands',  warm:.56,wet:.07,soil:[.66,.58,.50]},
-  {key:'savanna', name:'Sabana Dorada',       type:'Savanna',   warm:.88,wet:.50,soil:[.72,.61,.38]},
-  {key:'lavender',name:'Campos de Lavanda',   type:'Heath',     warm:.60,wet:.38,soil:[.62,.56,.45]},
-  {key:'pines',   name:'Bosque de Pinos',     type:'Forest',    warm:.40,wet:.62,soil:[.42,.43,.30]},
-  {key:'blossom', name:'Valle de los Cerezos',type:'Orchard',   warm:.64,wet:.84,soil:[.47,.55,.33]},
-  {key:'autumn',  name:'Bosque de Otoño',     type:'Woodland',  warm:.30,wet:.90,soil:[.52,.40,.25]},
-  {key:'snow',    name:'Altiplano Nevado',    type:'Highland',  warm:.06,wet:.50,soil:[.90,.92,.95]},
+  {key:'desert',  name:'Desierto Rojo',       type:'Desert',    warm:.84,wet:.14,soil:[.73,.50,.36],bare:0.62},
+  {key:'badlands',name:'Tierras de Piedra',   type:'Badlands',  warm:.56,wet:.07,soil:[.66,.58,.50],bare:0.78},
+  {key:'savanna', name:'Sabana Dorada',       type:'Savanna',   warm:.88,wet:.50,soil:[.72,.61,.38],bare:0},
+  {key:'lavender',name:'Campos de Lavanda',   type:'Heath',     warm:.60,wet:.38,soil:[.62,.56,.45],bare:0.3},
+  {key:'pines',   name:'Bosque de Pinos',     type:'Forest',    warm:.40,wet:.62,soil:[.42,.43,.30],bare:0.3},
+  {key:'blossom', name:'Valle de los Cerezos',type:'Orchard',   warm:.64,wet:.84,soil:[.47,.55,.33],bare:0},
+  {key:'autumn',  name:'Bosque de Otoño',     type:'Woodland',  warm:.30,wet:.90,soil:[.52,.40,.25],bare:0.42},
+  {key:'snow',    name:'Altiplano Nevado',    type:'Highland',  warm:.06,wet:.50,soil:[.90,.92,.95],bare:0.93},
 ];
 export const biomeIndex=Object.fromEntries(biomes.map((b,i)=>[b.key,i]));
 

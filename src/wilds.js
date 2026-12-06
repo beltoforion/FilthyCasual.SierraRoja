@@ -47,7 +47,8 @@ function cellSeed(ix,iy){
 // models: name -> template indices. surface(x,y): ground height. slopes(x,y).
 // authored(x,y): 1 where a hand-made region already fills the land, 0 where not.
 // roads: paths with length and at(s), kept clear of everything.
-export function makeWilds({models,surface,slopes,authored,roads}){
+// habitat(x,y): the key of a biome that an authored region continues into open country, or null.
+export function makeWilds({models,surface,slopes,authored,roads,habitat=()=>null}){
   // Distance to the nearest road, rasterised once.
   const step=16,reach=176,samples=[];
   for(const road of roads)for(let s=0;s<=road.length;s+=8){const p=road.at(s);samples.push(p.x,p.y)}
@@ -96,7 +97,8 @@ export function makeWilds({models,surface,slopes,authored,roads}){
   function place(x,y){
     if(wildness(x,y)<.5)return null;
     if(shoreline(y)-x<118)return {name:'Costa Brava',type:'Coast'};
-    return biomes[biome(x,y).index];
+    const forced=habitat(x,y);
+    return biomes[forced?biomeIndex[forced]:biome(x,y).index];
   }
   // Ground colour: the authored colour, turned towards the biome's soil in open country.
   function soil(x,y,colour){
@@ -109,9 +111,22 @@ export function makeWilds({models,surface,slopes,authored,roads}){
     return [colour[0]+(r*grain-colour[0])*w,colour[1]+(g*grain-colour[1])*w,colour[2]+(b*grain-colour[2])*w];
   }
 
+  // Share of the ground without grass: snow, sand and stone stay open.
+  function bare(x,y){
+    const w=wildness(x,y);
+    if(w<=0||shoreline(y)-x<118)return 0;
+    const forced=habitat(x,y);
+    if(forced)return w*biomes[biomeIndex[forced]].bare;
+    const {weights}=biome(x,y);
+    let sum=0;
+    for(let i=0;i<biomes.length;i++)sum+=weights[i]*biomes[i].bare;
+    return w*sum;
+  }
   const names=biomes.map(b=>b.key);
   function recipeAt(x,y,rand){
     if(shoreline(y)-x<118)return recipes.coast;
+    const forced=habitat(x,y);
+    if(forced)return recipes[forced];
     const {weights}=biome(x,y);
     // Pick by weight, so neighbouring biomes interleave along their border.
     let pick=rand(0,1),i=0;
@@ -178,6 +193,6 @@ export function makeWilds({models,surface,slopes,authored,roads}){
       for(let ix=Math.floor((x-reach)/wildCell);ix<=Math.floor((x+reach)/wildCell);ix++)
         for(const o of cell(ix,iy).obstacles)if(Math.abs(o.x-x)<reach+o.r&&Math.abs(o.y-y)<reach+o.r)visit(o);
   }
-  return {cell,wildness,place,soil,obstaclesNear,roadDistance,biome};
+  return {cell,wildness,place,soil,bare,obstaclesNear,roadDistance,biome};
 }
 export {biomeIndex};

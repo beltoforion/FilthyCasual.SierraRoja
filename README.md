@@ -81,6 +81,25 @@ Zehn Felder mit zusammen 132.000 m² liegen um die Farmstraße, nördlich der St
 
 Jedes Feld besteht aus Pflanzgruppen in Reihen, die als Instanzen weniger Vorlagen gezeichnet werden. Eine Vorlage hat drei Detailstufen: einzelne Halme, Blüten und Blätter bis 42 m, den Pflanzenkörper bis 93 m und darüber wenige weiche Flächen. Die Strohballen sind Hindernisse.
 
+## Offenes Land und Biome
+
+Abseits der Straßen und der gestalteten Regionen wächst die Welt zellenweise weiter und hat keinen Rand mehr (`src/wilds.js`, `src/biomes.js`, `src/wild-flora.js`). Eine langsame Klimakarte aus Wärme und Feuchte weist jedem Ort eines von acht Biomen zu:
+
+| Biom | Was dort steht |
+|---|---|
+| Desierto Rojo (Wüste) | Saguaros, rote Felsblöcke, Hoodoos |
+| Tierras de Piedra (Badlands) | Hoodoo-Gruppen, Granit- und Basaltblöcke, tote Bäume |
+| Sabana Dorada (Savanne) | Schirmakazien, Termitenhügel, goldenes Gras |
+| Campos de Lavanda (Heide) | Zypressen, Oliven, Lavendel, Mohn |
+| Bosque de Pinos (Wald) | Kiefern, Eichen, Farn, Pilze |
+| Valle de los Cerezos (Obstwiese) | blühende Kirschbäume, Margeriten, Glockenblumen |
+| Bosque de Otoño (Herbstwald) | goldene und rote Birken, Fliegenpilze |
+| Altiplano Nevado (Hochland) | verschneite Tannen, Eis, Schnee; erst weit außerhalb des Straßennetzes |
+
+An der Küste stehen Palmen und Dünengras, selten ein Steinkreis. Eine Zelle misst 64 m und ist eine reine Funktion ihrer Koordinaten: Der Renderer erzeugt die Zellen im Blickfeld bis 640 m (höchstens acht neue je Bild), die Physik fragt dieselben Zellen nach festen Stämmen und Felsen ab. Der Boden nimmt die Farbe des Bioms an, und auf Schnee, Sand und Stein wächst kaum Gras. Die Spielleiste zeigt den Namen des Bioms.
+
+Das Geländeraster in der Ferne wird beim Weiterfahren nicht mehr ganz neu berechnet, sondern nur der neue Randstreifen (rund 7 statt 37 ms alle 96 m).
+
 ## Fahrbahn
 
 Der Rundkurs und seine Verbindungsstraßen haben ein eigenes Höhenprofil. An Kuppen und in Senken ändert sich die Steigung allmählich. Fahrbahnbelag, Markierungen und Radaufstandspunkte verwenden dieselbe Höhe und Querneigung. An Einmündungen laufen die Randlinien bis an die gemeinsame Asphaltfläche. [Wüstenanstieg](http://127.0.0.1:8173/#wuestenanstieg) · [Waldkreuzung](http://127.0.0.1:8173/#waldkreuzung)

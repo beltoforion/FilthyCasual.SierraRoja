@@ -202,5 +202,9 @@ export function makeForest() {
     const tint=rand(.88,1.10);
     trees.push({model,x,y,z,scale,c,s,tint:type==='scan'?1:tint});
   }
-  return {models,trees,plant,isWoodlandTree:m=>m<9||(m>=oakIndex&&m<juniperIndex+3)};
+  // Template indices by species, for content that places trees itself.
+  const three=first=>[first,first+1,first+2];
+  const index={pine:three(0),umbrella:three(3),olive:three(6),palm:three(9),palmFan:[fanIndex,fanIndex+1],
+    oak:three(oakIndex),juniper:three(juniperIndex)};
+  return {models,trees,plant,index,isWoodlandTree:m=>m<9||(m>=oakIndex&&m<juniperIndex+3)};
 }

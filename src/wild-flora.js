@@ -33,22 +33,39 @@ const rock={
   snow:colours(['7f858a','949a9f','6b7074','a9afb3']),
 };
 function boulder(seed,palette,snowy=false){
-  const lump=(cloud,rand,n,size,spread)=>{
-    for(let i=0;i<n;i++){
-      const a=rand(0,TAU),up=rand(.1,1),r=spread*Math.sqrt(1-up*up*.55),s=size*rand(.7,1.25);
+  // A squashed, lumpy ellipsoid: h(a) is its outline, so every facet lies on one body.
+  return template(seed,(cloud,rand)=>{
+    // A splat is drawn out to almost three times its size, so the core stays well inside the facets.
+    cloud.add(0,0,.36,.27,.22,.20,shade(palette[0],.9),rand(0,Math.PI),.99);
+    for(let i=0;i<4;i++){
+      const a=rand(0,TAU),up=rand(.1,1),r=.36*Math.sqrt(1-up*up*.55),s=.14*rand(.7,1.25);
       cloud.add(Math.cos(a)*r,Math.sin(a)*r*.82,.16+.5*up,s,s*rand(.65,.95),s*rand(.5,.8),
         shade(palette[i%palette.length],.72+.34*up+rand(-.06,.06)),rand(0,Math.PI),.985);
     }
-  };
-  return template(seed,(cloud,rand)=>{
-    cloud.add(0,0,.36,.60,.49,.40,shade(palette[0],.9),rand(0,Math.PI),.99);
-    lump(cloud,rand,4,.30,.36);
-    if(snowy)cloud.add(.02,0,.74,.46,.38,.13,rgb('f2f6f9'),0,.97);
+    if(snowy)cloud.add(.02,0,.72,.24,.20,.06,rgb('f2f6f9'),0,.97);
   },(cloud,rand)=>{
-    lump(cloud,rand,16,.13,.50);
-    if(snowy)for(let i=0;i<6;i++){
-      const a=rand(0,TAU),r=rand(.1,.42);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r*.8,.70+rand(-.06,.08),.17,.14,.055,rgb('f7fafc'),a,.95);
+    const bulge=[rand(.06,.14),rand(0,TAU),rand(.04,.10),rand(0,TAU)];
+    const radius=a=>1+bulge[0]*Math.cos(2*a+bulge[1])+bulge[2]*Math.cos(3*a+bulge[3]);
+    // Small flat facets tile the surface; each leans with the rock face under it.
+    for(let i=0;i<150;i++){
+      const up=(i+.5)/150,a=i*2.39996+rand(-.2,.2),ring=Math.sqrt(1-up*up),r=radius(a);
+      const x=.72*r*ring*Math.cos(a),y=.60*r*ring*Math.sin(a),z=.04+.74*up;
+      // Outward normal of the ellipsoid, as a ground slope for the facet.
+      const nx=x/(.72*.72),ny=y/(.60*.60),nz=Math.max(.18,(z-.04)/(.74*.74)),steep=Math.min(2.6,Math.hypot(nx,ny)/nz);
+      const tilt=steep/Math.max(1e-6,Math.hypot(nx,ny)),size=rand(.052,.080)*(.8+.4*ring);
+      const strata=palette[Math.floor(up*5+rand(0,1.2))%palette.length];
+      const light=.62+.44*up+.10*Math.cos(a-.9)+rand(-.07,.07);
+      cloud.add(x,y,z,size,size*rand(.7,1),.020,shade(strata,light),a+Math.PI/2,.985,-nx*tilt,-ny*tilt);
+    }
+    // Cracks and lichen.
+    for(let i=0;i<14;i++){
+      const up=rand(.15,.9),a=rand(0,TAU),ring=Math.sqrt(1-up*up),r=radius(a)*1.01;
+      const p=[.72*r*ring*Math.cos(a),.60*r*ring*Math.sin(a),.04+.74*up];
+      cloud.add(...p,rand(.02,.045),rand(.012,.025),.012,i%3?shade(palette[2],.55):rgb(snowy?'e8eef2':'a9a56a'),rand(0,Math.PI),.9);
+    }
+    if(snowy)for(let i=0;i<14;i++){
+      const a=rand(0,TAU),r=rand(.05,.46);
+      cloud.add(Math.cos(a)*r*.9,Math.sin(a)*r*.75,.78+rand(-.03,.03)-.45*r*r,.085,.07,.025,rgb('f7fafc'),a,.96);
     }
   });
 }

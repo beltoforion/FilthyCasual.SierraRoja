@@ -30,6 +30,18 @@ function collideWithTrunks(v,route){
       }
     }
   }
+  // Rocks and trunks of the open country, where the car is away from the roads.
+  route.wilds?.obstaclesNear(v.x,v.y,3,tree=>{
+    for(const longitudinal of [-1.17,0,1.17]){
+      const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
+      const d=Math.hypot(x,y),limit=tree.r+.81;
+      if(d>=limit||d<1e-6)continue;
+      const nx=x/d,ny=y/d;
+      v.x+=nx*(limit-d);v.y+=ny*(limit-d);
+      const inward=v.vx*nx+v.vy*ny;
+      if(inward<0){v.vx-=1.12*inward*nx;v.vy-=1.12*inward*ny}
+    }
+  });
 }
 
 // Advances the player's car by dt seconds on the given road network.
