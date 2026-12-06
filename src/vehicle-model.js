@@ -28,7 +28,7 @@ export const defaultCar={
   // How far ground between the wheels may rise above the contact plane before it carries the belly.
   clearance:.15,
   // Tyres: peak friction, rear bias for stability, share of rear grip left under the handbrake.
-  grip:[2.1,1.3],rearGrip:1.07,slideGrip:.62,tyreStiffness:9.5,tyreShape:1.35,
+  grip:[2.1,1.55],rearGrip:1.07,slideGrip:.62,tyreStiffness:9.5,tyreShape:1.35,
   // Aerodynamic load per unit mass and (m/s)^2: more grip at speed.
   downforce:.0055,
   // Drive and resistance per unit mass.
@@ -41,8 +41,8 @@ export const defaultCar={
   steerLock:.60,steerIn:7.5,steerOut:11,wheelRate:3.4,turnCircle:3.9,
   // Driver aid: the target yaw rate uses `share` of the available grip; the
   // front wheels steer towards it (feedback) and a yaw moment supports them.
-  assistShare:.93,assistBraking:.72,assistFeedback:.34,assistYaw:3.6,
-  assistSlide:.14,assistCatch:30,assistCounter:3,handTurn:1.25,handSlide:.38,
+  assistShare:.93,assistBraking:.72,assistFeedback:.34,assistYaw:6,
+  agility:[1.6,1.6],assistSlide:[.22,.36],assistCatch:30,assistCounter:3,handTurn:1.25,handSlide:.38,
 };
 
 export function newCar(spec=defaultCar){
@@ -126,12 +126,14 @@ function substep(car,control,terrain,h){
   // Steering: the keyboard asks for a yaw rate, the front wheels steer towards it.
   const mu=mix(spec.grip,dirt),aero=spec.downforce*speed2;
   const lateralLimit=mu*(gravity+aero)*spec.assistShare*(control.brake>0?spec.assistBraking:1);
-  const yawLimit=Math.min(Math.abs(vf)/spec.turnCircle,lateralLimit/Math.max(Math.abs(vf),.5));
+  // The car may turn in faster than its tyres can bend the course: at speed the
+  // nose swings into the corner and the tail steps out by the allowed slide.
+  const yawLimit=Math.min(Math.abs(vf)/spec.turnCircle,Math.max(lateralLimit/Math.max(Math.abs(vf),.5),mix(spec.agility,dirt)));
   const yawGoal=car.steer*yawLimit*(control.hand?spec.handTurn:1);
   const aided=vf>0?smoothstep(2,7,Math.hypot(vf,vr)):0;
   // The aid turns the car in, but stops pushing once the tail slides further
   // than allowed and then steers and yaws against the slide.
-  const slide=vf>0?Math.atan2(vr,Math.max(vf,3)):0,allowed=control.hand?spec.handSlide:spec.assistSlide;
+  const slide=vf>0?Math.atan2(vr,Math.max(vf,3)):0,allowed=control.hand?spec.handSlide:mix(spec.assistSlide,dirt);
   const excess=Math.sign(slide)*Math.max(0,Math.abs(slide)-allowed);
   const push=spec.assistYaw*(yawGoal-r);
   const fade=push*slide<0?1-smoothstep(.6*allowed,1.6*allowed,Math.abs(slide)):1;
