@@ -105,7 +105,7 @@ async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
   for(const kind of only){
     const started=performance.now();
     while(performance.now()-started<1900){renderer.draw(cam,vehicle,true,{seconds:s.seconds,countKind:kind});await frameReady()}
-    if(renderer.meta.kindSubmitted)kinds[kind]={submitted:renderer.meta.kindSubmitted,visible:renderer.meta.visible};
+    if(renderer.meta.kindSubmitted)kinds[kind]={submitted:renderer.meta.kindSubmitted,visible:renderer.meta.visible,batches:renderer.meta.kindBatches,of:renderer.meta.batches};
   }
   return kinds;
 }

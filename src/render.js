@@ -825,6 +825,28 @@ export function makeVehicleRenderer(canvas,car){
   const empty={count:0,data:new Float32Array(0)};
   return makeRenderer(canvas,empty,{...empty,forest:{models:[],trees:[]}},car,{cars:[]},empty,null);
 }
+// Rock patches of a tile stay in the order they were built, because the shader
+// seeds each from its place. Consecutive patches lie close together, so blocks
+// of them get a bounding sphere (x, y, z, radius) for choosing blocks per frame.
+const rockBlock=16;
+function rockBlocks(records,count){
+  const blocks=new Float32Array(Math.ceil(count/rockBlock)*4);
+  for(let b=0;b*rockBlock<count;b++){
+    const from=b*rockBlock,to=Math.min(count,from+rockBlock),lo=[1/0,1/0,1/0],hi=[-1/0,-1/0,-1/0];
+    for(let i=from;i<to;i++)for(let k=0;k<3;k++){
+      lo[k]=Math.min(lo[k],records[16*i+k]);hi[k]=Math.max(hi[k],records[16*i+k]);
+    }
+    const c=lo.map((v,k)=>(v+hi[k])*.5);
+    let radius=0;
+    for(let i=from;i<to;i++){
+      const at=16*i,u=Math.hypot(records[at+4],records[at+5],records[at+6]),v=Math.hypot(records[at+8],records[at+9],records[at+10]);
+      // A patch spans u and v around its centre; its splats reach a little beyond.
+      radius=Math.max(radius,Math.hypot(records[at]-c[0],records[at+1]-c[1],records[at+2]-c[2])+1.4*(u+v)+.5);
+    }
+    blocks.set([...c,radius],4*b);
+  }
+  return blocks;
+}
 // options.forceFallback renders as if float colour buffers were missing;
 // options.noTimer hides GPU timer queries. Both exist for the benchmark page.
 export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,options={}) {
@@ -845,8 +867,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const rockTiles=Array.from(land.rockTiles?.values()??[],tile=>{
     const first=end,count=tile.records.length/16;end+=count;
     return {first,count,samples:tile.small?8:rockSamples,x:tile.x,y:tile.y,z:(tile.lo+tile.hi)*.5,
-      r:Math.hypot(20,(tile.hi-tile.lo)*.5+3),records:tile.records};
+      r:Math.hypot(20,(tile.hi-tile.lo)*.5+3),records:tile.records,blocks:rockBlocks(tile.records,count)};
   });
+  const rockLevel=new Uint8Array(Math.max(1,...rockTiles.map(g=>g.blocks.length/4)));
   const understory=forest.understory??[];
   const poseOffset=end*4,surveyOffset=poseOffset+2*(forest.trees.length+understory.length+facades.instances.length);
   // The instances chosen for a frame are written behind everything else, from a row start.
@@ -1109,7 +1132,28 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       const distance=Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])-g.r;
       if(distance<223&&seen(g)){
         const samples=distance<68?g.samples:distance<112?g.samples/2:4;
-        add(g.first,g.count*samples,9,samples);
+        // The shader drops patches outside the view or beyond 223 m and the
+        // flakes (the second half of a full set) beyond 68 m, each by its own
+        // distance. Blocks get the level they need: 0 none, 1 base, 2 with flakes.
+        const blocks=g.blocks,n=blocks.length/4,flakes=samples===g.samples;
+        for(let b=0;b<n;b++){
+          const x=blocks[4*b],y=blocks[4*b+1],z=blocks[4*b+2],radius=blocks[4*b+3];
+          const reach=Math.hypot(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2])-radius;
+          rockLevel[b]=reach>=223||!sphereVisible(cam,hf,vf,x,y,z,radius)?0:flakes&&reach<68?2:1;
+        }
+        // Runs of one level; up to two dropped blocks inside a run cost less than a draw call.
+        let from=-1,level=0,last=-1;
+        for(let b=0;b<=n;b++){
+          const v=b<n?rockLevel[b]:3;
+          if(v===0)continue;
+          if(from>=0&&(v!==level||b-last-1>2)){
+            const length=level===2||!flakes?samples:samples/2,start=from*rockBlock;
+            add(g.first+start,(Math.min(g.count,(last+1)*rockBlock)-start)*length,9,length);
+            from=-1;
+          }
+          if(from<0){from=b;level=v}
+          last=b;
+        }
       }
     }
     // Trees, understory and facades. The shader hides the medium level of an
@@ -1193,6 +1237,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
     const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
+    if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       content:{
         background:[{pass:0,batches:[background,...(ocean?[ocean]:[]),terrain,...groundTiles]}],
