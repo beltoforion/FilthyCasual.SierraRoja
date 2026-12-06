@@ -1,0 +1,51 @@
+// The open country away from the authored regions. A slow climate map of
+// warmth and moisture assigns every place a biome; the same coordinates always
+// give the same answer, kilometres from the roads as well as next to them.
+import {clamp} from './cloud.js';
+
+function hash(ix,iy,seed){
+  let h=Math.imul(ix,374761393)^Math.imul(iy,668265263)^Math.imul(seed+1,1274126177);
+  h=Math.imul(h^(h>>>13),1274126177);
+  return ((h^(h>>>16))>>>0)/4294967296;
+}
+// Smooth value noise in 0..1 with one feature per unit.
+export function noise(x,y,seed=0){
+  const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+  const u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);
+  const a=hash(ix,iy,seed),b=hash(ix+1,iy,seed),c=hash(ix,iy+1,seed),d=hash(ix+1,iy+1,seed);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+// Two octaves, stretched so the whole range 0..1 occurs.
+function climate(x,y,size,seed){
+  const n=.68*noise(x/size,y/size,seed)+.32*noise(x/(size*.41)+7.3,y/(size*.41)-3.1,seed+17);
+  return clamp(.5+(n-.5)*2.3,0,1);
+}
+
+// warm, wet: where the biome sits in the climate; soil: ground colour.
+export const biomes=[
+  {key:'desert',  name:'Desierto Rojo',       type:'Desert',    warm:.84,wet:.14,soil:[.73,.50,.36]},
+  {key:'badlands',name:'Tierras de Piedra',   type:'Badlands',  warm:.56,wet:.07,soil:[.66,.58,.50]},
+  {key:'savanna', name:'Sabana Dorada',       type:'Savanna',   warm:.88,wet:.50,soil:[.72,.61,.38]},
+  {key:'lavender',name:'Campos de Lavanda',   type:'Heath',     warm:.60,wet:.38,soil:[.62,.56,.45]},
+  {key:'pines',   name:'Bosque de Pinos',     type:'Forest',    warm:.40,wet:.62,soil:[.42,.43,.30]},
+  {key:'blossom', name:'Valle de los Cerezos',type:'Orchard',   warm:.64,wet:.84,soil:[.47,.55,.33]},
+  {key:'autumn',  name:'Bosque de Otoño',     type:'Woodland',  warm:.30,wet:.90,soil:[.52,.40,.25]},
+  {key:'snow',    name:'Altiplano Nevado',    type:'Highland',  warm:.06,wet:.50,soil:[.90,.92,.95]},
+];
+export const biomeIndex=Object.fromEntries(biomes.map((b,i)=>[b.key,i]));
+
+const size=2400;
+// Weights of all biomes at a place (they sum to 1) and the strongest one.
+// Borders are a few dozen metres wide, so neighbouring biomes interleave.
+// warmer shifts the climate, for places that should stay free of snow.
+export function biomeAt(x,y,weights=new Float32Array(biomes.length),warmer=0){
+  const warm=clamp(climate(x,y,size,11)+warmer,0,1),wet=climate(x+4100,y-2700,size*.87,29);
+  let sum=0,best=0;
+  for(let i=0;i<biomes.length;i++){
+    const b=biomes[i],d=(warm-b.warm)**2+(wet-b.wet)**2;
+    weights[i]=Math.exp(-d*260);sum+=weights[i];
+    if(weights[i]>weights[best])best=i;
+  }
+  for(let i=0;i<biomes.length;i++)weights[i]/=sum;
+  return {index:best,weights};
+}
