@@ -90,14 +90,14 @@ Abseits der Straßen und der gestalteten Regionen wächst die Welt zellenweise w
 
 | Biom | Was dort steht |
 |---|---|
-| Desierto Rojo (Wüste) | Saguaros, rote Felsblöcke, Hoodoos |
-| Tierras de Piedra (Badlands) | Hoodoo-Gruppen, Granit- und Basaltblöcke, tote Bäume |
+| Desierto Rojo (Wüste) | Saguaros, rote Felsblöcke, geschichtete Felsrippen |
+| Tierras de Piedra (Badlands) | Felsrippen in Gruppen, Felsblöcke, Wacholder, tote Bäume |
 | Sabana Dorada (Savanne) | Schirmakazien, Termitenhügel, goldenes Gras |
 | Campos de Lavanda (Heide) | Zypressen, Oliven, Lavendel, Mohn |
 | Bosque de Pinos (Wald) | Kiefern, Eichen, Farn, Pilze |
 | Valle de los Cerezos (Obstwiese) | blühende Kirschbäume, Margeriten, Glockenblumen |
 | Bosque de Otoño (Herbstwald) | goldene und rote Birken, Fliegenpilze |
-| Altiplano Nevado (Hochland) | verschneite Tannen, Eis, Schnee; erst weit außerhalb des Straßennetzes |
+| Altiplano Nevado (Hochland) | verschneite Tannen, verschneite Felsen; erst weit außerhalb des Straßennetzes |
 
 An der Küste stehen Palmen und Dünengras, selten ein Steinkreis. Eine Zelle misst 64 m und ist eine reine Funktion ihrer Koordinaten: Der Renderer erzeugt die Zellen im Blickfeld bis 640 m (höchstens acht neue je Bild), die Physik fragt dieselben Zellen nach festen Stämmen und Felsen ab. Der Boden nimmt die Farbe des Bioms an, und auf Schnee, Sand und Stein wächst kaum Gras. Die Spielleiste zeigt den Namen des Bioms.
 

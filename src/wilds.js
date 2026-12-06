@@ -13,10 +13,10 @@ export const wildLimits={big:40,small:88};
 // name, chance per point, smallest and largest size in metres.
 // Large elements are tried every 8 m, small plants every 4 m.
 const recipes={
-  desert:{big:[['saguaro',.05,2.4,6.2],['boulderRed',.055,.5,2.4],['hoodoo',.012,5,15],['deadTree',.008,3,6],['juniper',.012,2,4]],
+  desert:{big:[['saguaro',.05,2.4,6.2],['boulderRed',.055,.5,2.4],['outcropRed',.014,1.2,3.6],['deadTree',.008,3,6],['juniper',.012,2,4]],
     small:[['dryShrub',.11,.6,1.5],['goldGrass',.03,.6,1.1],['daisies',.006,.8,1.3]]},
-  badlands:{big:[['hoodoo',.05,5,19],['boulderGranite',.08,.6,3.2],['boulderBasalt',.025,.5,2],['deadTree',.012,3,7]],
-    small:[['dryShrub',.07,.6,1.4]]},
+  badlands:{big:[['outcropRed',.035,1.4,4.8],['outcropGranite',.012,1.2,3.4],['boulderRed',.07,.6,2.8],['boulderGranite',.03,.5,2],['juniper',.022,2,4.5],['deadTree',.012,3,7]],
+    small:[['dryShrub',.11,.6,1.5],['goldGrass',.03,.6,1.1]]},
   savanna:{big:[['acacia',.04,5,9.5],['termite',.014,1.4,3.6],['boulderRed',.012,.5,1.8]],
     small:[['goldGrass',.33,.8,1.5],['dryShrub',.04,.7,1.4]]},
   lavender:{big:[['cypress',.028,6,13],['olive',.016,3.6,5.6],['boulderGranite',.008,.5,1.6]],
@@ -27,16 +27,16 @@ const recipes={
     small:[['daisies',.13,.8,1.5],['bluebells',.09,.8,1.4],['fern',.03,.7,1.2]]},
   autumn:{big:[['birchGold',.075,7,14],['birchFlame',.045,7,13],['oak',.015,6,10],['deadTree',.005,3,6],['boulderBasalt',.014,.5,2.2]],
     small:[['mushrooms',.06,.8,2.2],['fern',.09,.8,1.5]]},
-  snow:{big:[['snowFir',.075,6,15],['boulderSnow',.04,.6,3],['ice',.012,1.2,4]],
+  snow:{big:[['snowFir',.075,6,15],['boulderSnow',.04,.6,3],['outcropSnow',.014,1.2,3.6]],
     small:[['dryShrub',.02,.5,1]]},
   coast:{big:[['palm',.02,6,10],['palmFan',.02,3,6],['boulderGranite',.006,.5,1.4]],
     small:[['duneGrass',.16,.7,1.3]]},
 };
 // Templates modelled 10 m tall are scaled by their height.
-const tall=new Set(['saguaro','hoodoo','deadTree','acacia','birchGold','birchFlame','cherry','snowFir','cypress','termite','menhir','ice',
+const tall=new Set(['saguaro','deadTree','acacia','birchGold','birchFlame','cherry','snowFir','cypress','termite','menhir',
   'pine','umbrella','olive','palm','palmFan','oak','juniper']);
 // Radius of the solid foot as a share of the size, for collisions.
-const foot={saguaro:.055,hoodoo:.1,termite:.2,menhir:.12,ice:.1,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
+const foot={saguaro:.055,termite:.2,menhir:.12,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
 
 function cellSeed(ix,iy){
   let h=Math.imul(ix,374761393)^Math.imul(iy,668265263);
@@ -165,11 +165,11 @@ export function makeWilds({models,surface,slopes,authored,roads,habitat=()=>null
         const x=ox+(i+jx)*pitch,y=oy+(j+(recipe.rows&&isSmall?.5+.16*(jy-.5):jy))*pitch;
         if(list.length>=limit||keep>wildness(x,y))continue;
         if(circle&&Math.hypot(x-cx,y-cy)<14)continue;
-        // Spires and stones stand in groups, with open ground between.
+        // Bedrock shows in places, with open ground between.
         const grouped=.25+2.6*smooth((noise(x/85,y/85,5)-.52)/.16);
         let chance=dice;
         for(const [name,odds,low,high] of isSmall?recipe.small:recipe.big){
-          chance-=odds*(name==='hoodoo'?grouped:1);
+          chance-=odds*(name.startsWith('outcrop')?grouped:1);
           if(chance<0){put(list,name,x,y,low+(high-low)*size*size,isSmall);break}
         }
       }

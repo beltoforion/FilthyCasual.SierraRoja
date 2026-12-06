@@ -23,7 +23,18 @@ for(const name of names)for(const i of index[name]){
   }
   splats+=c.count;
 }
+// Rock is rock as it lies in such a landscape: broad layered outcrops and boulders,
+// no towers, spires or crystals.
+for(const gone of ['hoodoo','ice'])assert.ok(!(gone in index),gone+' ist entfernt');
+for(const name of ['outcropRed','outcropGranite','outcropSnow'])for(const i of index[name]){
+  const c=models[i].cloud;
+  let top=0,reach=0;
+  for(let n=0;n<c.count;n++){top=Math.max(top,c.data[n*15+2]);reach=Math.max(reach,Math.hypot(c.data[n*15],c.data[n*15+1]))}
+  assert.ok(top>.7&&top<1.25,`${name}: ${top.toFixed(2)} hoch`);
+  assert.ok(reach>1.15*top,`${name}: breiter als hoch (${reach.toFixed(2)} zu ${top.toFixed(2)})`);
+  assert.ok(c.count>=150,`${name}: ${c.count} Splats`);
+}
 // Building twice gives the same templates.
 const again=[{}];addWildFlora(again);
-assert.deepEqual(Array.from(again[index.hoodoo[0]].cloud.data.subarray(0,150)),Array.from(models[index.hoodoo[0]].cloud.data.subarray(0,150)));
+assert.deepEqual(Array.from(again[index.outcropRed[0]].cloud.data.subarray(0,150)),Array.from(models[index.outcropRed[0]].cloud.data.subarray(0,150)));
 console.log(`wild-flora ok: ${names.length} Arten, ${models.length-1} Vorlagen, ${splats} Splats`);

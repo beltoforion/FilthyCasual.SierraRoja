@@ -53,8 +53,9 @@ function boulder(seed,palette,snowy=false){
       // Outward normal of the ellipsoid, as a ground slope for the facet.
       const nx=x/(.72*.72),ny=y/(.60*.60),nz=Math.max(.18,(z-.04)/(.74*.74)),steep=Math.min(2.6,Math.hypot(nx,ny)/nz);
       const tilt=steep/Math.max(1e-6,Math.hypot(nx,ny)),size=rand(.052,.080)*(.8+.4*ring);
-      const strata=palette[Math.floor(up*5+rand(0,1.2))%palette.length];
-      const light=.62+.44*up+.10*Math.cos(a-.9)+rand(-.07,.07);
+      // Neighbouring facets share their colour, so the stone reads as one body, not as scales.
+      const strata=palette[Math.floor(up*2.2+rand(0,.45))%palette.length];
+      const light=.62+.44*up+.10*Math.cos(a-.9)+rand(-.03,.03);
       cloud.add(x,y,z,size,size*rand(.7,1),.020,shade(strata,light),a+Math.PI/2,.985,-nx*tilt,-ny*tilt);
     }
     // Cracks and lichen.
@@ -69,26 +70,46 @@ function boulder(seed,palette,snowy=false){
     }
   });
 }
-// A column of weathered sandstone under a harder cap.
-function hoodoo(seed){
-  const strata=colours(['b5613f','c97a4f','d9a06c','a4553a','e0b98a','bf6e47']);
-  const profile=(z,phase)=>(.95-.05*z)*(1+.22*Math.sin(z*1.25+phase))+.18*Math.exp(-z*.9);
+// A low outcrop of bedrock: a few weathered ledges stacked on each other, each
+// set back from the one below, with rubble at the foot. Broader than tall.
+function outcrop(seed,palette,snowy=false){
+  const ledges=[];
   return template(seed,(cloud,rand)=>{
-    const phase=rand(0,TAU);cloud.phase=phase;
-    for(let z=.3;z<9.2;z+=.68){
-      const r=profile(z,phase);
-      cloud.add(.09*Math.sin(z+phase),.07*Math.cos(1.4*z),z,r,r*.9,.46,shade(strata[Math.floor(z*1.7+phase)%6],rand(.9,1.06)),phase,.99);
+    const lean=rand(0,TAU);
+    let z=0,r=rand(1.12,1.28),cx=0,cy=0;
+    for(let i=0;i<4;i++){
+      const h=rand(.20,.30)*(i?1:1.15);
+      ledges.push({z,h,r,cx,cy,squash:rand(.72,.9),turn:rand(0,TAU),
+        lobes:[rand(.05,.13),rand(0,TAU),rand(.03,.09),rand(0,TAU)],colour:palette[(i+Math.floor(rand(0,2)))%palette.length]});
+      // An opaque core well inside the ledge keeps it solid from afar.
+      cloud.add(cx,cy,z+h*.5,r*.34,r*.30,h*.30,shade(ledges[i].colour,.78+.07*i),rand(0,Math.PI),.99);
+      z+=h*rand(.82,.96);cx+=Math.cos(lean)*r*rand(.08,.2);cy+=Math.sin(lean)*r*rand(.08,.2);r*=rand(.62,.8);
     }
-    cloud.add(.05,0,9.45,1.18,1.02,.42,rgb('8a4a35'),phase,.99);
-    cloud.add(0,.04,9.9,.74,.66,.26,rgb('96553c'),phase,.99);
+    if(snowy)cloud.add(ledges[3].cx,ledges[3].cy,z+.02,ledges[3].r*.3,ledges[3].r*.26,.05,rgb('f2f6f9'),0,.97);
   },(cloud,rand)=>{
-    for(let i=0;i<48;i++){
-      const z=rand(.2,9.2),a=rand(0,TAU),r=profile(z,cloud.phase)*.93;
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r*.9,z,.26,.17,.10,shade(strata[Math.floor(z*1.7+cloud.phase)%6],rand(.74,1.16)),a+1.57,.97);
+    for(const [n,ledge] of ledges.entries()){
+      const {z,h,r,cx,cy,squash,turn,lobes,colour}=ledge;
+      const edge=a=>r*(1+lobes[0]*Math.cos(2*a+lobes[1])+lobes[2]*Math.cos(3*a+lobes[3]));
+      const at=(a,k)=>{const e=edge(a)*k,x=Math.cos(a)*e,y=Math.sin(a)*e*squash;return [cx+x*Math.cos(turn)-y*Math.sin(turn),cy+x*Math.sin(turn)+y*Math.cos(turn)]};
+      // The weathered face: two courses of facets, leaning back a little.
+      const count=Math.round(22*r+5);
+      for(let i=0;i<count;i++)for(let course=0;course<2;course++){
+        const a=(i+.5*course+rand(-.2,.2))*TAU/count,[x,y]=at(a,1-.05*course),out=a+turn;
+        const light=.60+.20*course+.16*Math.cos(out-.9)+rand(-.07,.07);
+        cloud.add(x,y,z+h*(.27+.46*course),TAU*r/count*.42,h*.22,.022,shade(course&&rand(0,1)<.3?palette[(n+2)%palette.length]:colour,light),out+Math.PI/2,.985,
+          -Math.cos(out)*2.4,-Math.sin(out)*2.4);
+      }
+      // The top of the ledge, where the next one does not cover it.
+      const tops=Math.round(13*r*r+3);
+      for(let i=0;i<tops;i++){
+        const [x,y]=at(i*2.39996,Math.sqrt((i+.5)/tops)*.88),size=r*rand(.13,.19);
+        cloud.add(x,y,z+h*.97,size,size*rand(.7,1),.02,snowy?rgb(i%3?'f4f7fa':'e3eaf0'):shade(colour,.98+rand(-.08,.1)),rand(0,Math.PI),.985);
+      }
     }
-    for(let i=0;i<10;i++){
-      const a=rand(0,TAU),r=rand(.9,1.9),s=rand(.14,.34);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,s*.5,s,s*.8,s*.6,shade(strata[i%6],rand(.8,1.05)),a,.98);
+    // Rubble that has broken off.
+    for(let i=0;i<9;i++){
+      const a=rand(0,TAU),d=ledges[0].r*rand(.95,1.25),size=rand(.05,.11);
+      cloud.add(Math.cos(a)*d,Math.sin(a)*d*.85,size*.7,size,size*rand(.7,1),size*.7,shade(palette[i%palette.length],rand(.7,1)),rand(0,Math.PI),.98);
     }
   });
 }
@@ -276,24 +297,6 @@ function menhir(seed){
     for(let i=0;i<8;i++){const a=rand(0,TAU),r=rand(1.2,2.2);cloud.add(Math.cos(a)*r,Math.sin(a)*r,.12,.3,.24,.12,moss,a,.9)}
   });
 }
-function iceShards(seed){
-  const ice=colours(['bfe3f2','e8f6fb','9fd0e8','d5eef8']);
-  return template(seed,(cloud,rand)=>{
-    cloud.spikes=[];
-    for(let i=0;i<5;i++){
-      const a=rand(0,TAU),tilt=rand(.05,.5),h=rand(4,9.5)*(i?.72:1),foot=[Math.cos(a)*rand(0,1.4),Math.sin(a)*rand(0,1.4),0];
-      const tip=polar(foot,a,h*tilt,h);
-      cloud.stroke(foot,tip,.50*(h/9.5)+.12,ice[i%4],.74);
-      cloud.spikes.push([foot,tip]);
-    }
-  },(cloud,rand)=>{
-    for(const [foot,tip] of cloud.spikes){
-      const mid=foot.map((v,k)=>v+(tip[k]-v)*.55);
-      cloud.stroke(mid,tip,.12,rgb('f6fcff'),.85);
-      cloud.add(foot[0],foot[1],.2,.6,.5,.16,rgb('f2f7fa'),0,.95);
-    }
-  });
-}
 
 // Small plants (natural size).
 function dryShrub(seed,palette){
@@ -407,7 +410,9 @@ export function addWildFlora(models){
   put('boulderGranite',boulder(8111,rock.granite),boulder(8112,rock.granite));
   put('boulderBasalt',boulder(8121,rock.basalt));
   put('boulderSnow',boulder(8131,rock.snow,true),boulder(8132,rock.snow,true));
-  put('hoodoo',hoodoo(8201),hoodoo(8202),hoodoo(8203));
+  put('outcropRed',outcrop(8201,rock.red),outcrop(8202,rock.red),outcrop(8203,rock.red));
+  put('outcropGranite',outcrop(8211,rock.granite),outcrop(8212,rock.granite));
+  put('outcropSnow',outcrop(8221,rock.snow,true));
   put('saguaro',saguaro(8301),saguaro(8302),saguaro(8303));
   put('deadTree',deadTree(8401),deadTree(8402));
   put('acacia',acacia(8501),acacia(8502));
@@ -418,7 +423,6 @@ export function addWildFlora(models){
   put('cypress',cypress(8901),cypress(8902));
   put('termite',termiteMound(9001));
   put('menhir',menhir(9101),menhir(9102),menhir(9103));
-  put('ice',iceShards(9201),iceShards(9202));
   put('dryShrub',dryShrub(9301,sage),dryShrub(9302,sage));
   put('goldGrass',tallGrass(9401,straw),tallGrass(9402,straw));
   put('duneGrass',tallGrass(9411,dune));

@@ -35,7 +35,7 @@ for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
 assert.equal(empty,0,`${empty} von ${cells} Zellen sind leer`);
 assert.ok(big/cells>3&&small/cells>4,`im Mittel ${(big/cells).toFixed(1)} große und ${(small/cells).toFixed(1)} kleine Elemente je Zelle`);
 assert.ok(circles>=1,'Steinkreise kommen vor');
-for(const name of ['saguaro','hoodoo','acacia','termite','cypress','lavender','pine','fern','cherry','birchGold','birchFlame','mushrooms','snowFir','ice','goldGrass','boulderRed'])
+for(const name of ['saguaro','outcropRed','acacia','termite','cypress','lavender','pine','fern','cherry','birchGold','birchFlame','mushrooms','snowFir','outcropSnow','goldGrass','boulderRed'])
   assert.ok(used.has(name),name+' kommt nirgends vor');
 
 // Roads and their verges stay as authored, and so do the authored regions.
