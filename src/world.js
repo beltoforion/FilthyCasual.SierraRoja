@@ -1,4 +1,5 @@
 import {duneField,duneRise,duneSoil} from './dunes.js';
+import {lavaField,lavaRelief,lavaTint} from './lava.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
 import {addYosemiteTunnel} from './yosemite-tunnel.js';
@@ -64,19 +65,19 @@ function naturalElevation(x,y) {
   const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The surveyed valley and its approach were modelled on the rolling ground and rise with it.
-  if(x<=185)return reshape(valleyTerrain(x,y,rolling),x,y);
+  if(x<=185)return reshape(valleyTerrain(x,y,rolling),x,y)+lavaRelief(x,y);
   const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
   const d=shoreline(y)-x,t=smooth((195-d)/130);
   const beach=clamp(d*.085,-3.6,13)+Math.sin(y*.048+d*.11)*.23*smooth(d/15);
-  return inland+(beach-inland)*t+duneRise(x,y);
+  return inland+(beach-inland)*t+duneRise(x,y)+lavaRelief(x,y);
 }
 export function elevation(x,y){
   return roadGrade.height(x,y,naturalElevation(x,y));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||lavaField(x,y)>0||roadGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -611,7 +612,7 @@ export function makeLandscape(route){
   const wildModels=Object.assign(addWildFlora(forest.models),forest.index),fans=route.talus.formations;
   const authored=(x,y)=>{
     if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y))return 1;
-    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05)return 1;
+    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||lavaField(x,y)>.05)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
     return 0;
@@ -643,7 +644,7 @@ export function groundTint(x,y,route){
   }
   const gravel=townGravel(x,y);
   if(gravel>0)c=c.map((v,k)=>v+([.59,.53,.46][k]*light-v)*gravel);
-  return c;
+  return lavaTint(x,y,c);
 }
 export function makeGround(cx,cy,route){
   const {side,step,sigma}=groundLattice,half=side/2,cloud=new Cloud(side*side);

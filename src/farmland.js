@@ -173,7 +173,9 @@ function vines(seed){
   for(const side of [-1,1])b.mass(side*.74,0,1.22,.66,.27,.42,leafs[side>0?1:0],0,.92);
   b.mass(0,0,.55,1.2,.10,.30,shade(wood,1.1),0,.55);
   b.body();
-  b.stroke([-1.5,0,0],[-1.5,0,1.78],.043,shade(wood,1.25));
+  // The post is five short pieces: one long Gaussian would fade out far beyond
+  // its ends and, seen from close by, rise into the sky.
+  for(let k=0;k<5;k++)b.stroke([-1.5,0,k*.356],[-1.5,0,(k+1)*.356-.04*(k===4)],.043,shade(wood,1.25));
   for(const z of [.92,1.36,1.74])b.stroke([-1.5,0,z],[1.5,0,z],.006,rgb('8d8f8a'),.9);
   for(const v of stocks){
     const knee=[v.x+rand(-.05,.05),rand(-.04,.04),.48];
