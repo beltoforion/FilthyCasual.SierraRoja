@@ -104,18 +104,40 @@ node --experimental-default-type=module tests/driving.mjs
 node --experimental-default-type=module tests/world.mjs
 ```
 
-## Messlauf
+## Bildvergleich und Messlauf
 
-Der Messlauf rendert 106 feste Stationen auf der echten Grafikkarte. Eine Station besteht aus Standort, Kamera, Wetter und Zeitpunkt. Wolken, Verkehr und Shader-Zeit stehen dabei still. Der Lauf misst die GPU-Zeit je Zeichendurchgang und speichert ein Bild je Station. Er benötigt Node.js 22, Google Chrome und eine NVIDIA-Grafikkarte. Der Lauf öffnet ein sichtbares Chrome-Fenster und startet einen eigenen Spielserver auf Port 8174.
+Die [Messseite](http://127.0.0.1:8173/src/bench.html) rendert 106 feste Stationen auf der echten Grafikkarte. Eine Station besteht aus Standort, Kamera, Wetter und Zeitpunkt. Wolken, Verkehr und Shader-Zeit stehen dabei still, sodass derselbe Stand immer dieselben Bilder liefert.
 
-Damit andere Rechenarbeit die Zeiten nicht verfälscht, wartet der Lauf auf eine Sperre. Schwere Aufträge anderer Programme auf diesem Rechner starten mit `flock /tmp/rechnerlast.gate true && flock -s /tmp/rechnerlast.lock <befehl>`. Der Messlauf schließt das Gate, wartet, bis laufende Aufträge fertig sind, und misst dann allein. `--no-lock` misst sofort. Die Systemlast steht als `load` in `results.json`.
+**Bildvergleich.** Jede Änderung am Renderer wird gegen die Bilder des Stands davor geprüft:
 
 ```bash
 npm install
-node tools/bench/run.mjs                 # alle Stationen, Ergebnis unter /tmp/splat-bench/
-node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
-node tools/bench/run.mjs --fallback      # Rauchtest ohne Gleitkomma-Farbpuffer
-python3 tools/bench/compare.py ALT NEU   # Bildgleichheit und Zeitgewinn zweier Läufe
+node tools/bench/run.mjs --images --out /tmp/vorher     # vor der Änderung
+node tools/bench/run.mjs --images --out /tmp/nachher    # nach der Änderung
+python3 tools/bench/compare.py /tmp/vorher /tmp/nachher
+node tools/bench/run.mjs --images --fallback            # Rauchtest ohne Gleitkomma-Farbpuffer
 ```
 
-Die [Messseite](http://127.0.0.1:8173/src/bench.html) lässt sich auch direkt öffnen und über `window.splatBench` bedienen. Die Baseline und die Toleranz der Bildgleichheit beschreibt [docs/bench/baseline.md](docs/bench/baseline.md).
+`--images` rendert jede Station einmal und misst keine Zeit; der Lauf dauert etwa eine Minute. `compare.py` meldet je Station die größte Abweichung, den Anteil der Pixel über der Schwelle und die mittlere Abweichung. Die Grenzen stehen in `tools/bench/tolerance.json` (höchstens 0,05 % der Pixel dürfen um mehr als 8 Stufen abweichen). Liegt eine Station darüber, endet der Vergleich mit Fehler.
+
+**Zeitmessung.** Ohne `--images` misst der Lauf zusätzlich die GPU-Zeit je Durchgang und schreibt sie nach `results.json`. Die Zeiten sind nur aussagekräftig, wenn der Rechner sonst nichts tut. Der Lauf wartet deshalb je Sperrdatei höchstens zwei Minuten auf `/tmp/rechnerlast.gate` und `/tmp/rechnerlast.lock` (andere schwere Aufträge können sie mit `flock -s` geteilt halten) und bricht nach vier Minuten ab, falls er hängt.
+
+```bash
+node tools/bench/run.mjs                 # alle Stationen mit Zeiten, Ergebnis unter /tmp/splat-bench/
+node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
+```
+
+## Engine
+
+`src/engine/` enthält die Teile des Renderers, die nichts von Splatdrive wissen. Das Spiel importiert die Engine, nie umgekehrt; `tests/engine-imports.mjs` prüft das.
+
+| Modul | Aufgabe |
+|---|---|
+| `splat-shader.js` | Shaderkern: Splat platzieren, verwerfen, Kovarianz projizieren, Gauß-Verlauf je Durchgang ausgeben. Inhalte hängen GLSL an festen Punkten ein. |
+| `shader-family.js` | Aus einer Shaderquelle entstehen spezialisierte Programme je Durchgang und Splat-Art. |
+| `pipeline.js` | Zeichenablauf als Liste von Durchgängen, Referenztiefe, Akkumulation, Composite, Fallback, GPU-Zeit und Splat-Zähler. |
+| `splat-store.js` | GPU-Speicher für Splats und Hilfsdaten mit Seitenumbruch. |
+| `cells.js` | Gestreamter Zellring um die Kamera und Zellgruppen mit Hüllkugel. |
+| `visibility.js` | Sichtbarkeitstest für Hüllkugeln. |
+
+`src/render.js` ist der Splatdrive-Renderer auf dieser Engine: Er packt die Welt in den Speicher, stellt je Bild die Inhalte der Durchgänge zusammen und liefert das spielspezifische GLSL (Bewuchs, Lack, Wetter, Lichter).

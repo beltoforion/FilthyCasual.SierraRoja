@@ -2,7 +2,9 @@
 // Benchmark run: renders every station of src/bench.html in a visible Chrome on
 // the real GPU and stores GPU timings plus one PNG per station.
 //
-//   node tools/bench/run.mjs [--port 8174] [--out DIR] [--only id1,id2] [--fallback] [--no-lock]
+//   node tools/bench/run.mjs [--port 8174] [--out DIR] [--only id1,id2] [--fallback] [--no-lock] [--images]
+//
+// --images renders every station once without timing: the picture check after a renderer change.
 //
 // Heavy jobs of other sessions on this machine share /tmp/rechnerlast.lock
 // (flock -s) after passing /tmp/rechnerlast.gate. The run closes the gate and
