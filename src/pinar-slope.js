@@ -1,11 +1,22 @@
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
+import {fields} from './farmland.js';
 import {barkGrain,leafyTwig,treeLods,makeEvergreenOak} from './foliage.js';
 
 // Sheltered hollows drain northwest through the dry eastern side of Pinar Alto.
 function extent(x,y){
   if(x<=196||x>=664||y<=202||y>=830)return 0;
-  return smooth((x-196)/104)*smooth((664-x)/80)*smooth((y-202)/99)*smooth((830-y)/102);
+  return smooth((x-196)/104)*smooth((664-x)/80)*smooth((y-202)/99)*smooth((830-y)/102)*clear(x,y);
+}
+// The slope ends at the fields: no pines, ledges or forest floor in a crop,
+// and the wood thins out over the last 14 m before it.
+function clear(x,y){
+  let open=1;
+  for(const f of fields){
+    const out=Math.max(f.x0-x,x-f.x1,f.y0-y,y-f.y1);
+    if(out<14)open=Math.min(open,smooth(Math.max(0,out-2)/12));
+  }
+  return open;
 }
 function drainage(x,y){
   return Math.sin(.035*y+.022*x+1.9*Math.sin(x*.021))+.27*Math.sin(y*.077-x*.031);

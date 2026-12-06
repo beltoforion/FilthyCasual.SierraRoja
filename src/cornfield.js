@@ -89,7 +89,7 @@ export function addCornfield(land,route,height){
       const edge=clamp(Math.min(x-west,east-x,yy-south,north-yy)/3.3,0,1);
       const scale=(.82+.18*edge)*rand(.91,1.05),a=rand(-.05,.05)+(rand(0,1)<.5?Math.PI:0);
       forest.understory.push({model:first+Math.floor(rand(0,6)),x,y:yy,z:z-.02,scale,
-        c:Math.cos(a),s:Math.sin(a),tint:rand(.88,1.08),grade});
+        c:Math.cos(a),s:Math.sin(a),tint:-rand(.88,1.08),grade});
     }
   }
 }

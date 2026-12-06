@@ -450,7 +450,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     surface=texelFetch(cloud,source+ivec3(3,0,0),0);
     float opacity=texelFetch(cloud,source,0).w;
     bool near=spacing<4.;
-    p.w=opacity*(near?nearGroundFade(d):(1.-nearGroundFade(d))*middleGroundFade(d));
+    // Each farther level is fully opaque before the nearer one fades out: two
+    // half-faded levels together are not opaque, and the sky shows through ridges.
+    p.w=opacity*(near?nearGroundFade(d):smoothstep(76.,90.,d)*middleGroundFade(d));
     vec2 grade=shore>0.?s.xy:vec2(0);
     float sigma=spacing*.90;
     q=tilt(grade,atan(grade.y,grade.x+.0000001));
@@ -459,7 +461,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(shore<=0.)surface.a=float(M_seaWater);else if(surface.a==float(M_seaWater))surface=vec4(.82,.74,.60,float(M_ground));
     p.z=shore>0.?p.z-(near?.047:.11):0.;
   }else if(batchKind==-1){
-    p.w*=1.-middleGroundFade(distance(p.xy,eye.xy));
+    p.w*=smoothstep(154.,170.,distance(p.xy,eye.xy));
   }
   if(batchKind==4)growCover(instance%modelLength,p,s,q,surface);
   if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
@@ -538,12 +540,30 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     vec4 pos=texelFetch(cloud,loc,0), rot=texelFetch(cloud,loc+ivec3(1,0,0),0);
     origin=pos.xyz;
     orientation=mat3(rot.x,rot.y,0.,-rot.y,rot.x,0.,0.,0.,1.);
-    p.xyz*=pos.w;s.xyz*=pos.w;color*=rot.z;
+    p.xyz*=pos.w;s.xyz*=pos.w;color*=abs(rot.z);
     if(batchKind==5){p.x*=rot.w;s.x*=rot.w;}
     if(batchKind==8){
       vec2 grade=(vec2(mod(rot.w,256.),floor(rot.w/256.))-128.)*.01;
       orientation[0].z=dot(grade,orientation[0].xy);
       orientation[1].z=dot(grade,orientation[1].xy);
+    }
+    // Crops and other soft plants (a negative tint marks them) that a car has
+    // pushed through lie bent over in the direction it drove. Each splat turns
+    // about the foot of its own stalk, so a group of plants is only partly flattened
+    // at the edge of the swath. The splats stay the same; only their pose changes.
+    if(batchKind==8&&rot.z<0.&&tracksNear){
+      vec3 foot=vec3(p.xy,0.);
+      vec2 bend=trackBend(origin.xy+(orientation*foot).xy);
+      if(bend.x>.01){
+        float h=fract(sin(dot(floor(foot.xy*2.)+origin.xy,vec2(12.9898,78.233)))*43758.5453);
+        float angle=bend.x*(1.16+.30*h),heading=bend.y+(h-.5)*.9;
+        mat3 lay=inverse(orientation)*bendOver(angle,heading)*orientation;
+        p.xyz=foot+lay*(p.xyz-foot);
+        vec3 axis=normalize(inverse(orientation)*vec3(-sin(heading),cos(heading),0.));
+        vec4 turn=vec4(cos(angle*.5),sin(angle*.5)*axis);
+        q=vec4(turn.x*q.x-dot(turn.yzw,q.yzw),turn.x*q.yzw+q.x*turn.yzw+cross(turn.yzw,q.yzw));
+        color*=1.-.16*bend.x;
+      }
     }
     if(surface.a==float(M_leafSpray)||surface.a==float(M_coniferMass)){
       vec3 crown=orientation*normalize(vec3(p.xy,p.z-5.8*pos.w));
@@ -553,7 +573,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       bool olive=surface.a>=float(M_oliveLeaf);
       vec3 crown=orientation*normalize(vec3(p.xy,.66*(p.z-(olive?4.8:5.7)*pos.w)));
       float light=clamp(.27+.77*dot(crown,normalize(${sunVector}))+(surface.a==float(M_pineTuft)?.16:0.),0.,1.);
-      float dry=clamp((rot.z-.88)/.22,0.,1.);
+      float dry=clamp((abs(rot.z)-.88)/.22,0.,1.);
       color*=mix(vec3(.71,.74,.72),olive?vec3(1.13,1.11,1.03):vec3(1.24,1.15,.84),light);
       color*=vec3(.96+.09*dry,1.,1.04-.11*dry);
     }

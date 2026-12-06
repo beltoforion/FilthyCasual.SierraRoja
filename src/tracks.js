@@ -2,6 +2,9 @@
 // snow on it, presses the ground in a 25 cm grid; each further pass presses it
 // deeper until the rut is worn in. The splats of the ground read this map in
 // the shader: soil darkens and sinks, grass lies flat, snow is pushed aside.
+// The same grid records where the body of the car has pushed through plants
+// and in which direction: crops and shrubs standing there are drawn bent over.
+// Nothing is added: the existing splats of the plants are turned in the shader.
 export const trackCell=.25,trackTile=64,trackSlots=8;
 const tileSpan=trackCell*trackTile;
 
@@ -14,7 +17,7 @@ export function makeTracks(){
   function tile(tx,ty){
     const k=key(tx,ty);
     let t=tiles.get(k);
-    if(!t){t={tx,ty,data:new Uint8Array(trackTile*trackTile)};tiles.set(k,t)}
+    if(!t){t={tx,ty,data:new Uint8Array(trackTile*trackTile),bend:new Uint8Array(trackTile*trackTile),dir:new Uint8Array(trackTile*trackTile)};tiles.set(k,t)}
     return t;
   }
   function press(ix,iy,amount,seen){
@@ -45,8 +48,30 @@ export function makeTracks(){
       }
     });
   }
+  // The body sweeps through plants: inside its outline they are pushed flat in the
+  // direction of travel, along its edges half way.
+  function sweep(car){
+    const speed=Math.hypot(car.vx??0,car.vy??0);
+    if(speed<.8||(car.dirt??0)<=.5||car.airborne)return;
+    const f=car.frame,fx=f[3],fy=f[4],rx=f[0],ry=f[1];
+    const dir=Math.round((Math.atan2(car.vy,car.vx)/(2*Math.PI))*256+256)%256;
+    const halfLength=2.25,halfWidth=.95,edge=.35,reach=halfLength+edge;
+    const x0=Math.floor((car.x-reach)/trackCell),x1=Math.floor((car.x+reach)/trackCell);
+    const y0=Math.floor((car.y-reach)/trackCell),y1=Math.floor((car.y+reach)/trackCell);
+    for(let iy=y0;iy<=y1;iy++)for(let ix=x0;ix<=x1;ix++){
+      const dx=(ix+.5)*trackCell-car.x,dy=(iy+.5)*trackCell-car.y;
+      const along=Math.abs(dx*fx+dy*fy),across=Math.abs(dx*rx+dy*ry);
+      const out=Math.max(along-halfLength,across-halfWidth);
+      if(out>edge)continue;
+      const amount=out<=0?255:Math.round(255*(1-out/edge)*.6);
+      const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),t=tile(tx,ty);
+      const i=(iy-ty*trackTile)*trackTile+(ix-tx*trackTile);
+      if(amount>t.bend[i]){t.bend[i]=amount;t.dir[i]=dir;dirty.add(key(tx,ty))}
+    }
+  }
   // The player's car: tracks off the road, and on any ground once snow lies.
   function roll(car,snowCover=0){
+    sweep(car);
     const loose=(car.dirt??0)>.5;
     if(!loose&&snowCover<.04){vehicles.delete('player');return}
     const f=car.frame;
@@ -72,7 +97,7 @@ export function makeTracks(){
     for(const [k,t] of tiles){
       let any=false;
       for(let i=0;i<t.data.length;i++)if(t.data[i]){t.data[i]=Math.max(0,t.data[i]-step);any=true}
-      if(any)dirty.add(k);else tiles.delete(k);
+      if(any)dirty.add(k);else if(!t.bend.some(v=>v))tiles.delete(k);
     }
   }
   return {roll,rollTraffic,fill,tiles,dirty,tileAt:(tx,ty)=>tiles.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
@@ -93,7 +118,8 @@ export function makeTrackWindow(store,offset){
       const k=tx+','+ty;
       if(owner[slot]===k&&!tracks?.dirty.has(k))continue;
       const t=tracks?.tileAt(tx,ty);
-      if(t)for(let i=0;i<values.length;i++)values[i]=t.data[i]/255;
+      // Press, bend and bend direction, one byte each, in one exactly stored float.
+      if(t)for(let i=0;i<values.length;i++)values[i]=t.data[i]+256*t.bend[i]+65536*t.dir[i];
       store.uploadTexels(offset+slot*trackTile*trackTile/4,trackTile*trackTile/4,t?values:zero);
       owner[slot]=k;tracks?.dirty.delete(k);
     }
@@ -102,7 +128,8 @@ export function makeTrackWindow(store,offset){
   return {update};
 }
 
-// GLSL: how deep the tracks are at a place (0 none, 1 worn in), smoothed between cells.
+// GLSL: how deep the tracks are at a place (0 none, 1 worn in), smoothed between
+// cells, and how far plants rooted at a place are bent over, and towards where.
 export const trackShader=`
 uniform vec2 trackWindow;
 uniform int trackOffset;
@@ -116,8 +143,21 @@ float trackCellAt(ivec2 c){
   int texel=trackOffset+(slot.y*${trackSlots}+slot.x)*${trackTile*trackTile/4}+index/4;
   return texelFetch(cloud,ivec3(texel%2048,(texel/2048)%cloudRows,texel/2048/cloudRows),0)[index%4];
 }
+float trackPressAt(ivec2 c){return mod(trackCellAt(c),256.)/255.;}
 float trackDepth(vec2 xy){
   vec2 g=xy/${trackCell}-.5;
   ivec2 c=ivec2(floor(g));vec2 f=fract(g);
-  return mix(mix(trackCellAt(c),trackCellAt(c+ivec2(1,0)),f.x),mix(trackCellAt(c+ivec2(0,1)),trackCellAt(c+ivec2(1,1)),f.x),f.y);
+  return mix(mix(trackPressAt(c),trackPressAt(c+ivec2(1,0)),f.x),mix(trackPressAt(c+ivec2(0,1)),trackPressAt(c+ivec2(1,1)),f.x),f.y);
+}
+// x: how far bent (0 upright, 1 flat), y: the direction it lies towards (radians from +X).
+vec2 trackBend(vec2 xy){
+  float v=trackCellAt(ivec2(floor(xy/${trackCell})));
+  return vec2(mod(floor(v/256.),256.)/255.,floor(v/65536.)*6.2831853/256.);
+}
+// The rotation that lays a plant rooted at its origin over by angle towards heading.
+mat3 bendOver(float angle,float heading){
+  vec3 k=vec3(-sin(heading),cos(heading),0.);
+  float c=cos(angle),s=sin(angle);
+  mat3 cross=mat3(0.,k.z,-k.y,-k.z,0.,k.x,k.y,-k.x,0.);
+  return c*mat3(1.)+s*cross+(1.-c)*outerProduct(k,k);
 }`;
