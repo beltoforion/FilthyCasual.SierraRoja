@@ -100,7 +100,7 @@ Abseits der Straßen und der gestalteten Regionen wächst die Welt zellenweise w
 | Sabana Dorada (Savanne) | Schirmakazien, Termitenhügel, goldenes Gras |
 | Campos de Lavanda (Heide) | Zypressen, Oliven, Lavendel, Mohn |
 | Bosque de Pinos (Wald) | Kiefern, Eichen, Farn, Pilze |
-| Valle de los Cerezos (Obstgarten) | japanische Kirschen: Somei-Yoshino, Kanzan und Trauerkirschen mit weit ausladender Krone und Blütenteppich; Eichen, Wiesenblumen |
+| Valle de los Cerezos (Obstwiese) | japanische Kirschen: Somei-Yoshino, Kanzan und Trauerkirschen mit weit ausladender Krone und Blütenteppich; Margeriten, Glockenblumen |
 | Bosque de Otoño (Herbstwald) | goldene und rote Birken, Fliegenpilze |
 | Altiplano Nevado (Hochland) | verschneite Tannen, verschneite Felsen; erst weit außerhalb des Straßennetzes |
 
