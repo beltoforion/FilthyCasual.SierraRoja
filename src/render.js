@@ -104,6 +104,17 @@ mat3 rockFrame;
 uniform vec3 carPos;
 uniform vec3 sunDirection;
 uniform vec3 storm;
+float snowHash(vec2 p){vec3 h=fract(p.xyx*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
+float snowNoise(vec2 x){
+  vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+  return mix(mix(snowHash(i),snowHash(i+vec2(1,0)),f.x),mix(snowHash(i+vec2(0,1)),snowHash(i+vec2(1,1)),f.x),f.y);
+}
+// Water, glass and anything that glows stays free of snow.
+bool snowable(int m){
+  return m!=M_seaWater&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
+    &&m!=M_mistBank&&!(m>=M_tailLampLens&&m<=M_brakeGlow)&&m!=M_trafficTailLamp&&m!=M_trafficHeadlamp
+    &&!(m>=M_streetlampBulb&&m<=M_streetlampGlow)&&!(m>=M_beaconLamp&&m<=M_beaconHalo)&&m!=M_rainDrop;
+}
 uniform int roofCount;
 uniform vec4 rainRoofs[24];
 uniform int rockCount, surveyOffset;
@@ -561,7 +572,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       }
     }else if(surface.a==float(M_sunDisc)){
       p.xyz=rotateQ(p.xyz,toSun);q=toSun;
-      p.w*=1.-storm.x;
+      p.w*=(1.-storm.x)*(1.-snow.y);
       if(night){color=vec3(.69,.75,.80);if(s.x>10.)p.w*=.16;}
     }else{
       vec2 wind=surface.a==float(M_cirrus)?vec2(4.3,1.52):vec2(2.85,.88);
@@ -574,7 +585,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
         float drop=fract(surface.a)*512.;
         p.xyz-=sun*drop/max(.24,sun.z);q=toSun;s.z/=max(.24,sun.z);
         float forwardScatter=.43+.91*pow(max(0.,dot(normalize(p.xyz),sun)),3.);
-        p.w*=forwardScatter*(night?0.:1.-storm.x);
+        p.w*=forwardScatter*(night?0.:(1.-storm.x)*(1.-snow.y));
       }else if(surface.a==float(M_cumulus)){
         vec3 normal=rotateQ(vec3(0,0,1),q);
         float direct=smoothstep(-.40,.86,dot(normal,sun));
@@ -715,10 +726,42 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   // Dense survey samples integrate the subpixel filter in optical depth.
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;`,
-light:`  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
+light:`  if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=10&&snowable(surfaceType)){
+    // Snow settles first on flat, upward-facing splats and in patches, then covers the slopes.
+    vec3 lens=vec3(length(ax),length(ay),length(az));
+    vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
+    float flatness=1.-min(lens.x,min(lens.y,lens.z))/max(lens.x,max(lens.y,lens.z));
+    float up=mix(.45,abs(normalize(thin).z),flatness);
+    bool foliage=surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown||surfaceType==M_leafSpray||surfaceType==M_coniferMass
+      ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage;
+    // Needles and leaves hold snow on their upper sides; dark gaps stay between the clumps.
+    if(foliage)up=max(up,.80);
+    float drift=.55*snowNoise(world.xy*.075)+.30*snowNoise(world.xy*.37+17.)+.15*snowNoise(world.xy*1.9+41.);
+    bool road=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint;
+    float amount=snow.x*1.18*(.22+.78*smoothstep(.35,.93,up))*(road?.62:1.);
+    float cover=smoothstep(drift-.09,drift+.09,mix(.04,1.,amount)-.08);
+    if(foliage)cover*=snowHash(world.xy*3.1+world.z)<.5?.95:.12;
+    float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
+    vec3 fresh=vec3(.88,.91,.96)*(.80+.20*up)+.05*sparkle;
+    // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
+    color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.35)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
+  }
+  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
   if(surface.a==float(M_seaWater))mist=min(.47,mist*.61);
   if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))mist*=mix(.57,1.,smoothstep(80.,275.,z));
   pigment.rgb=mix(color,vec3(.75,.78,.80),mist);
+  if(snow.y>.001&&!night){
+    // A low, bright overcast while it snows: no sun, soft light and a white haze.
+    if(sky){
+      float elev=clamp(normalize(delta).z,0.,1.);
+      vec3 overcast=mix(vec3(.75,.78,.81),vec3(.56,.61,.67),smoothstep(0.,.8,elev));
+      pigment.rgb=mix(pigment.rgb,surfaceType==M_plain?overcast:.92*overcast+.08*color,snow.y);
+    }else{
+      float luminance=dot(pigment.rgb,vec3(.27,.58,.15));
+      pigment.rgb=mix(pigment.rgb,mix(pigment.rgb,vec3(luminance),.35)*vec3(.93,.96,1.02),snow.y);
+      pigment.rgb=mix(pigment.rgb,vec3(.74,.77,.81),snow.y*(1.-exp(-.0105*max(z-6.,0.))));
+    }
+  }
   if(storm.x>.001){
     if(sky&&surface.a<float(M_stormCloud)){
       float elev=clamp(normalize(delta).z,0.,1.);
@@ -1040,7 +1083,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
   const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] trafficWheel[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
   const light=names('sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
-  const weather=names('storm roofCount rainRoofs[0] night lightningAnchor boreRoof streetlights[0] highestStreetlamp');
+  const weather=names('snow storm roofCount rainRoofs[0] night lightningAnchor boreRoof streetlights[0] highestStreetlamp');
   const boreRoof=route?[route.surface(...westPortal),route.surface(...eastPortal)]:[0,0];
   if(route?.streetlights){
     splats.uniform4fv(weather['streetlights[0]'],route.streetlights);
@@ -1068,7 +1111,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const meta={unique:end-levels.reduce((n,l)=>n+l.ring.slots.length*64,0),total:baseCount,textureBytes,visible:null,submitted:0,
     skyVisible:null,carVisible:null,trafficVisible:null,cpuMs:0,gpuMs:null,trees:forest.trees.length};
   const deg=180/Math.PI;
-  const settings={opacity:1,size:.70,weather:'day',sunAzimuth:(360+deg*Math.atan2(sunlight[0],sunlight[1]))%360,
+  const settings={opacity:1,size:.70,weather:'day',snowCover:0,sunAzimuth:(360+deg*Math.atan2(sunlight[0],sunlight[1]))%360,
     sunElevation:deg*Math.atan2(sunlight[2],Math.hypot(sunlight[0],sunlight[1]))};
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
     ...(route?.archShadows??[]).map(f=>({...f,arch:true}))];
@@ -1105,6 +1148,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
+    const snowing=Number(!!route&&settings.weather==='snow'),snowCover=route?settings.snowCover??0:0;
     const scale=Math.min(devicePixelRatio,1.35,1500/canvas.clientWidth);
     const w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.max(1,Math.round(canvas.clientHeight*scale));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
@@ -1262,7 +1306,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       add(g.first,n*count,g.kind,n,chosenFirst+chosen.first(b),null,g.coarse);
     }
     add(playerAt,car.count,1);
-    if(rain>.001)add(0,rainInstances,10,1);
+    if(rain>.001||snowing)add(0,rainInstances,10,1);
     traffic.cars.forEach((v,n)=>{
       const s=v.sin,c=v.cos,p=v.cp,q=v.sp;
       // The free corners of the matrix carry the roll of the wheels, their steering angle and the type.
@@ -1302,8 +1346,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform2f(weather.boreRoof,...boreRoof);
     if(rain)splats.uniform3f(weather.lightningAnchor,...strike.anchor,route.surface(...strike.position));
     splats.uniform3f(weather.storm,rain,strike.pulse,strike.site);
+    splats.uniform2f(weather.snow,snowCover,snowing);
     let roofs=0;
-    if(rain>.001)for(const box of route.rainShelters??[]){
+    if(rain>.001||snowing)for(const box of route.rainShelters??[]){
       if(box[2]<cam.eye[0]-61||box[0]>cam.eye[0]+61||box[3]<cam.eye[1]-61||box[1]>cam.eye[1]+61)continue;
       rainRoofData.set(box,roofs*8);
       if(++roofs===12)break;
@@ -1314,7 +1359,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const background={first:skyAt,count:sky.count,kind:0,length:1,firstTree:0};
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
     for(const b of [background,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
-    const clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:route?[.88,.77,.67]:[.19,.21,.22];
+    const clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
     const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);

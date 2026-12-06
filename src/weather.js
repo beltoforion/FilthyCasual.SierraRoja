@@ -70,6 +70,8 @@ export const rainShader=`
 uniform vec2 boreRoof;
 uniform vec3 lightningAnchor;
 uniform bool night;
+// x: how much snow lies (0 bare, 1 fully covered), y: how hard it is snowing now.
+uniform vec2 snow;
 const float cloudPeriod=${cellWidth}.;
 vec3 strikeCenter(){
   const vec2 sites[3]=vec2[3](${strikeSites.map(s=>'vec2('+s.join(',')+')').join(',')});
@@ -83,14 +85,18 @@ bool underBore(vec3 at){
 }
 void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material){
   bool far=id>=8750;int slot=far?id-8750:id;
-  float spacing=far?4.7:1.75,vertical=far?5.0:2.5;
+  bool flakes=snow.y>.001;
+  float spacing=far?(flakes?3.4:4.7):(flakes?1.25:1.75),vertical=far?(flakes?3.2:5.0):(flakes?1.5:2.5);
   vec3 lattice=vec3(spacing,spacing,vertical);
-  vec3 velocity=far?vec3(7.5,-2.4,-22.):vec3(8.7,-3.1,-28.);
+  // Snow sinks slowly and drifts with the wind; rain falls fast and slanted.
+  vec3 velocity=flakes?(far?vec3(1.1,-.5,-1.35):vec3(1.3,-.6,-1.55)):far?vec3(7.5,-2.4,-22.):vec3(8.7,-3.1,-28.);
   vec3 travel=velocity*seconds;
   ivec3 cell=ivec3(floor((eye-travel)/lattice))+ivec3(slot%25-12,slot/25%25-12,slot/625-(far?3:5));
   uint seed=scramble(uint(cell.x)*73856093u ^ uint(cell.y)*19349663u ^ uint(cell.z)*83492791u);
   vec3 jitter=vec3(noise(seed,2u),noise(seed,3u),noise(seed,4u));
   vec3 at=(vec3(cell)+jitter)*lattice+travel;
+  // Each flake tumbles on its own small circle while it sinks.
+  if(flakes)at+=vec3(sin(seconds*(1.1+jitter.x)+jitter.y*40.),cos(seconds*(.9+jitter.y)+jitter.z*40.),0.)*(.22+.30*jitter.z);
   float d=distance(at.xy,eye.xy);
   float veil=far?smoothstep(12.,20.,d)*(1.-smoothstep(42.,53.,d)):1.-smoothstep(12.5,17.5,d);
   float gust=.73+.27*sin(.030*at.x-.061*at.y+seconds*.78);
@@ -103,9 +109,14 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
     if(at.z<rainRoofs[2*i+1].x&&all(greaterThan(at.xy,box.xy))&&all(lessThan(at.xy,box.zw)))opacity=0.;
   }
   float spread=far?.070:.029,length=far?.48:.16+.12*jitter.y;
+  if(flakes){
+    // Round flakes of varying size; a few clumped ones are larger.
+    spread=(far?.075:.026+.028*jitter.y)*(noise(seed,7u)>.9?1.3:1.);length=spread*.8;
+    opacity=min(1.,opacity*1.55)*snow.y;
+  }
   p=vec4(at,opacity);s=vec4(spread,spread*.82,length,0.);
   q=tilt(-velocity.xy/velocity.z,0.);
-  material=vec4(mix(vec3(.59,.68,.72),vec3(.83,.88,.90),jitter.z),float(M_rainDrop));
+  material=vec4(flakes?mix(vec3(.86,.89,.93),vec3(.97,.98,1.),jitter.z):mix(vec3(.59,.68,.72),vec3(.83,.88,.90),jitter.z),float(M_rainDrop));
 }
 `;
 

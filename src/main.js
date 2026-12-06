@@ -30,7 +30,7 @@ const traffic=createTraffic(route);
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
-let weatherMode=spawn.weather??'day';
+let weatherMode=spawn.weather??'day',snowCover=0;
 const weatherButtons=document.querySelectorAll('button[data-weather]');
 function selectWeather(value){
   weatherMode=value;
@@ -207,6 +207,9 @@ async function start(){
     }
     const cam=camera(now);
     renderer.settings.weather=weatherMode;
+    // Snow builds up over about two and a half minutes and thaws in one and a half once it stops.
+    snowCover=Math.min(1,Math.max(0,snowCover+dt*(weatherMode==='snow'?1/150:-1/90)));
+    renderer.settings.snowCover=snowCover;
     thunder(now*.001,cam.eye[0],cam.eye[1],weatherMode==='storm');
     renderer.draw(cam,vehicle,!el('debug').hidden);frames++;
     if(now-uiTime>70||shots.pending){

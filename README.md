@@ -121,7 +121,9 @@ Die Zufahrt führt durch niedrige, frei modellierte Granitrücken. Im inneren Ta
 
 ## Wetter und Tageszeit
 
-Die drei Tasten **Sun & clouds**, **Thunderstorm** und **Night** schalten am aktuellen Standort zwischen Sonne mit ziehenden Wolken, Gewitter mit Starkregen und Nacht. Ein neues Spiel startet bei Tageslicht. Bei Schnellreise und Kamerawahl bleibt die Wetterauswahl erhalten. Die erste Eingabe aktiviert den Ton für den Donner.
+Die vier Tasten **Sun & clouds**, **Thunderstorm**, **Night** und **Snow** schalten am aktuellen Standort zwischen Sonne mit ziehenden Wolken, Gewitter mit Starkregen, Nacht und Schneefall.
+
+Bei Schneefall wird das Licht unter einem hellen, geschlossenen Himmel weich, und taumelnde Flocken sinken langsam herab. Die Landschaft verschneit dabei nach und nach: Zuerst liegt Schnee fleckig auf flachen, nach oben weisenden Flächen, nach etwa zweieinhalb Minuten ist alles bedeckt. Nadelbäume tragen Schnee auf einem Teil ihrer Büschel, die Straßen bleiben grauer Matsch, Wasser, Glas und Lampen bleiben frei. Nach dem Umschalten taut der Schnee in etwa anderthalb Minuten ab. Die Schneedecke ist reine Färbung der vorhandenen Splats im Shader; die Flocken nutzen die Splats des Regens. Ein neues Spiel startet bei Tageslicht. Bei Schnellreise und Kamerawahl bleibt die Wetterauswahl erhalten. Die erste Eingabe aktiviert den Ton für den Donner.
 
 ## Debugoverlay
 
