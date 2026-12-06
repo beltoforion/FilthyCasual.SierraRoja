@@ -32,9 +32,9 @@ assert.ok(car.speed<0);
 assert.equal(car.brakeLights,false);
 
 resetVehicle(car,route);
-advance(2,{steer:1,gas:true});
+advance(1.3,{steer:1,gas:true}); // about a quarter turn off the road
 advance(8,{gas:true});
-assert.ok(Math.abs(car.x)>75,'Das Fahrzeug muss die Fahrbahn frei verlassen können');
+assert.ok(Math.abs(car.x)>75,`Das Fahrzeug muss die Fahrbahn frei verlassen können (x ${car.x.toFixed(0)})`);
 assert.ok(Math.abs(car.z-elevation(car.x,car.y))<1);
 // A level, obstacle-free straight measures power independently of grades or bends.
 for(const [d,topRange,timeRange] of [[0,[208,212],[3.2,3.6]],[12,[145,150],[5.8,6.3]]]){

@@ -57,7 +57,7 @@ Das Fahrmodell ist ein eigenständiges Modul (`src/vehicle-model.js`), das die S
 - **Feder und Dämpfer je Rad:** 30.000 N/m und 2.900 Ns/m (Dämpfungsgrad rund 0,5); nach einem Stoß schwingt der Aufbau einmal über und steht nach etwa 0,6 s.
 - **Bleibt auf den Rädern:** In der Luft dreht sich der Aufbau zum Boden zurück, er neigt sich nie weiter als die Federung reicht, und der Wagenboden setzt auf Kuppen auf. Das Auto kann nicht auf der Seite oder dem Dach liegen bleiben.
 - **Böschungen bremsen:** Der Boden drückt entlang seiner Normalen zurück; eine steile Wand nimmt dem Auto Tempo, statt es senkrecht hochzuwerfen. In der Luft fällt es 1,9-mal so schnell, Sprünge bleiben kurz.
-- **Reifenkräfte statt festem Wendekreis:** Die Vorderräder schlagen so weit ein, wie die Haftung es zulässt. Bei 144 km/h dreht das Auto mit etwa 0,7 rad/s ein, auf Asphalt sind rund 2 g Querbeschleunigung möglich.
+- **Reifenkräfte statt festem Wendekreis:** Die Vorderräder schlagen so weit ein, wie die Haftung es zulässt. Unter Vollgas dreht das Auto von 90 bis 200 km/h mit etwa 0,85 bis 0,9 rad/s ein (Kurvenradius 37 m bei 90 km/h, 56 m bei 200 km/h). Das ist bewusst arcadig: Haftung und Abtrieb erlauben bei Tempo mehrere g Querbeschleunigung. Auf Schotter sind es etwa 0,55 rad/s.
 - **Fahrhilfe:** Sie lenkt gegen, sobald das Heck weiter ausbricht als erlaubt. Mit der Handbremse verlieren die Hinterräder Haftung und das Heck kommt herum.
 
 `src/physics.js` bindet das Modell nur noch an das Spiel an (Hindernisse, Verkehr, Ufer, Getriebe). Baumstämme haben vereinfachte Kontaktflächen. Die Felsformationen dienen in diesem Prototyp als Kulisse.

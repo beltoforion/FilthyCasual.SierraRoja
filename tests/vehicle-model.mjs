@@ -68,6 +68,18 @@ function cornering(speed){
   assert.ok(fast.car.yawRate>.56,`Gierrate bei 144 km/h: ${fast.car.yawRate.toFixed(2)}`);
   assert.ok(fast.lock>4*Math.PI/180,`Lenkeinschlag bei 144 km/h: ${(fast.lock*180/Math.PI).toFixed(1)} Grad`);
   assert.ok(slow.slide<.30&&fast.slide<.30,'kein Dreher bei vollem Lenkeinschlag');
+  // At speed and under full throttle the car still turns hard: about 0.9 rad/s
+  // from 90 to 200 km/h (it was 0.5 to 0.6), without the tail stepping out.
+  for(const speed of [25,35,45,55]){
+    const quick=fresh();quick.vy=speed;quick.speed=speed;
+    let slip=0;
+    drive(quick,1,{gas:true,steer:1},flat,c=>{slip=Math.max(slip,Math.abs(drift(c)))});
+    assert.ok(quick.yawRate>.84,`Gierrate bei ${(speed*3.6).toFixed(0)} km/h unter Gas: ${quick.yawRate.toFixed(2)}`);
+    assert.ok(quick.angle>.72,`Kurswechsel in 1 s bei ${(speed*3.6).toFixed(0)} km/h: ${(quick.angle*57.3).toFixed(0)} Grad`);
+    assert.ok(slip<.16,`Schräglauf bei ${(speed*3.6).toFixed(0)} km/h: ${slip.toFixed(2)}`);
+    drive(quick,.7,{gas:true});
+    assert.ok(Math.abs(quick.yawRate)<.06&&Math.abs(drift(quick))<.04,`läuft nach dem Loslassen bei ${(speed*3.6).toFixed(0)} km/h wieder gerade`);
+  }
   // Turn-in is immediate: a quarter second of steering already turns the car.
   const car=fresh();car.vy=25;car.speed=25;
   drive(car,.25,{gas:true,steer:1});

@@ -28,9 +28,9 @@ export const defaultCar={
   // How far ground between the wheels may rise above the contact plane before it carries the belly.
   clearance:.15,
   // Tyres: peak friction, rear bias for stability, share of rear grip left under the handbrake.
-  grip:[1.85,1.15],rearGrip:1.07,slideGrip:.62,tyreStiffness:9.5,tyreShape:1.35,
+  grip:[2.1,1.3],rearGrip:1.07,slideGrip:.62,tyreStiffness:9.5,tyreShape:1.35,
   // Aerodynamic load per unit mass and (m/s)^2: more grip at speed.
-  downforce:.0028,
+  downforce:.0055,
   // Drive and resistance per unit mass.
   power:[11.0,8.2],powerSpeed:[94,85],rolling:[.68,1.55],drag:[.00103,.00160],
   driveRear:.70,brake:[15,9.5],
