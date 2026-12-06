@@ -9,7 +9,9 @@ export const trackCell=.25,trackTile=64,trackSlots=8;
 const tileSpan=trackCell*trackTile;
 
 export function makeTracks(){
-  const tiles=new Map(),dirty=new Set();
+  // dirty: tiles the GPU window must upload again; changed: tiles to store.
+  const tiles=new Map(),dirty=new Set(),changed=new Set();
+  const touch=(k,t)=>{dirty.add(k);changed.add(k);t.touched=Date.now()};
   // Per vehicle and wheel: last contact point and the cells it pressed recently,
   // so one pass presses a cell once however slowly the wheel crosses it.
   const vehicles=new Map();
@@ -27,7 +29,7 @@ export function makeTracks(){
     const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),t=tile(tx,ty);
     const i=(iy-ty*trackTile)*trackTile+(ix-tx*trackTile);
     t.data[i]=Math.min(255,t.data[i]+amount);
-    dirty.add(key(tx,ty));
+    touch(key(tx,ty),t);
   }
   // Presses the path of each wheel since the last call. wheels: [{x,y,down,dig}],
   // dig 1 for a rolling tyre, more for one that spins or slides.
@@ -66,7 +68,7 @@ export function makeTracks(){
       const amount=out<=0?255:Math.round(255*(1-out/edge)*.6);
       const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),t=tile(tx,ty);
       const i=(iy-ty*trackTile)*trackTile+(ix-tx*trackTile);
-      if(amount>t.bend[i]){t.bend[i]=amount;t.dir[i]=dir;dirty.add(key(tx,ty))}
+      if(amount>t.bend[i]){t.bend[i]=amount;t.dir[i]=dir;touch(key(tx,ty),t)}
     }
   }
   // The player's car: tracks off the road, and on any ground once snow lies.
@@ -97,10 +99,39 @@ export function makeTracks(){
     for(const [k,t] of tiles){
       let any=false;
       for(let i=0;i<t.data.length;i++)if(t.data[i]){t.data[i]=Math.max(0,t.data[i]-step);any=true}
-      if(any)dirty.add(k);else if(!t.bend.some(v=>v))tiles.delete(k);
+      if(any)touch(k,t);else if(!t.bend.some(v=>v)){tiles.delete(k);dirty.add(k);changed.add(k)}
     }
   }
-  return {roll,rollTraffic,fill,tiles,dirty,tileAt:(tx,ty)=>tiles.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
+  // The tiles changed since the last call, for storing; a deleted tile comes as
+  // {key, gone: true}. Beyond `limit` tiles the longest untouched are forgotten.
+  function takeChanges(limit=3000){
+    if(tiles.size>limit){
+      const old=[...tiles.entries()].sort((a,b)=>(a[1].touched??0)-(b[1].touched??0)).slice(0,tiles.size-limit);
+      for(const [k] of old){tiles.delete(k);dirty.add(k);changed.add(k)}
+    }
+    const out=[...changed].map(k=>{
+      const t=tiles.get(k);
+      return t?{key:k,tx:t.tx,ty:t.ty,data:t.data,bend:t.bend,dir:t.dir,touched:t.touched??0}:{key:k,gone:true};
+    });
+    changed.clear();
+    return out;
+  }
+  // Brings back a stored tile. Anything pressed since the game started stays.
+  function restore(r){
+    const t=tile(r.tx,r.ty);
+    for(let i=0;i<t.data.length;i++){
+      t.data[i]=Math.max(t.data[i],r.data[i]);
+      if(r.bend[i]>t.bend[i]){t.bend[i]=r.bend[i];t.dir[i]=r.dir[i]}
+    }
+    t.touched=Math.max(t.touched??0,r.touched??0);
+    dirty.add(r.key);
+  }
+  function clearAll(){
+    for(const k of tiles.keys()){dirty.add(k);changed.add(k)}
+    tiles.clear();vehicles.clear();
+  }
+  return {roll,rollTraffic,fill,tiles,dirty,takeChanges,restore,clearAll,
+    tileAt:(tx,ty)=>tiles.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
 }
 
 // Keeps a 128 m window of the tracks around the camera in the splat store, behind

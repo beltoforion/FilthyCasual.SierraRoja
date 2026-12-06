@@ -4,6 +4,7 @@ import {cameraTarget,cameraFrame} from './camera.js';
 import {startThunder} from './weather.js';
 import {makeWheelDust} from './wheel-dust.js';
 import {makeTracks} from './tracks.js';
+import {rememberTracks} from './world-memory.js';
 import {setupScreenshots} from './screenshot.js';
 import {programVersion} from './version.js';
 import {inTown,shoreline} from './regions.js';
@@ -30,6 +31,9 @@ const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
 const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route)),tracks=makeTracks();
 vehicle.tracks=tracks;
+// Tracks and flattened plants outlast the visit; "Clear tracks" starts afresh.
+const worldMemory=rememberTracks(tracks);
+document.getElementById('clear-tracks')?.addEventListener('click',()=>worldMemory.clear());
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];

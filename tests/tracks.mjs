@@ -26,3 +26,21 @@ for(let k=0;k<200;k++)tracks.fill(1);
 assert.equal(cells('data').n,0,'Neuschnee füllt die Spuren');
 assert.equal(cells('bend').max,255,'umgefahrene Pflanzen bleiben liegen');
 console.log('Reifenspuren und umgefahrene Pflanzen ok');
+
+// Stored changes come back: a fresh map restored from the changes looks the same.
+{
+  const a=makeTracks(),b=makeTracks(),car=newCar(defaultCar);
+  placeCar(car,{x:5,y:5,angle:1},ground);car.dirt=1;
+  for(let k=0;k<120;k++){stepCar(car,{gas:true,steer:.4},ground,1/60);a.roll(car,0)}
+  const stored=a.takeChanges();
+  assert.ok(stored.length>0&&stored.every(r=>!r.gone));
+  assert.equal(a.takeChanges().length,0,'nur Geändertes wird erneut gespeichert');
+  for(const r of stored)b.restore(r);
+  for(const [k,t] of a.tiles){
+    const u=b.tiles.get(k);
+    assert.deepEqual([u.data,u.bend,u.dir],[t.data,t.bend,t.dir]);
+  }
+  a.clearAll();
+  assert.ok(a.takeChanges().every(r=>r.gone),'Löschen entfernt alle gespeicherten Kacheln');
+  console.log('Spurkarte lässt sich speichern und wiederherstellen');
+}
