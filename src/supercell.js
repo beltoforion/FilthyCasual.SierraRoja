@@ -462,6 +462,14 @@ uniform vec3 cellRidgeSpan;
 vec3 cellWorld,cellNormal=vec3(0,0,1);
 float cellSunlit=.3;
 int cellPart=0;
+// How far a sight line points at the storm: 1 within the angle its deck takes up as seen from
+// the eye (or anywhere under the deck), falling off beside it.
+float cellToward(vec2 from,vec2 along,vec2 centre){
+  vec2 to=centre-from;float far=length(to);
+  if(far<1900.)return 1.;
+  float rim=sqrt(1.-1900.*1900./(far*far));
+  return smoothstep(rim-.24,rim+.02,dot(normalize(along+vec2(1e-6,0.)),to/far));
+}
 float cellGloomAt(vec2 xy){float d=max(0.,distance(xy,cellG+cellShift.xy)-${gloomInner}.);return exp(-d*d/${gloomFade*gloomFade}.);}
 // Turned by a about the vertical, after pitching the local x axis up by tilt.
 vec4 cellYaw(float a,float tilt){
@@ -617,6 +625,8 @@ void cellGloom(inout vec4 pigment,vec3 world,vec3 delta,bool sky,int m,vec3 lamp
   if(sky){
     float reach=min(${cellHeights.base}./max(v.z,.0001),9000.);
     g=cellGloomAt(eye.xy+v.xy*reach);
+    // The foot of the sky behind the storm is in its shade as well: no bright slit under the deck.
+    g=max(g,cellToward(eye.xy,v.xy,cellG+cellShift.xy)*(1.-smoothstep(.03,.16,v.z)));
     if(m>=M_sunDisc&&m<=M_cirrus||m==M_star)pigment.a*=1.-g;
     dark=cellSky*mix(2.3,1.,smoothstep(0.,.45,v.z));
   }else{

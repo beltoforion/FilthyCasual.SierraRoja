@@ -14,14 +14,16 @@ import {M} from './materials.js';
 
 // side: samples along an edge (even); step: their spacing in metres; snap: the lattice moves
 // on in these steps; fade: distances from the eye at which it fades in and out again;
-// crowns: tree crowns that each sample may carry (the trees of open country end at 640 m);
-// pace: the most one frame does of a lattice that moves on: rows of shared samples copied,
-// new samples made, samples put in drawing order, rows of the store written.
-// The middle lattice is opaque before the near land ends at 550 m; the outer one before the
-// middle one ends, and it fades into the haze of the horizon before its own edge.
+// crowns: tree crowns or patches of scrub that each sample may carry (the trees of open
+// country end at 640 m); pace: the most one frame does of a lattice that moves on: rows of
+// shared samples copied, new samples made, samples put in drawing order, rows of the store written.
+// The middle lattice (24 m, out to 1.9 km: relief, woods, lakes and rivers) is opaque before
+// the near land ends at 550 m; the outer one before the middle one ends. From the air the haze
+// closes over the land between 1.6 and 3.7 km (lighting.js, hazeAir), and beyond 2.6 km the
+// outer lattice sinks to sea level (render.js): the horizon is level all round.
 export const farLattices=[
-  {side:128,step:48,snap:192,fade:[400,500,1e6,1e6+1],crowns:5,pace:[32,48,4096,16]},
-  {side:96,step:192,snap:384,fade:[2200,2700,7400,8900],crowns:0,pace:[96,16,4608,18]}];
+  {side:160,step:24,snap:96,fade:[400,500,1e6,1e6+1],crowns:2,pace:[40,96,6400,24]},
+  {side:96,step:192,snap:384,fade:[1450,1800,7400,8900],crowns:0,pace:[96,16,4608,18]}];
 // How far volume content (buildings, rocks, trees) is drawn from the air: the frame's depth
 // ends at 2400 m (engine/splat-shader.js).
 export const farReach=[1750,2250];
@@ -56,9 +58,14 @@ function sample(data,at,x,y,step,route,crowns){
   x+=(hash(ix,iy,90)-.5)*.6*step;y+=(hash(ix,iy,91)-.5)*.6*step;
   const shore=cliffShore(x,y,shoreline(y)-x),sea=shore<0;
   const height=(px,py)=>elevation(px,py)+(route.talus?.rise(px,py)??0);
-  let c,z=0,land=0,gx=0,gy=0,weights=null,trees=0;
+  let c,z=0,land=0,gx=0,gy=0,weights=null,trees=0,scrub=0;
+  const water=sea?null:route.inlandWater?.(x,y);
   if(sea)c=[.085,.35,.43];
-  else{
+  else if(water&&water.depth>.08){
+    // A lake or a river: level, and the colour of deep or shallow water under the sky.
+    const deep=Math.min(1,water.depth/1.6);
+    z=land=water.level-.05;c=[.27-.17*deep,.40-.12*deep,.41-.07*deep];
+  }else{
     const h=step*.25;
     z=land=height(x,y);gx=(height(x+h,y)-height(x-h,y))/(2*h);gy=(height(x,y+h)-height(x,y-h))/(2*h);
     // A lattice this coarse cuts corners: keep it below the land it stands for.
@@ -66,7 +73,9 @@ function sample(data,at,x,y,step,route,crowns){
     // A disc this broad must not stand up: at a cliff or a dune's slip face it would rise over the
     // land as a dome. It lies no steeper than the lattice can follow.
     {const steep=Math.hypot(gx,gy),limit=.3;if(steep>limit){gx*=limit/steep;gy*=limit/steep}}
-    c=groundTint(x,y,route);
+    // The colour is taken a little beside the sample: borders between the land's colours (the snow
+    // line, the edge of a wood's floor) then run ragged, in patches, and not as a drawn line.
+    c=groundTint(x+(hash(ix,iy,92)-.5)*1.5*step,y+(hash(ix,iy,93)-.5)*1.5*step,route);
     // The ground's light and dark waves (world.js, groundTint) are finer than this lattice.
     const waves=.94/(.94+.045*Math.sin(x*.053+y*.019)+.032*Math.cos(y*.069-x*.036));
     // Trees are not drawn this far out: their crowns and shade tint the ground.
@@ -74,6 +83,8 @@ function sample(data,at,x,y,step,route,crowns){
     const wild=route.wilds?.wildness(x,y)??0;
     if(wild>0&&shore>118){
       weights=route.wilds.biome(x,y).weights;trees=wild;
+      // Scrub between the trees, where no dune moves: it gives the far land its speckle.
+      scrub=duneField(x,y)>.01?0:wild;
       // Where single crowns stand on the sample, only their shade is left to the ground.
       const part=wild*(crowns?.35:1);
       let sum=0,r=0,g=0,b=0;
@@ -97,7 +108,15 @@ function sample(data,at,x,y,step,route,crowns){
     if(!trees)continue;
     let pick=hash(ix,iy,7*n)/trees,kind=-1;
     for(let i=0;i<stand.length&&kind<0;i++){pick-=weights[i]*stand[i][0]*each;if(pick<0)kind=i}
-    if(kind<0)continue;
+    if(kind<0){
+      // No tree here: a patch of scrub, low and wide, a darker and greener shade of its ground.
+      if(hash(ix,iy,7*n+6)>.7*scrub)continue;
+      const dx=(hash(ix,iy,7*n+1)-.5)*1.6*step,dy=(hash(ix,iy,7*n+2)-.5)*1.6*step,wide=(1.1+1.9*hash(ix,iy,7*n+3))*(step/24)**.5;
+      const dark=.52+.2*hash(ix,iy,7*n+5),green=.45;
+      data.set([x+dx,y+dy,land+gx*dx+gy*dy+.35,wide*(1+.5*hash(ix,iy,7*n+4)),wide,.3,
+        (c[0]*(1-green)+.26*green)*dark,(c[1]*(1-green)+.30*green)*dark,(c[2]*(1-green)+.17*green)*dark,6.283*hash(ix,iy,7*n+8),.9,2,0,0,M.foliageMass],to);
+      continue;
+    }
     const [,radius,tall,colours]=stand[kind],dx=(hash(ix,iy,7*n+1)-.5)*step,dy=(hash(ix,iy,7*n+2)-.5)*step;
     const size=.7+.6*hash(ix,iy,7*n+3),colour=colours[Math.floor(hash(ix,iy,7*n+4)*colours.length)],light=.85+.3*hash(ix,iy,7*n+5);
     const wide=.62*radius*size,high=.30*tall*size;

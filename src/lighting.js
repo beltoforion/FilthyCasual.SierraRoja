@@ -169,6 +169,15 @@ uniform vec4 hazeShowers;
 // the horizon and has to fade into the sky there.
 uniform vec2 hazeAir;
 ${skyDomeShader}
+// How far a sight line points at the storm: 1 within the angle its deck takes up as seen from
+// the eye (or anywhere under the deck), falling off beside it.
+float cellToward(vec2 from,vec2 along,vec2 centre){
+  vec2 to=centre-from;float far=length(to);
+  if(far<1900.)return 1.;
+  float rim=sqrt(1.-1900.*1900./(far*far));
+  return smoothstep(rim-.24,rim+.02,dot(normalize(along+vec2(1e-6,0.)),to/far));
+}
+
 void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter){
   // The first 12 metres stay clear.
   float d=max(0.,distance-12.);
@@ -178,11 +187,14 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
   float path=min(d,density*d*(abs(k)>.001?(1.-exp(-k))/k:1.-.5*k));
   // At most about 60 % veil: the open sea and the farthest ridges keep some of their own colour.
   // From the air the veil closes with the distance: the farthest land is the sky at the horizon.
-  transmittance=max(exp(-hazeLevel.rgb*path),vec3(.38*(1.-hazeAir.x*smoothstep(900.,3600.,distance))));
+  transmittance=max(exp(-hazeLevel.rgb*path),vec3(.38*(1.-hazeAir.x*smoothstep(900.,3000.,distance))));
+  // Past 3.7 km nothing of the land or the sea is left: they end in the haze of the horizon, level
+  // all round, and not at the rim of what is drawn.
+  transmittance*=1.-hazeAir.x*smoothstep(1600.,3700.,distance);
   // Less of the sun's halo than in the sky itself, or towards a low sun the land would vanish.
   float rise=.02+.3*max(ray.z,0.);
   // Seen from above, far land lies below the horizon: there the haze is the sky drawn behind it.
-  rise=mix(rise,min(rise,ray.z),hazeAir.x*smoothstep(1500.,4500.,distance));
+  rise=mix(rise,min(rise,ray.z),hazeAir.x*smoothstep(1200.,3000.,distance));
   vec3 tone=skyDome(normalize(vec3(ray.xy,rise)),hazeSun,.55);
   if(hazeGloom.z>0.){
     // Under the storm the air is in its shade: the haze there is dark and greenish grey, as the
@@ -193,6 +205,9 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
       float r=max(0.,length(at-hazeGloom.xy)-hazeGloom.w);
       g+=.25*exp(-r*r/(hazeGloomTone.w*hazeGloomTone.w));
     }
+    // From the air the land reaches the horizon: what lies far off towards the storm is under
+    // its deck and dark like it, not a bright rim below a black cloud.
+    g=max(g,hazeAir.x*smoothstep(600.,2200.,distance)*cellToward(eye.xy,ray.xy,hazeGloom.xy));
     tone=mix(tone,mix(tone,vec3(dot(tone,vec3(.27,.58,.15))),.4)*hazeGloomTone.rgb,clamp(g*hazeGloom.z,0.,1.));
   }
   inscatter=tone*(1.-transmittance);

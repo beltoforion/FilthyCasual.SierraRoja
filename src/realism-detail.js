@@ -118,7 +118,8 @@ vec3 surfaceDetail(vec3 color,vec3 world,vec3 seed,vec3 n,float size,float z,int
   }else if(m==M_ground||m==M_roadVerge||m==M_duneSand||kind==-1||kind==-2||kind==7){
     // Soil and sand: mottled in reddish, greyish and darker patches.
     float tone=detailNoise(vec3(world.xy*.31,2.)),stain=detailNoise(vec3(world.xy*1.6,9.));
-    color*=mix(vec3(1.08,.99,.90),vec3(.93,.98,1.06),tone)*(.88+.22*stain);
+    // (Dune sand is one sand: single splats of another shade would show from the air as strokes.)
+    color*=mix(vec3(1.08,.99,.90),vec3(.93,.98,1.06),tone)*(m==M_duneSand?.97+.05*stain:.88+.22*stain);
   }else if(m==M_asphalt){
     // Repairs and wear: darker patches of newer tar, paler worn stretches and fine cracks.
     float repair=detailNoise(vec3(world.xy*vec2(.16,.13),4.)),worn=detailNoise(vec3(world.xy*.05,8.));

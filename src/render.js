@@ -46,9 +46,12 @@ import {connectSunShadow} from './sun-shadow.js';
 import {makeGodrayFeed,godrayVisibility} from './godrays.js';
 import {contentDetailShader} from './realism-detail.js';
 import {makeFarLand,makeAirView,farReach} from './far-land.js';
+import {shoreline} from './regions.js';
+import {duneGrid,duneHeights} from './dunes.js';
 import {primitiveShader,primitiveUniform} from './primitive.js';
 
 const sunVector='sunDirection';
+const unit=v=>Math.min(1,Math.max(0,v));
 // What the quality setting (settings.quality) changes: size of the near light map, ambient
 // occlusion, steps and screen taps of the light shafts (null: those of engine/godrays.js).
 export const qualityLevels={
@@ -155,6 +158,12 @@ vertexDeclarations:`${materials.glsl()}${drawbridgeShader}${waterVertexDeclarati
 vec3 detailSeed;
 uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
+// The ground cover seen from the air: x how much is left of the stalks and pebbles of the nearest
+// level, z of the dark base of each of its tufts; y by how much the tufts of the middle level are
+// wider, w how much there is of the further tufts that each cell of the farther levels then holds.
+uniform vec4 coverAir;
+// Of the nearest level only every coverStride-th blade is drawn from high up: the bases.
+uniform int coverStride;
 uniform mat4 trafficPose[40];
 uniform vec4 trafficWheel[8];
 uniform mat4 wheelPose[4];
@@ -175,6 +184,9 @@ uniform vec4 farView;
 uniform int farBatch;
 // Distance for the choice of detail: on the map on the ground, the true distance from an eye in the air.
 float lodRange(vec2 xy){return length(vec3(xy-eye.xy,farView.y));}
+// From high up the fine ground levels round the eye would show as a disc of other grain on the
+// coarse lattice: the lattice closes under them first (x), then they go (y).
+vec2 airGround(){return vec2(smoothstep(70.,120.,farView.y),smoothstep(120.,200.,farView.y));}
 // 1 while the light shafts (godrays.js) replace the old sunShaft splats.
 uniform float godrayShafts;
 float snowHash(vec2 p){vec3 h=fract(p.xyx*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
@@ -220,6 +232,11 @@ ${carMorphShader}
 ${contentDetailShader}
 
 flat out vec3 groundCenter;
+// Dune sand is lit pixel by pixel (duneTone in the fragment stage): the splat's place with a
+// mark (w) and its slope.
+flat out vec4 duneSpot;
+flat out vec2 duneSlope;
+uniform int duneOffset;
 
 ${carShadow}
 // The metric height field is shared with the suspension and terrain Gaussians.
@@ -463,17 +480,21 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
       :pick<.74?vec3(.52,.32,.17):pick<.88?vec3(.40,.19,.15):vec3(.38,.27,.17);
     bool distant=region.z>.5;
     vec2 shift=dir*(distant?(.06+.26*noise(leaf,7u))*stepSize:.05+.55*noise(leaf,7u));
+    if(distant){shift=dir*mix(.06+.26*noise(leaf,7u),.66*sqrt(noise(leaf,7u)),farView.x)*stepSize;a+=farView.x*6.2832*noise(leaf,23u);}
     p.xyz+=vec3(shift,dot(slope.xy,shift)+.035);
-    float size=distant?(region.z<1.5?.30:.62)*(.7+.6*noise(leaf,12u)):.07+.07*noise(leaf,8u);
+    float size=distant?(region.z<1.5?.30*coverAir.y:.62)*(.7+.6*noise(leaf,12u)):.07+.07*noise(leaf,8u);
     axes=vec4(size*1.25,size*.85,distant?.03:.012,4.);
     rotation=tilt(slope.xy,a);
     surface=vec4(leafHue*(.72+.42*noise(leaf,10u)),float(M_plain));
     p.w=grass?.93:0.;
   }else if(region.z>.5){
-    vec2 shift=dir*(.06+.26*noise(leaf,7u))*stepSize;
+    // Seen from above the tufts of a cell would stand as a rosette round its middle: there they
+    // lie scattered over the cell, each turned its own way.
+    vec2 shift=dir*mix(.06+.26*noise(leaf,7u),.66*sqrt(noise(leaf,7u)),farView.x)*stepSize;
     p.xyz+=vec3(shift,dot(slope.xy,shift)+h*.28);
-    float wide=region.z<1.5?.28:.65;
+    float wide=region.z<1.5?.28*coverAir.y:.65;
     axes=vec4(wide*(.75+.60*noise(leaf,12u)),wide*.64,h*.41,4.);
+    a+=farView.x*6.2832*noise(leaf,23u);
     p.w=grass&&abs(road.w+dot(offset+shift,road.xy))>6.2&&shore-shift.x>8.?.91:0.;
     if(road.z>80.&&grass)p.w=.91;
     rotation=tilt(vec2(0),a);surface=vec4(tint*(.77+.35*noise(leaf,3u)),float(M_grass));
@@ -530,6 +551,10 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
       p.w=max(p.w,.8*white);
     }
   }
+  // From high up stalks and pebbles are too small to tell; the dark base of each tuft stays as
+  // the ground's speckle (and what lies on the water and the beach: glints and foam).
+  if(region.z<.5&&shore>=10.)p.w*=grass&&blade==0&&!basin&&!leafLitter?coverAir.z:coverAir.x;
+  if(region.z>.5&&id>=blades)p.w*=coverAir.w;
   vec3 profile;
   if(p.w>.001&&surveyProfile(p.xy,profile)){
     float tangent=terrain.z+dot(slope.xy,p.xy-terrain.xy);
@@ -653,10 +678,14 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   ivec3 uv=ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows);
   p=texelFetch(cloud,uv,0);s=texelFetch(cloud,uv+ivec3(1,0,0),0);
   groundCenter=vec3(p.xy,s.x);
+  duneSpot=vec4(0);duneSlope=vec2(0);
   detailSeed=p.xyz;
   q=texelFetch(cloud,uv+ivec3(2,0,0),0);
   surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
   if(farBatch>1)s.xyz*=sqrt(float(farBatch));
+  // The far land lies in the haze beyond 3.7 km (lighting.js): there it sinks to the level of the
+  // sea, so that its rim against the sky is level and not the outline of hills cut off.
+  if(farBatch==1)p.z*=1.-smoothstep(2600.,5200.,distance(p.xy,eye.xy));
   // The player's car blends from one of its forms into another (engine/morph.js, sports-car.js).
   if(batchKind==1){
     if(morphOn(modelIndex)){morphSplat(modelIndex,p,s,q,surface);swarmFly(modelIndex,p,s,q);}
@@ -693,7 +722,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     bool near=spacing<4.;
     // Each farther level is fully opaque before the nearer one fades out: two
     // half-faded levels together are not opaque, and the sky shows through ridges.
-    p.w=opacity*(near?nearGroundFade(d):smoothstep(76.,90.,d)*middleGroundFade(d));
+    p.w=opacity*(near?nearGroundFade(d):smoothstep(76.,90.,d)*middleGroundFade(d))*(1.-airGround().y);
     vec2 grade=shore>0.?s.xy:vec2(0);
     float sigma=spacing*.90;
     q=tilt(grade,atan(grade.y,grade.x+.0000001));
@@ -703,10 +732,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     p.z=shore>0.?p.z-(near?.047:.11):0.;
     if(shore>0.&&shore<12.)surface.rgb=beachTint(surface.rgb,shore,swash(p.y));
   }else if(batchKind==-1){
-    p.w*=smoothstep(154.,170.,distance(p.xy,eye.xy));
+    p.w*=max(smoothstep(154.,170.,distance(p.xy,eye.xy)),airGround().x);
   }
   if(batchKind==4||batchKind==7||batchKind==9)detailSeed+=vec3(.731,.419,.277)*float(instance%modelLength);
-  if(batchKind==4)growCover(instance%modelLength,p,s,q,surface);
+  if(batchKind==4)growCover((instance%modelLength)*coverStride,p,s,q,surface);
   if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
   if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
   if(batchKind==10)growRain(instance,p,s,q,surface);
@@ -1053,10 +1082,15 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   }
   if(surface.a==float(M_duneSand)){
     vec3 n=rotateQ(vec3(0,0,1),q);
-    float incidence=max(0.,dot(n,sunDirection));
-    color*=mix(vec3(.43,.39,.38),vec3(1.13,1.12,1.05),smoothstep(.26,1.,incidence));
-    float shelter=clamp(.055*(p.z+12.),0.,1.)*(1.-incidence);
-    color=mix(color,color*vec3(.86,.87,.94),shelter);
+    if(duneOffset>=0){
+      // The fragment stage lights the sand by the dune's slope at each pixel.
+      duneSpot=vec4(p.xyz,1.);duneSlope=-n.xy/max(n.z,.3);
+    }else{
+      float incidence=max(0.,dot(n,sunDirection));
+      color*=mix(vec3(.43,.39,.38),vec3(1.13,1.12,1.05),smoothstep(.26,1.,incidence));
+      float shelter=clamp(.055*(p.z+12.),0.,1.)*(1.-incidence);
+      color=mix(color,color*vec3(.86,.87,.94),shelter);
+    }
   }
   if(surface.a==float(M_valleyTerrain)){
     vec3 n=rotateQ(vec3(0,0,1),q);
@@ -1086,7 +1120,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   bool moving=rigid,sky=viewCentred;
   mirrorInPond(rigid,p,origin,color);${waterVertexSource}`,
 visibility:`${primitiveShader.bound}  if(s.w==4.){
-    float d=length(vec3(delta.xy,farView.y));
+    // Tufts and grains go by their distance on the map, from the air too: the ground under a
+    // high eye keeps its speckle (the draw call sets the reach of each level by the height).
+    float d=length(delta.xy);
     p.w*=(coverFade.y>0.?smoothstep(coverFade.x,coverFade.y,d):1.)*(1.-smoothstep(coverFade.z,coverFade.w,d));
   }
   // Nothing beyond 550 m is drawn, except the sky, the open sea and a landmark's far copy with its lamps.
@@ -1522,7 +1558,10 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     }else{
       float luminance=dot(pigment.rgb,vec3(.27,.58,.15));
       pigment.rgb=mix(pigment.rgb,mix(pigment.rgb,vec3(luminance),.35)*vec3(.93,.96,1.02),snow.y);
-      pigment.rgb=mix(pigment.rgb,vec3(.74,.77,.81),snow.y*(1.-exp(-.0105*max(z-6.,0.))));
+      // The driving snow is thickest near the ground: an eye above it sees the land below and
+      // some way out, and the land ends in the colour of the sky's rim.
+      float air=smoothstep(8.,100.,farView.y);
+      pigment.rgb=mix(pigment.rgb,mix(vec3(.74,.77,.81),vec3(.75,.78,.81),air),snow.y*(1.-exp(-mix(.0105,.0017,air)*max(z-6.,0.))));
     }
   }
   if(storm.x>.001){
@@ -1538,8 +1577,17 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
         if(surfaceType==M_asphalt||surfaceType==M_ground||batchKind==7)
           pigment.rgb=mix(pigment.rgb*.79,vec3(.17,.21,.23),.24*(1.-abs(normalize(delta).z)));
       }
-      pigment.rgb=mix(pigment.rgb,vec3(.205,.245,.28),1.-exp(-.014*max(z-7.,0.)));
+      // The rain's murk is thickest near the ground: an eye above it sees the dark, wet land
+      // below and some way out, and the land ends in the colour of the sky's rim.
+      float air=smoothstep(8.,100.,farView.y);
+      pigment.rgb=mix(pigment.rgb,mix(vec3(.205,.245,.28),vec3(.26,.292,.321),air),1.-exp(-mix(.014,.0019,air)*max(z-7.,0.)));
       pigment.rgb+=headlightGlow*.95;
+    }
+    if(sky&&farView.y>8.&&(surface.a<float(M_lightningBolt)||surface.a>float(M_lightningBolt2))){
+      // From the air the far land and sea end in the murk's colour: the foot of the cloud deck
+      // takes it too, so that no line parts them.
+      float low=1.-smoothstep(.0,.085,normalize(delta).z);
+      pigment.rgb=mix(pigment.rgb,vec3(.26,.292,.321),low*smoothstep(8.,100.,farView.y));
     }
     if(storm.y>.001&&(surface.a<float(M_lightningBolt)||surface.a>float(M_lightningBolt2))){
       vec3 source=strikeCenter();
@@ -1558,7 +1606,16 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     }else{
       // Moon and night sky by the normal (lighting.js), or the old flat moonlight.
       vec3 moonlit=litSwitch.x>.5&&!glows?nightLight(normal):vec3(.13,.17,.22);
-      vec3 ambient=mix(color*moonlit,vec3(.039,.058,.086),mist);
+      // From the air the land lies in the moon's light by its slopes (the lattices' own normals):
+      // hills, valleys and the coast show faintly, and the night's mist is thinner up there.
+      float air=smoothstep(8.,100.,farView.y);
+      if(air>0.&&litSwitch.x>.5&&(batchKind==-1||farBatch==1)&&surfaceType!=M_seaWater){
+        vec3 slope=rotateQ(vec3(0,0,1),q);
+        moonlit=mix(moonlit,nightLight(normalize(vec3(slope.xy*2.5,slope.z))),air);
+      }
+      vec3 ambient=mix(color*moonlit*(1.+.45*air),vec3(.039,.058,.086),mist*(1.-.45*air));
+      // Far out the land and the sea end in the colour of the sky's rim, not in a dark line under it.
+      ambient=mix(ambient,vec3(.054,.080,.125),air*smoothstep(500.,3400.,z));
       float emit=batchKind==1?(surfaceType==M_headlampReflector?lamps.x:surfaceType==M_tailLampLens?max(.36+.64*lamps.y,.86*lamps.x):surfaceType==M_headlampBeam?lamps.x:surfaceType==M_brakeGlow?max(lamps.y,.5*lamps.x):0.):0.;
       // The dots of the car's swarm (fast-travel.js) shine by themselves.
       if(batchKind==1)emit=max(emit,.5*swarmEmit);
@@ -1663,7 +1720,39 @@ uniform vec3 carPos;
 uniform mat3 bodyFrame;
 uniform float seconds;
 uniform vec3 storm;
+uniform vec4 farView;
 ${waterFragmentShader}
+flat in vec4 duneSpot;
+flat in vec2 duneSlope;
+uniform int duneOffset;
+// The dune field's heights and slopes (dunes.js, duneHeights): height, dz/dx, dz/dy.
+const vec2 duneStart=vec2(${duneGrid.x.toFixed(1)},${duneGrid.y.toFixed(1)});
+const ivec2 duneShape=ivec2(${duneGrid.width},${duneGrid.height});
+const float duneStep=${duneGrid.step.toFixed(1)};
+vec3 duneNode(ivec2 ij){
+  int k=duneOffset+ij.x+duneShape.x*ij.y;
+  return texelFetch(cloud,ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows),0).xyz;
+}
+bool duneProfile(vec2 xy,out vec3 profile){
+  if(duneOffset<0)return false;
+  vec2 grid=(xy-duneStart)/duneStep;
+  ivec2 ij=ivec2(floor(grid));
+  if(any(lessThan(ij,ivec2(0)))||any(greaterThanEqual(ij,duneShape-1)))return false;
+  vec2 f=fract(grid);
+  profile=mix(mix(duneNode(ij),duneNode(ij+ivec2(1,0)),f.x),mix(duneNode(ij+ivec2(0,1)),duneNode(ij+ivec2(1,1)),f.x),f.y);
+  return true;
+}
+// The light on dune sand against level sand: brighter on the faces turned to the sun, in the
+// blue of the sky on those turned away. Under a low sun the faces part more, the level sand
+// keeps the light of the land round it.
+vec3 duneTone(vec2 xy){
+  vec3 profile;
+  if(!duneProfile(xy,profile))return vec3(1);
+  vec3 n=normalize(vec3(-profile.yz,1.));
+  float level=max(sunDirection.z,.16),facing=max(0.,dot(n,sunDirection))/level;
+  vec3 tone=facing<1.?mix(vec3(.585,.575,.61),vec3(1),smoothstep(0.,1.,facing)):vec3(1.+.13*smoothstep(1.,2.2,facing)+.10*smoothstep(2.2,5.,facing));
+  return mix(vec3(1),tone,smoothstep(.01,.10,sunDirection.z));
+}
 
 ${groundGridShader}
 float groundHeight(ivec2 cell){
@@ -1685,6 +1774,14 @@ vec3 baseGroundProfile(vec2 xy){
   // Gaussians float on the waves, so test their intersected water surface.
   if(xy.x>640.&&coastDistance(xy)<=0.){vec2 shift;float whitecap;return seaSurface(xy,groundCenter.z,shift,whitecap).xyz;}
   float d=distance(eye.xy,xy);
+  // The dunes have their own, finer heights: a crest and its slip face are sharper than the
+  // lattice's cells.
+  // From high up only the coarse lattice is drawn (airGround in the vertex shader).
+  if(farView.y>=200.)return coarseGroundProfile(xy);
+  // The dunes have their own, finer heights: a crest and its slip face are sharper than the
+  // cells of the middle distance and of the lattice.
+  vec3 dune;
+  if(d>60.&&duneProfile(xy,dune)){dune.x-=.11;return dune;}
   vec3 fine,medium;
   bool hasFine=d<119.&&coverProfile(xy,0,fine);
   if(hasFine){fine.x-=.047;if(d<=90.)return fine;}
@@ -1727,6 +1824,17 @@ surfaceCheck:`    // A broad Gaussian on a steep convexity can put its far tail 
 groundDepth:`      depth=groundOcclusion(depth);
       if(pondHole(depth))discard;`,
 fragmentClip:`${waterFragmentClip}
+  if(duneSpot.w>.5&&pass==0){
+    // Where the sight line meets the splat's plane, the dune's slope lights the sand.
+    vec3 sight=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
+    float fall=sight.z-dot(duneSlope,sight.xy);
+    vec2 at=duneSpot.xy;
+    if(fall<-.0005){
+      vec2 off=(duneSpot.z-eye.z-dot(duneSlope,duneSpot.xy-eye.xy))/fall*sight.xy+eye.xy-duneSpot.xy;
+      at+=off*min(1.,3.2*groundCenter.z/max(.001,length(off)));
+    }
+    tint*=duneTone(at);
+  }
   if(mirrorIndex>=0)pondClip(depth);
   if(stoneShape.x>0.)clipStone(r);`,
 };
@@ -1838,7 +1946,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const start=end,tileCount=64*l.samples,ring=makeCellRing(l.side,l.step*8);
     end+=ring.slots.length*64;
     // Centre, height and slope of every resident cell, for choosing cells per frame.
-    return {...l,start,tileCount,ring,cells:new Float32Array(ring.slots.length*256)};
+    return {...l,start,tileCount,ring,cells:new Float32Array(ring.slots.length*256),air:Float32Array.from(l.fade)};
   });
   const coverKeep=new Uint8Array(64),coverRuns=new Uint8Array(128);
   const skyAt=end,landAt=skyAt+sky.count,playerAt=landAt+land.count,trafficAt=playerAt+car.count;
@@ -1859,7 +1967,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // for the most elements a cell can hold.
   const wilds=route?.wilds,wildSide=21,wildReach=640,wildRoom=wildLimits.big+wildLimits.small;
   const instanceTotal=forest.trees.length+understory.length+facades.instances.length+(wilds?wildSide*wildSide*wildRoom:0);
-  const chosenOffset=Math.ceil((surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4))/2048)*2048;
+  // The dune field's heights follow the survey of the valley.
+  const duneData=route?duneHeights(elevation):null,duneOffset=surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4);
+  const chosenOffset=Math.ceil((duneOffset+(duneData?duneData.length/4:0))/2048)*2048;
   const chosenRows=Math.ceil(2*instanceTotal/2048);
   // Behind them: the particles the wheels throw up, rewritten every frame.
   const dustOffset=chosenOffset+chosenRows*2048,dustRows=dustLimit*4/2048;
@@ -2046,6 +2156,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     return bucketSpan[bucket];
   }
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
+  if(duneData)texture.set(duneData,duneOffset*4);
+  splats.uniform1i('duneOffset',duneData?duneOffset:-1);
   morphSet?.pack(texture,morphOffset);
   if(supercell){texture.set(supercell.records,cellAt*16);splats.uniform1f('cellZ',supercell.groundZ)}
   yield* store.commitParts();
@@ -2184,6 +2296,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(this.kind===3||this.kind===5||this.kind===8)shader.uniform1i(u.treeCoarse,this.coarse);
     if(this.fade)shader.uniform4fv(u.coverFade,this.fade);
     shader.uniform1i('farBatch',this.air??0);
+    if(this.kind===4)shader.uniform1i('coverStride',this.stride??1);
     shader.uniform1i('primitivePhase',this.phase??0);
   }
   // The casters of a light map: everything in its square that throws a sun shadow (trees,
@@ -2316,8 +2429,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     }
     const air=airView.update(cam.eye,landBelow,began);
     const farShare=route?settings.farView??air.gate:0,farOn=farShare>.001,lift=lodLift=route?air.lift:0;
-    // The clouds keep above an eye that climbs: they come nearer up to 450 m above the ground, never down to it.
-    const cloudRise=route?.85*Math.min(lift,450)+Math.max(0,lift-450):0;
+    // The clouds keep above an eye that climbs, as far above it as they are above the ground: the
+    // plane's ceiling (plane-physics.js) lies below their base, and their lowest banks are so near
+    // that an eye any closer would only see mist.
+    const cloudRise=route?lift:0;
     splats.uniform4f('farView',farShare,lift,cloudRise,0);
     // Low over the ground the near land is still drawn in full and hides most of what stands far
     // off: the far view's trees and houses reach half as far there, their whole way from 160 m up.
@@ -2357,9 +2472,22 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(terrainShadow)terrainShadow.uniforms(splats,terrainOn);
     const terrain={first:0,count:ground.count,kind:-1,length:1,firstTree:0};
     const tileSeen=(x,y,z,r)=>tileVisible(cam,hf,vf,x,y,z,r);
+    // The ground cover from the air goes by the distance on the map, so the land under a high eye
+    // keeps its speckle. Of the nearest level the stalks and pebbles go first (30 to 60 m up), then
+    // the dark bases of its tufts (110 to 190 m; inland: on the water and the beach they are the
+    // glints and the foam). The farther levels take over from the eye outward with more tufts in
+    // each cell, scattered evenly, and reach further.
+    const stalksOff=unit((lift-30)/30),basesOff=unit((lift-110)/80),high=unit((lift-40)/200),more=unit((lift-60)/50),baseStride=6;
+    splats.uniform4f('coverAir',1-stalksOff,1+.3*high,1-basesOff,more);
     for(let level=0;level<levels.length;level++){
-      const l=levels[level],size=l.ring.size;
-      l.ring.forEach(cam.eye,{near:lift>0?Math.sqrt(Math.max(0,l.fade[0]**2-lift**2)):l.fade[0],far:l.fade[3],height:elevation,visible:tileSeen},tile=>{
+      const l=levels[level],size=l.ring.size,f=l.air;
+      f.set(l.fade);
+      if(level===1){f[0]*=1-basesOff;f[1]*=1-basesOff;f[2]+=75*high;f[3]+=30*high}
+      if(level===2){f[0]+=140*high;f[1]+=125*high;f[2]+=110*high;f[3]+=30*high}
+      // The nearest level without its stalks: the base of each tuft, a sixth of its splats. The
+      // farther levels with four and three times their tufts.
+      const stride=level===0&&stalksOff>=1?baseStride:1,per=level===0?l.samples/stride:more>0?l.samples*(level===1?4:3):l.samples;
+      l.ring.forEach(cam.eye,{near:f[0],far:f[3],height:elevation,visible:tileSeen},tile=>{
         const first=l.start+tile.slot*64;
         const cells=l.cells,at=tile.slot*256;
         if(tile.fresh){
@@ -2371,27 +2499,29 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           }
           if(!tile.reused)loadedCover+=l.tileCount;
         }
+        const inland=shoreline(tile.y)-tile.x>size+12;
+        if(level===0&&basesOff>=1&&inland)return;
+        const bases=stride>1&&inland?stride:1,each=level>0||bases>1?per:l.samples;
         // The shader grows the blades and grains of a cell and then drops those
         // outside the view or their fade distances. Cells where it would drop
         // all of them stay here; the rest go out as contiguous runs.
         const ex=cam.eye[0],ey=cam.eye[1],step=l.step;
         const inside=sphereVisible(cam,hf,vf,tile.x,tile.y,tile.z,-(size*.75+4));
-        // From the air the plants of a tile fade by their true distance: beyond it none are sent.
-        const least=Math.hypot(Math.max(0,tile.distance-size*.71),lift);
-        if(least>=l.fade[3])return;
-        if(inside&&Math.hypot(tile.distance+size*.71,lift)<l.fade[3]&&(l.fade[1]<=0||least>l.fade[0]))
-          add(first,l.tileCount,4,l.samples,0,l.fade);
+        const least=Math.max(0,tile.distance-size*.71);
+        if(least>=f[3])return;
+        if(inside&&tile.distance+size*.71<f[3]&&(f[1]<=0||least>f[0]))
+          batches.push({first,count:64*each,kind:4,length:each,firstTree:0,fade:f,coarse:0,stride:bases});
         else{
           // A blade lies at most .74 steps beside its cell centre, plus its own length.
           const reach=.74*step+.6;
           for(let i=0;i<64;i++){
             const x=cells[at+4*i],y=cells[at+4*i+1],dx=Math.abs(x-ex),dy=Math.abs(y-ey);
-            cellKeep[i]=Math.hypot(Math.max(dx-reach,0),Math.max(dy-reach,0),lift)<l.fade[3]&&
-              (l.fade[1]<=0||Math.hypot(dx+reach,dy+reach,lift)>l.fade[0])&&
+            cellKeep[i]=Math.hypot(Math.max(dx-reach,0),Math.max(dy-reach,0))<f[3]&&
+              (f[1]<=0||Math.hypot(dx+reach,dy+reach)>f[0])&&
               sphereVisible(cam,hf,vf,x,y,cells[at+4*i+2],(1.42*reach)*(1+cells[at+4*i+3])+.5*step+3)?1:0;
           }
-          const runs=keptRuns(cellKeep,64,Math.floor(1000/l.samples),cellRuns);
-          for(let k=0;k<runs;k++)add(first+cellRuns[2*k],(cellRuns[2*k+1]-cellRuns[2*k])*l.samples,4,l.samples,0,l.fade);
+          const runs=keptRuns(cellKeep,64,Math.floor(1000/each),cellRuns);
+          for(let k=0;k<runs;k++)batches.push({first:first+cellRuns[2*k],count:(cellRuns[2*k+1]-cellRuns[2*k])*each,kind:4,length:each,firstTree:0,fade:f,coarse:0,stride:bases});
         }
         if(level===0&&lift<41&&tile.distance<size*.71+41.){
           // Fine grains fade out by 13 m, coarse ones exist between 6 and 41 m.
@@ -2762,7 +2892,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
     if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1],cellShift)*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
     // From the air the eye sees below the sky's vault: there the frame is the horizon's haze, not sand.
-    if(farOn&&!night&&!rain&&!snowing)clear=clear.map((v,i)=>v+(lit.horizon[i]-v)*farShare);
+    // (In rain and snow the murk thins as the eye rises, light hook: the frame follows it.)
+    const murk=unit((lift-8)/92),rim=rain||snowing?murk*murk*(3-2*murk):farOn?farShare:0;
+    if(rim>0)clear=clear.map((v,i)=>v+((night?[.054,.080,.125][i]:lit.horizon[i])-v)*rim);
     // The air of the heights is clearer than the haze that ends the land of the ground at 550 m.
     airShare[0]=farOn?farShare:0;
     if(farOn){
