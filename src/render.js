@@ -737,6 +737,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     q=tilt(sea.yz,atan(q.w,q.x)*2.);
     color=(color.g/.75)*1.12*seaShade(p.xyz,normalize(vec3(-sea.yz,1.)),seaBody(p.xy),0.,40.,0.,swellFace(p.xy));
     s.y=mix(s.y,max(1.5*s.x,.7),white);s.x*=1.+.6*white;
+    // In a thunderstorm a whitecap is a streak along a crest, not a round pale patch (seaStormCap, sea.js).
+    s.x*=1.-.62*seaStormCap*white;p.w*=1.-.45*seaStormCap*white;
     color=mix(color,seaWhite,white);
     p.w*=mix(.45,1.25,white);
   }

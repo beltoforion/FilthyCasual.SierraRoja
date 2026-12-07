@@ -937,7 +937,7 @@ export function makeBoatTargets(car,base){
 // than the car): a white-hot seam with a warm halo; a share of the splats (sparks.share)
 // closes the cut as a glowing membrane while the seam is near them.
 export const boatWave=morphWave({from:[0,boatSeam.bow,0],to:[0,boatSeam.stern,0],width:.12,margin:.03,wobble:.006,wobbleCell:.25,
-  seam:{core:[1,.965,.88],edge:[1,.69,.376],strength:1.,width:1},sparks:{share:.05,colour:[1,.69,.376]}});
+  seam:{core:[1,.965,.88],edge:[1,.69,.376],strength:1.,width:1},sparks:{share:.08,colour:[1,.69,.376]}});
 
 // Adds the boat to the forms of the player's car (makePlayerCar in sports-car.js), before
 // the renderer is made. Returns the number of the form.

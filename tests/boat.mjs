@@ -361,7 +361,7 @@ for(const land of [0,sportsForm]){
   }
   assert.ok(foam>200,'Schaum im Kielwasser');
   assert.ok(broad>60,`breite Schaumstücke bilden Rücken und Bahn (${broad})`);
-  assert.ok(streaks>10&&sheet>60,`die Gischtfahne an der Kimm: ${sheet} Stücke, ${streaks} Striche`);
+  assert.ok(streaks>3&&sheet>60,`die Gischtfahne an der Kimm: ${sheet} Stücke, ${streaks} Striche`);
   // At rest nearly nothing.
   const still=makeWheelDust(()=>[.5,.4,.3]),r={};
   resetBoat(r,route,{x:shore+150,y:Y,angle:0});

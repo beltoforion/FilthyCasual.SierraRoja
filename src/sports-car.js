@@ -1177,17 +1177,18 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
         // slide in) at the end of the hull it is nearer to.
         float gate=landing&&ys>nose&&(p2.w>0.?p2.y:p.y)<0.?tail:cut;
         float nearBoat=p2.w>0.?abs(pb.y-gate):9.,nearCar=p.w>0.?abs(p.y-gate):9.,near;
-        if(float(h&1023u)<morphSpark.a&&min(nearBoat,nearCar)<.7&&ease>.002&&ease<.998){
+        bool sliding=!landing&&(ys>nose||ys<tail);
+      if(float(h&1023u)<morphSpark.a&&min(nearBoat,nearCar)<.36&&!sliding&&ease>.002&&ease<.998){
           // The membrane: the splat lies flat in the seam's plane, somewhere between the
           // middle of the section and where it belongs on the skin.
           float d=min(nearBoat,nearCar),f=sqrt(float((h>>10)&1023u)/1023.);
           vec2 at=nearBoat<nearCar?pb.xz:p.xz;
-          float fade=(1.-smoothstep(.4,.7,d))*smoothstep(0.,.04,ease)*(1.-smoothstep(.96,1.,ease));
-          p=vec4(at.x*f,gate,mix(.66,clamp(at.y,.16,1.14),f),.9);
-          s=vec4(vec3(.085,.004,.085)*fade,1.);q=vec4(1.,0.,0.,0.);
+          float fade=(1.-smoothstep(.2,.36,d))*smoothstep(0.,.04,ease)*(1.-smoothstep(.96,1.,ease));
+          p=vec4(at.x*f,gate,mix(.66,clamp(at.y,.24,1.14),f),.30);
+          s=vec4(vec3(.12,.004,.12)*fade,1.);q=vec4(1.,0.,0.,0.);
           surface=vec4(morphSeamEdge.rgb*.55,0.);
           morphLocal=1.;morphTravel=1.;
-          morphGlow=mix(morphSeamEdge.rgb*.30,morphSeamCore.rgb*.85,f*f*f*f)*morphSeamCore.a*fade;
+          morphGlow=mix(morphSeamEdge.rgb*.9,morphSeamCore.rgb*2.2,f*f*f)*morphSeamCore.a*fade;
           return;
         }
         if(shown>0.){
@@ -1202,9 +1203,12 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
           morphLocal=0.;morphTravel=0.;
         }else{near=1.;p.w=0.;s.xyz*=0.;}
         near/=morphSeamEdge.a;
-        morphGlow=mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.02,.09,near))*mix(1.6,.5,smoothstep(.02,.09,near))
-          *(1.-smoothstep(.07,.28,near))*morphSeamCore.a*smoothstep(0.,.03,ease)*(1.-smoothstep(.97,1.,ease));
-        return;
+      // The glow is a line a hand wide; big round splats (lamps, cushions, the crew) take
+      // little of it, or they would stand as white balls beside the seam.
+      float big=max(max(s.x,s.y),s.z),fine=clamp(.055/max(big,.001),.3,1.);
+      morphGlow=mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.015,.07,near))*mix(2.1,.6,smoothstep(.015,.07,near))
+        *(1.-smoothstep(.06,.19,near))*fine*morphSeamCore.a*smoothstep(0.,.03,ease)*(1.-smoothstep(.97,1.,ease));
+      return;
       }
     }
   }`,

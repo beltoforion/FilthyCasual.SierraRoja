@@ -196,7 +196,7 @@ export function makeWheelDust(groundColour,seed=1){
           const out=side*rand(.7,1.25)*(1.2+.085*speed),keep=rand(.70,.80);
           // The sheet: a body of half-clear water in long pieces along their flight, fine white
           // streaks in it, and mist.
-          const pick=rand(),mist=pick<.2,fine=pick>.72;
+          const pick=rand(),mist=pick<.2,fine=pick>.9;
           spawn(mist?WASH:SPRAY,x,y,level(x,y)+.05,car.vx*keep+rx*out,car.vy*keep+ry*out,rand(.45,.95)*(1.1+.10*speed)*Math.max(.4,up),white,strong,
             mist?rand(1.0,1.6):fine?rand(.8,1.2):rand(1.6,2.6),mist?1.6:fine?rand(5,9):rand(3,4.5),NaN,1,mist?1:fine?1.5:.62);
         }else{
