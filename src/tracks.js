@@ -226,6 +226,20 @@ vec2 trackBend(vec2 xy){
   float v=trackCellAt(ivec2(floor(xy/${trackCell})));
   return vec2(mod(floor(v/256.),256.)/255.,floor(v/65536.)*6.2831853/256.);
 }
+// A small plant pressed down (by a car or a blast): its splats are sheared by
+// v -> v + v.z*bendShear in the plant's own frame, positions and shapes alike
+// (render.js applies it to the axes). Stalks lie down; flat parts stay flat.
+bool bentFlat=false;
+vec3 bendShear=vec3(0);
+// Presses the current splat (p in the frame of a plant turned by frame) down by
+// angle towards heading (radians from world +X), on top of any earlier pressing;
+// returns its new position.
+vec3 pressFlat(vec3 p,mat3 frame,float angle,float heading){
+  float towards=heading-atan(frame[0].y,frame[0].x);
+  vec3 more=vec3(cos(towards)*sin(angle),sin(towards)*sin(angle),cos(angle)-1.);
+  bendShear+=(1.+bendShear.z)*more;bentFlat=true;
+  return p+p.z*more;
+}
 // The rotation that lays a plant rooted at its origin over by angle towards heading.
 mat3 bendOver(float angle,float heading){
   vec3 k=vec3(-sin(heading),cos(heading),0.);

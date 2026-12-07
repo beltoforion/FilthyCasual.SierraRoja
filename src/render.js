@@ -773,20 +773,30 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       orientation[1].z=dot(grade,orientation[1].xy);
     }
     // Crops and other soft plants (a negative tint marks them) that a car has
-    // pushed through lie bent over in the direction it drove. Each splat turns
-    // about the foot of its own stalk, so a group of plants is only partly flattened
+    // pushed through lie bent over in the direction it drove. Each splat reads the
+    // swath where its own stalk stands, so a group of plants is only partly flattened
     // at the edge of the swath. The splats stay the same; only their pose changes.
-    if((batchKind==8||batchKind==3)&&rot.z<0.&&tracksNear){
-      // A young tree falls as a whole about its root; small plants each about their own stalk.
-      vec3 foot=batchKind==3?vec3(0):vec3(p.xy,0.);
-      vec2 bend=trackBend(origin.xy+(orientation*foot).xy);
+    if(batchKind==8&&rot.z<0.&&tracksNear){
+      // Small plants are pressed down, not turned: everything above the ground is
+      // pushed over in the driving direction by its height, so stalks and spikes lie
+      // down while cushions, leaf rosettes and flower heads stay flat and are pressed
+      // onto the ground. The axes hook shears the splat's shape the same way.
+      vec2 bend=trackBend(origin.xy+(orientation*vec3(p.xy,0.)).xy);
       if(bend.x>.01){
-        float h=fract(sin(dot(floor(foot.xy*2.)+origin.xy,vec2(12.9898,78.233)))*43758.5453);
-        // What lies on the ground (soil strips, tramlines) stays where it is: turned
-        // upright about its own foot it would stand up as a wall.
+        float h=fract(sin(dot(floor(p.xy*2.)+origin.xy,vec2(12.9898,78.233)))*43758.5453);
+        float angle=bend.x*(1.22+.26*h),heading=bend.y+(h-.5)*.6;
+        p.xyz=pressFlat(p.xyz,orientation,angle,heading);
+        color*=1.-.4*bend.x;
+      }
+    }
+    if(batchKind==3&&rot.z<0.&&tracksNear){
+      // A young tree falls as a whole about its root; its foot stays where it is.
+      vec2 bend=trackBend(origin.xy);
+      if(bend.x>.01){
+        float h=fract(sin(dot(origin.xy,vec2(12.9898,78.233)))*43758.5453);
         float angle=bend.x*(1.16+.30*h)*smoothstep(.04,.22,p.z),heading=bend.y+(h-.5)*.9;
         mat3 lay=inverse(orientation)*bendOver(angle,heading)*orientation;
-        p.xyz=foot+lay*(p.xyz-foot);
+        p.xyz=lay*p.xyz;
         vec3 axis=normalize(inverse(orientation)*vec3(-sin(heading),cos(heading),0.));
         vec4 turn=vec4(cos(angle*.5),sin(angle*.5)*axis);
         q=vec4(turn.x*q.x-dot(turn.yzw,q.yzw),turn.x*q.yzw+q.x*turn.yzw+cross(turn.yzw,q.yzw));
@@ -1078,7 +1088,22 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
       if(!night)color+=headlightGlow*.31;
     }
   }`,
-axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]*s.z;}`,
+axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]*s.z;}
+  if(bentFlat){
+    // A pressed-down plant: shear the splat's axes as its position was sheared, in the
+    // plant's frame, then square them up again (longest axis first) for the exact
+    // ray evaluation, keeping the volume. Stalks lie down; flat cushions stay flat.
+    vec3 c0=rotateQ(vec3(s.x,0,0),q),c1=rotateQ(vec3(0,s.y,0),q),c2=rotateQ(vec3(0,0,s.z),q);
+    c0=orientation*(c0+c0.z*bendShear);c1=orientation*(c1+c1.z*bendShear);c2=orientation*(c2+c2.z*bendShear);
+    if(dot(c1,c1)>dot(c0,c0)){vec3 t=c0;c0=c1;c1=t;}
+    if(dot(c2,c2)>dot(c0,c0)){vec3 t=c0;c0=c2;c2=t;}
+    if(dot(c2,c2)>dot(c1,c1)){vec3 t=c1;c1=c2;c2=t;}
+    float l0=length(c0);vec3 e0=c0/l0,e1=c1-dot(c1,e0)*e0;
+    float l1=max(length(e1),.00001);e1/=l1;
+    vec3 e2=cross(e0,e1);
+    float l2=max(abs(dot(c2,e2)),.00001);
+    s.xyz=vec3(l0,l1,l2);ax=e0*l0;ay=e1*l1;az=e2*l2;
+  }`,
 medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke or cloud.
   thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;
   // Dense survey samples integrate the subpixel filter in optical depth.
