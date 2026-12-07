@@ -15,6 +15,7 @@ import {writeWheelPoses} from './wheels.js';
 import {trafficReach} from './traffic-cars.js';
 import {lightning,rainInstances,rainShader} from './weather.js';
 import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
+import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
@@ -262,6 +263,7 @@ ${trackShader}
 float trackPress=0.;
 ${vehicleLightShader}
 ${cityLighting}
+${windowLightShader}
 ${seaLightShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
@@ -569,10 +571,11 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     color=mix(color,seaWhite,white);
     p.w*=mix(.45,1.25,white);
   }
-  if(surface.a==float(M_tailLampLens)) color=mix(color*.67,vec3(1.,.165,.055),lamps.y);
+  // Tail lamps burn whenever the headlights do; braking brightens them further.
+  if(surface.a==float(M_tailLampLens)) color=mix(color*.67,vec3(1.,.165,.055),max(lamps.y,.82*lamps.x));
   if(surface.a==float(M_headlampReflector)) color=mix(color,vec3(.68,.75,.84)+color*.27,lamps.x);
   if(surface.a==float(M_headlampBeam)) p.w*=lamps.x*.22;
-  if(surface.a==float(M_brakeGlow)) p.w*=lamps.y;
+  if(surface.a==float(M_brakeGlow)) p.w*=max(lamps.y,.38*lamps.x);
   if(batchKind==1&&(surface.a==float(M_headlampReflector)||surface.a==float(M_headlampBeam))){
     vec3 lampView=normalize(transpose(bodyFrame)*(eye-carPos)-p.xyz);
     p.w*=smoothstep(-.02,.16,lampView.y);
@@ -724,10 +727,12 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(surface.a>=float(M_beaconLamp)&&surface.a<=float(M_beaconHalo)){
     float angle=6.28318530718*seconds/${beaconPeriod}.;
     vec2 axis=vec2(cos(angle),sin(angle));
-    float sweep=pow(max(0.,dot(axis,normalize(eye.xy-p.xy))),42.);
+    // Two opposite beams: the lens flashes when either one points at the eye.
+    float sweep=pow(abs(dot(axis,normalize(eye.xy-p.xy))),42.);
     p.w*=float(night);
     if(int(surface.a)==M_beaconBeam){
       float range=fract(surface.a)*512.;
+      if(range>=256.){range-=256.;axis=-axis;}
       p.xy+=axis*range;p.z-=range*.007;
       q=vec4(cos(.5*angle),0.,0.,sin(.5*angle));
       p.w*=.80+.45*sweep;
@@ -937,11 +942,13 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       }
     }else{
       vec3 ambient=mix(color*vec3(.13,.17,.22),vec3(.039,.058,.086),mist);
-      float emit=batchKind==1?(surfaceType==M_headlampReflector?lamps.x:surfaceType==M_tailLampLens?.36+.64*lamps.y:surfaceType==M_headlampBeam?lamps.x:surfaceType==M_brakeGlow?lamps.y:0.):0.;
+      float emit=batchKind==1?(surfaceType==M_headlampReflector?lamps.x:surfaceType==M_tailLampLens?max(.36+.64*lamps.y,.86*lamps.x):surfaceType==M_headlampBeam?lamps.x:surfaceType==M_brakeGlow?max(lamps.y,.5*lamps.x):0.):0.;
       if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
       if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
       pigment.rgb=mix(ambient,color,emit)+headlightGlow*3.2;
       pigment.rgb+=color*streetIllumination(world)*.72;
+      // Lit windows throw warm pools onto the pavement in front of them.
+      if(batchKind!=5)pigment.rgb+=(color+.05)*windowIllumination(world)*1.3;
       if(surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow)pigment.rgb=vec3(1.,.88,.62);
       if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo)pigment.rgb=surface.rgb;
       if(batchKind==5&&(surfaceType==M_windowGlassFar||surfaceType==M_windowGlass)){
@@ -1088,11 +1095,14 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const dustOffset=chosenOffset+chosenRows*2048,dustRows=dustLimit*4/2048;
   // Then the tyre tracks around the camera, which the ground splats read.
   const trackOffset=dustOffset+dustRows*2048;
+  // Then the light of lit windows on the pavement, baked once, whole rows.
+  const windowLight=bakeWindowLight(facades.instances);
+  const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:trackOffset+trackTexels,
+      texels:windowOffset+windowRows*2048,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
@@ -1237,6 +1247,12 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const light=names('sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
   const weather=names('snow storm roofCount rainRoofs[0] night lightningAnchor boreRoof streetlights[0] highestStreetlamp');
   const boreRoof=route?[route.surface(...westPortal),route.surface(...eastPortal)]:[0,0];
+  if(windowLight){
+    const rows=new Float32Array(windowRows*2048*4);rows.set(windowLight.values);
+    store.uploadRows(windowOffset/2048,windowRows,rows);
+    splats.uniform4f('windowLightBox',windowLight.x0,windowLight.y0,windowLight.nx,windowLight.ny);
+    splats.uniform1i('windowLightOffset',windowOffset);
+  }
   if(route?.streetlights){
     splats.uniform4fv(weather['streetlights[0]'],route.streetlights);
     let highest=-Infinity;

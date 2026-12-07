@@ -32,11 +32,13 @@ export function addBeacon(cloud,x,y,z){
   const light=rgb('fff1d2');
   cloud.add(x,y,z,.61,.61,.63,light,0,.98,10,0,0,93);
   cloud.add(x,y,z,1.67,1.67,1.25,light,0,.31,10,0,0,95);
-  for(let d=1.6;d<beaconLength;d+=1.75){
+  // Two beams from opposite sides of the lens; the second one's range is packed
+  // with 256 added, so the shader sends it the other way.
+  for(const back of [0,256])for(let d=1.6;d<beaconLength;d+=1.75){
     const radial=.24+.021*d,vertical=.20+.010*d;
     const alpha=.21*Math.exp(-d/82);
-    cloud.add(x,y,z,1.82,radial,vertical,light,0,alpha,10,0,0,94+d/512);
-    cloud.add(x,y,z,2.1,radial*1.82,vertical*1.54,rgb('dcd9c9'),0,.38*alpha,10,0,0,94+d/512);
+    cloud.add(x,y,z,1.82,radial,vertical,light,0,alpha,10,0,0,94+(d+back)/512);
+    cloud.add(x,y,z,2.1,radial*1.82,vertical*1.54,rgb('dcd9c9'),0,.38*alpha,10,0,0,94+(d+back)/512);
   }
 }
 export const cityLighting=`
