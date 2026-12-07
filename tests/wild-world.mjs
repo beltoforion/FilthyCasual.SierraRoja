@@ -8,10 +8,13 @@ import {mesaValley} from '../src/mesa-habitat.js';
 import {inValley} from '../src/yosemite.js';
 import {inTown} from '../src/regions.js';
 import {resetVehicle,stepVehicle} from '../src/physics.js';
+import {laneEdges} from '../src/side-roads.js';
 
 const route=makeCourse(),land=makeLandscape(route),wilds=route.wilds;
 assert.ok(wilds,'die Welt hat eine Wildnis');
 const models=land.forest.models;
+// Side roads and tracks lead into the open country: it keeps clear of their carriageway only.
+const laneEdge=laneEdges(route.roads.filter(r=>r.lane));
 let elements=0,cells=0,filled=0;
 const names=new Set();
 for(let iy=-40;iy<=40;iy+=2)for(let ix=-40;ix<=40;ix+=2){
@@ -23,7 +26,10 @@ for(let iy=-40;iy<=40;iy+=2)for(let ix=-40;ix<=40;ix+=2){
     assert.ok(models[t.model]?.cloud.count>0,'Vorlage fehlt');
     assert.ok(!inTown(t.x,t.y)&&!inFarmland(t.x,t.y)&&!inValley(t.x,t.y)&&!(mesaValley(t.x,t.y)>.05),
       `Wildnis in einer gestalteten Region bei ${t.x.toFixed(0)}, ${t.y.toFixed(0)}`);
+    route.hideLanes(true);
     assert.ok(route.nearest(t.x,t.y).d>90,'Wildnis an der Straße');
+    route.hideLanes(false);
+    assert.ok(laneEdge(t.x,t.y)>.2,'Wildnis auf einem Weg');
     // Elements stand on the drawn ground, debris fans included.
     assert.ok(Math.abs(t.z-route.surface(t.x,t.y))<.05,`schwebt bei ${t.x.toFixed(0)}, ${t.y.toFixed(0)}`);
   }

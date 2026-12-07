@@ -25,7 +25,8 @@ export function nearestRoadPoint(route,x,y){
 
 export function setupAtlas(route,places,travel){
   const el=id=>document.getElementById(id);
-  const pts=route.roads.flatMap(r=>r.points),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  // The view frames the built network; the side roads and tracks lie inside it.
+  const pts=route.roads.filter(r=>!r.lane).flatMap(r=>r.points),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
   const xmin=Math.min(...xs)-150,xmax=930,ymin=Math.min(...ys)-155,ymax=Math.max(...ys)+170;
   const scale=Math.min(186/(xmax-xmin),100/(ymax-ymin));
   const map=(x,y)=>[95+(x-(xmin+xmax)/2)*scale,52-(y-(ymin+ymax)/2)*scale];
@@ -34,11 +35,18 @@ export function setupAtlas(route,places,travel){
   map.view={x0:(xmin+xmax)/2-95/scale,x1:(xmin+xmax)/2+95/scale,y0:(ymin+ymax)/2-52/scale,y1:(ymin+ymax)/2+52/scale};
   const xy=p=>map(...p).map(v=>v.toFixed(2)).join(' ');
   const path=p=>'M'+p.map(xy).join('L');
-  const roads=route.roads.map(r=>path(r.points)+(r.closed?'Z':'')).join('');
+  const roads=route.roads.filter(r=>!r.lane).map(r=>path(r.points)+(r.closed?'Z':'')).join('');
   const coast=Array.from({length:95},(_,i)=>{const y=ymin-500+i*40;return [shoreline(y),y]});
   const sea=path([...coast,[4000,coast.at(-1)[1]],[4000,coast[0][1]]])+'Z';
   for(const type of ['map','atlas']){
     el(type+'-road').setAttribute('d',roads);el(type+'-sea').setAttribute('d',sea);
+    // Side roads and gravel roads as thinner lines, field and forest tracks dashed.
+    const k=type==='map'?2.4:1,road=el(type+'-road');
+    for(const [kinds,width,dash] of [[['paved','gravel'],.3,''],[['track'],.24,'1.1 .7']]){
+      const d=route.roads.filter(r=>kinds.includes(r.lane?.kind)).map(r=>path(r.points)).join('');
+      road.after(svg('path',{d,fill:'none',stroke:type==='map'?'#d9d4c3':'#e6d9bb','stroke-width':width*k,'stroke-linejoin':'round',
+        'stroke-dasharray':dash.split(' ').filter(Boolean).map(v=>v*k).join(' ')||'none','data-lanes':kinds.join(' ')}));
+    }
   }
   map.labels=[];
   places.forEach((place,i)=>{

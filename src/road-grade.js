@@ -4,12 +4,13 @@ import {smooth} from './regions.js';
 // The two envelopes are the lowest cuts and smallest fills compatible with a
 // 12% grade on every connected alignment. Shared vertices bind the elevation
 // at a junction before smoothing the vertical curves on either side.
-export function makeRoadGrade(paths,terrain){
+// pinned(x,y): true where a node must keep the terrain's height, as where a side road meets a graded road.
+export function makeRoadGrade(paths,terrain,{pinned=()=>false}={}){
   const step=4,limit=.12,nodes=[],vertices=new Map(),edges=[],walks=[];
   const id=(x,y)=>Math.round(x*1000)+','+Math.round(y*1000);
   function node(x,y){
     const key=id(x,y);let p=vertices.get(key);if(p)return p;
-    const z=terrain(x,y),urban=x>=312&&x<=520,exit=Math.abs(y)-96,fixed=urban&&exit<=0;
+    const z=terrain(x,y),urban=x>=312&&x<=520,exit=Math.abs(y)-96,fixed=urban&&exit<=0||pinned(x,y);
     // Leave the surveyed flat city grid at its original 0.8% grade. The
     // allowable cut or fill opens quadratically outside its last cross street.
     const transition=urban&&exit>0&&exit<68,city=7+.008*y,rise=.00145*exit*exit;

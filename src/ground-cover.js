@@ -16,7 +16,7 @@ export const coverLevels=[
 export function makeCoverTile(tx,ty,level,route){
   const step=coverLevels[level].step,data=new Float32Array(64*16);
   for(let j=0;j<8;j++)for(let i=0;i<8;i++){
-    const x=(tx*8+i+.5)*step,y=(ty*8+j+.5)*step,near=route.nearest(x,y);
+    const x=(tx*8+i+.5)*step,y=(ty*8+j+.5)*step,near=route.nearest(x,y),pad=near.pad||0;
     const seg=near.segment,nx=seg?seg.dy/seg.len:0,ny=seg?-seg.dx/seg.len:0;
     // At a junction the grade also changes along and across both approaches.
     const banked=seg&&near.d<12&&(seg.bank||seg.dBank);
@@ -26,7 +26,7 @@ export function makeCoverTile(tx,ty,level,route){
     const basin=mesaCover(x,y),aeolian=duneField(x,y),autumn=autumnCover(x,y);
     data.set([x,y,route.surface(x,y,near),step,
       gx,gy,shoreline(y)-x,autumn>.02?2+Math.min(autumn,.999):Math.max(woods(x,y),pinarCover(x,y)),
-      near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d),near.pastEnd?4.42+near.pastEnd:near.offset,
+      near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d+pad),near.pastEnd?4.42+near.pastEnd:near.offset+Math.sign(near.offset)*pad,
       Math.max(townGravel(x,y),route.yosemitePaved?.(x,y)??0),aeolian>.02?4+(1-aeolian)*.79+aeolian*duneCover(x,y):basin>=0?2+basin:Number(y< -405&&x>55&&x<585),level,Math.max(route.forestFloor?.(x,y)??0,route.wilds?.bare(x,y)??0)],16*(j*8+i));
   }
   return data;

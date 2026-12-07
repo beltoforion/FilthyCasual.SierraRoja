@@ -12,7 +12,9 @@ assert.ok(route.roads.reduce((n,r)=>n+r.length,0)>12000);
 for(const road of route.roads){
   for(let s=0;s<road.length;s+=7){
     const p=road.at(s);
-    assert.ok(route.nearest(p.x,p.y).d<.01);
+    // Where a side road meets a wider road, the point lies on that road's carriageway.
+    const near=route.nearest(p.x,p.y);
+    assert.ok(near.d<.01||road.lane&&near.road!==road&&near.d+near.pad<4.42);
     assert.ok(elevation(p.x,p.y)>-100&&shoreline(p.y)-p.x>8);
   }
 }

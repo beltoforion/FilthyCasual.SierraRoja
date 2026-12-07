@@ -6,6 +6,8 @@ Du startest in Puerto Sol. Mit **M** öffnest du die Weltkarte und kannst direkt
 
 Beide Karten färben die Zonen der Welt ein; die Weltkarte beschriftet sie und zeigt eine Legende (Tabelle in `src/zones.js`, dieselbe wie für den Ortsnamen im HUD).
 
+Jede Zone ist über Straßen oder Wege erreichbar: Elf Nebenstrecken zweigen vom Straßennetz ab, eine schmale asphaltierte Landstraße ins Steinland, Schotterwege und Feld- und Waldwege mit zwei Fahrspuren und Grasnarbe bis in den Lavendel, die Savanne, die Kirschgärten, das verschneite Hochland und an die wilde Küste; sie haben eine eigene Gradiente, nichts wächst auf ihnen, und die Karten zeichnen sie dünner, Feldwege gestrichelt (`src/side-roads.js`, `node tests/zone-access.mjs`).
+
 36 Verkehrsfahrzeuge befahren feste Routen in beiden Richtungen. Es gibt sechs Typen (`src/traffic-cars.js`): Limousine, Kleinwagen mit Dachgepäck, Kombi, Pickup mit Ladung, Transporter mit Leiter und Geländewagen mit Reserverad, in zehn Lackfarben. Jeder Typ entsteht aus einem Seitenprofil und einer Grundrissbreite und hat Räder in Radhäusern, Scheiben mit Säulen, Türfugen, Griffe, Spiegel, Stoßstangen, Grill, Leuchten und Kennzeichen. In der Nähe (bis 36 m) besteht ein Fahrzeug aus 17.000 bis 28.000 Splats, bis 125 m aus 3.000 bis 5.000, dahinter aus 450 bis 800. Die Räder drehen sich mit der gefahrenen Strecke, und die Vorderräder schlagen in Kurven ein. Sie halten rechts, regeln ihren Abstand und berücksichtigen kreuzenden Verkehr. In der Stadt haben Gebäudewände und Palmen Kontaktflächen. Wolkenbänke, bodennaher Nebel in Küstenbuchten und Waldsenken, bestellte Felder, Brandung und Straßenmobiliar bestehen ebenfalls aus Splats.
 
 ## Start
