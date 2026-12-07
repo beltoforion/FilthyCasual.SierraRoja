@@ -7,7 +7,7 @@ import {zoneAt} from '../src/zones.js';
 import {makeCoverTile,coverLevels} from '../src/ground-cover.js';
 import {makeLocations} from '../src/locations.js';
 import {quayLevel,moleLevel,mole,molePath,facePath,pierPath,lighthouseAt,pierHead,moleHeight,jetties,slip,deckAt,partAt,basinInside,
-  harbourShelter,harbourBoats,harbourBuoys,harbourFloats,harbourCode,harbourKinds,quayPoint,basinRim,mouth,harbourShader,harbourBasinShader,harbourLamps,hutLamp,wallLamps,harbourLighting,
+  harbourShelter,harbourBoats,harbourBuoys,harbourFloats,harbourCode,harbourKinds,quayPoint,basinRim,mouth,harbourShader,harbourBasinShader,harbourLamps,lampShape,hutLamp,wallLamps,harbourLighting,
   harbourBuildings,quayPlan,hauledBoat,harbourStores,harbourPlumes,harbourHazards,harbourArmour} from '../src/harbour.js';
 import {seaLightShader} from '../src/sea.js';
 import {stoneEdge} from '../src/castle.js';
@@ -338,7 +338,37 @@ assert.ok(harbourLamps.length>=14&&wallLamps.length>=5&&harbourLighting.includes
 assert.ok(harbourShader.includes('harbourDark')&&/storm\.x/.test(harbourShader.slice(harbourShader.indexOf('float harbourDark'),harbourShader.indexOf('float harbourDark')+140)),'die Lampen brennen auch im Gewitter und ab der Dämmerung');
 for(const l of harbourLamps){
   assert.ok(partAt(l.x,l.y),'jede Laterne steht auf dem Hafen');
-  assert.ok(l.lz>deckAt(l.x,l.y)+4&&Math.hypot(l.lx-l.x,l.ly-l.y)<1,'ihre Leuchte hängt über dem Pflaster');
+  // The lantern stands on its post: the light is in the glass, over the foot.
+  assert.ok(l.lz>deckAt(l.x,l.y)+4&&Math.hypot(l.lx-l.x,l.ly-l.y)<.01,'ihre Leuchte sitzt über dem Pflaster auf dem Mast');
+}
+assert.ok(lampShape.head>3.5&&lampShape.light>lampShape.head+.15&&lampShape.light<lampShape.head+.4&&lampShape.bar<lampShape.head-.4,'das Licht sitzt im Glas des Laternenkopfs, die Leitersprosse darunter');
+{
+  // Each lantern is built of hard plates: a plinth, foot and pedestal broad enough to read
+  // from the car, a glazed head on top; its flame, the lit glass and the halo sit at its
+  // light point (none beside the lamp), and nothing soft and thick stands in for the post.
+  const d=land.data,found=harbourLamps.map(()=>({plates:0,head:0,foot:0,widest:0,glows:0,soft:0}));
+  for(let i=0;i<land.count;i++){
+    const k=15*i,x=d[k],y=d[k+1];
+    if(x<650||x>790||y< -55||y>110)continue;
+    const j=harbourLamps.findIndex(l=>Math.hypot(x-l.x,y-l.y)<.5);
+    if(j<0)continue;
+    const l=harbourLamps[j],f=found[j],m=Math.floor(d[k+14]),up=d[k+2]-l.z;
+    if(m===M.masonryStone&&up>.02&&up<5){
+      f.plates++;
+      if(up>lampShape.head){f.head++;f.widest=Math.max(f.widest,Math.hypot(x-l.x,y-l.y))}
+      if(up<1.2)f.foot++;
+    }
+    if(m===M.plain&&up>.3&&up<lampShape.head&&d[k+10]>.9&&Math.hypot(x-l.x,y-l.y)<.12&&Math.max(d[k+3],d[k+4],d[k+5])>.2)f.soft++;
+    if(m===M.harbour&&Math.floor((d[k+14]-m)*512/64+1e-3)===harbourKinds.lamp){
+      assert.ok(Math.hypot(x-l.lx,y-l.ly)<.01&&Math.abs(d[k+2]-l.lz)<.15,'das Licht einer Laterne sitzt in ihrem Glas');
+      f.glows++;
+    }
+  }
+  for(const f of found){
+    assert.ok(f.plates>150&&f.foot>40&&f.head>50,`eine Laterne aus harten Platten: ${f.plates}, Fuß ${f.foot}, Kopf ${f.head}`);
+    assert.ok(f.widest>.2&&f.widest<.4,`der Laternenkopf ist ${(200*f.widest).toFixed(0)} cm breit`);
+    assert.ok(f.glows>=3&&f.soft===0,'Flamme, leuchtendes Glas und Hof; kein weicher Mast');
+  }
 }
 assert.ok(partAt(hutLamp.lx,hutLamp.ly)==='apron');
 
@@ -359,7 +389,9 @@ assert.equal(zoneAt(coastRoad(400),400,route.wilds).name,'Costa Clara');
 
 // ---- The budget ----
 const count=route.harbourCount;
-assert.ok(count.total<148000,`der Hafen hat ${count.total} Splats`);
+// (148,000 until the lanterns became cast-iron posts with glazed heads: fifteen of them and
+// four on walls cost 3,150 more than the bare poles before them: 149,563 after 146,409.)
+assert.ok(count.total<150000,`der Hafen hat ${count.total} Splats`);
 assert.ok(count.gulls>=80&&count.gulls<200,`Möwen auf Brüstung, Lampen und Pfählen (${count.gulls})`);
 
 // ---- For a vehicle that floats: water, solids and what stands in the water ----

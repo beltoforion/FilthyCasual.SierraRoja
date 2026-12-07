@@ -31,6 +31,9 @@ import {cliffTerrain,cliffKeep,cliffShore,cliffTint,cliffSand,cliffAuthored,addC
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
 import {addSandstone} from './sandstone.js';
 import {addNightStars,addWeatherSky} from './weather.js';
+import {watersRelief,watersNearby,watersCover,watersWet,watersDry,watersBank} from './waters.js';
+import {addInlandWaters} from './riverscape.js';
+import {bridgeGrade,bridgeKeep,makeDecks} from './bridges.js';
 
 export const sunlight=[-.32,.82,1.04];
 // Broad, continuous hills support driving in any direction, including off the course.
@@ -72,7 +75,8 @@ function reshapeSlope(raw,gx,gy,x,y){
   return [-plain+share*(gx-rise+plain),plain*along+share*(gy+(rise-plain)*along)];
 }
 // The pools of the birch bog are dug into the open ground (birch-swamp.js).
-function naturalElevation(x,y){return swampRelief(x,y,openElevation(x,y),openElevation)}
+// The valleys of the inland waters are carved into it as well (waters.js).
+function naturalElevation(x,y){return watersRelief(x,y,swampRelief(x,y,openElevation(x,y),openElevation))}
 function openElevation(x,y) {
   const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
@@ -92,10 +96,11 @@ export function elevation(x,y){
   if(!sideGrade.nearby(x,y))return castleMoat(x,y,z);
   // The grade of a side road never lifts or lowers a built road: it fades out before its edge,
   // and it stops at the rim of the sea cliffs.
-  return castleMoat(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y));
+  // Between the abutments of a bridge it stays the river bed (bridges.js).
+  return castleMoat(x,y,watersBank(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y)*bridgeKeep(x,y)*watersDry(x,y)));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -140,8 +145,12 @@ const roadGrade=makeRoadGrade([loop,...connectingRoads,wawonaAccess,shrineRoad],
 const side=makeSideRoads([loop,...connectingRoads]);
 // Next to a built road a side road keeps to the ground that road was graded into.
 const builtEdge=edgeDistance([loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad],r=>r.halfWidth??(r.pavedByTurnout?2.45:4.42),8);
-const sideGrade=makeRoadGrade(side.lanes,(x,y)=>roadGrade.height(x,y,naturalElevation(x,y)),
-  {pinned:(x,y)=>side.pinned(x,y)||builtEdge(x,y)<7.6});
+// On a bridge the lane has the height of the deck (bridges.js).
+// and its approaches climb to the deck's ends at an even grade. In a ford and on a slipway
+// the lane lies on the bed (waters.js).
+const gradedGround=(x,y)=>roadGrade.height(x,y,naturalElevation(x,y));
+const sideGrade=makeRoadGrade(side.lanes,gradedGround,
+  {pinned:(x,y)=>side.pinned(x,y)||builtEdge(x,y)<7.6||(bridgeGrade(x,y,gradedGround(x,y))??watersWet(x,y))});
 
 export function makeCourse() {
   const {length,at}=loop;
@@ -222,8 +231,11 @@ export function makeCourse() {
   // The quay, the mole and the jetties of the harbour carry a car: they are part of the
   // surface. `ground` is the land and the sea floor without them, for the ground cover.
   const harbour=makeHarbour();
+  // Bridge decks and landings above the ground (bridges.js); the height a road user stands on.
+  const decks=makeDecks();
   const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y);return deck!=null&&deck>z?deck:z};
   return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine,castle:makeCastle(),harbour,
+    decks,roadHeight:(x,y)=>decks.height(x,y)??decked(x,y),
     hideLanes:hidden=>{lanesHidden=hidden}};
 
 }
@@ -712,7 +724,7 @@ export function* landscapeSteps(route){
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02||birchCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return Math.max(shrineWoods,cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y));
+    return Math.max(shrineWoods,cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y),watersCover(x,y));
   };
   // The open country keeps its distance from the original roads only: the
   // shrine lane runs through the forest that replaces it there, and side lanes
@@ -728,6 +740,8 @@ export function* landscapeSteps(route){
   addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
   yield 'Puerto del Faro';
   addHarbour(land,route,{forest,obstacle,elevation});
+  yield 'Rivers and lakes';
+  addInlandWaters(land,route,{forest,models:wildModels,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
   // Every crown gets clumps, inner shade and fine near leaves (foliage.js).
   // Palms, cherries, maples and the conifers of the shrine keep their fronds, clouds and tiers.
   const keepShape=new Set(['palm','palmFan','palmClump','cherry','momiji','momijiRed','sugi','cypress','snowFir']

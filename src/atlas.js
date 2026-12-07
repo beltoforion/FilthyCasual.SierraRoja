@@ -1,5 +1,6 @@
 import {shoreline} from './regions.js';
 import {zoneRaster,zoneShapeSteps,zoneText} from './zones.js';
+import {drawWaterMap,waterFrame} from './water-map.js';
 
 const ns='http://www.w3.org/2000/svg';
 const svg=(tag,attributes={})=>{
@@ -23,32 +24,47 @@ export function nearestRoadPoint(route,x,y){
   return {...spot,name:'Fast travel'};
 }
 
-export function setupAtlas(route,places,travel){
-  const el=id=>document.getElementById(id);
+// The world rectangle of both maps: scale [view units per metre] and the world point in
+// the middle of the 190 × 104 view box.
+export function atlasFrame(route){
   // The view frames the built network; the side roads and tracks lie inside it.
   const pts=route.roads.filter(r=>!r.lane).flatMap(r=>r.points),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
   const xmin=Math.min(...xs)-150,xmax=930,ymin=Math.min(...ys)-155,ymax=Math.max(...ys)+170;
-  const scale=Math.min(186/(xmax-xmin),100/(ymax-ymin));
-  const map=(x,y)=>[95+(x-(xmin+xmax)/2)*scale,52-(y-(ymin+ymax)/2)*scale];
+  const fit=south=>Math.min(186/(xmax-xmin),100/(ymax-south));
+  const network=fit(ymin),west=(xmin+xmax)/2-95/network,north=(ymin+ymax)/2+52/network;
+  // The Ría del Bermejo and its bridge lie south of the network (water-map.js): the frame
+  // keeps its northern and western edge and grows to the south and, over the sea, to the east.
+  const scale=fit(Math.min(ymin,waterFrame.south));
+  return {scale,cx:west+95/scale,cy:north-52/scale};
+}
+
+export function setupAtlas(route,places,travel){
+  const el=id=>document.getElementById(id);
+  const {scale,cx,cy}=atlasFrame(route);
+  const map=(x,y)=>[95+(x-cx)*scale,52-(y-cy)*scale];
   // The world rectangle behind the whole 190 × 104 view box.
   map.scale=scale;
-  map.view={x0:(xmin+xmax)/2-95/scale,x1:(xmin+xmax)/2+95/scale,y0:(ymin+ymax)/2-52/scale,y1:(ymin+ymax)/2+52/scale};
+  map.view={x0:cx-95/scale,x1:cx+95/scale,y0:cy-52/scale,y1:cy+52/scale};
   const xy=p=>map(...p).map(v=>v.toFixed(2)).join(' ');
   const path=p=>'M'+p.map(xy).join('L');
   const roads=route.roads.filter(r=>!r.lane).map(r=>path(r.points)+(r.closed?'Z':'')).join('');
-  const coast=Array.from({length:95},(_,i)=>{const y=ymin-500+i*40;return [shoreline(y),y]});
+  // The coast, from well below the view to well above it.
+  const coast=Array.from({length:Math.ceil((map.view.y1-map.view.y0)/40)+26},(_,i)=>{const y=map.view.y0-500+i*40;return [shoreline(y),y]});
   const sea=path([...coast,[4000,coast.at(-1)[1]],[4000,coast[0][1]]])+'Z';
   for(const type of ['map','atlas']){
     el(type+'-road').setAttribute('d',roads);el(type+'-sea').setAttribute('d',sea);
     // Side roads and gravel roads as thinner lines, field and forest tracks dashed.
     const k=type==='map'?2.4:1,road=el(type+'-road');
-    for(const [kinds,width,dash] of [[['paved','gravel'],.3,''],[['track'],.24,'1.1 .7']]){
+    // The road over the Puente de la Ría ('main') is as heavy as the main roads.
+    for(const [kinds,width,dash] of [[['main'],.45,''],[['paved','gravel'],.3,''],[['track'],.24,'1.1 .7']]){
       const d=route.roads.filter(r=>kinds.includes(r.lane?.kind)).map(r=>path(r.points)).join('');
       road.after(svg('path',{d,fill:'none',stroke:type==='map'?'#d9d4c3':'#e6d9bb','stroke-width':width*k,'stroke-linejoin':'round',
         'stroke-dasharray':dash.split(' ').filter(Boolean).map(v=>v*k).join(' ')||'none','data-lanes':kinds.join(' ')}));
     }
   }
   map.labels=[];
+  // Rivers, lakes, bridges and fords, with their names (water-map.js).
+  drawWaterMap(map,new Set(places.map(p=>p.name)));
   places.forEach((place,i)=>{
     const [x,y]=map(place.x,place.y),g=svg('g');
     g.append(svg('circle',{cx:x,cy:y,r:'2.1',fill:place.color}));
@@ -73,7 +89,7 @@ export function setupAtlas(route,places,travel){
     const at=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());
     const near=places.find(p=>{const [x,y]=map(p.x,p.y);return Math.hypot(at.x-x,at.y-y)<3.2});
     if(near)return travel(near);
-    const wx=(xmin+xmax)/2+(at.x-95)/scale,wy=(ymin+ymax)/2-(at.y-52)/scale;
+    const wx=cx+(at.x-95)/scale,wy=cy-(at.y-52)/scale;
     const spot=nearestRoadPoint(route,wx,wy);
     travel({...spot,name:zoneText(spot.x,spot.y,route.wilds)});
   });
