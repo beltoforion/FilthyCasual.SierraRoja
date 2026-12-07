@@ -19,7 +19,7 @@ import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
-import {carMorphShader,sportsLamp,morphPivots,morphTexels} from './sports-car.js';
+import {carMorphShader,sportsPopupLamp,morphPivots,morphTexels} from './sports-car.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
@@ -1060,7 +1060,8 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
   vec3 headlightGlow=vec3(0);
   if(batchKind!=1&&batchKind!=6&&!sky&&lamps.x>.5){
     vec3 carLocal=transpose(bodyFrame)*(world-carPos);
-    vec3 mount=mix(vec3(${[lampMount.x,lampMount.y,lampMount.z]}),vec3(${sportsLamp.map(v=>v.toFixed(3))}),carMorph);
+    // The sports car's light comes from its raised pop-up lenses, as they come up.
+    vec3 mount=mix(vec3(${[lampMount.x,lampMount.y,lampMount.z]}),vec3(${sportsPopupLamp.map(v=>v.toFixed(3))}),carMorph);
     float d=carLocal.y-mount.y;
     if(d>0. && d<${drivingLight.range}.){
       // The main lamps spread across both verges. Four roof spots overlap
@@ -1068,7 +1069,7 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
       float spread=.64+.215*d,height=.35+.095*d;
       vec2 offsets=(carLocal.x-vec2(-mount.x,mount.x))/spread;
       float v=(carLocal.z-mount.z+.050*d)/height;
-      float mainPower=dot(exp(-.5*offsets*offsets),vec2(1.))*exp(-.5*v*v-d/49.)*(1.-smoothstep(66.,92.,d));
+      float mainPower=dot(exp(-.5*offsets*offsets),vec2(1.))*exp(-.5*v*v-d/49.)*(1.-smoothstep(66.,92.,d))*mix(1.,smoothstep(.3,1.,lampLift),carMorph);
       float r=carLocal.y-${rallyLights.y},width=.33+.098*r;
       vec4 roofOffsets=(carLocal.x-vec4(${rallyLights.x.join(',')})-r*vec4(-.057,-.016,.016,.057))/width;
       float rv=(carLocal.z-${rallyLights.z}+.026*r)/(.28+.066*r);

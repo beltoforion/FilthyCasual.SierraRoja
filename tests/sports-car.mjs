@@ -1,7 +1,7 @@
 // The sports car is a second record for every splat of the rally car: same
 // count, valid records, wheels around their hubs, body clear of the tyres.
 import assert from 'node:assert/strict';
-import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,morphTexels,carMorphShader} from '../src/sports-car.js';
+import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,sportsPopupLamp,popupAngle,morphTexels,carMorphShader} from '../src/sports-car.js';
 import {makeRallyCar} from '../src/rally.js';
 import {wheelLayout,wheelbase,wheelRadius,writeWheelPoses} from '../src/wheels.js';
 import {defaultCar} from '../src/vehicle-model.js';
@@ -105,6 +105,25 @@ assert.ok(sinking>=roof.count);
 let lids=0,faces=0,wells=0;
 for(let i=0;i<car.body.count;i++){const h=m[i*F+19];if(h>9)faces++;else if(h>0)lids++;else if(h<0)wells++}
 assert.ok(lids>100&&faces>50&&wells>20,`pop-up lamps ${lids} ${faces} ${wells}`);
+// Raised, the lamps of the pods look down the road, not into the sky, and the
+// beams start at them, above the bonnet.
+let lamps=0;
+for(let i=0;i<car.body.count;i++){
+  const k=i*F;
+  if(!(m[k+19]>9&&m[k+15]===2&&m[k+3]>.05))continue;
+  const [w,x,y,z]=[m[k+8],m[k+9],m[k+10],m[k+11]],n=[2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)];
+  const c=Math.cos(popupAngle),s=Math.sin(popupAngle),ny=c*n[1]-s*n[2],nz=s*n[1]+c*n[2];
+  assert.ok(Math.abs(ny)>.99&&Math.abs(nz)<.1,`raised pop-up lamp ${i} faces forward`);
+  lamps++;
+}
+assert.ok(lamps>100,`pop-up lamps ${lamps}`);
+assert.ok(sportsPopupLamp[2]>.65&&Math.abs(sportsPopupLamp[1]-1.74)<.05,'the light comes from the raised lenses');
+const beam=car.parts.filter(p=>p.name==='beam');
+for(const p of beam){
+  let near=Infinity;
+  for(let i=p.first;i<p.first+p.count;i++)near=Math.min(near,Math.hypot(m[i*F]-p.side*sportsPopupLamp[0],m[i*F+1]-sportsPopupLamp[1],m[i*F+2]-sportsPopupLamp[2]));
+  assert.ok(near<.05,'the beam starts at the raised lens');
+}
 // Records run over texture rows: the shader fetches every texel on its own.
 assert.ok(carMorphShader.includes('morphTexel(k+5)')&&!carMorphShader.includes('uv+ivec3(5'));
 

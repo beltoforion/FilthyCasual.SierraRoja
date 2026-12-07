@@ -69,9 +69,14 @@ const blade={low:.41,high:.47},band={low:.325,high:.41};
 const faceY=z=>nose-.012-.05*(blade.high-z)/(blade.high-.13);
 const bandY=z=>faceY(band.low)-.022-(z-band.low)*.268;
 export const sportsLamp=[.52,bandY(.3675)+.004,.3675];
-// The pop-up lamp lids on the bonnet; with the lights on they turn up 50
-// degrees about their rear edge (in the shader).
+// The pop-up lamp pods in the bonnet. Each is a small box whose top is the
+// body-colour lid; with the lights on it turns up 31 degrees about the rear
+// edge of the lid (in the shader). The front face is cut so that it stands
+// upright when the pod is up, its lamps aiming down the road 2 degrees low.
 const lid={x0:.30,x1:.75,y0:1.56,y1:1.74},popupHinge=lid.y0;
+export const popupAngle=.54;
+// The lamp lens sits 5.4 cm down the 11 cm face (its middle).
+const popupTilt=.035,podFace=.11,lensW=.054,lidCentre=(lid.x0+lid.x1)/2;
 const inLid=p=>Math.abs(p[0])>lid.x0&&Math.abs(p[0])<lid.x1&&p[1]>lid.y0&&p[1]<lid.y1;
 
 // Half sections: [y, centre top, deck edge z, crease x]. The crease is one
@@ -227,6 +232,21 @@ function topAt(y,x){
   return s[4][1];
 }
 
+// The pod with the lid closed (x is the distance from the centre line). Its
+// face runs from the front edge of the lid `w` metres down and back; `lift`
+// moves off the face along its normal (forward and down while closed).
+const faceSlope=popupAngle+popupTilt;
+const podFacePoint=(x,w,lift=0)=>[x,lid.y1-Math.sin(faceSlope)*w+Math.cos(faceSlope)*lift,topAt(lid.y1,x)-Math.cos(faceSlope)*w-Math.sin(faceSlope)*lift];
+const podFaceNormal=[0,Math.cos(faceSlope),-Math.sin(faceSlope)];
+// A closed-pod point turned up about the hinge, as the shader does.
+function raisePod(p,angle=popupAngle){
+  const z=topAt(popupHinge,Math.abs(p[0])),dy=p[1]-popupHinge,dz=p[2]-z;
+  return [p[0],popupHinge+Math.cos(angle)*dy-Math.sin(angle)*dz,z+Math.sin(angle)*dy+Math.cos(angle)*dz];
+}
+// The middle of the raised lamp lens (right-hand pod): the headlight beams and
+// their glow start here.
+export const sportsPopupLamp=raisePod(podFacePoint(lidCentre,lensW));
+
 // Characters of the rear plate on a 5 x 7 grid, read from left to right as
 // seen from behind (the car's +x is on the right then).
 const glyphs={S:['01111','10000','10000','01110','00001','00001','11110'],R:['11110','10001','10001','11110','10100','10010','10001'],
@@ -365,37 +385,74 @@ function buildSportsBody(step){
   const lipY=faceY(.115)+.04;
   patch(out,(u,v)=>[mix(-.80,.80,u),mix(faceY(.115)-.04,lipY,v),.115],.014,()=>[rgb('1a1b1d'),0]);
   patch(out,(u,v)=>[mix(-.80,.80,u),lipY,mix(.10,.13,v)],.009,()=>[rgb('2a2b2e'),0]);
-  // Closed pop-up lamp lids: flush, only a thin dark outline on the bonnet.
-  // Under each lid a dark well, and hanging from its front edge the lamp
-  // face (dark, a white lamp disc) that shows when the lid is up.
+  // The pop-up lamp pods. Closed, only the lid shows: flush with the bonnet,
+  // a thin dark shut line round it. The pod under the lid (its face, the two
+  // side walls and a dark well below) only shows while the lid is up; the
+  // shut line stays on the bonnet round the opening.
   for(const side of sides){
     const {x0,x1,y0,y1}=lid,pt=(x,y)=>[side*x,y,topAt(y,x)+.002];
     const loop=[];
     for(const [xa,ya,xb,yb] of [[x0,y0,x1,y0],[x1,y0,x1,y1],[x1,y1,x0,y1],[x0,y1,x0,y0]])
       for(let k=0;k<6;k++)loop.push(pt(mix(xa,xb,k/6),mix(ya,yb,k/6)));
     loop.push(loop[0]);
-    out.popup=1;
     line(out,loop,.003,scaleC(rosso,.30),12,null,.006);
-    out.orphan=true;
-    // The lid is two layers of paint, so nothing below shows through.
-    patch(out,(u,v)=>{const x=mix(x0+.004,x1-.004,u),y=mix(y0+.004,y1-.004,v);return [side*x,y,topAt(y,x)-.005]},.02,(p,n)=>[paintFor([0,0,1])],{crisp:false});
-    out.kind='trim';out.popup=2;
-    const xc=(x0+x1)/2;
-    patch(out,(u,v)=>{const x=mix(x0+.01,x1-.01,u),y=y1-.006;return [side*x,y,topAt(y,x)-.012-.08*v]},.009,(p)=>{
-      const r=Math.hypot(Math.abs(p[0])-xc,p[2]-(topAt(y1,xc)-.045));
-      return r<.032?[rgb('f4f1e8'),2]:[rgb(r<.038?'9a9ea4':'161617'),0];
-    },{crisp:false,thick:.002});
-    out.popup=3;
+    out.orphan=true;out.popup=1;
+    // The lid is three layers of paint, so nothing below shows through, not
+    // even the lamps of the raised pod seen from behind.
+    for(const depth of [.005,.010])patch(out,(u,v)=>{const x=mix(x0+.004,x1-.004,u),y=mix(y0+.004,y1-.004,v);return [side*x,y,topAt(y,x)-depth]},.02,(p,n)=>[paintFor([0,0,1])],{crisp:false});
+    out.popup=2;
+    const sx=p=>[side*p[0],p[1],p[2]],faceN=[0,podFaceNormal[1],podFaceNormal[2]];
+    // The face: a body-colour lip under the lid, then a black surround round
+    // a clear lens 39 x 6 cm over a pale reflector with two round lamps.
+    const lens=(x,w)=>{
+      const dx=Math.max(Math.abs(x-lidCentre)-(.195-.015),0),dw=Math.max(Math.abs(w-lensW)-(.031-.015),0);
+      return Math.hypot(dx,dw)-.015;
+    };
+    out.kind='paint';
+    patch(out,(u,v)=>sx(podFacePoint(mix(x0+.003,x1-.003,u),.011*v,-.001)),.008,()=>[scaleC(paintFor([0,1,0]),.95)],{thick:.002});
+    out.kind='trim';
+    patch(out,(u,v)=>sx(podFacePoint(mix(x0+.003,x1-.003,u),mix(.011,podFace,v))),.008,(p,n,u,v)=>{
+      const w=mix(.011,podFace,v),d=lens(Math.abs(p[0]),w);
+      if(d<-.004)return [mixC(rgb('9ea8b3'),rgb('4f5a66'),smooth(lensW-.031,lensW+.031,w)),0];
+      return [rgb(d<.002?'5c6066':'121214'),0];
+    },{thick:.002});
+    for(const lamp of [-.098,.098]){
+      const c=[lidCentre+lamp,lensW];
+      // A chrome ring and the lamp itself, white in the middle.
+      const ring=[];
+      for(let k=0;k<=36;k++){const a=TAU*k/36;ring.push(sx(podFacePoint(c[0]+.0305*Math.cos(a),c[1]+.0305*Math.sin(a),.002)))}
+      line(out,ring,.0035,rgb('c2c7cd'),0,()=>faceN,.006);
+      out.orphan=true;out.popup=2;
+      out.kind='lamp';
+      patch(out,(u,v)=>{const r=.028*Math.sqrt(v),a=TAU*u;return sx(podFacePoint(c[0]+r*Math.cos(a),c[1]+r*Math.sin(a),.0025))},.006,(p,n,u,v)=>
+        [mixC(rgb('fbf8ee'),rgb('d9dfe6'),smooth(.3,1,v)),2],{crisp:false,thick:.002});
+      out.kind='trim';
+    }
+    // The side walls in body colour, from the lid down to below the bonnet
+    // line, so no light shows between the raised pod and the bonnet.
+    out.kind='paint';
+    for(const x of [x0+.004,x1-.004]){
+      const hinge=[x,y0,topAt(y0,x)],low=[x,y0-.02*Math.sin(popupAngle),topAt(y0,x)-.02*Math.cos(popupAngle)];
+      patch(out,(u,v)=>{
+        const base=lerp3(hinge,low,v),front=podFacePoint(x,podFace*v,-.004);
+        const p=lerp3(base,front,u);
+        return sx([p[0],p[1],p[2]-.005*(1-v)]);
+      },.011,(p,n)=>[scaleC(paintFor([1,0,0]),x<lidCentre?.8:1)],{thick:.002});
+    }
+    // A dark well under the lid.
+    out.kind='trim';out.popup=3;
     patch(out,(u,v)=>{const x=mix(x0+.01,x1-.01,u),y=mix(y0+.01,y1-.01,v);return [side*x,y,topAt(y,x)-.03]},.02,()=>[rgb('0e0e0f'),0],{crisp:false});
     out.popup=0;out.orphan=false;
   }
-  // Soft halos in front of the lamps; only seen with the lights on.
-  out.orphan=true;out.kind='beam';
+  // Soft halos in front of the raised lenses; only seen with the lights on
+  // and the pods up.
+  out.orphan=true;out.kind='beam';out.popup=4;
   for(const side of sides){
-    for(const dy of [.05,.07])out.disc([side*sportsLamp[0],sportsLamp[1]+dy,sportsLamp[2]],[1,0,0],[0,0,1],.20,.20,rgb('fff6e0'),3,.75,.10);
-    out.disc([side*sportsLamp[0],sportsLamp[1]+.03,sportsLamp[2]],[1,0,0],[0,0,1],.15,.07,rgb('ffffff'),3,1,.04);
+    const [lx,ly,lz]=sportsPopupLamp;
+    for(const dy of [.05,.07])out.disc([side*lx,ly+dy,lz],[1,0,0],[0,0,1],.20,.20,rgb('fff6e0'),3,.75,.10);
+    out.disc([side*lx,ly+.03,lz],[1,0,0],[0,0,1],.15,.07,rgb('ffffff'),3,1,.04);
   }
-  out.orphan=false;
+  out.orphan=false;out.popup=0;
 
   // ---- rear: Kamm tail, smoked panel with the light bar, plate recess,
   // bumper strip and a diffuser with its fins inside.
@@ -826,9 +883,9 @@ export function makeSportsTargets(car){
   const write=(i,s,flag=0,extra=null)=>{
     const {axes,rotation}=axesToSplat(s.axes);
     out.set([...s.p,s.opacity,...axes,flag,...rotation,...s.c,s.material],i*morphFloats);
-    // 1 lid (turns), 2 lamp face (turns, only there while the lid is up),
-    // 3 lamp well (only there while the lid is up).
-    const h=topAt(popupHinge,Math.abs(s.p[0])),hinge=s.popup===1?h:s.popup===2?h+10:s.popup===3?-1:0;
+    // 1 lid (turns), 2 the rest of the pod (turns, only there while the lid
+    // is up), 3 lamp well and 4 lamp halo (only there while the lid is up).
+    const h=topAt(popupHinge,Math.abs(s.p[0])),hinge=s.popup===1?h:s.popup===2?h+10:s.popup===3?-1:s.popup===4?-2:0;
     if(extra)out.set([...extra[0],hinge,...extra[1],extra[2]??0],i*morphFloats+16);
   };
   const copy=(i,shift)=>{
@@ -846,8 +903,10 @@ export function makeSportsTargets(car){
   for(const part of car.parts){
     const range=[];for(let i=part.first;i<part.first+part.count;i++)range.push(i);
     if(part.name==='beam'){
-      const shift=[part.side*(sportsLamp[0]-lampMount.x),sportsLamp[1]-lampMount.y,sportsLamp[2]-lampMount.z];
-      for(const i of range){copy(i,shift);fixed.add(i)}
+      // The beams start at the raised pop-up lenses and fade in as the pods
+      // come up (-2 in the hinge slot).
+      const shift=[part.side*(sportsPopupLamp[0]-lampMount.x),sportsPopupLamp[1]-lampMount.y,sportsPopupLamp[2]-lampMount.z];
+      for(const i of range){copy(i,shift);out[i*morphFloats+19]=-2;fixed.add(i)}
     }else if(part.name==='brakeGlow'){
       for(const i of range){write(i,{p:[part.side*.45,tail-.03,.67],axes:[[.34,0,0],[0,.03,0],[0,0,.028]],c:rgb('ff2d14'),material:4,opacity:.58});fixed.add(i)}
     }else if(rallyOrphans.has(part.name))for(const i of range){orphanX.push(i);fixed.add(i);sinking.add(i)}
@@ -1047,7 +1106,7 @@ float morphArg(vec3 at,float ease){
 vec4 morphTurn(vec4 a,vec4 b){return vec4(a.x*b.x-dot(a.yzw,b.yzw),a.x*b.yzw+b.x*a.yzw+cross(a.yzw,b.yzw));}
 // One texel of a record; a record of ${morphTexels} texels may run over the end of a row.
 vec4 morphTexel(int k){return texelFetch(cloud,ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows),0);}
-// The pop-up lamps turn up about the rear edge of their lids.
+// The pop-up lamp pods turn up about the rear edge of their lids.
 void morphHinge(inout vec3 p,inout vec4 q,float z,float angle){
   vec2 r=p.yz-vec2(${popupHinge.toFixed(3)},z);
   p.yz=vec2(${popupHinge.toFixed(3)},z)+vec2(cos(angle)*r.x-sin(angle)*r.y,sin(angle)*r.x+cos(angle)*r.y);
@@ -1073,9 +1132,12 @@ void morphCar(int index,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surfac
     surface.rgb=mix(surface.rgb,c2.rgb,morphLocal);
     return;
   }
-  // The pop-up lamps: e4.w is the hinge height of a lid (plus 10 for the lamp
-  // face under it, -1 for the dark well, both only there while the lid is up).
-  float hingeZ=e4.w>9.?e4.w-10.:e4.w,popup=e4.w>0.?.8727*lampLift:0.;
+  // The pop-up lamps: e4.w is the hinge height of a lid (plus 10 for the rest
+  // of the pod under it, -1 for the dark well, both only there while the lid
+  // is up; -2 for the beams and halos at the raised lenses, which come on as
+  // the pods come up).
+  float hingeZ=e4.w>9.?e4.w-10.:e4.w,popup=e4.w>0.?${popupAngle.toFixed(4)}*lampLift:0.;
+  float beamUp=smoothstep(.3,1.,lampLift);
   if(s2.w>.5){
     // A part without partner. The rally part sinks along the body normal onto
     // the body (and travels with it) while it shrinks: decals and roof lamps
@@ -1088,7 +1150,7 @@ void morphCar(int index,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surfac
       p.xyz=mix(p.xyz,e4.xyz,sink)+e5.xyz*tx;s.xyz*=1.-sink;
       morphLocal=0.;
     }else if(ty>.5){
-      p=p2;s.xyz=s2.xyz*smoothstep(.5,.7,ty)*(e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.);q=q2;surface=c2;
+      p=p2;s.xyz=s2.xyz*smoothstep(.5,.7,ty)*(e4.w<-1.5?beamUp:e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.);q=q2;surface=c2;
       morphLocal=1.;
       if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.8,1.,ty));
     }else{p.w=0.;s.xyz*=0.;}
@@ -1118,6 +1180,7 @@ void morphCar(int index,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surfac
   p.xyz=at;
   p.w=mix(w0,w1,look);
   if(min(w0,w1)>.5)p.w=max(p.w,.9*smoothstep(0.,.3,transit));
+  if(e4.w<-1.5)p.w*=mix(1.,beamUp,look);
   s.xyz=min(max(mix(s.xyz,s2.xyz,t),grown*smoothstep(0.,.35,transit)),grown);
   q=normalize(mix(q,dot(q,q2)<0.?-q2:q2,t));
   if(e5.w>1.5)surface.rgb=mix(surface.rgb,vec3(${doorOrange.map(v=>v.toFixed(3))}),smoothstep(0.,.3,t));
