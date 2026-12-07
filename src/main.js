@@ -16,6 +16,7 @@ import {makeCourse,makeLandscape,makeSky,woods,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {forestHabitat} from './understory.js';
 import {fieldAt,inFarmland} from './farmland.js';
+import {autumnCover,autumnWood} from './indian-summer.js';
 // Name of the open country at a place; the red desert is the land around the roads.
 const wildPlace=(x,y)=>{const p=route.wilds?.place(x,y);return p?p.name+' · '+p.type:'Desierto Rojo · Desert'};
 import {resetVehicle,stepVehicle} from './physics.js';
@@ -233,7 +234,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();el('biome').textContent=inValley(vehicle.x,vehicle.y)?'Tunnel View · Yosemite':inTown(vehicle.x,vehicle.y)?'Puerto Sol · City':shoreline(vehicle.y)-vehicle.x<98?'Costa Clara · Coast':forestHabitat(vehicle.x,vehicle.y,woods(vehicle.x,vehicle.y))>.45?'Pine forest':inFarmland(vehicle.x,vehicle.y)||vehicle.x>135&&vehicle.x<299&&Math.abs(vehicle.y)<290?'Farmland'+(fieldAt(vehicle.x,vehicle.y)?' · '+fieldAt(vehicle.x,vehicle.y).label:''):wildPlace(vehicle.x,vehicle.y);uiTime=now}
+    if(now-uiTime>70){telemetry();el('biome').textContent=inValley(vehicle.x,vehicle.y)?'Tunnel View · Yosemite':inTown(vehicle.x,vehicle.y)?'Puerto Sol · City':autumnCover(vehicle.x,vehicle.y)>.15?autumnWood.name+' · '+autumnWood.type:shoreline(vehicle.y)-vehicle.x<98?'Costa Clara · Coast':forestHabitat(vehicle.x,vehicle.y,woods(vehicle.x,vehicle.y))>.45?'Pine forest':inFarmland(vehicle.x,vehicle.y)||vehicle.x>135&&vehicle.x<299&&Math.abs(vehicle.y)<290?'Farmland'+(fieldAt(vehicle.x,vehicle.y)?' · '+fieldAt(vehicle.x,vehicle.y).label:''):wildPlace(vehicle.x,vehicle.y);uiTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);
   };

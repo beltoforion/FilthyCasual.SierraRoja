@@ -17,6 +17,7 @@ import {inFarmland} from './farmland.js';
 import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
 import {addPinarSlope,pinarCover,pinarRelief} from './pinar-slope.js';
+import {addIndianSummer,autumnCover,litterTint} from './indian-summer.js';
 import {populateZones,addMistAndFields} from './scenery.js';
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
 import {addNightStars,addWeatherSky} from './weather.js';
@@ -606,6 +607,7 @@ export function makeLandscape(route){
   addMesaHabitat(forest,route,slopes);
   addCoastalPlants(forest,route,slopes,plant);
   addPinarSlope(land,route,slopes,obstacle);
+  addIndianSummer(land,route,slopes,obstacle);
   addMistAndFields(land,route,elevation);
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
   // Everything between the authored regions is open country, grown cell by cell.
@@ -616,7 +618,7 @@ export function makeLandscape(route){
   }
   const authored=(x,y)=>{
     if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y))return 1;
-    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05)return 1;
+    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
     return 0;
@@ -639,6 +641,8 @@ export function groundTint(x,y,route){
   if(humus)c=c.map((v,k)=>v+([.40,.34,.25][k]*light-v)*humus*.76);
   // Open country takes the soil of its biome: red sand, pale stone, snow.
   if(route?.wilds)c=route.wilds.soil(x,y,c);
+  // The autumn wood lies on a floor of fallen leaves.
+  c=litterTint(x,y,c,light);
   const shore=shoreline(y)-x,sea=shore<0;
   if(shore<75){
     const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];

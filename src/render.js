@@ -277,6 +277,11 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   if(inlandDune)density=.004+.54*(region.y-4.);
   if(basin)density*=smoothstep(.10,.70,region.y-2.);
   bool grass=shore>8.&&roadDistance>5.85&&noise(seed,3u)<density;
+  // In the autumn wood (slope.w from 2 up) most tufts are fallen leaves lying flat
+  // on the slope; towards its edge more of them stay grass.
+  float fallen=slope.w>=2.?slope.w-2.:0.;
+  bool leafLitter=fallen>0.&&noise(seed,21u)<.15+.85*fallen;
+  if(leafLitter)grass=shore>8.&&roadDistance>5.85&&noise(seed,3u)<.97*(1.-.88*region.w);
   vec3 straw=vec3(.72,.60,.39),meadow=vec3(.40,.44,.27),pine=vec3(.32,.39,.25);
   float dryness=clamp(.46-.21*soilMix+.58*(noise(seed,6u)-.5)+.52*region.x,0.,1.);
   vec3 tint=slope.w>.4?pine:mix(meadow,straw,dune||region.y>.5?.83:dryness);
@@ -285,7 +290,19 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   vec2 dir=vec2(cos(a),sin(a));
   p=vec4(terrain.xy+offset,terrain.z+dot(slope.xy,offset),1.);
   rotation=vec4(1,0,0,0);
-  if(region.z>.5){
+  if(leafLitter){
+    float pick=noise(leaf,22u);
+    vec3 leafHue=pick<.2?vec3(.66,.11,.05):pick<.4?vec3(.84,.32,.07):pick<.58?vec3(.88,.60,.13)
+      :pick<.74?vec3(.56,.27,.10):pick<.88?vec3(.44,.13,.10):vec3(.38,.25,.14);
+    bool distant=region.z>.5;
+    vec2 shift=dir*(distant?(.06+.26*noise(leaf,7u))*stepSize:.05+.55*noise(leaf,7u));
+    p.xyz+=vec3(shift,dot(slope.xy,shift)+.035);
+    float size=distant?(region.z<1.5?.30:.62)*(.7+.6*noise(leaf,12u)):.07+.07*noise(leaf,8u);
+    axes=vec4(size*1.25,size*.85,distant?.03:.012,4.);
+    rotation=tilt(slope.xy,a);
+    surface=vec4(leafHue*(.72+.42*noise(leaf,10u)),float(M_plain));
+    p.w=grass?.93:0.;
+  }else if(region.z>.5){
     vec2 shift=dir*(.06+.26*noise(leaf,7u))*stepSize;
     p.xyz+=vec3(shift,dot(slope.xy,shift)+h*.28);
     float wide=region.z<1.5?.28:.65;

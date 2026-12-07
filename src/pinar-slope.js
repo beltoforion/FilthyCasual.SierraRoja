@@ -1,6 +1,7 @@
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {fields} from './farmland.js';
+import {autumnCover,trackDistance} from './indian-summer.js';
 import {barkGrain,leafyTwig,treeLods,makeEvergreenOak} from './foliage.js';
 
 // Sheltered hollows drain northwest through the dry eastern side of Pinar Alto.
@@ -96,6 +97,8 @@ export function addPinarSlope(land,route,slopes,obstacle){
       const choice=rand(0,1),kind=choice<.22+.42*d?0:choice<.77?1:2;
       const scale=rand(.54,1.19)*(.65+.45*d)*(kind===2?rand(.75,1.28):1);
       const a=rand(0,TAU),z=route.surface(x,y);
+      // The autumn wood takes over where both meet (the random sequence stays as it was).
+      if(autumnCover(x,y)>.3)continue;
       forest.trees.push({model:first+2*kind+Number(rand(0,1)>.5),x,y,z,scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.84,1.12)});
       if(kind!==2)obstacle(x,y,(kind===0?.23:.33)*scale);
     }
@@ -110,11 +113,13 @@ export function addPinarSlope(land,route,slopes,obstacle){
       const off=rand(-width,width),x=x0+j*Math.cos(angle)-off*Math.sin(angle),y=y0+j*Math.sin(angle)+off*Math.cos(angle);
       if(route.nearest(x,y).d<7.5)continue;
       const z=route.surface(x,y),[gx,gy]=slopes(x,y),r=rand(.45,1.65),h=r*rand(.32,.89);
-      land.add(x,y,z+h*.20,r*1.2,r*.76,h,shade(stone[0],.85),angle,.985,8,gx,gy);
+      // The tracks through the autumn wood stay clear (the random sequence stays as it was).
+      const clear=autumnCover(x,y)>.02&&trackDistance(x,y)<4.2+r*2;
+      if(!clear)land.add(x,y,z+h*.20,r*1.2,r*.76,h,shade(stone[0],.85),angle,.985,8,gx,gy);
       for(let k=0;k<4;k++){
         const a=rand(0,TAU),dx=rand(.15,.83)*r*Math.cos(a),dy=rand(.15,.66)*r*Math.sin(a);
-        land.add(x+dx,y+dy,z+h*(.47+.15*k)+dx*gx+dy*gy,r*rand(.45,.83),r*rand(.31,.53),h*.43,
-          shade(stone[1+k%3],rand(.85,1.1)),angle+rand(-.33,.33),.97,8,gx,gy);
+        const sx=r*rand(.45,.83),sy=r*rand(.31,.53),c=shade(stone[1+k%3],rand(.85,1.1)),turn=angle+rand(-.33,.33);
+        if(!clear)land.add(x+dx,y+dy,z+h*(.47+.15*k)+dx*gx+dy*gy,sx,sy,h*.43,c,turn,.97,8,gx,gy);
       }
     }
   }

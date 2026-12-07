@@ -1,5 +1,6 @@
 import {tunnelView,valleyView,tunnelPanorama} from './yosemite.js';
 import {places} from './regions.js';
+import {autumnView} from './indian-summer.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -46,6 +47,7 @@ export function makeLocations(route){
   ['#felsnah',{x:78.6,y:31.1,angle:31.55*Math.PI/180}],
   ['#felsstrasse',{x:9.8,y:-102.5,angle:338.75*Math.PI/180}],
   ['#wuestental',{x:61.7,y:-222.8,angle:222.75*Math.PI/180}],
+  ['#indian-summer',{...autumnView}],
   ['#desierto-anfahrt',{x:100.7,y:1.1,angle:90.45*Math.PI/180}]
 ]);
   return {locations,photoLocations};
