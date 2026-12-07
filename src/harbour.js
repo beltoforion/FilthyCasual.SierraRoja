@@ -295,7 +295,7 @@ export const harbourBoats=[
   {kind:'row',...berth(facePath,11,0,1,3.4,1.35),hull:bottle,trim:white,accent:white,top:quayLevel},
   {kind:'open',...berth(facePath,24,0,1,4.8,1.8),hull:sky,trim:white,accent:oxide,top:quayLevel},
   {kind:'row',...berth(facePath,24.6,0,1,3.3,1.3,true,2.2),hull:white,trim:oxide,accent:oxide,top:quayLevel},
-  {kind:'fisher',...berth(facePath,40,0,1,6.4,2.35,true),hull:white,trim:navy,accent:oxide,house:white,top:quayLevel,name:'LUCIA'},
+  {kind:'fisher',...berth(facePath,40,0,1,6.4,2.35,true),hull:white,trim:navy,accent:oxide,house:white,top:quayLevel,name:'LUCIA',lit:true},
   {kind:'open',...berth(facePath,39.3,0,1,4.4,1.7,false,2.75),hull:oxide,trim:white,accent:navy,top:quayLevel},
   {kind:'fisher',...berth(facePath,109.5,0,1,7.0,2.5),hull:navy,trim:ochre,accent:white,house:white,top:quayLevel,name:'VIRGEN DEL CARMEN',lit:true},
   // The south jetty.
@@ -386,7 +386,7 @@ vec3 harbourIllumination(vec3 at){
     vec3 r=at-harbourLamps[i];
     float down=-r.z,d2=dot(r.xy,r.xy);
     if(down< -.4||d2>225.)continue;
-    light+=vec3(.82,.63,.4)*exp2(-.012*d2)*smoothstep(-.4,1.8,down)/(1.+d2*.04);
+    light+=vec3(1.,.76,.47)*exp2(-.012*d2)*smoothstep(-.4,1.8,down)/(1.+d2*.04);
   }
   return light;
 }`;
@@ -403,11 +403,35 @@ bool harbourLamp(float code){
   return (kind>=4&&kind<=6)||(kind==2&&c-128.>=16.);
 }
 // The corners of a hard-edged splat (as a castle stone's), or -1 for a soft one.
-float harbourCorners(float code){int kind=harbourKind(code);return kind==1?.93:kind==7?0.:-1.;}
+// A lit window afloat (lampAfloat with 32 added to its boat's number) is a pane.
+float harbourCorners(float code){
+  float c=fract(code)*512.+.01;
+  int kind=int(c)/64;
+  return kind==1?.93:kind==7?0.:kind==5&&c-320.>=32.?.9:-1.;
+}
+// The sun's shadow on a boat or a buoy is taken once, above its middle: board by board
+// it would fall on the hull in patches.
+vec3 harbourShadeAt(float code,vec3 at){
+  float c=fract(code)*512.+.01;
+  int kind=int(c)/64;
+  if(kind>1&&kind!=7)return at;
+  return vec3(harbourFloats[min(int(mod(c-64.*float(kind),32.)),${harbourFloats.length-1})].xy,1.5);
+}
+// The harbour's stone: its plates are solid (shapeStone in castle.js).
+bool harbourRegion(vec2 at){return at.x>630.&&at.x<805.&&at.y> -75.&&at.y<135.;}
+// A splat's say in the colour where several lie in one another (blendWeight): a plank
+// with 32 added to its boat's number is an underlay, and so is a mirror image on the
+// water (a hull afloat in it keeps its own colour); spray and foam are thin.
+float harbourWeight(float code){
+  float c=fract(code)*512.+.01;
+  int kind=int(c)/64;
+  float payload=c-64.*float(kind);
+  return (kind<=1&&payload>=32.)||(kind==2&&payload<16.)?.05:kind==3?(payload>=32.?16.:9.):1.;
+}
 // Afloat: the hull rides the water under it, leans with its slope and rolls a little
 // by itself; more in a thunderstorm.
 void harbourFloat(inout vec4 p,inout vec4 q,float payload){
-  vec4 pose=harbourFloats[min(int(payload),${harbourFloats.length-1})];
+  vec4 pose=harbourFloats[min(int(mod(payload,32.)),${harbourFloats.length-1})];
   vec2 shift;float whitecap;
   vec4 sea=seaSurface(pose.xy,1.6,shift,whitecap);
   float lively=1.+1.6*storm.x,t=seconds,ph=pose.w;
@@ -468,22 +492,43 @@ void placeHarbour(inout vec4 p,inout vec4 s,inout vec4 q,float code,inout vec3 c
     // and drains back (a surge), and throws spray where it hits; a thunderstorm drives
     // white water over the lower rocks and plumes of spray over the wall. The splat's
     // first axis lies along the armour's foot, with the sea to its right.
-    float seed=fract(payload/32.),offshore=-coastDistance(p.xy),psi=swellPhase(offshore,p.y);
+    // Foam and spray have no surface: they keep out of the picture's nearest surfaces (their
+    // dense cores would be cut out there as hard ovals) and blend softly at any distance.
+    if(pass==1){p.w=0.;return;}
+    // The payload: a surge (below 32), spray on the rocks (32 to 48) or a plume at the wall.
+    bool spray=payload>=32.,plume=payload>=48.;
+    float seed=spray?fract((payload-32.)/16.):fract(payload/32.),offshore=-coastDistance(p.xy),psi=swellPhase(offshore,p.y);
     float open=1.-harbourShelter(p.xy);
     float amp=(swellAmplitude(offshore,swellGroup(psi,p.y)).x+.3*storm.x)*open;
     float yaw=2.*atan(q.w,q.x),u=fract(psi/6.2831853);
     vec2 inward=vec2(-sin(yaw),cos(yaw));
     float strength=smoothstep(.03,.18,amp);
     // Lace: every patch of foam comes and goes in its own time.
-    float lace=.72+.28*sin(seconds*(1.1+1.7*seed)+41.*seed+p.x*1.3+p.y*.9);
+    float lace=.55+.45*sin(seconds*(1.1+1.7*seed)+41.*seed+p.x*1.3+p.y*.9);
     // In a storm the sea is confused: the waves no longer arrive in step along the wall.
     float apart=mix(.05,.55,storm.x);
-    if(payload<32.){
+    if(!spray){
       float v=fract(u+.1+apart*seed),run=v<.2?smoothstep(0.,.2,v):1.-smoothstep(.2,.8,v);
       p.xy+=inward*(.4+1.5*seed+2.*storm.x*seed)*run;
       p.z=.08+min(.3+1.9*amp,1.3)*(.4+.6*seed)*run;
-      p.w*=smoothstep(.05,.3,run)*(.6+.4*seed)*strength*mix(lace,1.,.5*storm.x)*(1.-.35*storm.x);
+      // In fair weather a thin lace, broken and half transparent, that slides with the swell.
+      p.w*=smoothstep(.05,.3,run)*(.6+.4*seed)*strength*mix(.85*lace,1.,.6*storm.x)*(1.-.3*storm.x);
       s.xyz*=1.+(.8+.4*storm.x)*run;
+    }else if(plume){
+      // A thunderstorm throws the sea against the wall: where a wave hits, a plume stands up
+      // four to seven metres, ragged, and falls over the parapet as a curtain. From afar its
+      // flecks are drawn broader, so it still shows from the road.
+      float own=fract(sin(dot(p.xy,vec2(12.9898,78.233)))*43758.5453);
+      float tt=fract(u+.75*seed+.08*own)/.55;
+      if(tt>=1.||storm.x<.02){p.w=0.;return;}
+      float height=(4.2+3.6*own)*open,up=1.-pow(1.-min(1.,tt*2.2),2.),fall=smoothstep(.45,1.,tt);
+      p.z+=height*up*(1.-.9*fall*fall);
+      p.xy+=inward*(1.2+4.5*own)*tt+vec2(fract(own*7.3)-.5,fract(own*3.7)-.5)*1.4*tt;
+      // Ragged: every fleck of its own size, small ones among broad ones; close by they stay flecks.
+      float away=distance(p.xy,eye.xy);
+      s.xyz*=(.5+1.3*fract(own*5.7))*(1.+2.1*tt)*mix(.55,1.,smoothstep(4.,30.,away))*(1.+1.9*smoothstep(50.,230.,away));
+      s.z*=2.6-1.3*fall;
+      p.w*=storm.x*open*smoothstep(0.,.07,tt)*(1.-fall*fall)*(.75+.25*lace);
     }else{
       // Spray: in fair weather a low puff; in a storm a plume at every wave.
       float tt=fract(u+.03+(.01+apart)*fract(seed*5.3))/mix(.3,.42,storm.x);
@@ -494,10 +539,7 @@ void placeHarbour(inout vec4 p,inout vec4 s,inout vec4 q,float code,inout vec3 c
       s.xyz*=1.+(2.5+2.5*storm.x)*tt;
       // A plume stands taller than it is wide.
       s.z*=1.+.5*storm.x;
-      p.w*=mix(.55,.95,storm.x)*(1.-tt)*(1.-.6*tt)*smoothstep(0.,.08,tt)*strength*mix(lace,1.,storm.x);
-      // Spray has no surface: where the picture takes splats as surfaces (their dense cores
-      // would be hard white ovals) it is a cloud of small flecks.
-      if(pass==1)s.xyz*=.5;
+      p.w*=mix(.5,.95,storm.x)*(1.-tt)*(1.-.6*tt)*smoothstep(0.,.08,tt)*strength*mix(lace,1.,storm.x);
     }
     color*=1.+.45*storm.x;
   }

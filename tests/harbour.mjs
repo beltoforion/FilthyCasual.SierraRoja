@@ -8,7 +8,8 @@ import {makeCoverTile,coverLevels} from '../src/ground-cover.js';
 import {makeLocations} from '../src/locations.js';
 import {quayLevel,moleLevel,mole,molePath,facePath,pierPath,lighthouseAt,pierHead,moleHeight,jetties,slip,deckAt,partAt,basinInside,
   harbourShelter,harbourBoats,harbourBuoys,harbourFloats,harbourCode,harbourKinds,quayPoint,basinRim,mouth,harbourShader,harbourBasinShader,harbourLamps,hutLamp,wallLamps,harbourLighting,
-  harbourBuildings,quayPlan,hauledBoat} from '../src/harbour.js';
+  harbourBuildings,quayPlan,hauledBoat,harbourStores} from '../src/harbour.js';
+import {seaLightShader} from '../src/sea.js';
 import {stoneEdge} from '../src/castle.js';
 
 // Puerto del Faro: a mole from the shore out into the sea with the lighthouse
@@ -119,10 +120,12 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
   let thin=0,n=0;
   for(let i=0;i<coarse.count;i++){const k=15*i;if(Math.hypot(coarse.data[k]-720,coarse.data[k+1]-20)<140){n++;if(coarse.data[k+10]<.9)thin++}}
   assert.ok(n>300&&thin===0,'das grobe Bodengitter hat kein Loch');
-  // Beds of stone (layer 8) under all the paving; timber under the planks.
+  // Beds of stone (layer 8) under all the setts, timber under the planks; the concrete of the
+  // apron is one slab in the ground's own stage (paved: it owns its depth, and shadows fall on
+  // it per pixel).
   const cell=.5,beds=new Set(),key=(x,y)=>Math.floor(x/cell)+','+Math.floor(y/cell);
   const d=land.data;
-  let stones=0,beacons=[],lamps=0,afloat=new Set(),mirrors=0,surf=0,swash=0,seals=0,soft=0,streaks=0;
+  let stones=0,beacons=[],lamps=0,afloat=new Set(),mirrors=0,surf=0,swash=0,seals=0,soft=0,streaks=0,slab=0,plumes=0,litPanes=0,underlays=0;
   // The renderer's frame of a splat (tilt in render.js): a quaternion from the gradient
   // and the angle; its first axis and its third.
   const G=300,tiltOf=(gx,gy,angle)=>{
@@ -137,9 +140,13 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
     if(m===M.beaconLamp&&d[k+3]>.5&&d[k+3]<.7)beacons.push([x,y,d[k+2]]);
     if(x<636||x>800||y< -70||y>130)continue;
     if(d[k+11]===8&&(m===M.masonryBed||m===M.plain)&&d[k+5]<.06&&d[k+12]===0&&d[k+13]===0)beds.add(key(x,y));
+    if(d[k+11]===4&&m===M.asphalt&&d[k+5]<.06&&d[k+10]>.95&&partAt(x,y)==='apron'){
+      beds.add(key(x,y));slab++;
+      assert.ok(-facePath.locate(x,y).off>quayPlan.strip,'die Betonplatte liegt hinter dem Pflasterstreifen');
+    }
     if(m===M.masonryStone){
       stones++;
-      if(d[k+14]-m>.98)seals++;
+      if(d[k+14]-m>.98)seals++;else if(d[k+14]-m>.965)underlays++;
       // A hard stone is a thin plate: its frame is finite and its plane well defined.
       assert.ok(d[k+3]<.03&&Math.abs(d[k+12])<=G+1&&Math.abs(d[k+13])<=G+1,'ein Stein ist eine dünne Platte');
     }
@@ -147,28 +154,36 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
     if(d[k+11]>=8&&(m===M.plain||m===M.masonryBed)&&d[k+10]>.9&&Math.min(d[k+3],d[k+4],d[k+5])>.25&&deckAt(x,y)!=null&&d[k+2]<deckAt(x,y)+1.2&&d[k+2]>deckAt(x,y)+.05)soft++;
     if(m===M.harbour){
       const code=(d[k+14]-m)*512,kind=Math.floor(code/64+1e-3),payload=code-64*kind;
-      if(kind===harbourKinds.afloat||kind===harbourKinds.plank||kind===harbourKinds.lampAfloat||kind===harbourKinds.flash||kind===harbourKinds.disc)afloat.add(Math.round(payload));
+      // (A plank that carries others and a lit window pane are marked by 32 on the boat's number.)
+      if(kind===harbourKinds.afloat||kind===harbourKinds.plank||kind===harbourKinds.lampAfloat||kind===harbourKinds.flash||kind===harbourKinds.disc){
+        afloat.add(Math.floor(payload+.01)%32);
+        if(kind===harbourKinds.lampAfloat&&payload>=31.5)litPanes++;
+      }
       else if(kind===harbourKinds.mirror){mirrors++;if(payload>=15.5)streaks++}
       else if(kind===harbourKinds.lamp)lamps++;
-      else surf++;
+      else{surf++;if(payload>=48)plumes++}
       if(kind===harbourKinds.surf||kind===harbourKinds.lamp)assert.ok(d[k+2]>-.6,'nichts Festes liegt tief unter Wasser');
     }
     if(m===M.surfFoam&&d[k+14]-m<.4&&y>-30&&y<95)swash++;
     // Nothing solid of the harbour is built below the waterline (the sea would not hide it).
     if(d[k+11]>=8&&m!==M.harbour&&basinInside(x,y)>1&&deckAt(x,y)==null)assert.ok(d[k+2]>-.3,`unter Wasser gebaut bei ${x.toFixed(1)}/${y.toFixed(1)}/${d[k+2].toFixed(2)}`);
   }
-  let open=0,checked=0;
+  let open=0,checked=0;const where=[];
   for(let x=640;x<784;x+=.5)for(let y=-58;y<116;y+=.5){
     const part=partAt(x,y);
     if(!part||deckAt(x,y)< -.15)continue;
     checked++;
     let found=false;
     for(let i=-1;i<=1&&!found;i++)for(let j=-1;j<=1&&!found;j++)found=beds.has(key(x+i*cell,y+j*cell));
-    if(!found)open++;
+    if(!found){open++;where.push(`${x}/${y} ${part}`)}
   }
-  assert.ok(checked>15000&&open===0,`${open} von ${checked} Stellen des Hafens haben kein geschlossenes Bett`);
+  assert.ok(checked>15000&&open===0,`${open} von ${checked} Stellen des Hafens haben kein geschlossenes Bett (${where.slice(0,4).join(', ')})`);
   assert.ok(stones>70000,`Pflaster, Mauern, Schüttung und Boote aus harten Steinen und Brettern (${stones})`);
   assert.ok(seals>4000,'hinter den Fugen liegt das Dunkel, das nur aus der Nähe zu sehen ist');
+  assert.ok(slab>8000,`die Betonplatte des Kais liegt in der Bodenstufe (${slab})`);
+  assert.ok(underlays>1500,`Putz, Rümpfe und Türgründe tragen, was auf ihnen liegt (${underlays})`);
+  assert.ok(plumes>1000,`Gischtfahnen für das Gewitter an der Seeseite (${plumes})`);
+  assert.ok(litPanes>=8,`warme Fensterscheiben an den Booten (${litPanes})`);
   assert.ok(soft<400,`${soft} weiche Kissen auf dem Pflaster`);
   assert.ok(streaks>=5*harbourLamps.length,'jede Laterne zieht einen Lichtstreifen über das Becken');
   {
@@ -313,7 +328,18 @@ assert.equal(zoneAt(coastRoad(400),400,route.wilds).name,'Costa Clara');
 
 // ---- The budget ----
 const count=route.harbourCount;
-assert.ok(count.total<150000,`der Hafen hat ${count.total} Splats`);
+assert.ok(count.total<140000,`der Hafen hat ${count.total} Splats`);
+assert.ok(count.parked>600&&count.lighthouseFoot>1500,'ein Pritschenwagen und ein Boot auf dem Hänger vor den Schuppen; der Turmfuß aus Quadern');
+{
+  // The pickup stands in front of the stores, behind the lane; a dinghy on its cradle on the ramp.
+  const blocked=(x,y)=>{for(const list of route.obstacles.values())for(const o of list)if(Math.hypot(o.x-x,o.y-y)<o.r)return true;return false};
+  const pickup=quayPoint(harbourStores.s[0]+.5,harbourStores.back-harbourStores.halfDepth-1.28),cradle=quayPoint(slip.s+2.35,6.4);
+  assert.ok(blocked(pickup.x,pickup.y)&&harbourStores.back-harbourStores.halfDepth-1.28-.9>quayPlan.lane[1],'der Pritschenwagen steht hinter der Fahrgasse');
+  assert.ok(blocked(cradle.x,cradle.y)&&!blocked(quayPoint(slip.s-1.5,6.4).x,quayPoint(slip.s-1.5,6.4).y),'die Slipanlage bleibt neben dem Slipwagen frei');
+}
+// The shaders: spray keeps out of the picture's surfaces, the basin mirrors the dusk.
+assert.ok(/if\(pass==1\)\{p\.w=0\.;return;\}/.test(harbourShader),'Gischt und Schaum sind keine Oberflächen');
+assert.ok(seaLightShader.includes('seaDusk'),'das stille Hafenwasser spiegelt den Abendhimmel');
 assert.ok(count.nearOnly>count.total*.55,'das meiste davon nur in der Nähe');
 console.log(`harbour ok: Mole ${molePath.len.toFixed(0)} m, Leuchtturm ${offshore.toFixed(0)} m vor dem Strand, ${harbourBoats.length} Boote, ${harbourBuoys.length} Bojen; `+
   `${count.total} Splats, davon ${count.nearOnly} nur in der Nähe (Schicht 12) und ${count.always} immer; ${count.cleared} alte entfernt`);

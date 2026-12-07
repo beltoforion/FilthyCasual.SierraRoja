@@ -114,13 +114,17 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
 export const seaLightShader=`
 // Foam. Under the dark sky of a thunderstorm it must still stand out from the water.
 #define seaWhite (vec3(.90,.94,.93)*(1.+.9*storm.x))
+// How much the still water of the harbour basin mirrors the glow of the evening sky here (set by seaBody).
+float seaDusk=0.;
 // The colour of the water itself: turquoise over the sand, deep blue further out.
 vec3 seaBody(vec2 xy){
   float depth=max(0.,-coastDistance(xy));
   vec3 shallows=mix(vec3(.38,.66,.63),vec3(.105,.47,.51),smoothstep(0.,25.,depth));
   vec3 body=mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
-  // The dredged basin of the harbour is deep, still and dark.
-  return mix(body,vec3(.040,.150,.172),.82*harbourShelter(xy));
+  // The dredged basin of the harbour is deep, still and dark; at dusk it mirrors the glow of the sky.
+  float lee=harbourShelter(xy),glow=smoothstep(.34,.1,normalize(sunDirection).z)*float(!night)*(1.-storm.x);
+  seaDusk=glow*lee;
+  return mix(body,mix(vec3(.040,.150,.172),vec3(.50,.36,.31),.6*glow),.82*lee);
 }
 // The face of a steepening swell wave, between the trough and its crest: it mirrors
 // little sky and shows the dark body of the water, and the light shining through its
@@ -143,6 +147,7 @@ vec3 seaShade(vec3 at,vec3 normal,vec3 body,float crest,float sharpness,float fo
   float fresnel=.02+.98*pow(1.-facing,5.);
   vec3 mirror=reflect(-view,normal);
   vec3 skyTone=mix(vec3(.70,.79,.86),vec3(.36,.55,.79),smoothstep(0.,.55,mirror.z));
+  skyTone=mix(skyTone,mix(vec3(1.25,.9,.6),vec3(.7,.66,.8),smoothstep(0.,.5,mirror.z)),seaDusk);
   vec3 water=body*(.66+.38*lit)+vec3(.06,.26,.19)*crest;
   water=mix(water,body*.48,.7*face.x)+vec3(.09,.30,.21)*face.y;
   vec3 colour=mix(water,skyTone,.72*fresnel*(1.-.75*face.x));

@@ -21,7 +21,7 @@ import {stoneEdge} from './castle.js';
 import {faceLight} from './rock-facets.js';
 import {addLighthouse} from './lighthouse.js';
 import {quayLevel as Q,moleLevel,mole,pier,facePath,molePath,pierPath,lighthouseAt,pierHead,moleHeight,moleWall,slip,slipHeight,
-  jetties,deckAt,partAt,basinInside,quayPoint,harbourSpan,apronInland,harbourCode,harbourKinds,harbourLamps,quayPlan} from './harbour.js';
+  jetties,deckAt,partAt,basinInside,quayPoint,harbourSpan,apronInland,harbourCode,harbourKinds,harbourLamps,quayPlan,harbourHall,harbourStores} from './harbour.js';
 import {addBoats} from './harbour-boats.js';
 import {furnishQuay} from './harbour-quay.js';
 
@@ -44,7 +44,7 @@ function noise(x,y,z=0){
 
 // One family of granite, a warm mid grey: setts, the paler coping, the ashlar of
 // the walls; worn concrete on the apron behind the working strip.
-const granite=rgb('6c6a65'),copingTone=rgb('84817a'),ashlar=rgb('8a877f'),concrete=rgb('7c7a74'),jointTone=rgb('2c2b27');
+const granite=rgb('6c6a65'),copingTone=rgb('84817a'),ashlar=rgb('8a877f'),concrete=rgb('7c7a74'),jointTone=rgb('3b3936'),warmStone=rgb('8a7f6c');
 const weed=rgb('3b472b'),weedBrown=rgb('4a4630'),barnacle=rgb('b3b0a2'),rust=rgb('8a4f2a'),grimeTone=rgb('4d4a42'),salt=rgb('cfcbc0');
 const iron=rgb('2e3031'),rusty=rgb('6d4630'),timber=rgb('7b6248'),oldTimber=rgb('5d4a38'),wetTimber=rgb('3a3128'),sand=rgb('c4ae86');
 const hemp=rgb('b89a62'),foam=rgb('e4f0ec'),water=rgb('2b5560');
@@ -108,6 +108,16 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     }
     if(top)flag(x,y,z1,a,hl,hw,shade(top,lit(0,0,1)*rand(1-vary,1+vary)),corners,layer);
   }
+  // A post, pole or spar from A to B: plates crossed on its axis, so it is solid and
+  // sharp from every side (a thin stroke goes pale).
+  function post(A,B,r,c,{layer=12,vary=.04,sides=r>=.035?3:2}={}){
+    const d=[B[0]-A[0],B[1]-A[1],B[2]-A[2]],len=Math.hypot(...d),Z=d.map(v=>v/len),mid=lerp(A,B,.5);
+    const X1=unit(cross(Z,Math.abs(Z[2])>.9?[1,0,0]:[0,0,1])),X2=unit(cross(Z,X1));
+    for(let k=0;k<sides;k++){
+      const a=Math.PI*k/sides,X=X1.map((v,j)=>v*Math.cos(a)+X2[j]*Math.sin(a));
+      plate(mid,X,Z,r,len/2,shade(c,.5*(lit(X[0],X[1],X[2])+lit(-X[0],-X[1],-X[2]))*rand(1-vary,1+vary)),{corners:.9,layer});
+    }
+  }
   // The dark behind joints and gaps: shown near by only (render.js fades it out with
   // the distance, where the mortar beds take over). Its corner value marks it.
   const sealMark=.99;
@@ -144,7 +154,8 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       if(x>636&&x<800&&y>-70&&y<130){
         // Plants, shadows and loose things on the quay's ground; the swash and its foam lace
         // where the beach lies under the quay; foam patches on the basin.
-        if(layer>=7&&cleared(x,y))gone=true;
+        // (and the beach's own specks and ripples, which would lie on the concrete slab).
+        if(layer>=5&&cleared(x,y))gone=true;
         else if(m===M.surfFoam&&d[k+14]-m<.4&&harbourSpan(shoreline(y),y)<0)gone=true;
         else if(m===M.seaFoam&&basinInside(x,y)>-9)gone=true;
       }
@@ -168,7 +179,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     return c;
   }
   // One sett: the family's grey, a few per cent lighter or darker, one in twenty darker.
-  const sett=(x,y,edge)=>wear(shade(granite,rand(.94,1.06)*(rand(0,1)<.05?.86:1)),x,y,edge);
+  const sett=(x,y,edge)=>wear(shade(rand(0,1)<.1?mix(granite,warmStone,.5):granite,rand(.95,1.055)*(rand(0,1)<.05?.92:1)),x,y,edge);
   // Weathering of a wall stone standing in or by the sea, z metres above the water:
   // a dark wet band, a band of green-brown weed above it, a pale line of barnacles,
   // and dry stone with streaks of grime and rust. The bands wander along the wall.
@@ -194,7 +205,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   // leaves gaps. Each stone is one flat, sharp-edged splat, sized so that
   // neighbours meet at dark joints; behind them the seal and, for afar, the beds.
   // At the water the two lowest courses follow the wet band and the weed.
-  function face({at,len,bottom,top,skip=null,course=.36,long=[.58,.92],tint=marine,light=1,jut=0,rough=.14,vary=.055,tone=ashlar}){
+  function face({at,len,bottom,top,skip=null,course=.36,long=[.4,1.1],tint=marine,light=1,jut=0,rough=.14,vary=.055,tone=ashlar}){
     let lo=Infinity,hi=-Infinity;
     for(let s=0;s<=len+.01;s+=Math.min(1,len/2)){lo=Math.min(lo,bottom(s));hi=Math.max(hi,top(s))}
     const levels=[];
@@ -214,10 +225,18 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         const z0=Math.max(zl,bottom(sm)),z1=Math.min(zh,top(sm));
         if(z1-z0<.06)continue;
         const [x,y,nx,ny]=at(sm),zm=(z0+z1)/2,t=rand(-rough,rough);
-        // A few stones are chipped or of a darker bed.
-        const c=shade(tint(shade(tone,rand(1-vary,1+vary)*(rand(0,1)<.06?.84:1)),x,y,zm),light*lit(nx-ny*t,ny+nx*t));
-        const out=jut+.012+rand(-.005,.006);
-        add(x+nx*out,y+ny*out,zm,.02,((s1-s0)/2-.011)/stoneEdge,((z1-z0)/2-.011)/stoneEdge,c,Math.atan2(ny,nx),.97,12,0,0,M.masonryStone+rand(.82,.94));
+        // One stone in eight is of a warmer bed; a few are darker.
+        const bedTone=rand(0,1)<.13?warmStone:tone,shadeOf=light*lit(nx-ny*t,ny+nx*t);
+        // (No wet band or weed where the wall's foot stands on dry sand.)
+        const c=shade((tint===marine&&ground(x+nx*.7,y+ny*.7)>.2?dry:tint)(shade(bedTone,rand(1-vary,1+vary)*(rand(0,1)<.06?.88:1)),x,y,zm),shadeOf);
+        const out=jut+.012+rand(-.005,.006),hl=(s1-s0)/2-.009,hh=(z1-z0)/2-.009;
+        add(x+nx*out,y+ny*out,zm,.02,hl/stoneEdge,hh/stoneEdge,c,Math.atan2(ny,nx),.97,12,0,0,M.masonryStone+rand(.82,.94));
+        // The tool's marks: a chip at an edge, a speck or two on the face.
+        if(hl>.14&&hh>.1)for(let n=rand(0,1)<.3?1:rand(0,1)<.08?2:0;n>0;n--){
+          const du=rand(-.8,.8)*hl,dz=rand(-.75,.75)*hh,edge=rand(0,1)<.4;
+          add(x+nx*(out+.005)-ny*du,y+ny*(out+.005)+nx*du,zm+(edge?Math.sign(dz)*(hh-.02):dz),.02,rand(.02,.06)/stoneEdge,(edge?rand(.012,.022):rand(.012,.035))/stoneEdge,
+            shade(c,edge?rand(.72,.85):rand(0,1)<.5?rand(.8,.9):rand(1.08,1.18)),Math.atan2(ny,nx),.9,12,0,0,M.masonryStone+rand(.2,.6));
+        }
       }
     }
     const ns=Math.max(1,Math.round(len/.8)),hs=len/ns/2;
@@ -235,10 +254,10 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       panel(x+nx*(jut-.2),y+ny*(jut-.2),(b+t)/2,nx,ny,hs+.06,Math.max(.03,(t-b)/2-.03),jointTone,sealMark);
     }
     // Barnacles: pale specks along the top of the weed.
-    if(tint===marine&&levels[0]<.12)for(let s=rand(0,.3);s<len;s+=rand(.12,.4)){
+    if(tint===marine&&levels[0]<.12)for(let s=rand(0,.1);s<len;s+=rand(.08,.24)){
       if(skip?.(s)||bottom(s)>.3)continue;
-      const [x,y,nx,ny]=at(s),z=.68+.14*noise(x*.4+3,y*.4,1)+rand(-.07,.07),r=rand(.018,.05);
-      panel(x+nx*(jut+.02),y+ny*(jut+.02),z,nx,ny,r*rand(1,2.4),r,shade(barnacle,rand(.85,1.08)),rand(0,.3),12,.9);
+      const [x,y,nx,ny]=at(s),z=.69+.14*noise(x*.4+3,y*.4,1)+rand(-.045,.045),r=rand(.01,.022);
+      panel(x+nx*(jut+.02),y+ny*(jut+.02),z,nx,ny,r*rand(1,1.8),r,shade(barnacle,rand(.62,.86)),rand(.2,.6),12,.9);
     }
   }
   // Faces along a path at an offset to its right (side 1: looking right, -1: left), and round a circle.
@@ -291,19 +310,42 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       }
       return true;
     };
-    const toneAt=(x,y)=>partAt(x,y)==='apron'&&faceCell(x,y).b>strip?concrete:granite;
+    // Behind the working strip the apron is concrete: there the lattice is the slab itself,
+    // soft and close, and it lies in the ground's own stage as the roads' markings do (layer 5,
+    // over the terrain's grains), where the sun's shadows are taken per pixel: tones and
+    // shadows run over it without a step. Each bay of four metres was cast by itself and is a shade of its own; sand has
+    // blown in from the road, and the lane is a little darker with rubber and oil.
+    const backOf=(x,y)=>partAt(x,y)==='apron'?faceCell(x,y).b:-1;
+    const slabTone=(x,y)=>{
+      const f=facePath.locate(x,y),b=-f.off,inland=shoreline(y)-apronInland;
+      let c=shade(concrete,(.965+.07*hash(Math.floor(f.s/4),Math.floor((b-strip)/4),7))*(.97+.06*noise(x*.11+5,y*.11)));
+      c=mix(c,sand,.4*smooth((3-(x-inland))/3)*(.4+.6*noise(x*.3,y*.3+9)));
+      if(b>quayPlan.lane[0]&&b<quayPlan.lane[1])c=shade(c,.955-.03*noise(x*.2+3,y*1.4));
+      return c;
+    };
     const layBed=(px,py,size)=>{
       const z=paved(px,py);
       if(z===null||z<-.2)return;
-      add(px,py,z-.012,size,size,.004,wear(shade(toneAt(px,py),rand(.97,1.03)),px,py),rand(0,TAU),.99,8,0,0,M.masonryBed+.5);
+      const b=backOf(px,py);
+      if(b>strip+.12){
+        if(b<strip+.12+size*.55)return;
+        // Broad and close: the land lies up to a metre under the slab, and a sightline
+        // grazing it must not reach through between two of its splats.
+        add(px,py,z,size*1.4,size*1.4,.02,shade(slabTone(px,py),rand(.99,1.01)),rand(0,TAU),.985,4,0,0,M.asphalt);
+      }else if(b<0||b<strip-.02-size*.4)add(px,py,z-.012,size,size,.004,wear(shade(granite,rand(.97,1.03)),px,py),rand(0,TAU),.99,8,0,0,M.masonryBed+.5);
     };
-    for(let x=638;x<784;x+=.6)for(let y=-60;y<118;y+=.6){
-      const px=x+rand(-.12,.12),py=y+rand(-.12,.12),pz=paved(px,py);
-      if(pz!==null&&within(px,py,.5,pz)){layBed(px,py,.52);continue}
+    // Two lattices: a close one for the slab, a wider one of broader beds under the stones
+    // (they are seen from afar only, and through the joints).
+    for(const [step,size,slab] of [[.6,.52,true],[.76,.66,false]])for(let x=638;x<784;x+=step)for(let y=-60;y<118;y+=step){
+      const pb0=backOf(x,y);
+      if((pb0>strip+.05)!==slab)continue;
+      const j=slab?.04:.12,px=x+rand(-j,j),py=y+rand(-j,j),pz=paved(px,py),pb=backOf(px,py);
+      if(pz!==null&&within(px,py,size-.02,pz)&&!(pb>strip-.5&&pb<strip+.5)){layBed(px,py,size);continue}
       // The rim: a finer lattice of small beds that stop short of the edge.
-      for(let i=0;i<3;i++)for(let j=0;j<3;j++){
-        const qx=x+(i-1)*.2,qy=y+(j-1)*.2,qz=paved(qx,qy);
-        if(qz!==null&&within(qx,qy,.16,qz))layBed(qx,qy,.2);
+      const fine=3,cell=step/fine,small=slab?.2:.25;
+      for(let i=0;i<fine;i++)for(let k=0;k<fine;k++){
+        const qx=x+(i-(fine-1)/2)*cell,qy=y+(k-(fine-1)/2)*cell,qz=paved(qx,qy);
+        if(qz!==null&&within(qx,qy,small-(slab?.04:.08),qz))layBed(qx,qy,small);
       }
     }
     tally('pavingBeds',from);
@@ -316,11 +358,19 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       return z;
     };
     for(let x=638.5;x<784;x+=1)for(let y=-60;y<118;y+=1){
+      // None under the concrete: the slab lies in the ground's stage, and all else shows over it.
+      const stone=(sx,sy,r)=>[[1,1],[1,-1],[-1,1],[-1,-1]].every(([i,j])=>backOf(sx+i*r,sy+j*r)<strip+.1);
       const z=level(x,y,.56);
-      if(z!==null){flag(x,y,z-.2,0,.57,.57,jointTone,sealMark);continue}
+      if(z!==null&&stone(x,y,.57)){flag(x,y,z-.2,0,.57,.57,jointTone,sealMark);continue}
       for(const [i,j] of [[1,1],[1,-1],[-1,1],[-1,-1]]){
         const qx=x+i*.25,qy=y+j*.25,qz=level(qx,qy,.28);
-        if(qz!==null)flag(qx,qy,qz-.2,0,.29,.29,jointTone,sealMark);
+        if(qz===null)continue;
+        if(stone(qx,qy,.29)){flag(qx,qy,qz-.2,0,.29,.29,jointTone,sealMark);continue}
+        // Along the concrete's edge smaller ones still.
+        for(const [a,b] of [[1,1],[1,-1],[-1,1],[-1,-1]]){
+          const rx=qx+a*.125,ry=qy+b*.125;
+          if(level(rx,ry,.14)!==null&&stone(rx,ry,.15))flag(rx,ry,qz-.2,0,.15,.15,jointTone,sealMark);
+        }
       }
     }
     tally('seal',sealFrom);
@@ -342,7 +392,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
           if(b1-b0<.1)continue;
           const bm=(b0+b1)/2,x=g.x+g.tx*s-g.ty*bm,y=g.y+g.ty*s+g.tx*bm;
           if(partAt(x,y)!=='apron'||faceCell(x,y).k!==i)continue;
-          flag(x,y,paved(x,y),along+Math.PI/2,(b1-b0)/2-.011,row/2-.011,sett(x,y,bm),rand(.84,.94));
+          flag(x,y,paved(x,y),along+Math.PI/2,(b1-b0)/2-.011,row/2-.011,sett(x,y,bm),rand(.88,.95));
         }
       }
     });
@@ -354,66 +404,99 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     // The apron behind the strip: worn concrete in bays of four metres, cast in one
     // direction; dark joints between the bays, none within.
     {
-      const a0=Math.atan2(facePath.seg[1].ty,facePath.seg[1].tx),ca=Math.cos(a0),sa=Math.sin(a0),ox=690,oy=20;
       const onConcrete=(x,y)=>partAt(x,y)==='apron'&&faceCell(x,y).b>=strip;
-      const lay=(u,v,hu,hv,tone)=>{
-        const x=ox+ca*u-sa*v,y=oy+sa*u+ca*v;
-        const b=faceCell(x,y).b,inland=shoreline(y)-apronInland;
-        // Sand blown in from the roadside; the lane a little darker with rubber and oil.
-        let c=wear(shade(concrete,tone*rand(.985,1.015)),x,y);
-        c=mix(c,sand,.3*smooth((2.6-(x-inland))/2.6)*(.5+.5*noise(x*.15,y*.15+9)));
-        if(b>quayPlan.lane[0]&&b<quayPlan.lane[1])c=shade(c,.95-.04*noise(x*.2+3,y*1.4));
-        flag(x,y,paved(x,y),a0,hu,hv,c,.97);
-      };
-      // A cell of the grid, or its quarters and sixteenths where it crosses an edge.
-      const cell=(u0,v0,size,tone,depth)=>{
-        const u1=u0+size,v1=v0+size,corners=[[u0,v0],[u1,v0],[u0,v1],[u1,v1],[(u0+u1)/2,(v0+v1)/2]];
-        const inside=corners.filter(([u,v])=>onConcrete(ox+ca*u-sa*v,oy+sa*u+ca*v)).length;
-        if(!inside)return;
-        if(inside<5){
-          if(depth<2){
-            for(const [i,j] of [[0,0],[1,0],[0,1],[1,1]])cell(u0+i*size/2,v0+j*size/2,size/2,tone,depth+1);
-            return;
-          }
-          // The smallest pieces run a hand under the kerb that holds the edge.
-          if(!onConcrete(ox+ca*corners[4][0]-sa*corners[4][1],oy+sa*corners[4][0]+ca*corners[4][1]))return;
+      const top=(x,y)=>paved(x,y)+.008;
+      const jointGrey=rgb('3f3d39'),paint=rgb('c9c5b8'),yellow=rgb('b8962e');
+      // A line on the ground from one place to another, in pieces of two metres at most.
+      const line=(A,B,hw,c,{op=.97,worn=0,corners=.9}={})=>{
+        const len=Math.hypot(B[0]-A[0],B[1]-A[1]),n=Math.max(1,Math.ceil(len/2)),along=Math.atan2(B[1]-A[1],B[0]-A[0]);
+        for(let i=0;i<n;i++){
+          if(worn&&rand(0,1)<worn)continue;
+          const t0=i/n,t1=(i+1)/n,cut=worn?rand(0,.25):0,tm=(t0+t1)/2,x=A[0]+(B[0]-A[0])*tm,y=A[1]+(B[1]-A[1])*tm;
+          if(!onConcrete(x,y))continue;
+          flag(x,y,top(x,y),along,len/n/2*(1-cut)+(worn?0:.01),hw,worn?shade(c,rand(.8,1.05)):c,corners,7,op);
         }
-        // Edges on a bay's joint keep a gap; the others lap over their neighbours.
-        const gap=w=>Math.abs(w/4-Math.round(w/4))<1e-6?.016:-.03;
-        const lu=u0+gap(u0),hu=u1-gap(u1),lv=v0+gap(v0),hv=v1-gap(v1);
-        lay((lu+hu)/2,(lv+hv)/2,(hu-lu)/2,(hv-lv)/2,tone);
       };
-      // Half-metre pieces: a shadow's edge (the sun's light is taken per splat) stays fine.
-      for(let u=-96;u<104;u+=.5)for(let v=-4;v<60;v+=.5){
-        const bay=hash(Math.floor(u/4),Math.floor(v/4),7);
-        cell(u,v,.5,.95+.1*bay,1);
-      }
+      const at=(sv,bv)=>{const q=quayPoint(clamp(sv,0,facePath.len),bv),over=sv-clamp(sv,0,facePath.len);return [q.x+q.tx*over,q.y+q.ty*over]};
+      // The joints between the bays: unbroken dark lines along the quay and across it.
+      for(let bv=strip+4;bv<27;bv+=4)for(let sv=-14;sv<facePath.len+12;sv+=2)line(at(sv,bv),at(sv+2,bv),.015,jointGrey);
+      for(let sv=-12;sv<facePath.len+12;sv+=4)for(let bv=strip+.17;bv<27;bv+=2)line(at(sv,bv),at(sv,Math.min(bv+2,27)),.015,jointGrey);
       // A line of long flush stones parts the strip from the concrete, another the paving from the road.
       for(let s=-14;s<facePath.len+12;){
         const L=rand(.9,1.2),p=quayPoint(clamp(s+L/2,0,facePath.len),strip+.02),over=s+L/2-clamp(s+L/2,0,facePath.len);s+=L;
         const x=p.x+p.tx*over,y=p.y+p.ty*over;
         if(partAt(x,y)!=='apron'||Math.abs(s-L/2-slip.s)<slip.half+.3)continue;
-        flag(x,y,paved(x,y)+.004,Math.atan2(p.ty,p.tx),L/2-.011,.15,wear(shade(copingTone,rand(.9,1.02)),x,y),.9);
+        flag(x,y,paved(x,y)+.004,Math.atan2(p.ty,p.tx),L/2-.009,.15,wear(shade(copingTone,rand(.9,1.02)),x,y),.9);
       }
       for(let y=-52;y<116;){
         const L=rand(.9,1.2),ym=y+L/2,x=shoreline(ym)-apronInland+.2,slope=(shoreline(ym+.5)-shoreline(ym-.5));y+=L;
         if(partAt(x+.1,ym)!=='apron')continue;
-        flag(x,ym,paved(x+.1,ym)+.006,Math.atan2(1,slope),L/2-.011,.17,mix(wear(shade(copingTone,rand(.9,1.02)),x,ym),sand,.25*rand(0,1)),.9);
+        flag(x,ym,paved(x+.1,ym)+.006,Math.atan2(1,slope),L/2-.009,.17,mix(wear(shade(copingTone,rand(.9,1.02)),x,ym),sand,.25*rand(0,1)),.9);
       }
-      // Tar patches, oil, tyre marks along the lane, rust under what stands about.
-      for(let k=0;k<26;k++){
-        const p=quayPoint(rand(4,facePath.len-4),rand(strip+1,20));
-        if(!onConcrete(p.x,p.y))continue;
-        const z=paved(p.x,p.y)+.006,a=rand(0,TAU);
-        if(k%3===0)flag(p.x,p.y,z,a,rand(.5,1.3),rand(.3,.8),shade(rgb('3a3936'),rand(.9,1.15)),rand(.3,.7),12,.9);
-        else for(let j=0;j<3;j++)disc(p.x+rand(-.3,.3),p.y+rand(-.3,.3),z,rand(.12,.4),shade(rgb('35322d'),rand(.9,1.2)),12,.5);
+      // What a working apron carries. Stains are soft and thin: they tint the slab.
+      const stain=(x,y,rx,ry,c,op,a=rand(0,TAU))=>{if(onConcrete(x,y))add(x,y,top(x,y),rx,ry,.004,c,a,op,6,0,0,M.mountainRoadPaint)};
+      // Damp and old water in broad patches.
+      for(let k=0;k<70;k++){
+        const [x,y]=at(rand(0,facePath.len),rand(strip+1.5,24));
+        stain(x,y,rand(1.2,2.8),rand(.8,1.8),shade(concrete,rand(0,1)<.6?rand(.72,.84):rand(1.1,1.18)),rand(.1,.17));
       }
-      for(let k=0;k<14;k++){
-        const s=rand(6,facePath.len-8),b=rand(quayPlan.lane[0]+.6,quayPlan.lane[1]-.6),len=rand(3,9);
-        for(const side of [-.75,.75])for(let u=0;u<len;u+=1.6){
-          const p=quayPoint(s+u,b+side);
-          if(onConcrete(p.x,p.y))flag(p.x,p.y,paved(p.x,p.y)+.005,Math.atan2(p.ty,p.tx),.86,.085,rgb('2e2d2b'),.6,12,.3);
+      // Oil where engines stood, rust where iron lay.
+      for(let k=0;k<46;k++){
+        const lane=k%3===0,[x,y]=at(rand(4,facePath.len-4),lane?rand(quayPlan.lane[0]+1,quayPlan.lane[1]-1):rand(13.5,21));
+        for(let j=0;j<3;j++)stain(x+rand(-.5,.5),y+rand(-.5,.5),rand(.14,.5),rand(.12,.4),k%4===3?shade(rust,rand(.7,.95)):shade(rgb('2f2d29'),rand(.85,1.15)),rand(.12,.24));
+      }
+      // Tyres: two dark bands down the lane, and arcs where cars turn in to the stores and the hall.
+      for(let sv=4;sv<facePath.len-6;sv+=1.5)for(const side of [-.76,.76])for(const mid of [8.3,11.2]){
+        const [x,y]=at(sv,mid+side+.25*noise(sv*.05,mid)),[x1,y1]=at(sv+1,mid+side+.25*noise((sv+1)*.05,mid));
+        stain(x,y,1.1,.11,rgb('2b2a28'),.05+.08*noise(sv*.3,mid*2),Math.atan2(y1-y,x1-x));
+      }
+      for(const [s0,turn] of [[35,1],[46,-1],[62,1],[78,-1],[101,1],[112,-1],[20,1]])for(const side of [-.76,.76])for(let k=0;k<7;k++){
+        const t0=k/7*1.45,t1=(k+.5)/7*1.45,R=5.2+side;
+        const P=t=>at(s0+turn*R*Math.sin(t),9.8+5.2-R*Math.cos(t)),[x,y]=P(t0),[x1,y1]=P(t1);
+        stain(x,y,.75,.1,rgb('2b2a28'),.16,Math.atan2(y1-y,x1-x));
+      }
+      // Cracks, and patches of newer concrete with a seam of tar.
+      for(let k=0;k<9;k++){
+        let [sv,bv]=[rand(6,facePath.len-8),rand(strip+1,22)],dir=rand(0,TAU);
+        for(let j=0;j<rand(4,8);j++){
+          const len=rand(.35,.9),A=at(sv,bv);sv+=len*Math.cos(dir);bv+=len*Math.sin(dir);dir+=rand(-.7,.7);
+          line(A,at(sv,bv),.012,rgb('35332f'),{op:.75,corners:.4});
         }
+      }
+      for(const [sv,bv,L,W,tone] of [[57,9.6,1.6,1.1,.86],[88,11.5,2.2,.9,1.1],[26.5,14.5,1.3,1.3,.88],[118,9,1.9,1.2,1.08],[70.5,13.6,1.2,.8,.84]]){
+        const [x,y]=at(sv,bv),q=quayPoint(sv,bv),along=Math.atan2(q.ty,q.tx);
+        if(!onConcrete(x,y))continue;
+        flag(x,y,top(x,y)+.004,along,L+.03,W+.03,rgb('2a2927'),.9,7);
+        flag(x,y,top(x,y)+.007,along,L,W,shade(concrete,tone),.93,7);
+      }
+      // A drain channel in front of the fish hall and the stores, with grates.
+      for(const [s0,s1,bv] of [[harbourHall.s-harbourHall.halfLength-1,harbourHall.s+harbourHall.halfLength+1,harbourHall.back-harbourHall.halfDepth-1.1],
+        [harbourStores.s[0]-2.6,harbourStores.s[4]+2.6,harbourStores.back-harbourStores.halfDepth-.55]]){
+        for(let sv=s0;sv<s1;sv+=1){
+          const [x,y]=at(sv+.5,bv),q=quayPoint(clamp(sv+.5,0,facePath.len),bv),along=Math.atan2(q.ty,q.tx);
+          if(!onConcrete(x,y))continue;
+          flag(x,y,top(x,y)+.003,along,.5,.11,shade(concrete,.72),.95,7);
+          flag(x,y,top(x,y)+.006,along,.5,.055,rgb('1d1d1c'),.95,7);
+          // A grate of cast iron every third metre: bars across the slot.
+          if(Math.round(sv-s0)%3===0)for(let j=-4;j<=4;j++)flag(x+q.tx*j*.1,y+q.ty*j*.1,top(x,y)+.009,along+Math.PI/2,.075,.022,shade(rgb('4a4744'),rand(.9,1.1)),.6,7);
+        }
+      }
+      // Paint, worn: yellow hatching keeps the front of the hall clear, white lines mark
+      // places along the stores, and an arrow or two the way round.
+      {
+        const h=harbourHall,b0=h.back-h.halfDepth-4.2,b1=h.back-h.halfDepth-1.5,s0=h.s-h.halfLength+.5,s1=h.s+h.halfLength-.5;
+        line(at(s0,b0),at(s1,b0),.05,yellow,{worn:.12,op:.85});line(at(s0,b1),at(s1,b1),.05,yellow,{worn:.12,op:.85});
+        line(at(s0,b0),at(s0,b1),.05,yellow,{worn:.1,op:.85});line(at(s1,b0),at(s1,b1),.05,yellow,{worn:.1,op:.85});
+        for(let sv=s0+.3;sv<s1-2.7;sv+=1.35){
+          const n=3;
+          for(let i=0;i<n;i++)if(rand(0,1)>.14){
+            const t0=(i+.08)/n,t1=(i+.92)/n,A=at(sv+2.7*t0,b0+(b1-b0)*t0),B=at(sv+2.7*t1,b0+(b1-b0)*t1);
+            line(A,B,.05,shade(yellow,rand(.82,1.05)),{op:.82});
+          }
+        }
+        const st=harbourStores,front=st.back-st.halfDepth,sa=st.s[0]-2.1,sb=st.s[4]+2.1;
+        line(at(sa,front-2.5),at(sb,front-2.5),.045,paint,{worn:.2,op:.8});
+        for(let sv=sa;sv<=sb+.1;sv+=(sb-sa)/4)line(at(sv,front-2.5),at(sv,front-.75),.045,paint,{worn:.15,op:.8});
       }
     }
     // The mole and the pier: setts in courses across, a coping along the open edge.
@@ -433,7 +516,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
           const z=name==='mole'?Math.max(height(s),ground(x,y)+.04):Q;
           // Wheels have darkened two tracks down the middle.
           const track=1-.07*Math.exp(-(((Math.abs(om)-.8)/.45)**2));
-          flag(x,y,z,across,(o1-o0)/2-.011,row/2*(1+bend*om)-.011,shade(sett(x,y,Math.min(om-lo,hi-om+3)),track),rand(.84,.94));
+          flag(x,y,z,across,(o1-o0)/2-.011,row/2*(1+bend*om)-.011,shade(sett(x,y,Math.min(om-lo,hi-om+3)),track),rand(.88,.95));
         }
       }
       for(let s=from0;s<to0;){
@@ -451,7 +534,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
           if(rm>R-(c===lighthouseAt?mole.parapet:pier.parapet)-.3&&arc(a))continue;
           if(partAt(x,y)!==(c===pierHead?'pierHead':'head'))continue;
           if(coping)copingStone(x,y,z,a+Math.PI/2,Math.PI*rm/n-.011,ring/2-.011);
-          else flag(x,y,z,a+Math.PI/2,Math.PI*rm/n-.011,ring/2-.011,sett(x,y,R-rm),rand(.84,.94));
+          else flag(x,y,z,a+Math.PI/2,Math.PI*rm/n-.011,ring/2-.011,sett(x,y,R-rm),rand(.88,.95));
         }
         if(coping)break;
       }
@@ -466,9 +549,9 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         const k=Math.round((off+slip.back)/rib),high=k%2===0;
         for(const [u0,u1] of [[-slip.half+.3,-1.2],[-1.2,1.2],[1.2,slip.half-.3]]){
           const um=(u0+u1)/2,x=centre.x+centre.tx*um+centre.nx*(off+rib/2),y=centre.y+centre.ty*um+centre.ny*(off+rib/2);
-          let c=wear(shade(concrete,(high?1.04:.8)*rand(.96,1.03)),x,y);
+          let c=wear(shade(concrete,(high?1.05:.92)*rand(.97,1.03)),x,y);
           c=mix(c,weed,.75*(1-smooth((z-.15)/.7))*(.55+.45*noise(x*1.3,y*1.3)));
-          if(z<.5)c=shade(c,.72);
+          if(z<.62)c=shade(c,.66);
           flag(x,y,z+(high?.03:0),along,(u1-u0)/2+.02,rib/2+(high?-.02:.03),c,.96);
         }
       }
@@ -578,7 +661,8 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         if(z===null)continue;
         const z0=ground(x+nx*.2,y+ny*.2);
         if(z0>z-.02){flag(x,y,z+.012,Math.atan2(p.ty,p.tx),L/2-.012,.17,wear(shade(copingTone,rand(.92,1.03)),x,y),.9,8);continue}
-        block(x,y,z0,z+.03,Math.atan2(p.ty,p.tx),L/2-.012,.17,shade(ashlar,rand(.95,1.1)),{top:shade(copingTone,rand(.94,1.04)),corners:.93,layer:8});
+        block(x,y,z0,z+.03,Math.atan2(p.ty,p.tx),L/2-.012,.17,shade(ashlar,rand(.95,1.1)),{top:null,corners:.93,layer:8});
+        flag(x,y,z+.03,Math.atan2(p.ty,p.tx),L/2-.012,.17,wear(shade(copingTone,rand(.92,1.03)),x,y),.9,8);
       }
     }
     // The parapets stop a car, and so does the wall where the quay stands above the beach.
@@ -628,26 +712,42 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         if(X[2]>.5&&dust)c=mix(c,sand,dust*rand(.5,1));
         const wetAt=h=>1-smooth((h-line)/.25);
         const base=mix(c,shade(rockWet,light),wetAt(P[2]));
-        plate(P,X,Z,hy,hz,base,{corners:rand(.93,.97),layer:always?8:12});
+        // A broken face is not flat: most are two facets that meet in a low ridge across the
+        // face, each with its own light.
+        const Yd=cross(Z,X);
+        let ridge=null;
+        if(always&&hy>.28&&rand(0,1)<(X[2]>.5?.85:.5)){
+          const o=rand(-.35,.35)*hy,r=rand(.05,.13)*Math.min(1,hy/.5);
+          ridge={o,r};
+          for(const [y0,y1,e] of [[-hy,o,-1],[o,hy,1]]){
+            const w=y1-y0,n=unit(X.map((v,q)=>v*w+e*Yd[q]*r)),ym=(y0+y1)/2,l2=lit(n[0],n[1],n[2]);
+            const cf=mix(shade(tone,l2*rand(.93,1.07)),shade(rockWet,l2),wetAt(P[2]));
+            plate([P[0]+Yd[0]*ym+X[0]*r/2,P[1]+Yd[1]*ym+X[1]*r/2,P[2]+Yd[2]*ym+X[2]*r/2],n,Z,Math.hypot(w,r)/2+.01,hz,X[2]>.5&&dust?mix(cf,sand,dust*rand(.5,1)):cf,{corners:rand(.9,.96),layer:8});
+          }
+        }else plate(P,X,Z,hy,hz,base,{corners:rand(.93,.97),layer:always?8:12});
         if(!always)continue;
         // The splash zone on a face that reaches down into it.
         const lowest=P[2]-hz*Z[2],top=P[2]+hz*Z[2];
         if(Z[2]>.3&&lowest<line&&top>line+.1){
           const cut=(line-P[2])/Z[2],mid=(-hz+cut)/2,h=(cut+hz)/2;
           const at=t=>[P[0]+Z[0]*t+X[0]*.004,P[1]+Z[1]*t+X[1]*.004,P[2]+Z[2]*t+X[2]*.004];
-          plate(at(mid),X,Z,hy-.01,h,shade(rockWet,light*rand(.9,1.05)),{corners:.9,layer:8});
-          plate(at(cut+.1),X,Z,hy-.01,.12,mix(shade(rockWet,light*1.2),weedBrown,.55),{corners:.6});
-          plate(at(cut+.25),X,Z,hy*rand(.6,.95),.022,shade(salt,.8*light),{corners:.3,op:.7});
+          if(!ridge)plate(at(mid),X,Z,hy-.01,h,shade(rockWet,light*rand(.9,1.05)),{corners:.9,layer:8});
+          const up=ridge?ridge.r+.01:0,atUp=t=>at(t).map((v,q)=>v+X[q]*up);
+          plate(atUp(cut+.1),X,Z,hy-.01,.12,mix(shade(rockWet,light*1.2),weedBrown,.55),{corners:.6});
+          plate(atUp(cut+.25),X,Z,hy*rand(.6,.95),.022,shade(salt,.8*light),{corners:.3,op:.7});
         }
         // Patches of another bed, lichen, and a crack or two.
         const outward=X[2]>.3||rand(0,1)<.7;
         if(!outward)continue;
-        for(let n=0;n<(X[2]>.5?3:2);n++){
-          const u=rand(-.55,.55)*hy,v=rand(-.5,.6)*hz,Y=cross(Z,X);
-          const Pp=[P[0]+Y[0]*u+Z[0]*v+X[0]*.005,P[1]+Y[1]*u+Z[1]*v+X[1]*.005,P[2]+Y[2]*u+Z[2]*v+X[2]*.005];
-          const wet=wetAt(Pp[2]);
-          if(n===0&&rand(0,1)<.6)plate(Pp,X,Z,hy*rand(.4,.85),.014,shade(rockWet,.8),{corners:.2,op:.9});
-          else plate(Pp,X,Z,hy*rand(.22,.45),hz*rand(.2,.42),mix(shade(c,rand(.84,1.14)),shade(rockWet,light),wet),{corners:rand(.25,.6),op:.92});
+        for(let n=0;n<(X[2]>.5?2:1);n++){
+          const u=rand(-.55,.55)*hy,v=rand(-.5,.6)*hz,Y=cross(Z,X),lift=.008+(ridge?ridge.r*(u<ridge.o?(u+hy)/(ridge.o+hy):(hy-u)/(hy-ridge.o))+.012:0);
+          const Pp=[P[0]+Y[0]*u+Z[0]*v+X[0]*lift,P[1]+Y[1]*u+Z[1]*v+X[1]*lift,P[2]+Y[2]*u+Z[2]*v+X[2]*lift];
+          const wet=wetAt(Pp[2]),kind=rand(0,1);
+          // A crack, a chipped pit, lichen on the dry tops, a gull's mark.
+          if(n===0&&kind<.45)plate(Pp,X,Z,hy*rand(.4,.85),.014,shade(rockWet,.8),{corners:.2,op:.9});
+          else if(X[2]>.5&&wet<.1&&kind>.86)plate(Pp,X,Z,rand(.03,.07),rand(.1,.26),shade(salt,light*rand(.9,1.05)),{corners:.3,op:.85});
+          else if(X[2]>.3&&wet<.1&&kind>.66)plate(Pp,X,Z,rand(.08,.2),rand(.08,.2),mix(shade(c,1.05),rgb('9a955f'),rand(.4,.7)),{corners:rand(0,.3),op:.85});
+          else plate(Pp,X,Z,hy*rand(.14,.3),hz*rand(.14,.3),mix(shade(c,rand(.78,.9)),shade(rockWet,light),wet),{corners:rand(.25,.6),op:.92});
         }
       }
       return z;
@@ -667,7 +767,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         plate([wx+nx*(.3+run/2),wy+ny*(.3+run/2),(z0+z1)/2],X[2]<0?X.map(c=>-c):X,Z,1.1,hz,shade(rockWet,.62),{corners:.9,layer:8});
       }
       for(let r=0;r<rows;r++)for(let s=rand(0,1);s<len;){
-        const grow=taper?clamp(.4+.6*s/taper,.4,1):1,big=size*grow*rand(.75,1.3);
+        const grow=taper?clamp(.4+.6*s/taper,.4,1):1,big=size*grow*rand(.55,1.3);
         s+=big*rand(1.05,1.3);
         const [wx,wy,nx,ny,top]=at(Math.min(s,len)),u=reach*(r+.5)/rows+rand(-.35,.35),x=wx+nx*u+rand(-.2,.2),y=wy+ny*u+rand(-.2,.2);
         const floor=Math.max(ground(x,y),0),half=[big*rand(.42,.6),big*rand(.34,.5),big*rand(.26,.42)];
@@ -698,7 +798,19 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         for(let k=0;k<5;k++)add(x+rand(-.5,.5)+nx*rand(-.9,.6),y+rand(-.5,.5)+ny*rand(-.9,.6),.08,rand(.25,.6),rand(.14,.32),.05,shade(foam,rand(.92,1.02)),along+rand(-.4,.4),rand(.65,.9),8,0,0,
           M.harbour+harbourCode(harbourKinds.surf,rand(0,31.9)));
         for(let k=0;k<3;k++)add(x-nx*rand(.1,1.4)+rand(-.25,.25),y-ny*rand(.1,1.4)+rand(-.25,.25),.25,rand(.12,.24),rand(.12,.24),rand(.15,.3),shade(foam,rand(.94,1.03)),along,.8,8,0,0,
-          M.harbour+harbourCode(harbourKinds.surf,32+rand(0,31.9)));
+          M.harbour+harbourCode(harbourKinds.surf,32+rand(0,15.9)));
+      }
+      // And for the thunderstorm the plumes at the wall: flecks that rest on the rocks at its
+      // foot; those of one stretch of wall go up together.
+      for(let s=.3;s<len;s+=.5){
+        const [wx,wy,nx,ny,top]=at(s);
+        if(ground(wx+nx*(reach+1.3),wy+ny*(reach+1.3))>-.15)continue;
+        const along=Math.atan2(ny,nx)+Math.PI/2,group=hash(Math.floor(s/3.5),Math.round(wx),3);
+        for(let k=0;k<4;k++){
+          const u=rand(.5,2.6);
+          add(wx+nx*u+rand(-.3,.3),wy+ny*u+rand(-.3,.3),slope(top,u)+rand(0,.3),rand(.26,.46),rand(.26,.46),rand(.34,.6),shade(foam,rand(.94,1.03)),along,rand(.75,.92),8,0,0,
+            M.harbour+harbourCode(harbourKinds.surf,48+clamp(16*(.85*group+rand(0,.14)),0,15.9)));
+        }
       }
     }
     const seaStart=9,seaLen=molePath.len-headOut.s-seaStart;
@@ -728,6 +840,9 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         if((z<.82&&r>2.8)||(z<1.2&&r>3.08))continue;
         // The door's soft infill: a door of planks takes its place.
         if(r<2.64&&z>.9&&z<3.5&&Math.abs(Math.atan2(Math.sin(Math.atan2(d[k+1]-y,d[k]-x)-doorFace),Math.cos(Math.atan2(d[k+1]-y,d[k]-x)-doorFace)))<.3)continue;
+        // Up to the first window the shaft is cut stone near by (harbour-quay.js): the soft
+        // shell, the door's soft trim and the flecks on it step back behind it, for afar.
+        if(z>.8&&z<7.36&&r>2.1){const f=(r-.24)/r;d[k]=x+(d[k]-x)*f;d[k+1]=y+(d[k+1]-y)*f}
         if(n!==i)d.copyWithin(15*n,k,k+15);
         n++;
       }
@@ -740,7 +855,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     const cream=rgb('e1cfad'),red=rgb('a44734');
     for(let z=-1.6;z<19.4;z+=.8){
       const band=(z>4.25&&z<7.5)||(z>10.9&&z<14.25),r=z<.3?3.1:2.73-1.1*Math.max(0,z-.74)/18;
-      mirror(x,y,moleLevel+z,r*.8,r*.8,.5,z<.3?shade(ashlar,1.2):band?red:cream,.85);
+      mirror(x,y,moleLevel+z,r*.8,r*.8,.95,z<.3?shade(ashlar,1.2):band?red:cream,.92);
     }
     mirror(x,y,moleLevel+20.2,1.9,1.9,.5,rgb('484742'),.8);
     mirror(x,y,moleLevel+21.6,1.1,1.1,.9,rgb('a1c6c5'),.75);
@@ -779,8 +894,8 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       add(px+tx*.11*Math.cos(a),py+ty*.11*Math.cos(a),z-.11+.11*Math.sin(a),.018,.035,.035,shade(rusty,rand(.7,1)),Math.atan2(ny,nx),.97,12);
     }
     add(px,py,z+.03,.03,.04,.04,iron,0,.97,12);
-    for(const [du,h,w] of [[0,.42,.05],[.04,.26,.03],[-.05,.3,.025]])
-      panel(x+nx*.018+tx*du,y+ny*.018+ty*du,z-.1-h,nx,ny,w,h,shade(rust,rand(.75,1.1)),.2,12,.5);
+    for(const [du,h,w] of [[0,.55,.06],[.05,.32,.035],[-.06,.4,.03]])
+      panel(x+nx*.018+tx*du,y+ny*.018+ty*du,z-.1-h,nx,ny,w,h,shade(rust,rand(.75,1.1)),.2,12,.7);
   }
   // An iron ladder down a wall face from its top to the water, with hoops over the edge.
   function ladder(x,y,nx,ny,top){
@@ -790,7 +905,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       bar([bx,by,.05],[bx,by,top+.75],.022,c,{step:.5,layer:12});
       bar([bx,by,top+.75],[bx-nx*.5,by-ny*.5,top+.85],.022,c,{step:.3,layer:12});
       bar([bx-nx*.5,by-ny*.5,top+.85],[bx-nx*.55,by-ny*.55,top],.022,c,{step:.5,layer:12});
-      panel(x+nx*.018+tx*side,y+ny*.018+ty*side,top*.45,nx,ny,.03,top*.4,shade(rust,rand(.8,1)),.2,12,.4);
+      panel(x+nx*.018+tx*side,y+ny*.018+ty*side,top*.45,nx,ny,.04,top*.42,shade(rust,rand(.8,1)),.2,12,.65);
     }
     for(let z=.25;z<top+.2;z+=.3)stroke([x+nx*.1-tx*.22,y+ny*.1-ty*.22,z],[x+nx*.1+tx*.22,y+ny*.1+ty*.22,z],.016,shade(c,rand(.85,1.2)),{layer:12});
   }
@@ -960,7 +1075,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     tally('jetties',from);
   }
 
-  const kit={land,route,forest,obstacle,ground,count,rand,pick,add,stroke,bar,plate,flag,panel,disc,block,blockLine,mirror,mirrorLamp,glow,lit,noise,mix,lerp,
+  const kit={land,route,forest,obstacle,ground,count,rand,pick,add,stroke,bar,post,plate,flag,panel,disc,block,blockLine,mirror,mirrorLamp,glow,lit,noise,mix,lerp,
     wear,face,dry,paved,bollard,tones:{granite,copingTone,ashlar,concrete,jointTone,weed,weedBrown,barnacle,rust,rusty,iron,timber,oldTimber,wetTimber,hemp,sand,salt},sealMark};
   {const from=land.count;addBoats(kit);tally('boatsAndBuoys',from)}
   {const from=land.count;furnishQuay(kit);tally('quayThings',from)}

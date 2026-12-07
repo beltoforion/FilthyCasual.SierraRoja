@@ -9,7 +9,7 @@
 // tiles; doors are planks. Everything is hard-edged (plate in harbour-build.js).
 import {TAU,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
-import {quayLevel as Q,moleLevel,mole,molePath,moleHeight,lighthouseAt,slip,quayPoint,partAt,harbourHut,harbourStores,harbourHall,hauledBoat,
+import {quayLevel as Q,moleLevel,mole,molePath,moleHeight,lighthouseAt,slip,slipHeight,quayPoint,partAt,harbourHut,harbourStores,harbourHall,hauledBoat,
   hutLamp,wallLamps,quayPlan} from './harbour.js';
 import {buildBoat} from './harbour-boats.js';
 
@@ -18,7 +18,7 @@ const unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
 const whitewash=rgb('c6c1b4'),tile=rgb('a25a3d'),doorBlue=rgb('3f6a8c');
 
 export function furnishQuay(kit){
-  const {land,route,forest,obstacle,ground,rand,pick,add,stroke,bar,plate,flag,panel,disc,block,blockLine,mirror,glow,lit,noise,mix,tones}=kit;
+  const {land,route,forest,obstacle,ground,rand,pick,add,stroke,bar,post,plate,flag,panel,disc,block,blockLine,mirror,glow,lit,noise,mix,tones}=kit;
   const {ashlar,copingTone,iron,rusty,rust,timber,oldTimber,hemp,weed,jointTone}=tones;
   // A frame on the quay: u along the face, v inland, z above the quay.
   const frameAt=(x,y,tx,ty,nx,ny,base=Q)=>({x,y,tx,ty,nx,ny,base,along:Math.atan2(ty,tx),
@@ -26,13 +26,18 @@ export function furnishQuay(kit){
   const frame=(s,back)=>{const p=quayPoint(s,back);return frameAt(p.x,p.y,p.tx,p.ty,p.nx,p.ny)};
   // An upright board in a frame: its middle, the wall's outward normal, half width and height.
   const wallBoard=(P,n,hw,hh,c,o={})=>plate(P,n,[0,0,1],hw,hh,o.flat?c:shade(c,lit(n[0],n[1])),{corners:o.corners??.93,layer:o.layer??12,op:o.op??.97});
+  // What lies under something else on a wall (plaster under corner stones, the dark behind a
+  // door's planks) is marked by its corner value: render.js leaves the colour to what lies on it.
+  const under=.975;
+  // A soft stain on a wall: thin, it only tints the plaster.
+  const stain=(P,n,hw,hh,c,op)=>add(P[0],P[1],P[2],.02,hw,hh,shade(c,lit(n[0],n[1])),Math.atan2(n[1],n[0]),op,12);
 
   // ---- Buildings ----
   // A plank door in a wall: P the middle of its foot, n the wall's normal, T along the wall.
   function door(P,n,T,hw,h,tone,{leaves=2,lintel=true}={}){
     const at=(t,z,out)=>[P[0]+T[0]*t+n[0]*out,P[1]+T[1]*t+n[1]*out,P[2]+z];
     const planks=Math.max(2,Math.round(2*hw/.2)),w=2*hw/planks;
-    wallBoard(at(0,h/2,.006),n,hw+.03,h/2+.02,shade(jointTone,1.2),{flat:true});
+    wallBoard(at(0,h/2,.006),n,hw+.03,h/2+.02,shade(jointTone,1.2),{flat:true,corners:under});
     for(let k=0;k<planks;k++)wallBoard(at(-hw+(k+.5)*w,h/2,.014),n,w/2-.006,h/2-.012,shade(tone,rand(.86,1.08)*(1-.25*smooth((.5-rand(0,1)*h)/.5))));
     // Sun and salt have taken the paint off the foot of the door.
     for(let k=0;k<planks;k+=2)wallBoard(at(-hw+(k+.5)*w,.16,.017),n,w/2-.01,.14,shade(mix(tone,rgb('8a8171'),.6),rand(.85,1.05)),{corners:.4,op:.8});
@@ -48,7 +53,9 @@ export function furnishQuay(kit){
   // the glass when the lamps are on.
   function windowIn(P,n,T,hw,hh,tone,{shutters=null,lit:on=true}={}){
     const at=(t,z,out)=>[P[0]+T[0]*t+n[0]*out,P[1]+T[1]*t+n[1]*out,P[2]+z];
-    wallBoard(at(0,0,.008),n,hw,hh,rgb('1c262b'),{flat:true});
+    wallBoard(at(0,0,.008),n,hw,hh,rgb('1c262b'),{flat:true,corners:under});
+    // The sky in the upper panes.
+    wallBoard(at(-hw*.45,hh*.45,.012),n,hw*.38,hh*.36,rgb('5f7f8e'),{flat:true,corners:.5,op:.55});
     if(on)glow(...at(0,0,.012),.02,hw*.9,hh*.9,rgb('ffcf8a'),.85,Math.atan2(n[1],n[0]));
     for(const e of [-1,1]){
       wallBoard(at(e*hw,0,.018),n,.035,hh+.035,tone);
@@ -75,37 +82,50 @@ export function furnishQuay(kit){
       left:{n:[-f.tx,-f.ty,0],T:f.V,c:f.at(-hu,0),hw:hv,gable:ridge==='u'},right:{n:[f.tx,f.ty,0],T:f.V,c:f.at(hu,0),hw:hv,gable:ridge==='u'}};
     for(const key of walls){
       const w=sides[key],top=t=>eave+(w.gable?rise*(1-Math.abs(t)/w.hw):0);
-      // Plaster in boards between the openings (nothing lies behind a door or a window but
-      // its own dark), the gable above in narrow ones.
+      // Plaster in broad boards between the openings (nothing lies behind a door or a window
+      // but its own dark); the gable above the eaves in narrow ones under a verge board,
+      // so the verge is straight.
       const at=(t,z,out=0)=>[w.c[0]+w.T[0]*t+w.n[0]*out,w.c[1]+w.T[1]*t+w.n[1]*out,f.base+z];
       const holes=openings[key]??[];
       const clear=(t,z,ht,hz)=>!holes.some(([t0,t1,z0,z1])=>t+ht>t0-.03&&t-ht<t1+.03&&z+hz>z0-.03&&z-hz<z1+.03);
+      const boards=(t0,t1,lo,hi,most)=>{
+        const tm=(t0+t1)/2;
+        let spans=[[lo,hi]];
+        for(const [o0,o1,z0,z1] of holes)if(o0<tm&&o1>tm)spans=spans.flatMap(([l,h])=>[[l,Math.min(h,z0)],[Math.max(l,z1),h]].filter(([a,b])=>b-a>.03));
+        for(const [l,h] of spans){
+          const m=Math.ceil((h-l)/most);
+          for(let j=0;j<m;j++)wallBoard(at(tm,l+(h-l)*(j+.5)/m),w.n,(t1-t0)/2+.012,(h-l)/m/2+.012,wall,{layer:8,corners:under});
+        }
+      };
       const cuts=[...new Set([-w.hw,w.hw,...holes.flatMap(o=>[o[0],o[1]])])].sort((p,q)=>p-q);
       for(let i=0;i+1<cuts.length;i++){
-        const n=Math.max(1,Math.ceil((cuts[i+1]-cuts[i])/(w.gable?.42:1))),cw=(cuts[i+1]-cuts[i])/n;
+        const n=Math.max(1,Math.ceil((cuts[i+1]-cuts[i])/1.2)),cw=(cuts[i+1]-cuts[i])/n;
+        for(let k=0;k<n;k++)boards(cuts[i]+k*cw,cuts[i]+(k+1)*cw,0,eave,1.4);
+      }
+      if(w.gable){
+        const n=Math.ceil(2*w.hw/.14),cw=2*w.hw/n;
         for(let k=0;k<n;k++){
-          const t0=cuts[i]+k*cw,t1=t0+cw,tm=(t0+t1)/2,high=w.gable?Math.min(top(t0),top(t1))-.02:eave;
-          let spans=[[0,high]];
-          for(const [o0,o1,z0,z1] of holes)if(o0<tm&&o1>tm)spans=spans.flatMap(([lo,hi])=>[[lo,Math.min(hi,z0)],[Math.max(lo,z1),hi]].filter(([l,h])=>h-l>.03));
-          for(const [lo,hi] of spans){
-            const m=Math.ceil((hi-lo)/1.1);
-            for(let j=0;j<m;j++)wallBoard(at(tm,lo+(hi-lo)*(j+.5)/m),w.n,cw/2+.015,(hi-lo)/m/2+.015,wall,{layer:8,corners:.985});
-          }
+          const t0=-w.hw+k*cw,high=Math.min(top(t0),top(t0+cw))-.015;
+          if(high>eave+.02)boards(t0,t0+cw,eave-.02,high,3);
+        }
+        const len=Math.hypot(w.hw,rise),board=shade(rgb('d6cfbd'),.92);
+        for(const e of [-1,1]){
+          const Z=unit([-e*w.T[0]*w.hw,-e*w.T[1]*w.hw,rise]),m=at(e*w.hw/2,eave+rise/2-.1,.02);
+          plate(m,w.n,Z,.1,len/2+.06,shade(board,lit(w.n[0],w.n[1])),{corners:.95,layer:8});
+          plate(m.map((v,j)=>v+w.n[j]*.008-(j===2?.085:0)),w.n,Z,.012,len/2+.06,shade(board,.7*lit(w.n[0],w.n[1])),{corners:.9});
         }
       }
-      // Patches of another day's whitewash; grey and green at the foot where the rain splashes.
-      for(let k=0;k<Math.round(w.hw*2);k++){
-        const t=rand(-.8,.8)*w.hw,z=rand(.6,eave-.4),ht=rand(.25,.6),hz=rand(.15,.4);
-        if(clear(t,z,ht,hz))wallBoard(at(t,z,.004),w.n,ht,hz,shade(wall,rand(.955,1.03)),{corners:rand(.7,.92)});
+      // The plaster is smooth: old damp and another day's whitewash show as broad soft stains,
+      // grey and green at the foot where the rain splashes, streaks under the eaves.
+      for(let k=0;k<Math.max(2,Math.round(w.hw*1.3));k++){
+        const t=rand(-.7,.7)*w.hw,z=rand(.8,eave-.5),ht=Math.min(rand(.45,1),(w.hw-Math.abs(t))/1.5),hz=Math.min(rand(.3,.6),z/1.6,(eave-z)/1.5);
+        stain(at(t,z,.03),w.n,ht,hz,shade(wall,rand(0,1)<.65?rand(.84,.92):1.06),rand(.1,.17));
       }
-      for(let t=-w.hw+.3;t<w.hw-.2;t+=rand(.4,.8)){
-        const hgt=rand(.15,.4),ht=rand(.2,.4);
-        if(clear(t,.3+hgt/2,ht,hgt/2))wallBoard(at(t,.3+hgt/2,.006),w.n,ht,hgt/2,mix(shade(wall,.86),mix(rgb('7d7b6c'),weed,.35),rand(.25,.5)),{corners:rand(.4,.7)});
-      }
-      // Streaks under the eaves.
-      if(!w.gable)for(let t=-w.hw+.4;t<w.hw;t+=rand(.5,1.3)){
-        const len=rand(.3,.9);
-        if(clear(t,eave-len/2-.05,.06,len/2))wallBoard(at(t,eave-len/2-.05,.006),w.n,rand(.03,.06),len/2,shade(wall,.84),{corners:.3});
+      for(let t=-w.hw+.55;t<w.hw-.5;t+=rand(.7,1.2))if(clear(t,.3,.5,.3))
+        stain(at(t,.4,.03),w.n,rand(.35,.5),rand(.16,.24),mix(shade(wall,.8),mix(rgb('7d7b6c'),weed,.35),.5),rand(.14,.24));
+      if(!w.gable)for(let t=-w.hw+.4;t<w.hw-.3;t+=rand(.5,1.3)){
+        const len=rand(.3,.8);
+        if(clear(t,eave-len/2-.05,.1,len/2))stain(at(t,eave-len*.6-.05,.03),w.n,.05,len*.5,shade(wall,.74),.16);
       }
       // A course of stone at the foot, stone at the corners, and where the plaster has come off.
       for(let t=-w.hw;t<w.hw-.05;){
@@ -116,9 +136,9 @@ export function furnishQuay(kit){
         const L=k%2?.2:.33;
         wallBoard(at(e*(w.hw-L/2),z+.15,.012),w.n,L/2,.14,shade(ashlar,rand(1.02,1.2)));
       }
-      for(let k=0;k<2;k++){
-        const t=rand(-.7,.7)*w.hw,z=rand(.5,eave-.5),ht=rand(.15,.35),hz=rand(.1,.22);
-        if(clear(t,z,ht,hz))wallBoard(at(t,z,.01),w.n,ht,hz,shade(ashlar,rand(.95,1.15)),{corners:rand(.6,.85)});
+      {
+        const t=rand(-.6,.6)*w.hw,z=rand(.6,eave-.6);
+        if(clear(t,z,.4,.3))for(let k=0;k<3;k++)wallBoard(at(t+rand(-.2,.2),z+(k-1)*.17,.01),w.n,rand(.12,.2),.075,shade(ashlar,rand(.95,1.15)),{corners:rand(.7,.9)});
       }
     }
     // The roof: two slopes of tiles in rows over a dark underlay, a ridge of half-round tiles;
@@ -150,11 +170,6 @@ export function furnishQuay(kit){
     {
       const a=f.at(...(ridge==='u'?[-hr,0]:[0,-hr]),eave+rise+.04),b=f.at(...(ridge==='u'?[hr,0]:[0,hr]),eave+rise+.04);
       bar(a,b,.085,shade(sheet?roof:tile,.9),{step:.42,vary:.1,thick:.07});
-      // Bargeboards along the verges of the gables.
-      if(!sheet)for(const g of [-1,1])for(const e of [-1,1]){
-        const end=ridge==='u'?f.at(g*(hr-.02),e*run,eave-rise*overhang/hs):f.at(e*run,g*(hr-.02),eave-rise*overhang/hs);
-        stroke(g>0?b:a,end,.05,shade(rgb('ded8c8'),.95),{layer:12,thick:.03});
-      }
     }
     // The walls stop a car; the meteor knows the shed as a building.
     const corner=[[-hu,-hv],[hu,-hv],[hu,hv],[-hu,hv]].map(([u,v])=>f.at(u,v));
@@ -209,10 +224,17 @@ export function furnishQuay(kit){
       const a=rand(0,TAU),d=r*.6*Math.sqrt(rand(0,1));
       add(x+d*Math.cos(a),y+d*Math.sin(a),Q+height(d)*.45,r*rand(.3,.45),r*rand(.25,.4),height(d)*.4,shade(tone,rand(.5,.7)),rand(0,TAU),.97,k<3?8:12);
     }
-    for(let k=0;k<Math.round(95*r);k++){
-      const a=rand(0,TAU),d=r*Math.sqrt(rand(0,1)),b=a+rand(-1.4,1.4),l=rand(.15,.4);
-      const d1=Math.min(r*1.05,Math.hypot(d*Math.cos(a)+l*Math.cos(b),d*Math.sin(a)+l*Math.sin(b)));
-      stroke([x+d*Math.cos(a),y+d*Math.sin(a),Q+height(d)+rand(0,.03)],[x+d*Math.cos(a)+l*Math.cos(b),y+d*Math.sin(a)+l*Math.sin(b),Q+height(d1)+rand(0,.03)],.011,shade(tone,rand(.7,1.5)),{layer:12});
+    // The skirt: the net lies flat about the heap in lobes.
+    for(let k=0;k<9;k++){
+      const a=TAU*(k+rand(-.3,.3))/9,d=r*rand(.62,.86);
+      flag(x+d*Math.cos(a),y+d*Math.sin(a),Q+.014+k*.0015,a+rand(-.4,.4),r*rand(.24,.36),r*rand(.16,.26),shade(tone,rand(.6,.85)),0,12,.9);
+    }
+    // The folds: strands that run round the heap and over it, none standing out of it.
+    for(let k=0;k<Math.round(80*r);k++){
+      const a=rand(0,TAU),d=.86*r*Math.sqrt(rand(0,1)),b=a+Math.PI/2+rand(-.7,.7),l=rand(.15,.36);
+      const ex=d*Math.cos(a)+l*Math.cos(b),ey=d*Math.sin(a)+l*Math.sin(b),d1=Math.hypot(ex,ey);
+      if(d1>r*.92)continue;
+      stroke([x+d*Math.cos(a),y+d*Math.sin(a),Q+height(d)+rand(0,.02)],[x+ex,y+ey,Q+height(d1)+rand(0,.02)],.013,shade(tone,rand(.7,1.5)),{layer:12});
     }
     for(let k=0;k<Math.round(9*r);k++){
       const a=rand(0,TAU),d=r*rand(.2,1);
@@ -222,11 +244,22 @@ export function furnishQuay(kit){
   }
   // A coil of rope: rings laid on one another.
   function coil(x,y,z,c,r=.3){
-    for(let layer=0;layer<3;layer++)for(const rr of [r,r-.065,r-.13])for(let k=0;k<12;k++){
-      const a0=TAU*k/12+layer*.3,a1=a0+TAU*1.2/12;
-      stroke([x+rr*Math.cos(a0),y+rr*Math.sin(a0),z+.02+layer*.04],[x+rr*Math.cos(a1),y+rr*Math.sin(a1),z+.02+layer*.04],.028,shade(c,rand(.62,.9)),{layer:12});
+    const turns=3,thick=.055,n=10,chord=Math.tan(Math.PI/n);
+    // The wall of the coil: a turn of rope on another, each a ring of upright faces.
+    for(let t=0;t<turns;t++)for(let k=0;k<n;k++){
+      const a=TAU*(k+.5*t)/n,nx=Math.cos(a),ny=Math.sin(a),rr=r-(t===turns-1?.012:0);
+      panel(x+nx*rr,y+ny*rr,z+thick*(t+.5),nx,ny,rr*chord+.004,thick/2-.004,shade(c,lit(nx,ny)*(t%2?.86:1)*rand(.9,1.06)),.7);
     }
-    disc(x,y,z+.01,r*.6,shade(jointTone,1.3));
+    // Its top: three rings that lie flat, with the dark of the lay between them, and the hole.
+    for(const [rr,tone] of [[r-.03,1.08],[r-.095,.9],[r-.16,1]])for(let k=0;k<n;k++){
+      const a=TAU*(k+.3)/n;
+      flag(x+rr*Math.cos(a),y+rr*Math.sin(a),z+turns*thick+.002,a+Math.PI/2,rr*chord+.006,.027,shade(c,lit(0,0,1)*tone*rand(.92,1.06)),.5);
+    }
+    disc(x,y,z+turns*thick-.012,r-.02,shade(c,.42));
+    disc(x,y,z+.012,r+.03,shade(jointTone,1.1));
+    // The end of the rope leaves the coil.
+    const a=rand(0,TAU);
+    stroke([x+r*Math.cos(a),y+r*Math.sin(a),z+.03],[x+(r+.3)*Math.cos(a+.5),y+(r+.3)*Math.sin(a+.5),z+.025],.022,shade(c,.9),{layer:12});
   }
   // A lobster pot: a slatted floor, three hoops and netting over them.
   function pot(x,y,z,a){
@@ -313,9 +346,9 @@ export function furnishQuay(kit){
     for(let k=0;k<8;k++){const a=TAU*(k+.5)/8;panel(x+.5*Math.cos(a),y+.5*Math.sin(a),Q+.2,Math.cos(a),Math.sin(a),.212,.2,shade(ashlar,lit(Math.cos(a),Math.sin(a))*rand(.98,1.12)),.9)}
     disc(x,y,Q+.4,.52,shade(copingTone,.95));
     add(x,y,Q+.2,.4,.4,.18,shade(ashlar,.8),0,.995,8);
-    bar([x,y,Q+.4],[x,y,Q+3.3],.085,c,{step:.5,vary:.05});
+    post([x,y,Q+.4],[x,y,Q+3.3],.085,c,{layer:8});
     const tip=f.at(.4,-3.1,3.9),heel=f.at(0,0,1.5);
-    bar(heel,tip,.06,c,{step:.5});
+    post(heel,tip,.06,c,{layer:8});
     bar([x,y,Q+3.3],tip,.022,shade(c,.8),{step:.6,layer:12});
     bar(f.at(0,.35,1.2),[x,y,Q+3.25],.03,c,{step:.6,layer:12});
     for(let k=0;k<8;k++){const a=TAU*k/8;add(tip[0]+f.nx*.1*Math.cos(a),tip[1]+f.ny*.1*Math.cos(a),tip[2]-.05+.1*Math.sin(a),.025,.025,.025,iron,0,.97,12)}
@@ -372,7 +405,7 @@ export function furnishQuay(kit){
     {
       const [x,y]=f.at(hl+1.6,-hw+.4);
       block(x,y,Q,Q+.3,0,.2,.2,shade(ashlar,1.1));
-      bar([x,y,Q+.3],[x,y,Q+7.2],.04,rgb('dcd8cc'),{step:1.2,vary:.02});
+      for(let k=0;k<4;k++)post([x,y,Q+.3+k*1.725],[x,y,Q+.3+(k+1)*1.725+.01],.045-.004*k,rgb('dcd8cc'),{layer:k?8:12,vary:.02});
       add(x,y,Q+7.26,.06,.06,.06,rgb('c8a13b'),0,.995,12);
       for(let i=0;i<5;i++)for(let j=0;j<3;j++){
         const u=.18+i*.3,wave=.06*Math.sin(i*1.3);
@@ -425,8 +458,11 @@ export function furnishQuay(kit){
     }
     bar(g.at(-h.halfLength,-h.halfDepth+.15,3.05),g.at(h.halfLength,-h.halfDepth+.15,3.05),.1,shade(oldTimber,1.05),{step:1.2,thick:.14});
     // Inside: the floor in the shade, the wall behind, boxes in stacks, an ice chest, scales, a cart.
-    for(let u=-h.halfLength+.5;u<h.halfLength;u+=1)wallBoard(g.at(u,h.halfDepth-.12,1.56),n,.515,1.57,shade(rgb('8d897d'),rand(.6,.64)),{flat:true,layer:8,corners:.985});
-    for(const e of [-1,1])for(let v=-h.halfDepth+.5;v<h.halfDepth-.2;v+=1)wallBoard(g.at(e*(h.halfLength-.12),v,1.56),[-e*g.tx,-e*g.ty,0],.515,1.57,shade(rgb('8d897d'),rand(.66,.7)),{flat:true,layer:8,corners:.985});
+    for(let u=-h.halfLength+1;u<h.halfLength;u+=2)wallBoard(g.at(u,h.halfDepth-.14,1.56),n,1.01,1.58,rgb('59574f'),{flat:true,layer:8,corners:.97});
+    for(const e of [-1,1])for(let v=-h.halfDepth+.975;v<h.halfDepth-.2;v+=1.95)wallBoard(g.at(e*(h.halfLength-.14),v,1.56),[-e*g.tx,-e*g.ty,0],.985,1.58,rgb('605e56'),{flat:true,layer:8,corners:.97});
+    // A dado of tiles along the back wall, and the rail the hooks hang from.
+    for(let u=-h.halfLength+.3;u<h.halfLength-.2;u+=.6)wallBoard(g.at(u+.3,h.halfDepth-.16,.6),n,.292,.59,shade(rgb('7f8a86'),rand(.7,.78)),{flat:true});
+    wallBoard(g.at(0,h.halfDepth-.17,2.25),n,h.halfLength-.4,.03,shade(iron,1.3),{flat:true});
     for(let u=-h.halfLength+1;u<h.halfLength;u+=2)for(let v=-h.halfDepth+1;v<h.halfDepth;v+=2){
       const [x,y]=g.at(u,v);
       flag(x,y,Q+.012,g.along,1.02,1.02,shade(rgb('55534e'),rand(.95,1.05)),.97,12,.7);
@@ -530,16 +566,39 @@ export function furnishQuay(kit){
     {
       // The notice board by the way in, and the harbour's name on a board at the roadside.
       const p=frame(2.5,13.8),n=[p.tx,p.ty,0];
-      for(const e of [-.7,.7])stroke(p.at(0,e,0),p.at(0,e,1.9),.04,oldTimber,{layer:8});
+      for(const e of [-.7,.7])post(p.at(0,e,0),p.at(0,e,1.9),.045,oldTimber,{layer:8});
       wallBoard(p.at(0,0,1.35),n.map(v=>-v),.72,.45,rgb('2f5a48'));
       for(const [v,z,w,hh] of [[-.4,1.5,.14,.2],[-.05,1.42,.17,.24],[.36,1.52,.13,.18],[.3,1.15,.2,.13],[-.35,1.14,.12,.1]])wallBoard(p.at(-.012,v,z),n.map(c=>-c),w,hh,shade(rgb('dcd8cc'),rand(.9,1.05)),{flat:true});
       obstacle(p.x,p.y,.7);
-      const m=molePath.at(6.5),mx=m.x-m.nx*(mole.half+1.6),my=m.y-m.ny*(mole.half+1.6),west=[-m.tx,-m.ty,0];
-      for(const e of [-1.5,1.5])stroke([mx-m.nx*e,my-m.ny*e,Q],[mx-m.nx*e,my-m.ny*e,Q+2.5],.05,rgb('dcd8cc'),{layer:8});
-      wallBoard([mx,my,Q+2],west,1.62,.42,rgb('27405f'),{layer:8});
-      wallBoard([mx+west[0]*.012,my+west[1]*.012,Q+2],west,1.56,.36,rgb('e6e1d4'),{flat:true});
-      for(let k=0;k<15;k++){if(k===6||k===10)continue;wallBoard([mx+west[0]*.024-m.nx*(-1.26+k*.18),my+west[1]*.024-m.ny*(-1.26+k*.18),Q+2],west,.06,.15,rgb('27405f'),{flat:true})}
-      for(const e of [-1.5,1.5])obstacle(mx-m.nx*e,my-m.ny*e,.25);
+      // The name stands on the far side of the mole's root, on the beach beside the way
+      // in: from the road one reads it, and it keeps out of the view over the basin.
+      const m=molePath.at(4.5),off=mole.half+mole.parapet+1.1,mx=m.x+m.nx*off,my=m.y+m.ny*off,west=[-m.tx,-m.ty,0],T=[-m.nx,-m.ny,0];
+      const z0=ground(mx,my),zc=Math.max(Q,z0)+1.95,S=(t,z,out=0)=>[mx+T[0]*t+west[0]*out,my+T[1]*t+west[1]*out,zc+z];
+      for(const e of [-1,1]){
+        const [qx,qy]=S(e*1.05,0,-.07),zq=ground(qx,qy);
+        post([qx,qy,zq],[qx,qy,zc+.42],.055,rgb('d9d5c9'),{layer:8,vary:.02});
+        block(qx,qy,zq-.1,zq+.16,m.x?Math.atan2(m.ty,m.tx):0,.16,.16,shade(tones.concrete,1.05),{layer:8});
+        obstacle(qx,qy,.3);
+      }
+      for(const side of [1,-1]){
+        const nn=west.map(v=>v*side),B=(t,z,out)=>S(-t*side,z,side*out+(side<0?-.14:0));
+        wallBoard(B(0,0,0),nn,1.2,.31,rgb('27405f'),{layer:8,corners:under});
+        wallBoard(B(0,0,.012),nn,1.15,.26,rgb('ece7da'),{flat:true,layer:8,corners:.96});
+        wallBoard(B(0,-.285,.014),nn,1.15,.012,rgb('27405f'),{flat:true});
+        // PUERTO DEL FARO in strokes on a grid of two by four.
+        const glyph={P:[[0,0,0,4],[0,4,2,4],[2,4,2,2],[2,2,0,2]],U:[[0,4,0,0],[0,0,2,0],[2,0,2,4]],E:[[0,0,0,4],[0,4,2,4],[0,2,1.5,2],[0,0,2,0]],
+          R:[[0,0,0,4],[0,4,2,4],[2,4,2,2],[2,2,0,2],[.8,2,2,0]],T:[[0,4,2,4],[1,4,1,0]],O:[[0,0,0,4],[0,4,2,4],[2,4,2,0],[2,0,0,0]],
+          D:[[0,0,0,4],[0,4,1.3,4],[1.3,4,2,3.1],[2,3.1,2,.9],[2,.9,1.3,0],[1.3,0,0,0]],L:[[0,4,0,0],[0,0,2,0]],F:[[0,0,0,4],[0,4,2,4],[0,2,1.5,2]],
+          A:[[0,0,0,2.8],[0,2.8,1,4],[1,4,2,2.8],[2,2.8,2,0],[0,1.5,2,1.5]]};
+        const text='PUERTO DEL FARO',cell=.146,unitW=.047,unitH=.075,ink=rgb('1f3350');
+        [...text].forEach((ch,i)=>{
+          for(const [a0,b0,a1,b1] of glyph[ch]??[]){
+            const t0=(i-(text.length-1)/2)*cell+(a0-1)*unitW,t1=(i-(text.length-1)/2)*cell+(a1-1)*unitW,h0=(b0-2)*unitH+.02,h1=(b1-2)*unitH+.02;
+            const len=Math.hypot(t1-t0,h1-h0),Z=unit([-T[0]*side*(t1-t0),-T[1]*side*(t1-t0),h1-h0]);
+            plate(B((t0+t1)/2,(h0+h1)/2,.024),nn,Z,.017,len/2+.014,ink,{corners:.7});
+          }
+        });
+      }
     }
     // The winch at the head of the slipway, and a dinghy on its trolley on the ramp.
     {
@@ -548,6 +607,86 @@ export function furnishQuay(kit){
       add(x-p.tx*.2,y-p.ty*.2,Q+.75,.12,.17,.12,shade(rusty,.95),p.along+Math.PI/2,.995,12);
       stroke([x,y,Q+.8],[x+p.tx*.05,y+p.ty*.05,Q+1.15],.016,iron,{layer:12});
       obstacle(x,y,.35);
+      // The cradle stands on the ramp at its side, level on its four wheels: two bearers
+      // across, two beams along, the taller legs downhill.
+      const f=frame(slip.s,0),u0=2.35,v0=6.4,[bx,by]=f.at(u0,v0),top=slipHeight(-v0)+.34,wood=shade(oldTimber,1.05);
+      const C=(du,dv,z)=>{const q=f.at(u0+du,v0+dv);return [q[0],q[1],z]};
+      for(const dv of [-1,1]){
+        post(C(-.62,dv,top-.05),C(.62,dv,top-.05),.05,wood);
+        for(const du of [-.5,.5]){
+          const foot=slipHeight(-(v0+dv))+.1;
+          post(C(du,dv,foot),C(du,dv,top-.08),.035,shade(iron,1.4));
+          plate(C(du+Math.sign(du)*.06,dv,foot),[f.tx*Math.sign(du),f.ty*Math.sign(du),0],[0,0,1],.1,.1,rgb('2a2b2c'),{corners:0});
+        }
+      }
+      for(const du of [-.36,.36])post(C(du,-1.25,top-.11),C(du,1.25,top-.11),.04,shade(wood,.9));
+      buildBoat(kit,{kind:'row',x:bx,y:by,heading:Math.atan2(-f.ny,-f.nx),len:3.5,beam:1.42,hull:'d8d2c4',trim:'2f5a48',accent:'8a3a2c'},null,top+.3);
+      blockLine(...f.at(u0,v0-1.5).slice(0,2),...f.at(u0,v0+1.5).slice(0,2),.75,.75);
+      // The cable: from the winch's drum over the head of the ramp to the cradle.
+      const drum=[x-p.tx*.2,y-p.ty*.2,Q+.72],turn=f.at(u0,slip.back+.1,.12),hook=C(0,1.3,top-.1);
+      stroke(drum,turn,.012,shade(iron,1.7),{layer:12});stroke(turn,hook,.012,shade(iron,1.7),{layer:12});
+      add(turn[0],turn[1],turn[2],.06,.06,.06,shade(iron,1.3),0,.97,12);
+    }
+    // In front of the stores and along the road side, clear of the lane: a pickup in a
+    // marked place, a boat on its trailer, racks of net, pallets, a dinghy turned over.
+    {
+      const from=land.count;
+      const f=frame(harbourStores.s[0]+.5,harbourStores.back-harbourStores.halfDepth-1.28),body=rgb('54748c'),dark=rgb('232527'),glass=rgb('1c262b');
+      const box=(u0,u1,hw,z0,z1,c,o)=>{const [cx,cy]=f.at((u0+u1)/2,0);block(cx,cy,Q+z0,Q+z1,f.along,(u1-u0)/2,hw,c,o)};
+      const T=[f.tx,f.ty,0],N=[f.nx,f.ny,0],neg=v=>v.map(c=>-c);
+      box(-2.2,2.2,.78,.26,.46,dark,{top:null,vary:0});
+      box(-2.3,2.3,.86,.44,.88,body,{top:null,corners:.9});
+      box(1.2,2.3,.84,.86,.99,body,{top:shade(body,1.08),corners:.9});
+      box(-.3,1.2,.8,.86,1.54,body,{top:shade(body,1.12),corners:.9});
+      // The bed: its sides and tailgate, the floor, a box and a coil in it.
+      for(const side of [-1,1]){const [cx,cy]=f.at(-1.3,side*.83);block(cx,cy,Q+.86,Q+1.14,f.along,1.0,.035,body,{top:shade(body,1.15),corners:.9})}
+      {const [cx,cy]=f.at(-2.27,0);block(cx,cy,Q+.86,Q+1.14,f.along+Math.PI/2,.86,.035,body,{top:shade(body,1.15),corners:.9})}
+      {const [cx,cy]=f.at(-1.3,0);flag(cx,cy,Q+.9,f.along,.98,.8,rgb('3a3d3f'),.95)}
+      {const [cx,cy]=f.at(-.85,.3);tray(cx,cy,Q+.905,f.along+Math.PI/2,boxTones[1],true,true)}
+      {const [cx,cy]=f.at(-1.75,-.25);coil(cx,cy,Q+.905,hemp,.24)}
+      // Glass, lamps, bumpers, the plate, the wheels.
+      plate(f.at(1.208,0,1.25),T,[0,0,1],.7,.2,glass,{corners:.85});
+      plate(f.at(-.308,0,1.27),neg(T),[0,0,1],.62,.16,glass,{corners:.85});
+      for(const side of [-1,1]){
+        const n=side>0?neg(N):N;
+        plate(f.at(.45,side*.808,1.25),n,[0,0,1],.6,.19,glass,{corners:.85});
+        plate(f.at(.44,side*.812,1.25),n,[0,0,1],.03,.2,body,{corners:.9});
+        plate(f.at(.2,side*.868,.74),n,[0,0,1],.012,.2,shade(body,.6),{corners:.5});
+        plate(f.at(2.308,side*.6,.72),T,[0,0,1],.14,.07,rgb('e9e4cf'),{corners:.6});
+        plate(f.at(-2.312,side*.74,.72),neg(T),[0,0,1],.05,.11,rgb('a3271f'),{corners:.8});
+        for(const u of [-1.42,1.45]){
+          const w=f.at(u,side*.872,.33);
+          plate(w,n,[0,0,1],.33,.33,rgb('1b1b1c'),{corners:0});
+          plate(w.map((v,j)=>v+n[j]*.012),n,[0,0,1],.17,.17,rgb('9da2a4'),{corners:0});
+          plate(f.at(u,side*.866,.56),n,[0,0,1],.4,.13,shade(body,.35),{corners:.4});
+        }
+      }
+      plate(f.at(2.308,0,.7),T,[0,0,1],.4,.085,dark,{corners:.85});
+      plate(f.at(2.33,0,.47),T,[0,0,1],.88,.06,rgb('a9aeb0'),{corners:.8});
+      plate(f.at(-2.335,0,.47),neg(T),[0,0,1],.88,.06,rgb('a9aeb0'),{corners:.8});
+      plate(f.at(-2.318,0,.66),neg(T),[0,0,1],.2,.05,rgb('e6e1d4'),{corners:.9});
+      add(...f.at(0,0,.2),2.6,1,.12,rgb('191a1b'),f.along,.995,8);
+      blockLine(...f.at(-1.75,0).slice(0,2),...f.at(1.75,0).slice(0,2),.9,.85);
+      // A boat on its trailer in the last place.
+      const g=frame(harbourStores.s[4]-.6,harbourStores.back-harbourStores.halfDepth-1.28);
+      trailer(g,4.2);
+      buildBoat(kit,{kind:'open',x:g.x,y:g.y,heading:g.along,len:4.3,beam:1.7,hull:'8a3a2c',trim:'e6e1d4',accent:'27405f'},null,Q+1.02);
+      for(const [s,back,turn,len] of [[62,19.7,-.06,3.2],[86.6,20,.05,3.4]]){const p=frame(s,back);rack(p.x,p.y,p.along+turn,len)}
+      for(const [s,back,n,boxes] of [[81.6,19.6,3,3],[83.1,19.9,5,0],[66.4,20.1,2,2],[4.2,20.2,3,2]]){
+        const p=frame(s,back),a=p.along+rand(-.1,.1);pallets(p.x,p.y,a,n);
+        if(boxes)for(const e of [-.28,.28])tray(p.x-Math.sin(a)*e,p.y+Math.cos(a)*e,Q+n*.145,a,pick(boxTones),true,e>0);
+      }
+      {
+        const p=frame(90.4,19.4),a=p.along+Math.PI/2-.15;
+        buildBoat(kit,{kind:'row',x:p.x,y:p.y,heading:a,len:3.3,beam:1.3,hull:'8a3a2c',trim:'e6e1d4',accent:'e6e1d4',keelUp:true},null,Q+1.22);
+        for(const u of [-.95,.95]){
+          const cx=p.x+Math.cos(a)*u,cy=p.y+Math.sin(a)*u;
+          flag(cx,cy,Q+.5,a+Math.PI/2,.72,.05,shade(timber,.9));
+          for(const e of [-1,1])for(const d of [-.14,.14])stroke([cx-Math.sin(a)*e*.62+Math.cos(a)*d*2,cy+Math.cos(a)*e*.62+Math.sin(a)*d*2,Q],[cx-Math.sin(a)*e*.55,cy+Math.cos(a)*e*.55,Q+.48],.035,shade(timber,.85),{layer:12});
+        }
+        blockLine(p.x-1.3*Math.cos(a),p.y-1.3*Math.sin(a),p.x+1.3*Math.cos(a),p.y+1.3*Math.sin(a),.7,.7);
+      }
+      kit.count.parked=land.count-from;
     }
     // Palms in rings of stone along the landward side of the quay, clear of the view to the lighthouse.
     for(const [s,hgt,type] of [[59.5,8.8,'palm'],[84.2,10.2,'palmFan'],[90.6,8.4,'palm'],[123,9.6,'palm'],[130.5,8.6,'palmFan'],[146,9.8,'palm']]){
@@ -578,23 +717,118 @@ export function furnishQuay(kit){
       if(course)plate(P(a,2.92,.84),unit([ca*.5,sa*.5,1]),unit([-ca,-sa,.5]),2.92*Math.tan(Math.PI/n)+.01,.09,shade(copingTone,lit(ca,sa,1)*rand(.95,1.05)),{corners:.93});
     }
     for(let k=0;k<12;k++){const a=TAU*k/12;panel(...P(a,2.76,.4).slice(0,2),z+.4,Math.cos(a),Math.sin(a),.78,.4,jointTone,kit.sealMark)}
-    // Stone steps up to the door: a landing and four steps, each a tread and a riser between two cheeks.
+    // Up to the first window the shaft is cut stone in courses, painted with the tower's cream
+    // and its red band: one sharp stone each, of mixed lengths, a few bare or chipped. They
+    // stop at the door's surround. (The soft shell of lighthouse.js stands a hand behind them.)
+    const ca=Math.cos(face),sa=Math.sin(face),sill=.97,doorW=.59,doorH=1.75,ringW=.34;
+    const cream=rgb('e1cfad'),red=rgb('a44734'),bare=rgb('8d8270'),trim=rgb('b1a38b');
+    const radius=h=>2.73-1.10*Math.max(0,h-.74)/18,pitch=.197;
+    // How far the surround reaches to either side of the door's middle at a height.
+    const surround=h=>{
+      const up=h-sill;
+      if(up<-.1)return 0;
+      if(up<doorH)return doorW+ringW;
+      return up<doorH+doorW+ringW?Math.sqrt((doorW+ringW)**2-(up-doorH)**2):0;
+    };
+    for(let row=0;row<33;row++){
+      const h=.84+(row+.5)*pitch,r=radius(h)+.02,gap=Math.max(0,surround(h)-.05)/r;
+      const from=face+gap,span=TAU-2*gap;
+      for(let a=from+(gap?0:rand(0,.3));a<from+span-.02;){
+        const L=Math.min(rand(.26,.5),(from+span-a)*r),am=a+L/r/2;a+=L/r;
+        if(L<.06)continue;
+        const band=h>4.25&&h<7.5,low=h<1.25,flaked=rand(0,1)<.07;
+        let c=low?shade(bare,1.12):band?red:cream;
+        if(flaked&&!low)c=mix(c,trim,rand(.4,.7));
+        const tone=(.87+.10*Math.cos(am-2.25))*rand(.93,1.07)*(rand(0,1)<.05?.86:1);
+        panel(x+r*Math.cos(am),y+r*Math.sin(am),z+h,Math.cos(am),Math.sin(am),L/2-.008,pitch/2-.008,shade(c,tone),rand(.84,.93));
+        // A chip or a speck on some faces.
+        if(rand(0,1)<.16)panel(x+(r+.006)*Math.cos(am+rand(-.3,.3)*L/r),y+(r+.006)*Math.sin(am+rand(-.3,.3)*L/r),z+h+rand(-.04,.04),Math.cos(am),Math.sin(am),rand(.02,.05),rand(.012,.03),shade(low?bare:trim,tone*rand(.75,1.1)),rand(.2,.6));
+      }
+    }
+    for(let k=0;k<14;k++)for(let j=0;j<4;j++){
+      const a=TAU*k/14,h=.84+(j+.5)*33*pitch/4,r=radius(h)-.06;
+      panel(x+r*Math.cos(a),y+r*Math.sin(a),z+h,Math.cos(a),Math.sin(a),r*Math.tan(Math.PI/14)+.03,33*pitch/8+.02,jointTone,kit.sealMark);
+    }
+    // Stone steps up to the door: a landing and four steps of three stones each between two cheeks,
+    // their front edges worn pale.
     {
-      const ca=Math.cos(face),sa=Math.sin(face),rise=.97/5,S=(r,t,h)=>[x+ca*r-sa*t,y+sa*r+ca*t,z+h];
+      const rise=sill/5,S=(r,t,h)=>[x+ca*r-sa*t,y+sa*r+ca*t,z+h];
       for(let k=0;k<5;k++){
-        const r0=2.7+(k?.6+(k-1)*.32:0),r1=k?r0+.32:3.3,h=.97-k*rise,rm=(r0+r1)/2;
-        flag(...S(rm,0,h).slice(0,2),z+h,face,(r1-r0)/2+.012,.95,shade(copingTone,rand(.94,1.04)),.95);
-        panel(...S(r1,0,h-rise/2).slice(0,2),z+h-rise/2,ca,sa,.95,rise/2,shade(ashlar,lit(ca,sa)*rand(1,1.1)),.95);
+        const r0=2.7+(k?.6+(k-1)*.32:0),r1=k?r0+.32:3.3,h=sill-k*rise,rm=(r0+r1)/2;
+        flag(...S(rm,0,h-.006).slice(0,2),z+h-.006,face,(r1-r0)/2+.012,.95,jointTone,under);
+        const cutAt=[-.95,-.3+rand(-.1,.1),.33+rand(-.1,.1),.95];
+        for(let j=0;j<3;j++){
+          const t0=cutAt[j],t1=cutAt[j+1],tm=(t0+t1)/2,c=shade(copingTone,rand(.9,1.04));
+          flag(...S(rm,tm,h).slice(0,2),z+h,face,(r1-r0)/2+.006,(t1-t0)/2-.007,c,.9);
+          flag(...S(r1-.035,tm,h+.004).slice(0,2),z+h+.004,face,.03,(t1-t0)/2-.03,shade(c,rand(1.1,1.2)),.5,12,.8);
+          panel(...S(r1,tm,h-rise/2).slice(0,2),z+h-rise/2,ca,sa,(t1-t0)/2-.007,rise/2-.006,shade(ashlar,lit(ca,sa)*rand(.96,1.1)),.9);
+        }
+        panel(...S(r1-.004,0,h-rise/2).slice(0,2),z+h-rise/2,ca,sa,.95,rise/2,jointTone,under);
         for(const e of [-1,1])panel(...S(rm,e*.95,h/2).slice(0,2),z+h/2,-sa*e,ca*e,(r1-r0)/2+.012,h/2,shade(ashlar,lit(-sa*e,ca*e)*rand(1,1.1)),.95);
       }
       for(let r=2.8;r<4.4;r+=.5)obstacle(x+ca*r,y+sa*r,.6);
-      // The door: planks under a round head, strap hinges, a ring; a lantern beside it.
-      const rr=2.62,D=(t,h,out)=>[x+ca*(rr+out)-sa*t,y+sa*(rr+out)+ca*t,z+.97+h],nrm=[ca,sa,0];
-      plate(D(0,.95,-.12),nrm,[0,0,1],.62,1.4,jointTone,{corners:.6});
-      plate(D(0,1.72,.0),nrm,[0,0,1],.56,.56,rgb('3d5a4c'),{corners:0});
-      for(let k=0;k<5;k++)plate(D(-.45+k*.225,.87,.012),nrm,[0,0,1],.108,.87,shade(rgb('3d5a4c'),lit(ca,sa)*rand(.86,1.08)),{corners:.9});
-      for(const h of [.35,1.4])plate(D(-.12,h,.02),nrm,[0,0,1],.4,.025,shade(iron,1.2),{corners:.6});
-      plate(D(.36,.9,.022),nrm,[0,0,1],.045,.045,shade(rgb('a8873f'),1),{corners:0});
+    }
+    // The door: a surround of cut stone that follows the round of the wall, jambs in long and
+    // short work, an arch of eleven wedge stones with its keystone; planks under the round
+    // head, strap hinges, a ring; a lantern over it and a plaque beside it.
+    {
+      const R=radius(sill+1)+.04;
+      // A place on the wall: `side` metres round it from the door's middle, `up` above the sill.
+      const W=(side,up,out=0)=>{const a=face+side/R;return [x+(R+out)*Math.cos(a),y+(R+out)*Math.sin(a),z+sill+up]};
+      const N=side=>{const a=face+side/R;return [Math.cos(a),Math.sin(a),0]},Tn=side=>{const a=face+side/R;return [-Math.sin(a),Math.cos(a),0]};
+      const stone=()=>shade(trim,rand(.94,1.12));
+      for(const e of [-1,1])for(let k=0;k<9;k++){
+        const w=k%2?.2:ringW,hh=doorH/9,side=e*(doorW+w/2),n=N(side);
+        plate(W(side,(k+.5)*hh,.012),n,[0,0,1],w/2-.006,hh/2-.006,shade(stone(),lit(n[0],n[1])),{corners:.9});
+        if(k%2)plate(W(e*(doorW+.2+(ringW-.2)/2),(k+.5)*hh,.006),N(e*(doorW+.27)),[0,0,1],(ringW-.2)/2+.02,hh/2-.006,shade(k%4===1?cream:shade(cream,.94),(.87+.10*Math.cos(face-2.25))),{corners:.9});
+      }
+      const wedges=11;
+      for(let k=0;k<wedges;k++){
+        const t=Math.PI*(k+.5)/wedges,key=k===(wedges-1)/2,c=key?shade(trim,1.18):stone();
+        for(const [rho,hz] of key?[[doorW+.09,.085],[doorW+.27,.1]]:[[doorW+ringW*.25,ringW*.25],[doorW+ringW*.75,ringW*.25]]){
+          const side=rho*Math.cos(t),n=N(side),T=Tn(side);
+          plate(W(side,doorH+rho*Math.sin(t),key?.035:.014),n,[T[0]*Math.cos(t),T[1]*Math.cos(t),Math.sin(t)],rho*Math.PI/wedges/2-.006,hz-(hz<.09?.003:.006),shade(c,lit(n[0],n[1])),{corners:.9});
+        }
+      }
+      // The sill, and the dark of the doorway behind the planks.
+      plate(W(0,-.05,.05),N(0),[0,0,1],doorW+ringW+.05,.05,shade(copingTone,lit(ca,sa)),{corners:.92});
+      const D=(t,h,out)=>W(t,h,-.1+out),nrm=N(0),green=rgb('3d5a4c');
+      plate(D(0,(doorH+doorW)/2,-.03),nrm,[0,0,1],doorW+.03,(doorH+doorW)/2+.02,jointTone,{corners:under});
+      for(const e of [-1,1]){
+        // The reveals: the thickness of the wall beside the door.
+        const side=e*doorW,n=Tn(side).map(v=>-e*v);
+        plate(W(side,doorH/2,-.045),n,[0,0,1],.055,doorH/2,shade(trim,.7*lit(n[0],n[1])),{corners:.9});
+      }
+      const planks=6,pw=2*doorW/planks;
+      for(let k=0;k<planks;k++){
+        const t=-doorW+(k+.5)*pw,top=doorH+Math.sqrt(Math.max(0,doorW**2-t*t))-.01;
+        plate(D(t,top/2,0),nrm,[0,0,1],pw/2-.005,top/2-.005,shade(green,lit(ca,sa)*rand(.86,1.08)),{corners:.92});
+        // Paint worn off at the foot.
+        plate(D(t,.14,.006),nrm,[0,0,1],pw/2-.012,.12,shade(mix(green,rgb('8a8171'),.55),rand(.85,1.05)),{corners:.4,op:.8});
+      }
+      for(const h of [.3,1.05,1.75]){
+        plate(D(-.08,h,.012),nrm,[0,0,1],doorW-.12,.028,shade(iron,1.25),{corners:.7});
+        for(let t=-doorW+.12;t<doorW-.25;t+=.19)plate(D(t,h,.018),nrm,[0,0,1],.012,.012,shade(iron,2),{corners:0});
+      }
+      plate(D(doorW-.16,.95,.016),nrm,[0,0,1],.05,.05,shade(iron,1.5),{corners:0});
+      plate(D(doorW-.16,.95,.022),nrm,[0,0,1],.028,.028,green,{corners:0});
+      plate(D(doorW-.16,1.16,.016),nrm,[0,0,1],.022,.05,shade(rgb('a8873f'),1.1),{corners:.6});
+      // The lantern on its bracket over the keystone.
+      const lampAt=W(0,doorH+doorW+ringW+.42,.34),foot=W(0,doorH+doorW+ringW+.62,.02);
+      post(foot,[lampAt[0],lampAt[1],foot[2]],.014,iron,{sides:2});
+      post([lampAt[0],lampAt[1],foot[2]],[lampAt[0],lampAt[1],lampAt[2]+.13],.012,iron,{sides:2});
+      block(lampAt[0],lampAt[1],lampAt[2]-.13,lampAt[2]+.1,face,.075,.075,shade(rgb('d9d2bd'),.9),{top:shade(iron,1.2),corners:.8});
+      for(const [du,dv] of [[1,1],[1,-1],[-1,1],[-1,-1]])post([lampAt[0]+.075*(ca*du-sa*dv),lampAt[1]+.075*(sa*du+ca*dv),lampAt[2]-.13],[lampAt[0]+.075*(ca*du-sa*dv),lampAt[1]+.075*(sa*du+ca*dv),lampAt[2]+.1],.008,iron,{sides:2});
+      disc(lampAt[0],lampAt[1],lampAt[2]+.115,.12,shade(iron,1.2));
+      glow(lampAt[0],lampAt[1],lampAt[2]-.02,.07,.07,.09,rgb('fff0cf'),.98);
+      glow(lampAt[0],lampAt[1],lampAt[2]-.05,.4,.4,.34,rgb('ffdeb3'),.26);
+      // The plaque: bronze, with lines of writing.
+      {
+        const side=doorW+ringW+.42,n=N(side),T=Tn(side);
+        plate(W(side,1.42,.012),n,[0,0,1],.2,.14,shade(rgb('6b5a36'),lit(n[0],n[1])),{corners:.9});
+        for(let k=0;k<4;k++)plate(W(side+(k===3?-.05:0),1.5-k*.055,.02),n,[0,0,1],k===3?.09:.15,.011,shade(rgb('c9b377'),rand(.9,1.05)),{corners:.4});
+        for(const [du,dv] of [[1,1],[1,-1],[-1,1],[-1,-1]])plate([W(side,1.42,.02)[0]+T[0]*du*.18,W(side,1.42,.02)[1]+T[1]*du*.18,z+sill+1.42+dv*.12],n,[0,0,1],.009,.009,shade(rgb('c9b377'),1.1),{corners:0});
+      }
     }
     // The keeper's store against the tower, on the side of the open sea: white, under tiles.
     {

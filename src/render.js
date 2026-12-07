@@ -1105,7 +1105,7 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         // caster too, and so are its neighbours of the same pebble or tuft); a broad flat disc
         // lying in the sun is thin along it, but still needs part of its width.
         vec3 along=rotateQ(rigid?transpose(orientation)*sunDirection:sunDirection,vec4(q.x,-q.yzw))/max(.0001,length(sunDirection));
-        thrown=max(thrown,1.-sunMapVisibility(world,max(.5*length(s.xyz*along),.3*max(s.x,max(s.y,s.z))),0.));
+        thrown=max(thrown,1.-sunMapVisibility(surfaceType==M_harbour?harbourShadeAt(surface.a,world):world,max(.5*length(s.xyz*along),.3*max(s.x,max(s.y,s.z))),0.));
       }
       shadow=max(shadow,thrown*shadowing.x);
     }
@@ -1160,9 +1160,12 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
   stoneShape=vec3(0);
-  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a),a,b,yy,l,m,reach,slope,local);
+  // The harbour's broad plates and its boats' planks keep their true depth at any distance:
+  // a plate drawn at its middle's depth would stand in front of what lies on it or before it.
+  if((surfaceType==M_masonryStone&&max(s.y,s.z)>.56&&harbourRegion(world.xy))||(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.))exact=1;
+  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)?2.:0.),a,b,yy,l,m,reach,slope,local);
   // Planks, panes and discs of the harbour's boats are cut the same way (harbour.js).
-  else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a),a,b,yy,l,m,reach,slope,local);`,
+  else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);`,
 light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
   // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
   // The first pass shows at once; each further pass darkens the rut a little more.
@@ -1311,6 +1314,15 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   // The castle's mortar bed fills the joints and seals the wall, but the stones in
   // front of it carry the colour; near by it turns lime grey, from afar it is the wall.
   if(surfaceType==M_masonryBed)masonryBed(z,pigment.rgb,blendWeight);
+  // In the harbour an underlay (plaster under corner stones, the dark behind a door's planks)
+  // and the dark seal behind the joints leave the colour to what lies on or before them;
+  // spray and foam are thin and need more say than the wall behind.
+  // (In a thunderstorm the joints' beds weigh more, or the spray before a wall would show in its joints only.)
+  if(harbourRegion(world.xy)){
+    if(surfaceType==M_masonryStone&&fract(surface.a)>.965)blendWeight=fract(surface.a)>.985?mix(.05,.5,storm.x):.05;
+    if(surfaceType==M_masonryBed)blendWeight=max(blendWeight,.5*storm.x);
+  }
+  if(surfaceType==M_harbour)blendWeight=harbourWeight(surface.a);
   // Thin wheel dust stays below the surface threshold, so it needs more say in the
   // colour of the volume than the ground right behind it.
   if(surfaceType==M_wheelDust){

@@ -199,12 +199,25 @@ void shapeStone(float f,vec3 a,vec3 b,float yy,float l,float m,inout float reach
   // Columns: the screen offsets of one sigma along the stone's length and height.
   mat2 P=mat2(a.y,b.y,a.z,b.z),L=mat2(l,m,0.,sqrt(max(.09,yy-m*m)));
   float det=abs(determinant(P)),pixel=det>1e-6?inversesqrt(det):1.;
+  // f of 2 and more marks a solid plate (the harbour's): its face is as dense at the rim
+  // as in the middle, so one plate alone closes a wall, and a plate too small to be
+  // cut keeps to its own outline instead of spreading as a Gaussian of its full width.
+  bool solid=f>1.5;
+  f=fract(f);
+  float edge=${stoneEdge}/splatStyle.y,c=edge+2.*pixel;
   // Too small or seen edge-on, the stone stays a plain Gaussian.
-  if(pixel>.5)return;
+  if(pixel>.5){
+    if(solid&&pass!=6){
+      float k=min(1.,1.5*edge/reach);
+      local*=k;
+      if(exact>0)reach*=k;
+      else gl_Position=vec4((slope*focal+L*local)*2./viewport,0,1);
+    }
+    return;
+  }
   mat2 F=inverse(P)*L,G=inverse(F);
   stoneFrame=vec4(F[0],F[1]);
-  float edge=${stoneEdge}/splatStyle.y,c=edge+2.*pixel;
-  stoneShape=vec3(edge,2.+10.*f,pixel);
+  stoneShape=vec3(edge,solid?-2.-10.*f:2.+10.*f,pixel);
   // The sun view keeps the engine's quad in the light map (the camera's projection
   // below would stamp the stone into it at the wrong place); the fragment clips it.
   if(pass==6)return;
@@ -232,8 +245,10 @@ void clipStone(inout float r){
     q=(rayOrigin-rayOrigin.x/rayDirection.x*rayDirection).yz;
   }else q=mat2(stoneFrame.xy,stoneFrame.zw)*local;
   vec2 a=abs(q)/stoneShape.x;
-  float p=stoneShape.y,e=(pow(pow(a.x,p)+pow(a.y,p),1./p)-1.)*stoneShape.x;
+  float p=abs(stoneShape.y),e=(pow(pow(a.x,p)+pow(a.y,p),1./p)-1.)*stoneShape.x;
   if(e>stoneShape.z)discard;
+  // A solid plate (negative exponent): flat across its face.
+  if(stoneShape.y<0.)r*=.06;
   r+=8.*smoothstep(-stoneShape.z,stoneShape.z,e);
 }`;
 

@@ -21,16 +21,25 @@ export function buildBoat(kit,b,index,lift=0){
   const {add,stroke,plate,rand,lit,mix,tones}=kit,afloat=index!==null;
   const {len:L,beam:B,kind}=b,ca=Math.cos(b.heading),sa=Math.sin(b.heading);
   const hull=rgb(b.hull),trim=rgb(b.trim),accent=rgb(b.accent),house=rgb(b.house??b.trim);
+  // under: a board that carries others (the hull under its seams and marks, a wall under its
+  // windows) leaves the colour to them (harbourWeight in harbour.js; render.js for a boat ashore).
   const mats=afloat?{soft:M.harbour+harbourCode(K.afloat,index),plank:M.harbour+harbourCode(K.plank,index),round:M.harbour+harbourCode(K.disc,index),
-    lamp:M.harbour+harbourCode(K.lampAfloat,index)}:{soft:0,plank:M.masonryStone+.82,round:M.masonryStone,lamp:null};
+    under:M.harbour+harbourCode(K.plank,index+32),lamp:M.harbour+harbourCode(K.lampAfloat,index),pane:M.harbour+harbourCode(K.lampAfloat,index+32)}
+    :{soft:0,plank:M.masonryStone+.82,round:M.masonryStone,under:M.masonryStone+.975,lamp:null,pane:null};
   // keelUp: a dinghy turned over on trestles, its sheer `lift` above the sea.
   const up=b.keelUp?-1:1;
   const W=(u,v,z)=>[b.x+ca*u-sa*v,b.y+sa*u+ca*v,up*z+lift];
   const D=v=>[ca*v[0]-sa*v[1],sa*v[0]+ca*v[1],up*v[2]];
   // A board: its middle, its normal and a direction in its plane, in hull coordinates.
-  const board=(P,X,Z,hy,hz,c,{round=false,layer=12,op=.97,flat=false}={})=>{
+  const board=(P,X,Z,hy,hz,c,{round=false,layer=12,op=.97,flat=false,under=false}={})=>{
     const n=D(X);
-    plate(W(...P),n,D(Z),hy,hz,flat?c:shade(c,lit(n[0],n[1],n[2])),{mat:round?mats.round:mats.plank,layer,op});
+    plate(W(...P),n,D(Z),hy,hz,flat?c:shade(c,lit(n[0],n[1],n[2])),{mat:round?mats.round:under?mats.under:mats.plank,layer,op});
+  };
+  // A mast or a spar: two boards crossed on its axis, sharp from every side.
+  const spar=(A,C,r,c,layer=12)=>{
+    const d=C.map((v,j)=>v-A[j]),len=Math.hypot(...d),Z=d.map(v=>v/len),P=A.map((v,j)=>(v+C[j])/2);
+    const X1=unit(cross(Z,Math.abs(Z[2])>.9?[1,0,0]:[0,0,1])),X2=unit(cross(Z,X1));
+    for(const X of [X1,X2])board(P,X,Z,r,len/2,c,{layer});
   };
   const blob=(u,v,z,su,sv,sz,c,layer=12,op=.995)=>add(...W(u,v,z),su,sv,sz,c,b.heading,op,layer,0,0,mats.soft);
   const line=(A,C,w,c,layer=12)=>stroke(W(...A),W(...C),w,c,{mat:mats.soft,layer});
@@ -71,8 +80,19 @@ export function buildBoat(kit,b,index,lift=0){
     let tone;
     if(w1<=0)tone=mix(shade(antifoul,rand(.85,1.05)),tones.weed,.25*rand(0,1));
     else if(w0===0)tone=mix(shade(antifoul,afloat?.75:1),tones.weed,afloat?.3+.3*rand(0,1):.1);
-    else tone=shade(w1===1&&kind!=='row'?trim:hull,rand(.97,1.03)*(1-.07*kit.noise(P[0]*.9+b.x,P[2]*3+b.y)));
-    board(P,X,Z,Math.hypot(...along)/2+.012,height/2+.01,tone,{layer:8});
+    else{
+      // A plank runs for three metres or so before the next is butted on: one tone each.
+      const run=Math.floor((i+3*k)/Math.max(4,Math.round(3*N/L))),h=Math.sin(run*12.9898+k*78.233+side*3.7+L*5.1)*43758.5453;
+      tone=shade(w1===1&&kind!=='row'?trim:hull,(.955+.09*(h-Math.floor(h)))*(1-.04*kit.noise(P[0]*.9+b.x,P[2]*3+b.y)));
+    }
+    board(P,X,Z,Math.hypot(...along)/2+.012,height/2+.01,tone,{layer:8,under:true});
+    // The seams: thin dark lines that follow the sheer, at each plank's upper edge and,
+    // on a high side, along the middle of the broad strakes.
+    if(w0>=0&&w1<1){
+      const seam=shade(w0===0?antifoul:hull,.42),run=unit(along),half=Math.hypot(...along)/2+.012;
+      board(d.map((v,j)=>(v+e[j])/2+X[j]*.006),X,run,.007,half,seam,{flat:true});
+      if(height>.2)board(P.map((v,j)=>v+X[j]*.006),X,run,.006,half,seam,{flat:true});
+    }
     // Rust weeps from a scupper here and there, and the paint is scuffed where the boat lies alongside.
     if(w0>.3&&w1<1&&decked&&(i*7+k*3+(side>0?1:0))%11===0)
       board(P.map((v,j)=>v+X[j]*.006),X,Z,.03,height/2,shade(tones.rust,rand(.8,1.05)),{op:.55});
@@ -152,10 +172,14 @@ export function buildBoat(kit,b,index,lift=0){
   const pane=(P,X,hw,hh,frame)=>{
     const Y=cross([0,0,1],X),out=P.map((v,j)=>v+X[j]*.008);
     board(out,X,[0,0,1],hw,hh,glass,{flat:true});
-    board(out.map((v,j)=>v+X[j]*.004+(j===2?hh:0)),X,[0,0,1],hw+.02,.015,frame);
-    board(out.map((v,j)=>v+X[j]*.004-(j===2?hh:0)),X,[0,0,1],hw+.02,.015,frame);
-    for(const e of [-1,1])board(out.map((v,j)=>v+X[j]*.004+Y[j]*e*hw),X,[0,0,1],.014,hh,frame);
-    if(b.lit)lamp(out[0]+X[0]*.03,out[1]+X[1]*.03,out[2],Math.min(hw,hh)*.85,rgb('ffd596'),.85);
+    // The sky in the glass: a pale wedge in its upper corner.
+    board(out.map((v,j)=>v+X[j]*.004-Y[j]*hw*.3+(j===2?hh*.4:0)),X,[0,0,1],hw*.55,hh*.42,rgb('7f9aa6'),{flat:true,op:.6});
+    // By night a warm pane, where the boat is lit.
+    if(b.lit&&mats.pane){const n=D(X);plate(W(...out.map((v,j)=>v+X[j]*.006)),n,D([0,0,1]),hw*.96,hh*.94,rgb('e9a352'),{mat:mats.pane,layer:8,op:.92})}
+    // The frame: a rubber gasket's dark line inside a painted surround.
+    board(out.map((v,j)=>v+X[j]*.008+(j===2?hh+.012:0)),X,[0,0,1],hw+.04,.028,frame);
+    board(out.map((v,j)=>v+X[j]*.008-(j===2?hh+.012:0)),X,[0,0,1],hw+.04,.028,frame);
+    for(const e of [-1,1])board(out.map((v,j)=>v+X[j]*.008+Y[j]*e*(hw+.012)),X,[0,0,1],.028,hh+.03,frame);
   };
   const lifeRing=(P,X)=>{
     board(P.map((v,j)=>v+X[j]*.02),X,[0,0,1],.2,.2,rgb('d8521f'),{round:true,flat:true});
@@ -167,13 +191,15 @@ export function buildBoat(kit,b,index,lift=0){
     // a roof with an overhang and a handrail.
     const wall=(X,centre,hw,panes)=>{
       const P=z=>[centre[0],centre[1],z0+z];
-      board(P(.475),X,[0,0,1],hw,.485,shade(house,rand(.95,1.03)),{layer:8});
-      board(P(1.22),X,[0,0,1],hw,.27,shade(house,rand(.96,1.02)),{layer:8});
-      board(P((1.49+H)/2),X,[0,0,1],hw,(H-1.49)/2+.01,shade(house,rand(.95,1.03)),{layer:8});
-      const Y=cross([0,0,1],X),w=(2*hw-.1*(panes+1))/panes;
+      board(P(H/2),X,[0,0,1],hw,H/2+.01,house,{layer:8,under:true});
+      const Y=cross([0,0,1],X),w=(2*hw-.14*(panes+1))/panes;
+      // A band in the boat's colour round the foot, a rail under the windows, boards' seams between.
+      board(P(.12).map((v,j)=>v+X[j]*.006),X,[0,0,1],hw,.12,shade(accent,.92));
+      board(P(.93).map((v,j)=>v+X[j]*.01),X,[0,0,1],hw,.022,shade(house,.72));
+      for(let o=-hw+.3;o<hw-.1;o+=.3)board(P(.56).map((v,j)=>v+X[j]*.006+Y[j]*o),X,[0,0,1],.006,.32,shade(house,.74),{flat:false});
       for(let k=0;k<panes;k++){
-        const o=-hw+.1+w/2+k*(w+.1);
-        pane([centre[0]+Y[0]*o,centre[1]+Y[1]*o,z0+1.22],X,w/2,.2,shade(house,.82));
+        const o=-hw+.14+w/2+k*(w+.14);
+        pane([centre[0]+Y[0]*o,centre[1]+Y[1]*o,z0+1.27],X,w/2,.23,shade(mix(house,darkWood,.72),1.1));
       }
       // Rust and grime below the windows.
       board(P(.6).map((v,j)=>v+X[j]*.006+Y[j]*rand(-.5,.5)*hw),X,[0,0,1],.025,.3,shade(tones.rust,rand(.8,1.05)),{op:.5});
@@ -196,8 +222,11 @@ export function buildBoat(kit,b,index,lift=0){
     if(!big)lifeRing([uc-.1,-hv,z0+.62],[0,-1,0]);
     // The mast with its lights, a radar, an aerial and the exhaust.
     const mh=big?3.4:2.1,mu=uc-hl*.3;
-    line([mu,0,z0+H],[mu,0,z0+H+mh],.03,shade(trim,.9),8);
-    line([mu,-.45,z0+H+mh*.7],[mu,.45,z0+H+mh*.7],.016,shade(trim,.85));
+    spar([mu,0,z0+H],[mu,0,z0+H+mh],.032,shade(trim,.9),8);
+    spar([mu,-.45,z0+H+mh*.7],[mu,.45,z0+H+mh*.7],.016,shade(trim,.85));
+    // A brow over the front windows, and the forestay.
+    board([uc+hl+.14,0,z0+1.62],unit([.5,0,1]),unit([1,0,-.5]),hv+.04,.13,shade(big?trim:accent,.85));
+    {const stem=S(1,1,1);line([mu,0,z0+H+mh*.96],[stem[0]-.1,0,stem[2]+.08],.008,rgb('9a9a94'))}
     blob(mu,0,z0+H+mh+.04,.035,.035,.04,rgb('efe9d6'));
     lamp(mu,0,z0+H+mh+.04,.09,rgb('fff3d6'),.95);
     box(uc+hl*.45,0,z0+H+.32,z0+H+.4,.06,.3,rgb('dcd8cc'));
@@ -222,9 +251,11 @@ export function buildBoat(kit,b,index,lift=0){
     if(big){
       // The gantry over the stern and the derrick on the mast.
       const gu=-L/2+1,gz=deckZ(gu);
-      for(const sv of [-1,1])line([gu,sv*B*.36,gz],[gu-.25,sv*B*.2,gz+2.7],.05,shade(accent,.95),8);
-      line([gu-.25,-B*.2,gz+2.7],[gu-.25,B*.2,gz+2.7],.05,shade(accent,.95),8);
-      line([mu,0,z0+H+.5],[gu+.4,0,gz+2.4],.035,shade(trim,.85));
+      for(const sv of [-1,1])spar([gu,sv*B*.36,gz],[gu-.25,sv*B*.2,gz+2.7],.05,shade(accent,.95),8);
+      spar([gu-.25,-B*.2,gz+2.7],[gu-.25,B*.2,gz+2.7],.05,shade(accent,.95),8);
+      spar([mu,0,z0+H+.5],[gu+.4,0,gz+2.4],.035,shade(trim,.85));
+      // Blocks and the falls of the trawl warps from the gantry.
+      for(const sv of [-1,1]){blob(gu-.25,sv*B*.12,gz+2.58,.05,.05,.07,tones.iron);line([gu-.25,sv*B*.12,gz+2.5],[gu+.5,sv*.3,gz+.5],.008,rgb('9a9a94'))}
       line([mu,0,z0+H+mh*.9],[gu+.4,0,gz+2.4],.008,rgb('9a9a94'));
       for(let k=0;k<5;k++)blob(gu+.6+rand(-.3,.3),rand(-.6,.6),gz+.12+rand(0,.12),rand(.2,.34),rand(.2,.3),.1,shade(rgb(k%2?'3a2f25':'2c4a44'),rand(.8,1.2)));
     }
@@ -245,10 +276,10 @@ export function buildBoat(kit,b,index,lift=0){
     for(const sv of [-1,1])board([ku,sv*B*.21,deckZ(ku)+.07],[0,sv,0],[0,0,1],.13*L,.07,shade(teak,.95));
     line([-L/2+.1,0,deckZ(-L/2)+.25],[ku+.25,0,deckZ(ku)+.42],.022,shade(teak,1.1));
     const mu=.13*L,mz=deckZ(mu),mh=1.22*L;
-    line([mu,0,mz],[mu,0,mz+mh],.04,rgb('d9d5c8'),8);
-    line([mu,-B*.3,mz+mh*.55],[mu,B*.3,mz+mh*.55],.014,rgb('d9d5c8'));
+    spar([mu,0,mz],[mu,0,mz+mh/2],.042,rgb('d9d5c8'),8);spar([mu,0,mz+mh/2-.01],[mu,0,mz+mh],.036,rgb('d9d5c8'),8);
+    spar([mu,-B*.3,mz+mh*.55],[mu,B*.3,mz+mh*.55],.014,rgb('d9d5c8'));
     const bz=mz+ch+.42,be=mu-.43*L;
-    line([mu,0,bz],[be,0,bz+.02],.03,rgb('d9d5c8'));
+    spar([mu,0,bz],[be,0,bz+.02],.03,rgb('d9d5c8'));
     for(let k=0;k<7;k++)blob(mu-.2-(mu-be-.3)*k/6,0,bz+.09,.2,.075,.085,shade(accent,rand(.9,1.06)),k%3?12:8);
     for(let k=0;k<4;k++)blob(mu-.35-(mu-be-.6)*k/3,0,bz+.09,.012,.09,.1,shade(rgb('efe9dc'),.9));
     const stem=S(1,1,1),wire=rgb('b9bcbb');
@@ -307,11 +338,18 @@ function buildBuoy(kit,b,index){
   const {add,stroke,plate,rand,lit,tones}=kit,{x,y}=b;
   const soft=M.harbour+harbourCode(K.afloat,index),plank=M.harbour+harbourCode(K.plank,index),round=M.harbour+harbourCode(K.disc,index);
   if(b.kind==='mooring'){
-    add(x,y,.13,.27,.27,.25,rgb('d2581f'),0,.995,8,0,0,soft);
-    plate([x,y,.3],[0,0,1],[1,0,0],.2,.2,rgb('e6e1d4'),{mat:round});
+    // A ball of plates: two rings of eight and a cap (no soft glow about it).
+    const orange=rgb('d2581f');
+    for(let k=0;k<8;k++){
+      const a=TAU*(k+.5)/8,ca=Math.cos(a),sa=Math.sin(a),l=lit(ca,sa);
+      plate([x+.27*ca,y+.27*sa,.16],[ca,sa,0],[0,0,1],.27*Math.tan(Math.PI/8)+.006,.13,shade(orange,l*rand(.95,1.05)),{mat:plank,layer:8});
+      plate([x+.2*ca,y+.2*sa,.345],unit([ca,sa,1]),unit([-ca,-sa,1]),.2*Math.tan(Math.PI/8)+.006,.1,shade(orange,lit(ca*.7,sa*.7,.7)*rand(.95,1.05)),{mat:plank,layer:8});
+    }
+    add(x,y,.16,.2,.2,.14,shade(orange,.7),0,.995,8,0,0,soft);
+    plate([x,y,.415],[0,0,1],[1,0,0],.15,.15,rgb('e6e1d4'),{mat:round});
     plate([x,y,.045],[0,0,1],[1,0,0],.36,.36,shade(tones.weed,.8),{mat:round,op:.8});
     add(x,y,.44,.04,.04,.06,tones.iron,0,.97,12,0,0,soft);
-    kit.mirror(x,y,.2,.3,.3,.2,rgb('d2581f'),.7);
+    kit.mirror(x,y,.2,.24,.24,.16,rgb('d2581f'),.45);
     return;
   }
   const red=b.kind==='red',tone=rgb(red?'b3261d':'1f8a48'),n=10,flash=M.harbour+harbourCode(K.flash,index);
