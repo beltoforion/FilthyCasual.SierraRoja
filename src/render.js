@@ -6,9 +6,9 @@ import {wildCell,wildLimits} from './wilds.js';
 import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
 import {packSplat} from './engine/splat-format.js';
 import {dustLimit} from './wheel-dust.js';
-import {makeTrackWindow,trackShader,trackTexels} from './tracks.js';
+import {makeTrackWindow,trackShader,trackFragmentShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
-import {healShader} from './heal.js';
+import {healShader,healTimes} from './heal.js';
 import {assembleShader} from './assemble.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
@@ -518,12 +518,33 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   // Where wheels have run or the body has pushed through, tufts and moss lie
   // pressed towards the ground: lower, shorter, a little darker.
   if(tracksNear&&p.w>.001&&surface.a==float(M_grass)&&distance(p.xy,eye.xy)<70.){
-    float pressed=max(trackDepth(p.xy),.85*trackBend(p.xy).x);
+    // The whole tuft answers to what happened at its root.
+    vec2 root=terrain.xy+offset;
+    float rut=trackDepth(root);vec2 lay=trackBend(root);
+    float pressed=max(rut,.85*lay.x);
     if(pressed>.01){
       float ground=terrain.z+dot(slope.xy,p.xy-terrain.xy);
-      p.z=ground+(p.z-ground)*(1.-.72*pressed);
-      axes.xyz*=1.-.38*pressed;
-      surface.rgb*=1.-.18*pressed;
+      // In a rut the tufts go, pass by pass, until bare earth is left: a field track.
+      p.w*=1.-smoothstep(.10,.34,rut);
+      if(region.z>.5){
+        // Far clumps only sink.
+        p.z=ground+(p.z-ground)*(1.-.72*pressed);
+        axes.xyz*=1.-.38*pressed;
+      }else if(blade==0&&!basin){
+        // The dark heart of the tuft is pressed thin and shows the pale undersides of its blades.
+        p.z=ground+(p.z-ground)*(1.-.6*pressed);axes.z*=1.-.6*pressed;
+        surface.rgb=mix(surface.rgb,vec3(.60,.52,.36),.55*pressed);
+      }else if(pressed>.12+.55*noise(leaf,23u)){
+        // A blade lies down the way the car went, each at its own moment, as pale straw on the ground.
+        float heading=(lay.x>.02?lay.y:a)+1.1*(noise(leaf,24u)-.5);
+        vec2 along=vec2(cos(heading),sin(heading));
+        bool head=axes.z>axes.x;
+        p.xy=root+along*(head?1.9*(p.z-ground):max(axes.x,.03));
+        p.z=terrain.z+dot(slope.xy,p.xy-terrain.xy)+.018+.03*noise(leaf,25u);
+        if(head)axes.xyz=axes.zyx;
+        rotation=tilt(slope.xy,heading);
+        surface.rgb=mix(surface.rgb,vec3(.66,.58,.40)*(.80+.30*noise(leaf,10u)),.45);
+      }else p.z=ground+(p.z-ground)*(1.-.5*pressed);
     }
   }
   if(p.w>.001&&surface.a==float(M_grass)&&roadDistance<7.+stepSize){
@@ -687,6 +708,11 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(trackPress>.003&&!paved){
       p.z-=.07*trackPress*(1.-snow.x);
       if(surface.a==float(M_grass)&&batchKind!=4){s.xyz*=1.-.55*trackPress;p.z-=.08*trackPress;}
+    }
+    // Bare ground that a vehicle has passed over gets its tracks per pixel (trackTint).
+    if((!paved||snow.x>.001)&&surface.a!=float(M_grass)){
+      trackSurface=trackOldOffset>=0||trackPassed(p.xy,1.2*max(s.x,s.y),snow.x>.001);
+      if(trackOldOffset>=0)trackOldKeep=healKeep(healAge(p.xy),${healTimes.tracks.toFixed(2)});
     }
   }
   if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
@@ -1228,7 +1254,20 @@ exactness:`  if(s.w==3.||surfaceType==M_inlandWater)exact=2;else if(surfaceType=
 light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
   // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
   // The first pass shows at once; each further pass darkens the rut a little more.
-  if(trackPress>.003&&!pavedSplat)color*=mix(vec3(1),vec3(.58,.53,.48),sqrt(trackPress));
+  trackTone=vec4(0);trackPlane=vec4(0);trackSnow=vec4(0);trackKeep=trackOldKeep;
+  bool trackPixel=trackSurface&&(!pavedSplat||snow.x>.001);
+  if(trackPixel){
+    // The ground's tracks are drawn per pixel: the fragment shader needs the plane the splat
+    // lies in and what turns its colour into worn earth. Snow covers them.
+    vec3 size=vec3(length(ax),length(ay),length(az));
+    vec3 thinAxis=size.x<size.y?(size.x<size.z?ax:az):(size.y<size.z?ay:az);
+    vec3 n=min(size.x,min(size.y,size.z))<.45*max(size.x,max(size.y,size.z))?normalize(thinAxis):vec3(0.,0.,1.);
+    trackPlane=vec4(n,dot(n,delta));
+    if(!pavedSplat){
+      vec3 earth=trackEarth(color,surfaceType==M_duneSand);
+      trackTone=vec4(clamp(earth/max(color,vec3(.03)),.3,2.5),1.-smoothstep(.05,.45,snow.x));
+    }
+  }else if(trackPress>.003&&!pavedSplat&&!(batchKind==4&&surfaceType==M_grass))color*=mix(vec3(1),vec3(.58,.53,.48),sqrt(trackPress));
   if(snow.x>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=6&&batchKind!=10&&snowable(surfaceType)){
     // Snow settles first on flat, upward-facing splats and in patches, then covers the slopes.
     vec3 lens=vec3(length(ax),length(ay),length(az));
@@ -1245,7 +1284,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     float amount=snow.x*1.18*(.22+.78*smoothstep(.35,.93,up))*(road?.85:1.);
     float cover=smoothstep(drift-.09,drift+.09,mix(.04,1.,amount)-.08);
     // Wheels push thin snow aside down to the ground; deep snow is only packed down.
-    float snowPress=tracksNear&&distance(world.xy,eye.xy)<70.?snowTrackDepth(world.xy):0.;
+    float snowPress=!trackPixel&&tracksNear&&distance(world.xy,eye.xy)<70.?snowTrackDepth(world.xy):0.;
     cover*=clamp(1.-snowPress*(1.3-.65*snow.x),0.,1.);
     if(road)color*=1.-.25*snowPress*snow.x;
     // A conifer marks the upper side of its boughs (type 9) and their underside (10); other crowns hold snow in clumps.
@@ -1259,7 +1298,15 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       boxBare=color;boxFresh=fresh;cover=boxSnowOn(up);
     }
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
-    color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
+    vec3 lying=road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh;
+    if(trackPixel&&!box){
+      // Per pixel (trackTint): what a wheel leaves of the splat's snow. Thin snow is pushed
+      // aside down to the wet ground, deep snow is packed to a greyer, shaded lane.
+      float left=cover*clamp(.65*snow.x-.3,0.,1.);
+      vec3 packed=mix(color*(road?1.-.25*snow.x:.80),lying*vec3(.80,.83,.88),left);
+      trackSnow=vec4(clamp(packed/max(mix(color,lying,cover),vec3(.03)),.2,1.6),1.);
+    }
+    color=mix(color,lying,cover);
   }
   // Light by the time of day (lighting.js; settings.realism skylight, aerial, wet).
   // Lamps and fire shine by themselves; water, glass and mist only take the colour of the light.
@@ -1528,7 +1575,9 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);
   else if(cellOn)cellGloom(pigment,world,delta,sky,surfaceType,headlightGlow);${primitiveShader.light}`,
 shapeTint:primitiveShader.shapeTint,
+fragmentTint:`    if(trackTone.a>0.||trackSnow.a>0.)tint=trackTint(tint);`,
 fragmentDeclarations:`${sunMapGLSL}${primitiveShader.fragmentDeclarations}
+${trackFragmentShader}
 flat in vec3 groundCenter;
 ${masonryStoneFragment}
 flat in vec3 impactPlane;

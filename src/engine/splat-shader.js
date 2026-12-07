@@ -36,6 +36,7 @@
 //   fragmentClip  every pass: may discard a fragment of the footprint; sees depth
 //   surfaceCheck  colour pass of exact==2 splats; may adjust `depth` or discard
 //   groundDepth   ground depth pass; may adjust `depth` or discard
+//   fragmentTint  colour passes: may change the colour `tint` of the fragment; sees depth
 //   shapeTint     accumulation of a hard shape: may change its colour `tint` per pixel;
 //                 sees depth, stageShade, shapeFrame.w (the shape's layer), faceValue (of the
 //                 box face that was hit), shapeHit (the place on the shape in metres along
@@ -384,6 +385,9 @@ ${hook('surfaceCheck')}
   if(opticalPath>0.){
     float extinction=-log(max(.002,1.-pigment.a));
     alpha=1.-exp(-extinction*opticalPath*radial);
+  }
+  if(pass!=1&&pass<4){
+${hook('fragmentTint')}
   }
   gl_FragDepth=clamp(depth/2400.,0.,1.);
   thickness=vec4(0);
