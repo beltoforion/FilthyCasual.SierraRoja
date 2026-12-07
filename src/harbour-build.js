@@ -21,7 +21,7 @@ import {stoneEdge} from './castle.js';
 import {faceLight} from './rock-facets.js';
 import {addLighthouse} from './lighthouse.js';
 import {quayLevel as Q,moleLevel,mole,pier,facePath,molePath,pierPath,lighthouseAt,pierHead,moleHeight,moleWall,slip,slipHeight,
-  jetties,deckAt,partAt,basinInside,quayPoint,harbourSpan,apronInland,harbourCode,harbourKinds,harbourLamps,quayPlan,harbourHall,harbourStores,harbourPlumes,harbourHazards} from './harbour.js';
+  jetties,deckAt,partAt,basinInside,quayPoint,harbourSpan,apronInland,harbourCode,harbourKinds,harbourLamps,lampShape,quayPlan,harbourHall,harbourStores,harbourPlumes,harbourHazards} from './harbour.js';
 import {addBoats} from './harbour-boats.js';
 import {furnishQuay} from './harbour-quay.js';
 
@@ -58,7 +58,8 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
 
 export function addHarbour(land,route,{forest,obstacle,elevation}){
-  const rand=random(90417),first=land.count;
+  let rand=random(90417);
+  const first=land.count;
   const pick=list=>list[Math.floor(rand(0,list.length))];
   const add=(x,y,z,sx,sy,sz,c,a=0,op=.995,layer=8,gx=0,gy=0,mat=0)=>land.add(x,y,z,sx,sy,sz,c,a,op,layer,gx,gy,mat);
   function stroke(A,B,width,c,{op=.995,mat=0,thick=width,layer=8}={}){
@@ -997,31 +998,157 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     }
     for(let z=.25;z<top+.2;z+=.3)stroke([x+nx*.1-tx*.22,y+ny*.1-ty*.22,z],[x+nx*.1+tx*.22,y+ny*.1+ty*.22,z],.016,shade(c,rand(.85,1.2)),{layer:12});
   }
-  // A harbour lamp: an iron post on a foot, one swan neck in a single curve, and a
-  // lantern that looks along (dx,dy). Its light is on when the harbour's lamps are.
-  function lampPost(x,y,z,dx,dy,h=4.6){
-    const c=rgb('2a3436');
-    for(let k=0;k<6;k++){const a=TAU*k/6;panel(x+.11*Math.cos(a),y+.11*Math.sin(a),z+.3,Math.cos(a),Math.sin(a),.064,.3,shade(c,lit(Math.cos(a),Math.sin(a))*1.1),.8)}
-    disc(x,y,z+.6,.12,shade(c,1.3));
-    bar([x,y,z],[x,y,z+h],.05,c,{step:.8,vary:.03});
-    // The neck: a quarter circle up and over, then a short drop to the lantern.
-    const R=.42,pts=[];
-    for(let k=0;k<=10;k++){const a=Math.PI*k/10;pts.push([x+dx*R*(1-Math.cos(a)),y+dy*R*(1-Math.cos(a)),z+h+R*Math.sin(a)*.95])}
-    for(let k=0;k<10;k++)stroke(lerp(pts[k],pts[k+1],-.2),lerp(pts[k],pts[k+1],1.2),.034,c,{layer:12});
-    const lx=x+dx*.841,ly=y+dy*.841,lz=z+h+.533;
-    stroke(pts[10],[lx,ly,lz+.3],.034,c,{layer:12});
-    stroke([lx,ly,lz+.3],[lx,ly,lz+.2],.03,c,{layer:12});
-    disc(lx,ly,lz+.2,.21,shade(c,1.15));
-    add(lx,ly,lz+.17,.19,.19,.04,shade(c,1.05),0,.995,8);
-    add(lx,ly,lz+.03,.1,.1,.11,rgb('d9d2bd'),0,.9,8);
-    glow(lx,ly,lz+.03,.12,.12,.12,rgb('fff0cf'),.98);
-    glow(lx,ly,lz,.5,.5,.42,rgb('ffdeb3'),.3);
-    glow(lx,ly,lz-.2,2,2,1.7,rgb('ffcf93'),.11);
-    obstacle(x,y,.2);
-    if(basinInside(x,y)>-14){
-      mirrorLamp(lx,ly,lz,rgb('ffd9a6'));
-      mirror(x,y,z+h*.5,.08,.08,h*.45,c,.5);
+  // ---- The harbour's lanterns ----
+  // Cast iron, painted a green that has gone nearly black; pale glass.
+  const lampIron=rgb('27382f'),lampGlass=rgb('c9d8d2');
+  // They draw from a stream of their own, and the harbour's stream moves on by as much as
+  // the first lamps took from it: everything built after them keeps its place and colour.
+  const lampRand=random(60713);
+  function apart(build,taken=0){
+    const keep=rand;
+    rand=lampRand;
+    try{return build()}finally{rand=keep;for(let i=0;i<taken;i++)rand()}
+  }
+  // A course of upright plates round (x,y): n sides at r from the axis, from z0 to z1; the
+  // first side faces `turn`.
+  function course(x,y,z0,z1,r,n,c,{turn=0,layer=12,vary=.03}={}){
+    const hw=r*Math.tan(Math.PI/n)+.003;
+    for(let k=0;k<n;k++){
+      const a=turn+TAU*k/n,ca=Math.cos(a),sa=Math.sin(a);
+      panel(x+r*ca,y+r*sa,(z0+z1)/2,ca,sa,hw,(z1-z0)/2,shade(c,lit(ca,sa)*rand(1-vary,1+vary)),.92,layer);
     }
+  }
+  // The same with leaning sides (r0 at z0, r1 at z1): each side in `strips` level plates,
+  // each as wide as the side is there, so the side narrows as it leans. (A plate broader
+  // than 49 cm is sorted by its true depth, smaller ones by their middle, and glass would
+  // show in steps before it: such a plate is laid as two halves.)
+  function taper(x,y,z0,z1,r0,r1,n,c,{turn=0,strips=2,layer=12,op=.97,vary=.03}={}){
+    const dz=z1-z0,dr=r1-r0,len=Math.hypot(dz,dr);
+    for(let k=0;k<n;k++){
+      const a=turn+TAU*k/n,ca=Math.cos(a),sa=Math.sin(a),X=[ca*dz/len,sa*dz/len,-dr/len],Z=[ca*dr/len,sa*dr/len,dz/len];
+      const tone=shade(c,lit(...X)*rand(1-vary,1+vary));
+      for(let i=0;i<strips;i++){
+        const t=(i+.5)/strips,r=r0+dr*t,hy=r*Math.tan(Math.PI/n)+.002,hz=len/(2*strips)+.002,P=[x+r*ca,y+r*sa,z0+dz*t];
+        if(hy>.24)for(const e of [-1,1])plate([P[0]-sa*e*hy/2,P[1]+ca*e*hy/2,P[2]],X,Z,hy/2+.001,hz,tone,{corners:.95,layer,op});
+        else plate(P,X,Z,hy,hz,tone,{corners:.95,layer,op});
+      }
+    }
+  }
+  // The head of a lantern, its glass standing on z: four panes that lean out between
+  // glazing bars, a pitched roof with a vent, a cap and a finial; inside the burner, dark
+  // by day, and the light that is on when the harbour's lamps are. One pane faces `turn`;
+  // k is its size (1: half a metre of glass, 48 cm across it, 58 cm across the eaves).
+  function lanternHead(x,y,z,turn,k=1,{finial=true,far=true}={}){
+    const c=lampIron,n=4,r0=.155*k,r1=.24*k,h=.5*k,zt=z+h,edge=Math.SQRT2,lod=far?8:12;
+    // The floor in its frame; the glass; the bars at the corners and one up the middle of each pane.
+    flag(x,y,z+.004,turn,r0+.01*k,r0+.01*k,shade(c,.85),.9);
+    course(x,y,z-.04*k,z+.025*k,r0+.012*k,n,c,{turn});
+    taper(x,y,z+.02*k,zt,r0,r1,n,lampGlass,{turn,strips:4,op:.28,layer:lod,vary:0});
+    const dr=r1-r0,len=Math.hypot(h,dr);
+    for(let j=0;j<n;j++){
+      const a=turn+TAU*(j+.5)/n,ca=Math.cos(a),sa=Math.sin(a);
+      post([x+r0*edge*ca,y+r0*edge*sa,z],[x+r1*edge*ca,y+r1*edge*sa,zt],.019*k,c,{sides:2});
+      const b=turn+TAU*j/n,cb=Math.cos(b),sb=Math.sin(b),rm=(r0+r1)/2+.004;
+      plate([x+rm*cb,y+rm*sb,z+h/2],[cb*h/len,sb*h/len,-dr/len],[cb*dr/len,sb*dr/len,h/len],.008*k,len/2,shade(c,lit(cb,sb)),{corners:.5});
+    }
+    // The cornice, the enamel reflector that closes the head, and the roof with its eaves:
+    // each side in three strips, a flat roll over each hip where the strips leave off.
+    course(x,y,zt-.012*k,zt+.045*k,r1+.012*k,n,shade(c,1.08),{turn});
+    flag(x,y,zt+.03*k,turn,r1-.004*k,r1-.004*k,shade(rgb('9aa79d'),lit(0,0,1)),.9);
+    {
+      const re=r1+.048*k,rt=.08*k,z0=zt+.035*k,z1=zt+.24*k,run=(rt-re)*edge,rise=z1-z0,hip=Math.hypot(run,rise);
+      taper(x,y,z0,z1,re,rt,n,shade(c,1.12),{turn,strips:3,layer:lod});
+      for(let j=0;j<n;j++){
+        const a=turn+TAU*(j+.5)/n,ca=Math.cos(a),sa=Math.sin(a),rm=(re+rt)/2*edge,X=[ca*rise/hip,sa*rise/hip,-run/hip];
+        plate([x+rm*ca-X[0]*.006*k,y+rm*sa-X[1]*.006*k,(z0+z1)/2-X[2]*.006*k],X,[ca*run/hip,sa*run/hip,rise/hip],.046*k,hip/2,shade(c,1.25*lit(...X)),{corners:.7});
+      }
+    }
+    // The vent, its cap and the finial.
+    course(x,y,zt+.23*k,zt+.315*k,.068*k,6,shade(c,.9),{turn});
+    disc(x,y,zt+.315*k,.12*k,shade(c,1.2));
+    taper(x,y,zt+.315*k,zt+.375*k,.115*k,.022*k,6,shade(c,1.1),{turn,strips:1});
+    if(finial){
+      post([x,y,zt+.36*k],[x,y,zt+.52*k],.011*k,c,{sides:2});
+      post([x,y,zt+.42*k],[x,y,zt+.475*k],.03*k,shade(c,1.15),{sides:2});
+    }
+    // The burner on its pipe and the pale mantle.
+    post([x,y,z],[x,y,z+.2*k],.034*k,shade(c,.8),{sides:2});
+    post([x,y,z+.2*k],[x,y,z+.31*k],.022*k,rgb('d6cfb6'),{sides:2});
+    // Its light: the flame, the glass it fills, a halo.
+    const zl=z+.27*k;
+    glow(x,y,zl,.05*k,.05*k,.08*k,rgb('fff4d9'),.98);
+    glow(x,y,zl,.15*k,.15*k,.17*k,rgb('ffdc9f'),.8);
+    glow(x,y,zl,.34*k,.34*k,.33*k,rgb('ffdeb3'),.15);
+    glow(x,y,zl-.1*k,k,k,.85*k,rgb('ffcf93'),.045);
+    return {top:zt+.375*k};
+  }
+  // A harbour lantern on its post: a plinth of granite, an eight-sided foot in two steps, a
+  // pedestal with its hatch, a shaft in three lengths that grow slimmer between collars, a
+  // ladder bar along (dx,dy), and four arms that carry the head. Returns where a gull may sit:
+  // on the bar (with the direction across it) or on the cap.
+  function lampPost(l,{finial=true}={}){
+    const {x,y,dx,dy}=l,c=lampIron,turn=Math.atan2(dy,dx),z=l.z+.2,zb=l.z+lampShape.bar,zh=l.z+lampShape.head;
+    // (What lies a hand's breadth behind a face shows in it, and here that is the paving the
+    // plinth stands on: two more skins inside it and a core keep its faces granite.)
+    block(x,y,l.z,z,turn,.33,.33,shade(copingTone,1.02),{corners:.9});
+    for(const inset of [.03,.06])for(let k=0;k<4;k++){
+      const a=turn+TAU*k/4,ca=Math.cos(a),sa=Math.sin(a);
+      panel(x+(.33-inset)*ca,y+(.33-inset)*sa,l.z+.065,ca,sa,.33-inset,.065,shade(copingTone,1.02*lit(ca,sa)),.9);
+    }
+    add(x,y,l.z+.07,.26,.26,.11,shade(copingTone,.98),0,.995,8);
+    for(const k of [0,2,3]){const a=turn+TAU*k/4,ca=Math.cos(a),sa=Math.sin(a);panel(x+.334*ca-.12*sa,y+.334*sa+.12*ca,l.z+.11,ca,sa,.05,.085,shade(rust,rand(.8,1)),.2,12,.4)}
+    // The foot (rust has it) and the pedestal.
+    course(x,y,z,z+.09,.25,8,mix(c,rusty,.6),{turn});disc(x,y,z+.09,.262,shade(mix(c,rusty,.45),1.2));
+    course(x,y,z+.09,z+.2,.2,8,mix(c,rusty,.3),{turn});disc(x,y,z+.2,.21,shade(c,1.3));
+    course(x,y,z+.2,z+.82,.15,8,c,{turn});
+    course(x,y,z+.82,z+.9,.185,8,shade(c,1.1),{turn});disc(x,y,z+.9,.195,shade(c,1.35));
+    course(x,y,z+.9,z+.98,.115,8,c,{turn});
+    {const a=turn+TAU/4,ca=Math.cos(a),sa=Math.sin(a);panel(x+.156*ca,y+.156*sa,z+.5,ca,sa,.042,.12,shade(c,1.3*lit(ca,sa)),.6);panel(x+.16*ca,y+.16*sa,z+.5,ca,sa,.01,.01,shade(rusty,1.3),0)}
+    // The shaft and its collars.
+    const zc=l.z+2.2;
+    course(x,y,z+.98,zc,.075,8,c,{turn});
+    course(x,y,zc,zc+.08,.1,8,shade(c,1.1),{turn});disc(x,y,zc+.08,.106,shade(c,1.35));
+    course(x,y,zc+.08,zb-.04,.06,6,c,{turn});
+    course(x,y,zb-.04,zb+.04,.088,6,shade(c,1.1),{turn});disc(x,y,zb+.04,.093,shade(c,1.35));
+    course(x,y,zb+.04,zh-.3,.05,6,c,{turn});
+    // The ladder bar with a knob at each end.
+    post([x-dx*.34,y-dy*.34,zb],[x+dx*.34,y+dy*.34,zb],.022,c,{sides:2});
+    for(const e of [-1,1])post([x+e*dx*.33,y+e*dy*.33,zb],[x+e*dx*.39,y+e*dy*.39,zb],.036,shade(c,1.15),{sides:2});
+    // The capital, the spindle, and four arms out and up to the corners of the head.
+    taper(x,y,zh-.3,zh-.22,.05,.095,6,c,{turn,strips:1});disc(x,y,zh-.22,.1,shade(c,1.35));
+    post([x,y,zh-.22],[x,y,zh],.03,c,{sides:2});
+    for(let k=0;k<4;k++){
+      const a=turn+TAU*(k+.5)/4,ca=Math.cos(a),sa=Math.sin(a),P=(r,w)=>[x+r*ca,y+r*sa,zh+w];
+      post(P(.05,-.25),P(.24,-.14),.017,c,{sides:2});
+      post(P(.24,-.145),P(.215,-.02),.017,c,{sides:2});
+    }
+    // Rust weeps from the pedestal's cornice; salt on the shaft.
+    for(const k of [1,4,6]){const a=turn+TAU*k/8,ca=Math.cos(a),sa=Math.sin(a);panel(x+.156*ca,y+.156*sa,z+.56,ca,sa,.022,.24,shade(rust,rand(.8,1)),.2,12,.5)}
+    {const a=turn+TAU*3/8,ca=Math.cos(a),sa=Math.sin(a);panel(x+.081*ca,y+.081*sa,z+1.5,ca,sa,.024,.5,salt,.2,12,.22)}
+    const head=lanternHead(x,y,zh,turn,1,{finial});
+    // From afar: the shaft and the pedestal as crossed plates (the glass and the roof are the head's).
+    post([x,y,z+.9],[x,y,zh-.2],.045,c,{layer:8,sides:2,vary:0});
+    post([x,y,l.z],[x,y,z+.9],.14,shade(c,.95),{layer:8,sides:2,vary:0});
+    obstacle(x,y,.36);
+    if(basinInside(x,y)>-14){
+      mirrorLamp(l.lx,l.ly,l.lz,rgb('ffd9a6'));
+      mirror(x,y,l.z+lampShape.head*.5,.1,.1,lampShape.head*.46,c,.5);
+      mirror(x,y,zh+.3,.2,.2,.3,mix(lampGlass,c,.4),.5);
+    }
+    return {bar:[x+dx*.26,y+dy*.26,zb+.022,turn+Math.PI/2],top:[x,y,head.top-.008]};
+  }
+  // A lantern on a wall: the same head, smaller, on an arm with a brace under it. P is its
+  // light, n the wall's outward direction, `out` how far the wall lies behind it. (`taken`:
+  // what the lamp that hung here before took from the harbour's stream.)
+  function wallLantern(P,n,out=.3,k=.5,taken=0){
+    const [x,y,zl]=P,z=zl-.27*k,c=lampIron,at=(back,w)=>[x-n[0]*back,y-n[1]*back,z+w];
+    apart(()=>{
+      plate(at(out-.012,-.16),n,[0,0,1],.03,.2,shade(c,lit(n[0],n[1])),{corners:.7});
+      post(at(out,-.05),at(0,-.05),.014,c,{sides:2});
+      post(at(out,-.32),at(out*.3,-.06),.012,c,{sides:2});
+      post(at(0,-.05),at(0,0),.02,c,{sides:2});
+      lanternHead(x,y,z,Math.atan2(n[1],n[0]),k,{far:false});
+    },taken);
   }
   // A harbour light: a stout little tower in the colour of its side with a white band,
   // a gallery with a rail and a lantern, lit when the lamps are.
@@ -1090,7 +1217,9 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   for(const s of [58,102,141,181]){const p=molePath.at(s);ladder(p.x-p.nx*mole.half,p.y-p.ny*mole.half,-p.nx,-p.ny,moleHeight(s))}
   {const a=200*Math.PI/180;ladder(lighthouseAt.x+mole.head*Math.cos(a),lighthouseAt.y+mole.head*Math.sin(a),Math.cos(a),Math.sin(a),moleLevel)}
   // Lamps: along the mole by the parapet, round the head, on the quay and on the pier.
-  for(const l of harbourLamps)lampPost(l.x,l.y,l.z,l.dx,l.dy,l.h);
+  // Three of them carry a gull (below): two on the ladder bar, one on the cap of a lantern that has lost its finial.
+  // (The first lamps each took six numbers from the harbour's stream, the lower one on the pier five.)
+  const perches=harbourLamps.map((l,k)=>apart(()=>lampPost(l,{finial:k!==5}),k===harbourLamps.length-1?5:6));
   // Red on the mole's head, green on the pier's: port and starboard for a boat coming in.
   {
     const a=140*Math.PI/180,r=mole.head-1.7;
@@ -1163,7 +1292,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     tally('jetties',from);
   }
 
-  const kit={land,route,forest,obstacle,ground,count,rand,pick,add,stroke,bar,post,plate,flag,panel,disc,block,blockLine,mirror,mirrorLamp,glow,lit,noise,mix,lerp,
+  const kit={land,route,forest,obstacle,ground,count,rand,pick,add,stroke,bar,post,plate,flag,panel,disc,block,blockLine,mirror,mirrorLamp,glow,lit,noise,mix,lerp,wallLantern,
     wear,face,dry,paved,bollard,tones:{granite,copingTone,ashlar,concrete,jointTone,weed,weedBrown,barnacle,rust,rusty,iron,timber,oldTimber,wetTimber,hemp,sand,salt},sealMark};
   {const from=land.count;addBoats(kit);tally('boatsAndBuoys',from)}
   // What floats is in the way of whatever else floats (harbourHazards): the hulls and the
@@ -1190,7 +1319,11 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       const p=molePath.at(s),o=mole.half+mole.parapet/2;
       gull(p.x+p.nx*o,p.y+p.ny*o,moleHeight(s)+mole.wall+.1,wind+rand(-.5,.5));
     }
-    for(const k of [2,5,10]){const l=harbourLamps[k];gull(l.x+l.dx*.42,l.y+l.dy*.42,l.z+l.h+.41,wind+rand(-.4,.4))}
+    // On a ladder bar a gull sits across it, facing the way that is nearer to the wind.
+    for(const [k,where] of [[2,'bar'],[5,'top'],[10,'bar']]){
+      const [gx,gy,gz,across]=perches[k][where],turn=rand(-.4,.4);
+      gull(gx,gy,gz,across==null?wind+turn:across+(Math.cos(wind-across)<0?Math.PI:0)+.5*turn);
+    }
     for(const [k,u,side] of [[0,24.85,1],[0,18.1,-1],[1,24.85,-1],[1,11.5,1]]){
       const j=jetties[k],p=quayPoint(j.s),o=side*(j.half+.16);
       gull(p.x+p.nx*u+p.tx*o,p.y+p.ny*u+p.ty*o,Q+.42,wind+rand(-.5,.5));
