@@ -18,6 +18,7 @@ import {pinarExtent} from './pinar-slope.js';
 import {forestHabitat} from './understory.js';
 import {woods} from './world.js';
 import {autumnCover,autumnWood} from './indian-summer.js';
+import {inShrineWoods} from './shrine.js';
 
 const pineHabitat=(x,y)=>forestHabitat(x,y,woods(x,y))>.45;
 const olives=(x,y)=>groveDensity(x,y)>.3;
@@ -32,6 +33,7 @@ const biome=(key,color,also=()=>false)=>{
 export const zones=[
   {key:'town',name:'Puerto Sol',type:'City',color:'#e8ac81',test:inTown},
   {key:'yosemite',name:'Tunnel View',type:'Yosemite',color:'#bac7d0',test:inValley},
+  {key:'shrine',name:'Santuario de los Cerezos',type:'Shrine',color:'#c8324a',test:inShrineWoods},
   {key:'maples',...autumnWood,color:'#d9472b',test:(x,y)=>autumnCover(x,y)>.15},
   {key:'coast',name:'Costa Clara',type:'Coast',color:'#7fd0d0',test:(x,y)=>shoreline(y)-x<118&&coastRoadSpan(y)},
   {key:'wildCoast',name:'Costa Brava',type:'Coast',color:'#5fa6b4',test:(x,y)=>shoreline(y)-x<118},
@@ -248,7 +250,9 @@ export function* zoneShapeSteps(raster){
   const present=[...new Set(ids)].filter(z=>z!==SEA).sort((a,b)=>a-b),shapes=[];
   for(const z of present){
     yield;
-    shapes.push({zone:zones[z],rings:outline(ids,nx,ny,z).map(r=>chaikin(r).map(world))});
+    // A zone cut by the edge of the raster can leave no closed outline.
+    const rings=outline(ids,nx,ny,z).map(r=>chaikin(r).map(world));
+    if(rings.length)shapes.push({zone:zones[z],rings});
   }
   yield;
   // Areas are counted on land only.

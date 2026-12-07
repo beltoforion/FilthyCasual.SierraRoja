@@ -12,8 +12,12 @@ for(const name of names)for(const i of index[name]){
   assert.ok(i>0&&m,name);
   // A far silhouette of a few splats, and more detail behind it.
   assert.ok(m.coarse>=2&&m.coarse<=40,`${name}: ${m.coarse} Splats in der Ferne`);
-  // Saguaros and flowering cherries are landmarks and carry more detail.
-  assert.ok(c.count>m.coarse&&c.count<=(['saguaro','cherry'].includes(name)?620:280),`${name}: ${c.count} Splats`);
+  // Saguaros are landmarks and carry more detail. Flowering cherries are dense
+  // blossom clouds whose single flowers are near detail only; the middle level
+  // stays bounded. The shrine's cedars and maples are slender trees.
+  const limit={saguaro:620,cherry:5200,sugi:480,momiji:420,momijiRed:420}[name]??280;
+  assert.ok(c.count>m.coarse&&c.count<=limit,`${name}: ${c.count} Splats`);
+  if(name==='cherry')assert.ok(m.medium<=3100,`${name}: ${m.medium} Splats in mittlerer Entfernung`);
   for(let k=0;k<c.count*15;k++)assert.ok(Number.isFinite(c.data[k]),`${name}: Wert ${k}`);
   for(let n=0;n<c.count;n++){
     const d=c.data.subarray(n*15,n*15+15);

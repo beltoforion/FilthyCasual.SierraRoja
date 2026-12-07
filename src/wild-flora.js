@@ -4,6 +4,7 @@
 // A template lists its far silhouette first (`coarse` splats), then the detail
 // that is only drawn nearby.
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
+import {barkGrain,treeLods} from './foliage.js';
 
 const leafy=15;   // crown material: lit by the sun as one rounded mass
 const colours=list=>list.map(rgb);
@@ -347,55 +348,102 @@ function birch(seed,foliage){
   });
 }
 // Japanese flowering cherry, modelled 10 m tall: a short dark trunk splits
-// into a few limbs that spread wide and low, so the crown is a broad umbrella
-// of blossom clouds with dark branches showing between them. `weeping` lets
-// curtains of blossom hang from the limbs down to the ground.
-function cherry(seed,petals,weeping=false){
-  const bark=rgb('3a2c29'),twig=rgb('4c3a34');
-  return template(seed,(cloud,rand)=>{
-    const trunk=rand(1.6,2.4),lean=rand(0,TAU),fork=[.3*Math.cos(lean),.3*Math.sin(lean),trunk];
-    cloud.stroke([0,0,-.2],[.12*Math.cos(lean),.12*Math.sin(lean),trunk*.55],.34,bark);
-    cloud.stroke([.12*Math.cos(lean),.12*Math.sin(lean),trunk*.55],fork,.30,bark);
-    cloud.knots=[];
-    const limbs=4+Math.floor(rand(0,3));
-    for(let i=0;i<limbs;i++){
-      const a=i*TAU/limbs+rand(-.35,.35),reach=rand(3.0,4.8)*(weeping?.8:1),rise=rand(2.6,4.4)*(weeping?1.25:1);
-      let p=fork;
-      for(let k=1;k<=3;k++){
-        const t=k/3,q=[fork[0]+Math.cos(a)*reach*t,fork[1]+Math.sin(a)*reach*t,fork[2]+rise*(1-(1-t)*(1-t))];
-        cloud.stroke(p,q,.20*(1.1-.6*t),shade(bark,rand(.9,1.1)));
-        if(k>1||limbs<5)cloud.knots.push([q,a,t]);
-        p=q;
+// into a few limbs that spread wide and low. Every branch end carries a dense,
+// cloud-like clump of blossom, so the crown is a broad umbrella of rounded
+// masses with the dark limbs showing only in the gaps between them. `weeping`
+// lets curtains of blossom hang from the clumps down towards the ground.
+// From afar each clump is one rounded mass (foliageMass); nearby those masses
+// give way to the many blossom puffs, as in the forest trees.
+export function cherry(seed,petals,weeping=false){
+  const bark=rgb('4a3a32'),ridge=rgb('6e5c54'),crease=rgb('5a4a44'),twig=rgb('4c3a34'),calyx=rgb('c4607e');
+  // Blossom tone from the deepest to the palest colour of the palette: the
+  // sunlit top of a clump is pale, its underside deeper pink.
+  const tones=[...petals].sort((a,b)=>a[0]+2*a[1]+a[2]-b[0]-2*b[1]-b[2]);
+  const tone=t=>{
+    const f=Math.min(.999,Math.max(0,t))*(tones.length-1),i=Math.floor(f);
+    return tones[i].map((v,k)=>v+(tones[i+1][k]-v)*(f-i));
+  };
+  const cloud=new Cloud(2600),rand=random(seed),stems=[],clumps=[],twigs=[];
+  const branch=(a,b,r,col=bark)=>{cloud.stroke(a,b,r,shade(col,rand(.9,1.1)),.99);stems.push([a,b,r])};
+  const lean=rand(0,TAU),trunk=rand(2.0,2.7);
+  const mid=[.14*Math.cos(lean),.14*Math.sin(lean),trunk*.55],fork=[.34*Math.cos(lean),.34*Math.sin(lean),trunk];
+  branch([0,0,-.2],mid,.3);branch(mid,fork,.26);
+  const limbs=4+Math.floor(rand(0,3)),spread=weeping?.72:1;
+  for(let i=0;i<limbs;i++){
+    const a=lean+i*TAU/limbs+rand(-.3,.3),reach=rand(2.7,3.6)*spread,rise=rand(2.6,3.7)*(weeping?1.3:1);
+    const dx=Math.cos(a),dy=Math.sin(a);
+    const elbow=[fork[0]+dx*reach*.48,fork[1]+dy*reach*.48,fork[2]+rise*.62];
+    const end=[fork[0]+dx*reach,fork[1]+dy*reach,fork[2]+rise];
+    branch(fork,elbow,.19);branch(elbow,end,.12);
+    for(let j=0;j<3;j++){
+      const from=j===0?elbow:end,b=a+(j===2?rand(.5,1.1):j===1?rand(-1.1,-.5):rand(-.6,.6));
+      const tip=polar(from,b,rand(.8,1.4)*spread,weeping?rand(0,.5):rand(.3,1.0));
+      twigs.push([from,tip]);
+      clumps.push({c:tip,r:rand(1.05,1.4)*(j===0?.85:1),a:b});
+    }
+  }
+  // A crown top over the fork closes the umbrella.
+  for(let k=0;k<2;k++){
+    const top=polar(fork,lean+k*Math.PI+rand(-.4,.4),rand(.3,.9),rand(3.9,4.7)*(weeping?1.2:1));
+    branch(fork,top,.1);
+    clumps.push({c:top,r:rand(1.2,1.5),a:rand(0,TAU)});
+  }
+  // From afar: one rounded mass per clump.
+  for(const {c,r,a} of clumps)
+    cloud.add(c[0],c[1],c[2]+.1*r,r*.62,r*.56,r*.46,shade(petals[0],rand(.86,.95)),a,.92,8,0,0,100);
+  const coarse=cloud.count;
+  // Nearby: root flare, side branches and bark grain, then the blossom.
+  for(let i=0;i<5;i++){
+    const a=lean+i*TAU/5+rand(-.3,.3);
+    cloud.stroke(polar([0,0,-.1],a,rand(.45,.7)),polar([0,0,.55],a,.12),.15,shade(bark,.85),.99);
+  }
+  for(const [a,b] of twigs)cloud.stroke(a,b,.065,shade(twig,rand(.9,1.1)),.99);
+  for(const [a,b,r] of stems)if(r>.1)barkGrain(cloud,a,b,r,rand,ridge,crease,r>.25?9:5);
+  for(const {c,r,a} of clumps){
+    // A few twigs radiate inside the clump and show in its gaps.
+    for(let k=0;k<5;k++){
+      const b=a+k*TAU/5+rand(-.4,.4);
+      cloud.stroke(c,polar(c,b,r*rand(.55,.9),r*rand(-.15,.35)),.03,twig,.97);
+    }
+    // A shaded core fills the clump, so its gaps show deep blossom, not sky.
+    for(let k=0;k<5;k++){
+      const t=k*TAU/5+rand(-.4,.4),q=polar(c,t,r*.3,r*rand(-.05,.25));
+      cloud.add(q[0],q[1],q[2],r*.4,r*.36,r*.3,shade(petals[0],rand(.6,.68)),t,.97,8,0,0,leafy);
+    }
+    // Puffs crowd towards the surface of the clump, which is rounder above
+    // than below; the sunlit top is paler than the shaded underside.
+    for(let k=0;k<96;k++){
+      const u=rand(-1,1),t=rand(0,TAU),w=Math.sqrt(1-u*u);
+      const f=.55+.45*Math.sqrt(rand(0,1)),up=u>0?u:u*.62;
+      const x=c[0]+Math.cos(t)*w*r*f,y=c[1]+Math.sin(t)*w*r*f,z=c[2]+up*r*.82*f+.1*r;
+      const light=(.86+.12*up+.06*f)*rand(.97,1.03),size=r*rand(.08,.13);
+      cloud.add(x,y,z,size*1.2,size,size*.9,shade(tone(.5+.45*up+rand(-.12,.12)),light),t,.97,8,0,0,leafy);
+    }
+    if(weeping)for(let k=0;k<8;k++){
+      const t=a+k*TAU/8+rand(-.3,.3),start=polar(c,t,r*rand(.5,.95),-r*.3);
+      const length=rand(1.4,3.2)*Math.min(1,(start[2]-.6)/3);
+      for(let m=0;m*.21<length;m++){
+        const sway=.05*Math.sin(m*.9+t)+rand(-.04,.04),size=rand(.07,.11)*(1-.3*m*.21/length);
+        cloud.add(start[0]+Math.cos(t)*sway,start[1]+Math.sin(t)*sway,start[2]-m*.21,size,size*.9,size*1.5,
+          shade(petals[(k+m)%petals.length],rand(.8,1.0)),rand(0,TAU),.93,8,0,0,leafy);
       }
     }
-    // From afar: flat blossom clouds over the limbs, wider than they are tall.
-    for(const [q,a,t] of cloud.knots)
-      cloud.add(q[0],q[1],q[2]+.45,rand(1.0,1.35),rand(.85,1.15),rand(.5,.68),shade(petals[0],rand(.93,1.03)),a,.86,8,0,0,leafy);
-  },(cloud,rand)=>{
-    for(const [q,a,t] of cloud.knots){
-      for(let n=0;n<3;n++){
-        const b=a+rand(-1.1,1.1),end=polar(q,b,rand(.9,1.7),weeping?rand(-.1,.4):rand(.1,.8));
-        cloud.stroke(q,end,.05,twig,.95);
-        // Blossom gathers in clumps along the twig, thickest at its end.
-        for(let m=0;m<7;m++){
-          const s=Math.sqrt(rand(.15,1)),c=[q[0]+(end[0]-q[0])*s,q[1]+(end[1]-q[1])*s,q[2]+(end[2]-q[2])*s];
-          const d=rand(.05,.38),e=rand(0,TAU),col=petals[m%petals.length];
-          cloud.add(c[0]+Math.cos(e)*d,c[1]+Math.sin(e)*d,c[2]+rand(-.12,.30),rand(.22,.38),rand(.19,.32),rand(.14,.24),
-            shade(col,rand(.92,1.08)*(.92+.1*t)),e,.97,8,0,0,leafy);
-        }
-        if(weeping)for(let k=1;k<=5;k++){
-          const z=end[2]-k*rand(.45,.6);
-          if(z<.5)break;
-          cloud.add(end[0]+rand(-.08,.08),end[1]+rand(-.08,.08),z,.10,.10,.24,shade(petals[k%petals.length],rand(.9,1.05)),a,.9,8,0,0,leafy);
-        }
-      }
-    }
-    // A carpet of fallen petals under the crown.
-    for(let i=0;i<46;i++){
-      const a=rand(0,TAU),r=rand(.5,5.2);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,.03,rand(.14,.30),rand(.10,.22),.015,shade(petals[i%petals.length],rand(.88,1.02)),a,.85);
-    }
-  });
+  }
+  // A carpet of fallen petals under the crown.
+  for(let i=0;i<150;i++){
+    const a=rand(0,TAU),r=rand(.5,5.0)*spread;
+    cloud.add(Math.cos(a)*r,Math.sin(a)*r,.03,rand(.05,.1),rand(.04,.07),.015,shade(petals[i%petals.length],rand(.88,1.02)),a,.85);
+  }
+  // Close up the clumps break into single clusters of flowers, with a few
+  // darker calyces between them: near detail only.
+  const nearFrom=cloud.count;
+  for(const {c,r} of clumps)for(let k=0;k<110;k++){
+    const u=rand(-1,1),t=rand(0,TAU),w=Math.sqrt(1-u*u),f=rand(.92,1.06),up=u>0?u:u*.62;
+    const x=c[0]+Math.cos(t)*w*r*f,y=c[1]+Math.sin(t)*w*r*f,z=c[2]+up*r*.82*f+.1*r,size=rand(.03,.042);
+    const col=k%17===4?shade(calyx,.9):shade(tone(.55+.45*up+rand(-.3,.3)),(.86+.14*up)*rand(.96,1.06));
+    cloud.add(x,y,z,size*1.3,size,size*.9,col,t,.97,8,0,0,leafy);
+  }
+  return treeLods(cloud,coarse,nearFrom);
 }
 function snowFir(seed){
   const needle=colours(['2f4a3a','39563f','274034']),snow=rgb('f1f5f8'),bark=rgb('4d4037');
@@ -433,6 +481,79 @@ function cypress(seed){
       cloud.add(Math.cos(a)*r,Math.sin(a)*r,z,.07,.15,rand(.3,.55),shade(green[i%4],rand(.82,1.25)),a,.95,8,0,0,leafy);
     }
   });
+}
+// Japanese cedar (sugi), modelled 10 m tall: a straight, red-brown fibrous
+// trunk that is bare in its lower third, under a narrow cone of drooping,
+// dark green sprays set in whorls. Planted 16 to 30 m tall in the shrine forest.
+export function sugi(seed){
+  const bark=rgb('7a4a33'),ridge=rgb('9a6447'),crease=rgb('4a2c20');
+  const green=colours(['263c26','31492b','2b4428','4a5c34']);
+  const cloud=new Cloud(900),rand=random(seed),lean=rand(0,TAU),bend=rand(.05,.16);
+  const axis=z=>[Math.cos(lean)*bend*z*z/100,Math.sin(lean)*bend*z*z/100,z];
+  const base=rand(2.6,3.6),girth=z=>1.2*Math.pow(Math.max(0,1-(z-base)/(10.1-base)),.85)+.16;
+  cloud.stroke([0,0,-.25],axis(3.5),.2,bark,.99);cloud.stroke(axis(3.5),axis(7.5),.15,bark,.99);
+  cloud.stroke(axis(7.5),axis(10),.08,bark,.99);
+  // From afar: a stack of dark masses forms the cone.
+  for(let z=base+.4;z<9.9;z+=.95){
+    const r=girth(z);
+    cloud.add(...axis(z),r*.78,r*.74,.72,shade(green[Math.floor(z)%4],rand(.86,.98)),rand(0,TAU),.95,8,0,0,100);
+  }
+  const coarse=cloud.count;
+  barkGrain(cloud,[0,0,-.2],axis(base+.4),.2,rand,ridge,crease,8);
+  for(let i=0;i<4;i++){
+    const a=lean+i*TAU/4+rand(-.4,.4);
+    cloud.stroke(polar([0,0,-.12],a,rand(.5,.75)),polar([0,0,.45],a,.12),.13,shade(bark,.85),.99);
+  }
+  // Whorls of drooping sprays, longer below, each a twig with tufts along it.
+  // Sprays differ in length, so the cone breaks into clumps of foliage.
+  let turn=rand(0,TAU);
+  for(let z=base;z<9.95;z+=.36){
+    const r=girth(z),n=Math.max(4,Math.round(4+r*3.2));
+    turn+=2.4;
+    for(let k=0;k<n;k++){
+      const a=turn+k*TAU/n+rand(-.25,.25),root=axis(z),len=r*rand(.55,1.2);
+      const tip=polar(root,a,len,-len*rand(.18,.38));
+      cloud.stroke(root,polar(root,a,len*.5,-len*.06),.035,shade(bark,.7),.97);
+      for(const t of [.55,.92]){
+        const p=[root[0]+(tip[0]-root[0])*t,root[1]+(tip[1]-root[1])*t,root[2]+(tip[2]-root[2])*t];
+        const size=.13+.17*r*(1.1-t*.4);
+        cloud.add(...p,size*1.3,size*.8,size*.55,shade(green[(k+Math.round(z))%4],rand(.82,1.1)*(.9+.12*t)),a,.95,8,
+          .3*Math.cos(a),.3*Math.sin(a),leafy);
+      }
+    }
+  }
+  cloud.add(...axis(10.05),.12,.12,.4,green[1],0,.96,8,0,0,leafy);
+  return treeLods(cloud,coarse);
+}
+// Japanese maple (momiji), modelled 10 m tall: several slender stems that
+// fan out and carry flat, layered tiers of fine leaves, fresh green or red.
+export function momiji(seed,leaves){
+  const bark=rgb('5a5048'),cloud=new Cloud(900),rand=random(seed),tiers=[];
+  const lean=rand(0,TAU),stems=3+Math.floor(rand(0,2));
+  for(let i=0;i<stems;i++){
+    const a=lean+i*TAU/stems+rand(-.4,.4),foot=polar([0,0,-.15],a,.1);
+    const knee=polar(foot,a,rand(.6,1.1),rand(2.4,3.2)),top=polar(knee,a+rand(-.4,.4),rand(1.0,1.8),rand(2.6,3.6));
+    cloud.stroke(foot,knee,.12,shade(bark,rand(.9,1.1)),.99);cloud.stroke(knee,top,.08,shade(bark,rand(.9,1.1)),.99);
+    for(let k=0;k<4;k++){
+      const t=.25+.25*k,p=k<2?[foot[0]+(knee[0]-foot[0])*(.5+t),foot[1]+(knee[1]-foot[1])*(.5+t),foot[2]+(knee[2]-foot[2])*(.5+t)]
+        :[knee[0]+(top[0]-knee[0])*(t-.25),knee[1]+(top[1]-knee[1])*(t-.25),knee[2]+(top[2]-knee[2])*(t-.25)];
+      const b=a+rand(-1.3,1.3),c=polar(p,b,rand(1.0,2.2),rand(.1,.6));
+      tiers.push({p,c,r:rand(1.1,1.6)*(1-.12*k),a:b});
+    }
+  }
+  for(const {c,r,a} of tiers)cloud.add(...c,r*.62,r*.55,r*.2,shade(leaves[0],rand(.88,.98)),a,.92,8,0,0,100);
+  const coarse=cloud.count;
+  for(const {p,c,r,a} of tiers){
+    cloud.stroke(p,c,.035,bark,.97);
+    // A tier is a flat, slightly domed layer of small leaves with gaps.
+    for(let k=0;k<30;k++){
+      const t=rand(0,TAU),f=Math.sqrt(rand(.04,1)),x=c[0]+Math.cos(t)*r*f,y=c[1]+Math.sin(t)*r*f;
+      const z=c[2]+.25*r*(1-f*f)+rand(-.1,.1),size=rand(.1,.16);
+      cloud.add(x,y,z,size*1.2,size,size*.35,shade(leaves[k%leaves.length],rand(.82,1.12)*(.9+.15*(1-f))),t,.95,8,
+        -.2*Math.cos(t)*f,-.2*Math.sin(t)*f,leafy);
+    }
+  }
+  return treeLods(cloud,coarse);
 }
 function termiteMound(seed){
   const clay=colours(['b0764a','9c6540','c48a5c']);
@@ -606,6 +727,11 @@ export function addWildFlora(models){
   put('bluebells',flowers(9621,colours(['5a6fd0','7a8ae0','4a58b8'])));
   put('fern',fern(9701),fern(9702));
   put('mushrooms',mushrooms(9801));
+  // The shrine forest: Japanese cedars and maples in fresh green or red leaf.
+  put('sugi',sugi(8711),sugi(8712),sugi(8713));
+  const maple=colours(['7fa83c','94b84a','6a9432','a7c55a']),redMaple=colours(['a8322b','c0432f','8e2a2a','d0603a']);
+  put('momiji',momiji(8721,maple),momiji(8722,maple));
+  put('momijiRed',momiji(8731,redMaple));
   for(const made of Object.values(index))for(const i of made){
     const c=models[i].cloud;
     for(const key of Object.keys(c))if(key!=='data'&&key!=='count')delete c[key];
