@@ -264,7 +264,7 @@ async function start(){
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))};
       traffic.step(dt,vehicle);
       // About two seconds for the change; the driving model follows the shape.
-      vehicle.morph+=clamp(morphGoal-vehicle.morph,-dt/2.2,dt/2.2);
+      vehicle.morph+=clamp(morphGoal-vehicle.morph,-dt/1.2,dt/1.2);
       vehicle.spec=morphSpec(vehicle.morph);
       accumulator+=dt;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}

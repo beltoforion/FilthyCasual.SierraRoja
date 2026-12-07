@@ -19,7 +19,7 @@ import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
-import {carMorphShader,sportsLamp,morphPivots} from './sports-car.js';
+import {carMorphShader,sportsLamp,morphPivots,morphTexels} from './sports-car.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
@@ -94,10 +94,10 @@ vec3 carShadowAt(vec2 xy){
   if(dot(fromCar,fromCar)>23.)return vec3(1);
   vec2 shift=-${sunVector}.xy/${sunVector}.z;
   vec2 body=(transpose(bodyFrame)*vec3(fromCar-shift,0)).xy;
-  vec2 outside=max(abs(body)-mix(vec2(.75,1.72),vec2(.79,1.92),carMorph),0.);
+  vec2 outside=max(abs(body)-mix(vec2(.75,1.72),vec2(.82,1.88),carMorph),0.);
   float bodyShadow=exp(-dot(outside,outside)*23.);
   vec2 localCar=(transpose(bodyFrame)*vec3(fromCar,0)).xy;
-  vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.93,1.375),carMorph))/vec2(.31,.44);
+  vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.83,1.25),carMorph))/vec2(.31,.44);
   float contact=exp(-dot(tire,tire));
   return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact);
 }`;
@@ -637,7 +637,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     // the local wheel contact plane. Each sample has its own soft footprint.
     int row=instance/9,col=instance%9;
     vec2 sampleXY=vec2(float(col-4)*.205,float(row-9)*.206)*vec2(1.+.06*carMorph,1.+.10*carMorph);
-    float h=mix(.74,.70,carMorph)+mix(.67,.42,carMorph)*(1.-smoothstep(.76,1.21,abs(sampleXY.y)));
+    float h=mix(.74,.66,carMorph)+mix(.67,.36,carMorph)*(1.-smoothstep(.76,1.21,abs(sampleXY.y)));
     vec3 incoming=transpose(bodyFrame)*normalize(${sunVector});
     vec2 projected=sampleXY-incoming.xy/max(.25,incoming.z)*h;
     p=vec4(projected,.025,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x)));
@@ -836,6 +836,13 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
       n=normalize(vec3(sign(p.x)*side,sign(p.y)*smoothstep(1.65,2.09,abs(p.y)),
         .18+top*(1.-side*.91)));
     }
+    // The sports car's flat splats carry their surface normal as third axis.
+    if(morphLocal>0.){
+      vec3 flatNormal=rotateQ(vec3(0,0,1),q);
+      if(dot(flatNormal,p.xyz-vec3(0,clamp(p.y,-1.3,1.5),.48))<0.)flatNormal=-flatNormal;
+      n=normalize(mix(n,flatNormal,morphLocal));
+    }
+    vec3 own=color;
     vec3 refl=bodyFrame*reflect(-localView,n);
     vec3 sun=normalize(${sunVector});
     float fresnel=pow(1.-clamp(dot(n,localView),0.,1.),4.);
@@ -844,7 +851,11 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
     if(surfaceType==M_carPaint){
       color*=.78+.22*max(0.,dot(bodyFrame*n,sun));
       float sheen=pow(max(0.,dot(refl,sun)),10.);
-      color=mix(color,environment,.05+.25*fresnel)+vec3(1.,.92,.76)*(.55*gloss+.07*sheen);
+      vec3 highlight=vec3(1.,.92,.76)*(.55*gloss+.07*sheen);
+      // The sports car's clear coat: a broad, soft highlight that never burns out.
+      highlight=mix(highlight,vec3(.42,.26,.24)*pow(max(0.,dot(refl,sun)),9.),morphLocal);
+      color=mix(color,environment,.05+.25*fresnel)+highlight;
+      color=min(color,mix(vec3(8.),vec3(.94,.72,.72),morphLocal));
     }else{
       // Trace the two headrests, shoulder bolsters and their steel posts
       // through each pane so the cabin retains depth from any angle.
@@ -867,17 +878,21 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         }
       }
       vec3 cabin=mix(vec3(.14,.16,.16),vec3(.43,.48,.48),smoothstep(.98,1.46,p.z));
-      cabin=mix(cabin,vec3(.083,.090,.089)+vec3(edgeLight)*.48,upholstery*.89);
+      cabin=mix(cabin,vec3(.083,.090,.089)+vec3(edgeLight)*.48,upholstery*.89*(1.-carMorph));
       float horizon=smoothstep(-.05,.08,refl.z+.035*sin(11.*refl.x)+.018*cos(27.*refl.y));
       vec3 glassSky=mix(vec3(.20,.24,.25),environment,horizon);
       float film=surfaceType==M_screenGlass?(p.y<0.?.26:.15):.19;
       color=mix(cabin,glassSky,film+.40*fresnel)+vec3(.60*gloss)+.10*(color-vec3(.20));
       if(surfaceType==M_screenGlass&&p.y<0.){
         float wire=1.-smoothstep(.045,.15,abs(fract((p.y+1.33)*10.)-.5));
-        color=mix(color,vec3(.34,.32,.28),.24*wire);
+        color=mix(color,vec3(.34,.32,.28),.24*wire*(1.-carMorph));
       }
+      // The sports car's glass carries its own tint and reflection streak.
+      color=mix(color,own+vec3(.40*gloss)+.12*fresnel*environment,morphLocal);
     }
   }
+  // The seam of the morph glows like metal being re-formed.
+  if(batchKind==1)color+=morphGlow*vec3(1.,.69,.44);
   if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)){
     // Curtain walls mirror the sky. Each pane sits a little out of plane, so
     // neighbouring panes catch different parts of the sky and the sun.
@@ -1257,7 +1272,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // Last, the second shape of the player's car: one record per car splat.
   const morphOffset=windowOffset+windowRows*2048,morphCount=car.morph?car.count:0;
   // Then the world-wide map of meteor impacts (meteor.js), whole rows.
-  const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+morphCount*4)/2048)*2048,impactRows=impacts?.rows??0;
+  const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+morphCount*morphTexels)/2048)*2048,impactRows=impacts?.rows??0;
   // Then the copies of the trees and plants that still pools mirror (pond-water.js), whole rows.
   const ownExtent=new Map(),extentOf=model=>{let e=ownExtent.get(model);if(!e)ownExtent.set(model,e=templateExtent(models[model]));return e};
   const pondMirror=route?.ponds?.length?makePondMirror(route.ponds,{instances:[{list:forest.trees,kind:3},{list:understory,kind:8}],
