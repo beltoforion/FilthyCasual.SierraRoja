@@ -44,3 +44,25 @@ console.log('Reifenspuren und umgefahrene Pflanzen ok');
   assert.ok(a.takeChanges().every(r=>r.gone),'Löschen entfernt alle gespeicherten Kacheln');
   console.log('Spurkarte lässt sich speichern und wiederherstellen');
 }
+
+// Nothing is forgotten: thousands of changed tiles are all stored, far stored
+// tiles leave memory and come back unchanged when the car returns.
+{
+  const t=makeTracks();
+  for(let i=0;i<4000;i++)t.restore({key:i+',0',tx:i,ty:0,data:Uint8Array.from({length:4096},(_,j)=>j===i%4096?200:0),bend:new Uint8Array(4096),dir:new Uint8Array(4096)});
+  t.takeChanges();
+  for(let i=0;i<4000;i++)t.tiles.get(i+',0').touched=1;
+  const kept=t.tiles.get('3999,0').data.slice();
+  const car=newCar(defaultCar);
+  placeCar(car,{x:5,y:-40,angle:1},ground);car.dirt=1;
+  for(let k=0;k<120;k++){stepCar(car,{gas:true,steer:.4},ground,1/60);t.roll(car,0)}
+  const stored=t.takeChanges();
+  assert.ok(stored.length>0&&stored.every(r=>!r.gone),'auch nach 4000 Kacheln wird keine ältere vergessen');
+  assert.ok(t.tiles.has('0,0')&&t.tiles.has('3999,0'));
+  const gone=t.release(tx=>tx<10);
+  assert.equal(gone.length,3990,'weit entfernte gespeicherte Kacheln verlassen den Speicher');
+  assert.equal(t.takeChanges().length,0,'Entlassen löscht nichts aus dem Speicher des Browsers');
+  t.restore({key:'3999,0',tx:3999,ty:0,data:kept,bend:new Uint8Array(4096),dir:new Uint8Array(4096)});
+  assert.deepEqual(t.tiles.get('3999,0').data,kept,'zurückgeholte Kacheln sind unverändert');
+  console.log('Die Welt vergisst keine Spur');
+}

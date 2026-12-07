@@ -6,7 +6,7 @@
 // and in which direction: crops and shrubs standing there are drawn bent over.
 // Nothing is added: the existing splats of the plants are turned in the shader.
 export const trackCell=.25,trackTile=64,trackSlots=8;
-const tileSpan=trackCell*trackTile;
+export const tileSpan=trackCell*trackTile;
 
 export function makeTracks(){
   // dirty: tiles the GPU window must upload again; changed: tiles to store.
@@ -103,12 +103,9 @@ export function makeTracks(){
     }
   }
   // The tiles changed since the last call, for storing; a deleted tile comes as
-  // {key, gone: true}. Beyond `limit` tiles the longest untouched are forgotten.
-  function takeChanges(limit=3000){
-    if(tiles.size>limit){
-      const old=[...tiles.entries()].sort((a,b)=>(a[1].touched??0)-(b[1].touched??0)).slice(0,tiles.size-limit);
-      for(const [k] of old){tiles.delete(k);dirty.add(k);changed.add(k)}
-    }
+  // {key, gone: true}. Nothing is ever forgotten: far tiles leave memory only
+  // through release(), after they have been stored.
+  function takeChanges(){
     const out=[...changed].map(k=>{
       const t=tiles.get(k);
       return t?{key:k,tx:t.tx,ty:t.ty,data:t.data,bend:t.bend,dir:t.dir,touched:t.touched??0}:{key:k,gone:true};
@@ -126,11 +123,18 @@ export function makeTracks(){
     t.touched=Math.max(t.touched??0,r.touched??0);
     dirty.add(r.key);
   }
+  // Drops stored, unchanged tiles that keep(tx,ty) no longer wants from memory.
+  // They stay in the browser's store and come back through restore().
+  function release(keep){
+    const gone=[];
+    for(const [k,t] of tiles)if(!changed.has(k)&&!keep(t.tx,t.ty)){tiles.delete(k);gone.push(k)}
+    return gone;
+  }
   function clearAll(){
     for(const k of tiles.keys()){dirty.add(k);changed.add(k)}
     tiles.clear();vehicles.clear();
   }
-  return {roll,rollTraffic,fill,tiles,dirty,takeChanges,restore,clearAll,
+  return {roll,rollTraffic,fill,tiles,dirty,takeChanges,restore,release,clearAll,
     tileAt:(tx,ty)=>tiles.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
 }
 

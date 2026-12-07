@@ -30,6 +30,7 @@ vehicle.tracks=tracks;
 // everything driving has changed in the splats: ruts, pushed snow, bent plants,
 // and the dust still in the air; the store is emptied as well.
 const worldMemory=rememberTracks(tracks);
+let pageTime=0;
 document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear()});
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
@@ -257,6 +258,7 @@ async function start(){
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
     if(now-uiTime>70){telemetry();el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
+    if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);
   };
