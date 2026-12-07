@@ -119,6 +119,9 @@ vec3 carShadowAt(vec2 xy){
 // Splatdrive's content for the engine's splat shader.
 const hooks={
 vertexDeclarations:`${materials.glsl()}${drawbridgeShader}
+// Where a splat sits at rest, before wind, bending or morphing: the seed of its colour jitter
+// (surfaceDetail), so that moving splats keep their colour.
+vec3 detailSeed;
 uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
 uniform mat4 trafficPose[40];
@@ -599,6 +602,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   ivec3 uv=ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows);
   p=texelFetch(cloud,uv,0);s=texelFetch(cloud,uv+ivec3(1,0,0),0);
   groundCenter=vec3(p.xy,s.x);
+  detailSeed=p.xyz;
   q=texelFetch(cloud,uv+ivec3(2,0,0),0);
   surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
   // The player's car blends into its second shape (sports-car.js).
@@ -643,6 +647,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   }else if(batchKind==-1){
     p.w*=smoothstep(154.,170.,distance(p.xy,eye.xy));
   }
+  if(batchKind==4||batchKind==7||batchKind==9)detailSeed+=vec3(.731,.419,.277)*float(instance%modelLength);
   if(batchKind==4)growCover(instance%modelLength,p,s,q,surface);
   if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
   if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
@@ -758,7 +763,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     int pk=poseOffset+2*(firstTree+instance/modelLength);
     ivec3 loc=ivec3(pk%2048,(pk/2048)%cloudRows,pk/2048/cloudRows);
     vec4 pos=texelFetch(cloud,loc,0), rot=texelFetch(cloud,loc+ivec3(1,0,0),0);
-    origin=pos.xyz;
+    origin=pos.xyz;detailSeed+=origin;
     orientation=mat3(rot.x,rot.y,0.,-rot.y,rot.x,0.,0.,0.,1.);
     p.xyz*=pos.w;s.xyz*=pos.w;color*=abs(rot.z);
     if(batchKind==5){p.x*=rot.w;s.x*=rot.w;}
@@ -1149,7 +1154,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
     vec3 n=length(thin)>.000001?normalize(thin):vec3(0,0,1);
     if(n.z<0.)n=-n;
-    color=surfaceDetail(color,world,n,max(lens.x,max(lens.y,lens.z)),z,surfaceType,batchKind);
+    color=surfaceDetail(color,world,detailSeed,n,max(lens.x,max(lens.y,lens.z)),z,surfaceType,batchKind);
   }
   if(!sky&&!night&&batchKind!=6&&batchKind!=10&&!glows){
     // Sun, sky and ground light by the splat's normal, in the colour of the hour.

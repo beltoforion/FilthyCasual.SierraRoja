@@ -81,10 +81,12 @@ vec3 leafBacklight(vec3 albedo,vec3 toSplat,vec3 sun,float sunPower,float far){
 }
 // Variation and material detail of one splat. n is its normal (shortest axis), size its
 // largest axis, z its distance from the eye.
-vec3 surfaceDetail(vec3 color,vec3 world,vec3 n,float size,float z,int m,int kind){
+// seed: the splat's place at rest (detailSeed in render.js). The per-splat jitter hangs on it, not on
+// world: swaying grass and leaves would draw a new hash every frame and flicker.
+vec3 surfaceDetail(vec3 color,vec3 world,vec3 seed,vec3 n,float size,float z,int m,int kind){
   float small=1.-smoothstep(.15,.6,size);
   // Every Gaussian a little lighter or darker, warmer or cooler, over a broad mottling.
-  float grain=detailHash(world*13.7+vec3(0,0,.5))-.5,hue=detailHash(world.yxz*7.3+11.)-.5;
+  float grain=detailHash(seed*13.7+vec3(0,0,.5))-.5,hue=detailHash(seed.yxz*7.3+11.)-.5;
   float broad=detailNoise(world*vec3(.11,.11,.05))-.5,medium=detailNoise(world*vec3(.73,.73,.4)+5.)-.5;
   float vary=1.+.18*grain*small+.20*broad+.12*medium;
   vec3 warm=vec3(1.+.06*hue,1.,1.-.06*hue);
