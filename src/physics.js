@@ -160,7 +160,9 @@ export function stepVehicle(v,input,road,dt){
   // In water deeper than its hubs the car floats up and becomes the boat (boat-physics.js):
   // in the sea, the harbour, the river, the lakes; shallower water only drags at the wheels
   // (and so does a brook too narrow for the hull). A car that falls into water floats up too.
-  const depth=waterDepth(road,v.x,v.y);
+  // Up on a bridge, a jetty or a quay above the water the car is dry (as in riverscape.js, wading).
+  let depth=waterDepth(road,v.x,v.y);
+  if(depth>0&&v.z>waterLevel(road,v.x,v.y)+.4)depth=0;
   v.wade=Math.max(0,depth);v.boatPause=Math.max(0,(v.boatPause??0)-dt);
   v.still=depth>0?stillWater(road,v.x,v.y):null;
   if(v.boatPause<=0&&floatsAt(road,v.x,v.y,depth)&&v.z<waterLevel(road,v.x,v.y)-boatHull.waterline+.7){
