@@ -75,10 +75,31 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     // Another program was activated behind the family's back.
     release(){current=null},
   };
+  // A value equal to the last one set changes nothing: every program that took the last one
+  // still has it, the others take it at their next use. Arrays (up to 16 numbers, so vectors
+  // and matrices) are compared with a copy, as callers may refill the same array.
+  const same=(value,method,count,a,b,c,d)=>{
+    if(value.method!==method||value.count!==count)return false;
+    const list=method.endsWith('v')?(method.startsWith('uniformMatrix')?b:a):null;
+    if(!list)return value.a===a&&value.b===b&&value.c===c&&value.d===d;
+    const copy=value.copy;
+    if(!copy||copy.length!==list.length||count!==(list===b?2:1)||(list===b&&value.a!==a))return false;
+    for(let i=0;i<copy.length;i++)if(copy[i]!==list[i])return false;
+    return true;
+  };
+  const keep=(value,method,a,b)=>{
+    const list=method.endsWith('v')?(method.startsWith('uniformMatrix')?b:a):null;
+    if(!list||!(list.length<=16)){value.copy=null;return}
+    if(!value.copy||value.copy.length!==list.length)value.copy=new Float64Array(list.length);
+    value.copy.set(list);
+  };
   for(const method of methods)family[method]=function(name,a,b,c,d){
     let value=values.get(name);
+    const count=arguments.length-1;
     if(!value)values.set(name,value={});
-    value.method=method;value.count=arguments.length-1;value.a=a;value.b=b;value.c=c;value.d=d;
+    else if(same(value,method,count,a,b,c,d))return;
+    value.method=method;value.count=count;value.a=a;value.b=b;value.c=c;value.d=d;
+    keep(value,method,a,b);
     value.version=++clock;
     if(current){send(current,name,value);current.synced=clock}
   };

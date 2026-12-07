@@ -84,4 +84,26 @@ const types={pass:'int',kind:'int'};
   family.use({pass:1});family.uniformMatrix3fv('eye',false,new Float32Array(9));
   assert.deepEqual(gl.calls.at(-1),['m3','0:eye',false,9]);
 }
+{ // Setting the value a uniform already has sends nothing; a refilled array is compared by content.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.use({pass:1});
+  family.uniform1i('kind',3);
+  const sent=gl.calls.length;
+  family.uniform1i('kind',3);
+  assert.equal(gl.calls.length,sent,'gleicher Wert');
+  const eye=[1,2,3];
+  family.uniform3fv('eye',eye);family.uniform3fv('eye',eye);
+  assert.equal(gl.calls.length,sent+1,'gleicher Inhalt');
+  eye[1]=9;family.uniform3fv('eye',eye);
+  assert.deepEqual(gl.calls.at(-1),['3fv','0:eye',[1,9,3]],'neu befüllt');
+  family.use({pass:2});
+  assert.ok(gl.calls.some(c=>c[0]==='3fv'&&c[1]==='1:eye'),'das andere Programm holt den Wert nach');
+  const now=gl.calls.length;
+  family.uniform1i('kind',3);family.uniform3fv('eye',[1,9,3]);
+  assert.equal(gl.calls.length,now,'beide Programme haben ihn schon');
+  family.uniform1i('kind',4);
+  assert.deepEqual(gl.calls.at(-1),['1i','1:kind',4]);
+  family.use({pass:1});
+  assert.deepEqual(gl.calls.at(-1),['1i','0:kind',4],'geänderter Wert erreicht auch das erste Programm');
+}
 console.log('shader-family ok');
