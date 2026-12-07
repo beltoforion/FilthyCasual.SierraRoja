@@ -435,7 +435,7 @@ async function start(){
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),
         // The plane's throttle (plane-physics.js).
         power:Number(down('KeyE','ShiftLeft','ShiftRight'))-Number(down('KeyQ'))};
-      vehicle.autoLevel=pilot.autoLevel;vehicle.invertPitch=pilot.invertPitch;
+      vehicle.autoLevel=pilot.autoLevel;vehicle.invertPitch=pilot.invertPitch;route.weather=weatherMode;
       // Other cars heed the plane on the ground and ignore it in the air.
       const wasAloft=vehicle.flying&&vehicle.airborne,wasFlying=vehicle.flying;
       if(wasAloft)traffic.step(dt,nobody);

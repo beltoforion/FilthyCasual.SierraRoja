@@ -536,6 +536,8 @@ window.splatBench={
   realism:switches=>Object.assign(renderer.settings.realism,switches),
   // Cloud height as a share of the built height above the ground (1 = as built, 0 = on the ground).
   clouds:share=>{renderer.settings.cloudHeight=share??1},
+  // The far view from the air (far-land.js): a share 0 to 1 holds it, null leaves it to the eye's height.
+  farView:share=>{renderer.settings.farView=share??null},
   // Passes of the last frame and the splats each sun light map drew in its last refresh.
   frameInfo:()=>({passes:[...renderer.passNames],casters:[...renderer.meta.casters],kinds:renderer.meta.casterKinds,submitted:renderer.meta.submitted}),
   // The supercell with its tornado for the next pictures, off by default as in the game.

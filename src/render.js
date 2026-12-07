@@ -2165,6 +2165,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // The clouds keep above an eye that climbs: they come nearer up to 450 m above the ground, never down to it.
     const cloudRise=route?.85*Math.min(lift,450)+Math.max(0,lift-450):0;
     splats.uniform4f('farView',farShare,lift,cloudRise,0);
+    // Low over the ground the near land is still drawn in full and hides most of what stands far
+    // off: the far view's trees and houses reach half as far there, their whole way from 160 m up.
+    {const high=Math.min(1,Math.max(0,(lift-50)/110));farFade[2]=900+(farReach[0]-900)*high;farFade[3]=1150+(farReach[1]-1150)*high}
     const batches=[],groundBatches=[[],[],[],[],[],[],[],[]],grains=[];
     const cellKeep=coverKeep,cellRuns=coverRuns;
     function add(first,count,kind=0,length=1,firstTree=0,fade=null,coarse=0){

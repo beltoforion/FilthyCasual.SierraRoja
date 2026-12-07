@@ -284,6 +284,20 @@ const route=makeCourse();
   assert.ok(hit,'ins Haus geflogen: Absturz');
 }
 
+// Trunks stop the plane below their crowns only; a broad rock or butte stands the higher the broader it is.
+{
+  const withObstacle=(r,agl)=>{
+    const world={surface:()=>0,obstacles:new Map([['0,2',[{x:0,y:50,r}]],['0,1',[]],['0,3',[]]])};
+    const v=fresh(world);placePlane(v,world,{x:0,y:0,agl,speed:40,throttle:.6});
+    run(v,{},2.2,null,world);
+    return v.crash>0;
+  };
+  assert.ok(withObstacle(.4,4),'ein Stamm in 4 m Höhe');
+  assert.ok(!withObstacle(.4,15),'über der Krone frei');
+  assert.ok(withObstacle(5,30),'ein Fels von 5 m Halbmesser reicht bis 40 m');
+  assert.ok(!withObstacle(5,48),'darüber frei');
+}
+
 // ---- the camera ---------------------------------------------------------------------------
 {
   const v=fresh();placePlane(v,flat,{x:0,y:0,agl:120,speed:45,bank:30*deg});v.planeShare=1;

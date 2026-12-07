@@ -63,6 +63,9 @@ function sample(data,at,x,y,step,route,crowns){
     z=land=height(x,y);gx=(height(x+h,y)-height(x-h,y))/(2*h);gy=(height(x,y+h)-height(x,y-h))/(2*h);
     // A lattice this coarse cuts corners: keep it below the land it stands for.
     z-=.03*step+.12*step*Math.min(1,Math.hypot(gx,gy));
+    // A disc this broad must not stand up: at a cliff or a dune's slip face it would rise over the
+    // land as a dome. It lies no steeper than the lattice can follow.
+    {const steep=Math.hypot(gx,gy),limit=.3;if(steep>limit){gx*=limit/steep;gy*=limit/steep}}
     c=groundTint(x,y,route);
     // The ground's light and dark waves (world.js, groundTint) are finer than this lattice.
     const waves=.94/(.94+.045*Math.sin(x*.053+y*.019)+.032*Math.cos(y*.069-x*.036));
