@@ -110,6 +110,8 @@ mat3 rockFrame;
 uniform vec3 carPos;
 uniform vec3 sunDirection;
 uniform vec3 storm;
+// Realism prototypes: x per-splat variation, y aerial perspective, z sky and sun light.
+uniform vec4 realism;
 float snowHash(vec2 p){vec3 h=fract(p.xyx*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 float snowNoise(vec2 x){
   vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -932,10 +934,71 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
     color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
   }
+  // Realism prototypes (settings.realism); none of them applies at night.
+  bool glows=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens||surfaceType==M_headlampReflector
+    ||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp||(surfaceType>=M_streetlampBulb&&surfaceType<=M_officeGlass)
+    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||surfaceType==M_wheelDust;
+  bool liquid=surfaceType==M_seaWater||surfaceType==M_seaFoam||surfaceType==M_surfFoam||surfaceType==M_cliffSurf
+    ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank;
+  bool vehicle=batchKind==1||batchKind==2;
+  vec3 sunAt=normalize(sunDirection);
+  if(!sky&&!night&&batchKind!=6&&batchKind!=10&&!glows&&!liquid){
+    if(realism.x>.5&&!vehicle){
+      // Per-splat variation: each Gaussian a little lighter or darker, warmer or cooler,
+      // over a broad mottling of a few metres. Seeded by its world place, so it never swims.
+      float grain=snowHash(world.xy*13.7+world.z*3.1)-.5,hue=snowHash(world.yx*7.3-world.z*5.9+11.)-.5;
+      float broad=snowNoise(world.xy*.11+world.z*.05)-.5,medium=snowNoise(world.xy*.73+world.z*.4+5.)-.5;
+      // Grain only on small splats: on a broad facade splat it would read as a tile.
+      float size=max(length(ax),max(length(ay),length(az)));
+      color*=(1.+.20*grain*(1.-smoothstep(.15,.6,size))+.20*broad+.12*medium)*vec3(1.+.08*hue,1.,1.-.08*hue);
+    }
+    if(realism.z>.5){
+      // Sun and sky light by the splat's normal (its shortest axis, facing the eye). Volumetric
+      // splats (foliage, grass) and round ones are lit as if they faced up. Lit in linear light and
+      // normalised so that level ground under the default sun keeps its colour.
+      vec3 lens=vec3(length(ax),length(ay),length(az));
+      vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
+      float flatness=1.-min(lens.x,min(lens.y,lens.z))/max(.000001,max(lens.x,max(lens.y,lens.z)));
+      bool soft=vehicle||batchKind==4||surfaceType==M_grass||surfaceType==M_leafSpray||surfaceType==M_coniferMass
+        ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage||(surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown)
+        ||(surfaceType>=M_cornCrown&&surfaceType<=M_cornDetail);
+      vec3 n=length(thin)>.000001?normalize(thin):vec3(0,0,1);
+      // Level discs (ground, roofs, caps) face up even seen from below their plane; walls face the eye.
+      if(abs(n.z)>.7?n.z<0.:dot(n,eye-world)<0.)n=-n;
+      n=normalize(mix(vec3(0,0,1),n,soft?0.:smoothstep(.45,.8,flatness)));
+      float height=sunAt.z,sunPower=(1.-storm.x)*(1.-snow.y);
+      vec3 sunColour=mix(vec3(1.,.50,.24),vec3(1.,.97,.92),smoothstep(.03,.45,height));
+      vec3 skyColour=mix(vec3(.66,.66,.80),vec3(.88,.92,1.),smoothstep(0.,.40,height))*mix(.55,1.,smoothstep(0.,.35,height));
+      // Light bounced off the warm ground reaches faces turned down.
+      vec3 bounce=vec3(.78,.66,.54)*(.08+.22*sunPower*max(height,0.));
+      vec3 lit=.42*skyColour*(.5+.5*n.z)+bounce*(.5-.5*n.z)+.80*sunPower*sunColour*max(0.,dot(n,sunAt));
+      // Reference: level ground, with the sun no lower than 20 degrees (the evening still darkens a little).
+      float reference=dot(.42*skyColour+.80*sunPower*vec3(1.,.97,.92)*max(height,.34),vec3(.2126,.7152,.0722));
+      color*=pow(clamp(lit/max(.02,reference),vec3(.0001),vec3(4.)),vec3(1./2.2));
+    }
+  }
   float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
   if(surface.a==float(M_seaWater))mist=min(.47,mist*.61);
   if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))mist*=mix(.57,1.,smoothstep(80.,275.,z));
   pigment.rgb=mix(color,vec3(.75,.78,.80),mist);
+  if(realism.y>.5&&!sky&&!night&&!glows){
+    // Aerial perspective: blue light scatters out first, the haze is bluer away from the sun and
+    // brighter and warmer towards it, and thinner high above the valley floor.
+    float toward=pow(max(0.,dot(normalize(delta),sunAt)),3.);
+    vec3 into=mix(vec3(1.,.74,.50),vec3(.95,.90,.80),smoothstep(.05,.45,sunAt.z));
+    vec3 haze=mix(vec3(.64,.73,.85),into,.15+.70*toward);
+    float thin=mix(.55,1.,exp(-max(0.,world.z)/220.));
+    vec3 veil=1.-exp(-vec3(.0013,.0017,.0022)*max(0.,z-12.)*thin);
+    if(surface.a==float(M_seaWater))veil*=.61;
+    if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))veil*=mix(.57,1.,smoothstep(80.,275.,z));
+    pigment.rgb=color*(1.-veil)+haze*veil;
+  }
+  if(sky&&!night&&realism.z>.5&&surfaceType!=M_star){
+    // A low sun warms the sky and the clouds around it and towards the horizon.
+    float low=1.-smoothstep(.06,.42,sunAt.z),around=pow(max(0.,dot(normalize(delta),sunAt)),2.);
+    float horizon=1.-smoothstep(0.,.35,normalize(delta).z);
+    pigment.rgb=mix(pigment.rgb,pigment.rgb*vec3(1.08,.80,.62)+vec3(.30,.13,.02)*around,low*(.35+.65*max(horizon,around))*(1.-storm.x));
+  }
   // Thin wheel dust stays below the surface threshold, so it needs more say in the
   // colour of the volume than the ground right behind it.
   if(surfaceType==M_wheelDust){
@@ -1159,8 +1222,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
       texels:windowOffset+windowRows*2048,
       // The stages that prepare the opaque world, in drawing order.
-      stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
-        {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
+      stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
+        {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false}],
       context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer});
   }catch(error){
     if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
@@ -1336,7 +1399,11 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     skyVisible:null,carVisible:null,trafficVisible:null,cpuMs:0,gpuMs:null,trees:forest.trees.length};
   const deg=180/Math.PI;
   const settings={opacity:1,size:.70,weather:'day',snowCover:0,sunAzimuth:(360+deg*Math.atan2(sunlight[0],sunlight[1]))%360,
-    sunElevation:deg*Math.atan2(sunlight[2],Math.hypot(sunlight[0],sunlight[1]))};
+    sunElevation:deg*Math.atan2(sunlight[2],Math.hypot(sunlight[0],sunlight[1])),
+    // Realism prototypes, each 0 (off) or 1 (on): grade (filmic tone curve and colour grading),
+    // occlusion (screen-space ambient occlusion), variation (per-splat colour jitter),
+    // aerial (sun-dependent aerial perspective), skylight (hemispheric sky light).
+    realism:{grade:0,occlusion:0,variation:0,aerial:0,skylight:0}};
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
     ...(route?.archShadows??[]).map(f=>({...f,arch:true}))];
   const rockBounds=new Float32Array(shadowLimit*4),rockScale=new Float32Array(shadowLimit*4);
@@ -1574,6 +1641,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform4fv(u.nearbyLightCars,localLightCars);
     writeWheelPoses(wheelData,vehicle.wheels);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
     splats.uniform1f(u.seconds,seconds);
+    const realism=settings.realism;
+    splats.uniform4f('realism',realism.variation,realism.aerial,realism.skylight,0);
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));
@@ -1599,8 +1668,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
     if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
+      post:{grade:settings.realism.grade,occlusion:settings.realism.occlusion},
       content:{
-        background:[{pass:0,batches:[background,...(ocean?[ocean]:[]),terrain,...groundTiles]}],
+        sky:[{pass:0,batches:[background]}],
+        background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],
         groundDepth:[{pass:4,batches:[terrain,...groundTiles]},{pass:1,batches:survey}],
         pavement:[{pass:0,batches:[...survey,...pavement]}],
         // Opaque asphalt also owns depth. A neighbouring rock seen through the
