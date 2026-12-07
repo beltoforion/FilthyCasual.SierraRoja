@@ -192,7 +192,10 @@ export function cliffTerrain(x,y,h){
     const bluff=h+.45*softplus(d-6,2);
     z+=(1-face)*(-smoothMax(-z,-bluff,2)-z);
   }
-  return h+w*(z-h);
+  // The headland ends 320 m inland. In the north the hill falls so gently that it would
+  // still stand metres above the natural ground there, as a step; it gives way to that
+  // ground over the last hundred metres instead.
+  return h+w*(z-h)*(1-smooth((d-205)/110));
 }
 // The grade of the cliff road never reaches down the wall: 0 there, 1 inland of the rim.
 export function cliffKeep(x,y){
