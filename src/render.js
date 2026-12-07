@@ -94,10 +94,10 @@ vec3 carShadowAt(vec2 xy){
   if(dot(fromCar,fromCar)>23.)return vec3(1);
   vec2 shift=-${sunVector}.xy/${sunVector}.z;
   vec2 body=(transpose(bodyFrame)*vec3(fromCar-shift,0)).xy;
-  vec2 outside=max(abs(body)-mix(vec2(.75,1.72),vec2(.79,1.92),carMorph),0.);
+  vec2 outside=max(abs(body)-mix(vec2(.75,1.72),vec2(.82,1.88),carMorph),0.);
   float bodyShadow=exp(-dot(outside,outside)*23.);
   vec2 localCar=(transpose(bodyFrame)*vec3(fromCar,0)).xy;
-  vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.93,1.375),carMorph))/vec2(.31,.44);
+  vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.83,1.25),carMorph))/vec2(.31,.44);
   float contact=exp(-dot(tire,tire));
   return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact);
 }`;
@@ -637,7 +637,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     // the local wheel contact plane. Each sample has its own soft footprint.
     int row=instance/9,col=instance%9;
     vec2 sampleXY=vec2(float(col-4)*.205,float(row-9)*.206)*vec2(1.+.06*carMorph,1.+.10*carMorph);
-    float h=mix(.74,.70,carMorph)+mix(.67,.42,carMorph)*(1.-smoothstep(.76,1.21,abs(sampleXY.y)));
+    float h=mix(.74,.66,carMorph)+mix(.67,.36,carMorph)*(1.-smoothstep(.76,1.21,abs(sampleXY.y)));
     vec3 incoming=transpose(bodyFrame)*normalize(${sunVector});
     vec2 projected=sampleXY-incoming.xy/max(.25,incoming.z)*h;
     p=vec4(projected,.025,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x)));
@@ -836,6 +836,12 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
       n=normalize(vec3(sign(p.x)*side,sign(p.y)*smoothstep(1.65,2.09,abs(p.y)),
         .18+top*(1.-side*.91)));
     }
+    // The sports car's flat splats carry their surface normal as third axis.
+    if(carMorph>0.){
+      vec3 flatNormal=rotateQ(vec3(0,0,1),q);
+      if(dot(flatNormal,p.xyz-vec3(0,clamp(p.y,-1.3,1.5),.48))<0.)flatNormal=-flatNormal;
+      n=normalize(mix(n,flatNormal,carMorph));
+    }
     vec3 refl=bodyFrame*reflect(-localView,n);
     vec3 sun=normalize(${sunVector});
     float fresnel=pow(1.-clamp(dot(n,localView),0.,1.),4.);
@@ -867,14 +873,14 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         }
       }
       vec3 cabin=mix(vec3(.14,.16,.16),vec3(.43,.48,.48),smoothstep(.98,1.46,p.z));
-      cabin=mix(cabin,vec3(.083,.090,.089)+vec3(edgeLight)*.48,upholstery*.89);
+      cabin=mix(cabin,vec3(.083,.090,.089)+vec3(edgeLight)*.48,upholstery*.89*(1.-carMorph));
       float horizon=smoothstep(-.05,.08,refl.z+.035*sin(11.*refl.x)+.018*cos(27.*refl.y));
       vec3 glassSky=mix(vec3(.20,.24,.25),environment,horizon);
       float film=surfaceType==M_screenGlass?(p.y<0.?.26:.15):.19;
       color=mix(cabin,glassSky,film+.40*fresnel)+vec3(.60*gloss)+.10*(color-vec3(.20));
       if(surfaceType==M_screenGlass&&p.y<0.){
         float wire=1.-smoothstep(.045,.15,abs(fract((p.y+1.33)*10.)-.5));
-        color=mix(color,vec3(.34,.32,.28),.24*wire);
+        color=mix(color,vec3(.34,.32,.28),.24*wire*(1.-carMorph));
       }
     }
   }
