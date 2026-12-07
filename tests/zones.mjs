@@ -23,6 +23,7 @@ expect(-1300,-1000,'Tunnel View');
 expect(coastRoad(55),55,'Costa Clara');
 expect(shoreline(1500)-60,1500,'Costa Brava');
 expect(240,40,'Vega Dorada');
+expect(535.8,179.8,'Bosque de Arces Rojos');
 assert.equal(zoneText(240,40),'Vega Dorada · Corn');
 assert.equal(zoneText(241,1.75),'Vega Dorada · Farmland');
 expect(147,154,'Olivar Viejo');

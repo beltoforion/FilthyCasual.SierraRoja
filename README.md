@@ -91,6 +91,8 @@ Zehn Felder mit zusammen 132.000 m² liegen um die Farmstraße, nördlich der St
 
 Jedes Feld besteht aus Pflanzgruppen in Reihen, die als Instanzen weniger Vorlagen gezeichnet werden. Eine Vorlage hat drei Detailstufen: einzelne Halme, Blüten und Blätter bis 42 m, den Pflanzenkörper bis 93 m und darüber wenige weiche Flächen. Die Strohballen sind Hindernisse.
 
+Zwischen Puerto Sol, dem Sonnenblumenfeld und der Küstenstraße steht der Bosque de Arces Rojos, ein dichter Indian-Summer-Wald aus Zucker- und Rotahorn, Roteichen, Gelbbirken, Espen und Hemlocktannen von 4,5 bis 25 m mit Unterholz, Laubteppich und Waldwegen (`src/indian-summer.js`, Fotoplatz `#indian-summer`).
+
 ## Offenes Land und Biome
 
 Abseits der Straßen und der gestalteten Regionen wächst die Welt zellenweise weiter und hat keinen Rand mehr (`src/wilds.js`, `src/biomes.js`, `src/wild-flora.js`). Eine langsame Klimakarte aus Wärme und Feuchte weist jedem Ort eines von acht Biomen zu:

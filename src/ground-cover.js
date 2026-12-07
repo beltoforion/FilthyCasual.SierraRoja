@@ -3,6 +3,7 @@ import {mesaCover} from './mesa-habitat.js';
 import {townGravel,shoreline} from './regions.js';
 import {slopes,woods} from './world.js';
 import {pinarCover} from './pinar-slope.js';
+import {autumnCover} from './indian-summer.js';
 
 export const coverLevels=[
   {step:2.5,side:15,samples:60,fade:[0,0,85,130]},
@@ -22,9 +23,9 @@ export function makeCoverTile(tx,ty,level,route){
     const [gx,gy]=banked||route.talus.rise(x,y)>.01
       ?[route.surface(x+.5,y)-route.surface(x-.5,y),route.surface(x,y+.5)-route.surface(x,y-.5)]
       :slopes(x,y);
-    const basin=mesaCover(x,y),aeolian=duneField(x,y);
+    const basin=mesaCover(x,y),aeolian=duneField(x,y),autumn=autumnCover(x,y);
     data.set([x,y,route.surface(x,y,near),step,
-      gx,gy,shoreline(y)-x,Math.max(woods(x,y),pinarCover(x,y)),
+      gx,gy,shoreline(y)-x,autumn>.02?2+Math.min(autumn,.999):Math.max(woods(x,y),pinarCover(x,y)),
       near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d),near.pastEnd?4.42+near.pastEnd:near.offset,
       Math.max(townGravel(x,y),route.yosemitePaved?.(x,y)??0),aeolian>.02?4+(1-aeolian)*.79+aeolian*duneCover(x,y):basin>=0?2+basin:Number(y< -405&&x>55&&x<585),level,Math.max(route.forestFloor?.(x,y)??0,route.wilds?.bare(x,y)??0)],16*(j*8+i));
   }
