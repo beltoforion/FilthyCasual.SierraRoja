@@ -10,12 +10,18 @@
 // storm's damage is kept as the blocks of the impact map it changed (all of them
 // are loaded: the map has a fixed size), with the storm's clock, so the tornado
 // goes on from where it was (storm-track.js).
+//
+// "Reset Environment" is the only thing that forgets. It heals the world with a
+// wave (heal.js), and the store is emptied the moment the button is pressed
+// (empty()): a reload during the wave finds a healed world. The maps keep the old
+// damage for the wave but no longer hand it out for storing; what is damaged
+// during the wave is new and is stored as ever.
 import {tileSpan} from './tracks.js';
 
 // storm: {time} the storm's clock to store; after ready, memory.stormTime holds the stored one.
 export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null}={}){
   const forget=()=>{tracks.clearAll();impacts?.clear()};
-  const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,stormTime:0};
+  const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){},stormTime:0};
   if(!globalThis.indexedDB)return memory;
   const opened=new Promise((resolve,reject)=>{
     const request=indexedDB.open(name,3);
@@ -53,8 +59,12 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
   })).catch(()=>0);
   let impactKey=Date.now();
   let saving=Promise.resolve();
+  // Counts the times the store was emptied: a save or a load begun before does nothing after.
+  let epoch=0;
   function save(){
+    const begun=epoch;
     saving=saving.then(()=>ready).then(()=>opened).then(db=>{
+      if(begun!==epoch)return;
       const changes=tracks.takeChanges();
       if(changes.length){
         const store=db.transaction('tracks','readwrite').objectStore('tracks');
@@ -80,14 +90,16 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
   // Loads the stored tiles within `near` metres of x,y and releases the stored
   // tiles beyond `far` (only those already saved; a changed tile stays).
   function page(x,y){
+    const begun=epoch;
     ready.then(()=>opened).then(db=>{
+      if(begun!==epoch)return;
       for(const k of stored){
         if(tracks.tiles.has(k)||loading.has(k))continue;
         const [cx,cy]=centre(k);
         if(Math.hypot(cx-x,cy-y)>near)continue;
         loading.add(k);
         const get=db.transaction('tracks').objectStore('tracks').get(k);
-        get.onsuccess=()=>{loading.delete(k);if(get.result)tracks.restore(get.result)};
+        get.onsuccess=()=>{loading.delete(k);if(get.result&&begun===epoch)tracks.restore(get.result)};
         get.onerror=()=>loading.delete(k);
       }
       tracks.release((tx,ty)=>!stored.has(tx+','+ty)||Math.hypot((tx+.5)*tileSpan-x,(ty+.5)*tileSpan-y)<=far);
@@ -96,8 +108,19 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
   setInterval(save,every);
   addEventListener('pagehide',save);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')save()});
+  // Empties the store and leaves the maps alone: for the healing wave, once it has
+  // started. Whatever changes from now on is stored as new.
+  function empty(){
+    epoch++;stored.clear();loading.clear();memory.stormTime=0;
+    saving=saving.then(()=>ready).then(()=>opened).then(db=>{
+      db.transaction('tracks','readwrite').objectStore('tracks').clear();
+      if(impacts)db.transaction('impacts','readwrite').objectStore('impacts').clear();
+      if(impacts&&storm)db.transaction('storm','readwrite').objectStore('storm').clear();
+    }).catch(()=>{});
+    return saving;
+  }
   function clear(){
-    forget();
+    forget();epoch++;
     saving=saving.then(()=>opened).then(db=>{
       tracks.takeChanges();impacts?.takeNew();impacts?.takeStorm();
       db.transaction('tracks','readwrite').objectStore('tracks').clear();
@@ -107,5 +130,5 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
     }).catch(()=>{});
     return saving;
   }
-  return Object.assign(memory,{ready,save,page,clear});
+  return Object.assign(memory,{ready,save,page,clear,empty});
 }

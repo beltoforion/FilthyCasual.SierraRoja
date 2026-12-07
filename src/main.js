@@ -18,6 +18,7 @@ import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
+import {makeHealWave} from './heal.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -39,9 +40,10 @@ const stormDamage=makeStormDamage(route.impacts,route.storm);
 let stormTime=0,stormReady=false;
 // Tracks and flattened plants outlast the visit, and so do the storm's place and its
 // track. "Reset Environment" undoes everything driving and the storm have changed in
-// the splats: ruts, pushed snow, bent plants, meteor craters, the storm's damage and
-// the dust still in the air, and sends the storm back to where it was born; the store
-// is emptied as well.
+// the splats: ruts, pushed snow, bent plants, meteor craters and the storm's damage.
+// It heals them with a wave that runs out from the car through the whole world
+// (heal.js): what the front passes re-forms. The store is emptied at once, and the
+// storm goes back to where it was born. What is damaged during the wave stays.
 const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}}});
 let pageTime=0,snowMelted=true;
 worldMemory.ready.then(()=>{
@@ -49,9 +51,17 @@ worldMemory.ready.then(()=>{
   // A visit that starts at the tornado watches it where it is now.
   if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
 });
-document.getElementById('reset-environment')?.addEventListener('click',()=>{
-  worldMemory.clear();wheelDust.clear();meteors.clear();stormTime=0;stormDamage.reset();
-});
+const healWave=route.heal=makeHealWave([tracks,route.impacts],route.impacts.reach);
+// Pressed again while the wave runs: another wave follows it, for what has been damaged since.
+let healAgain=false;
+function healWorld(){
+  if(!stormReady)return;
+  if(healWave.active){healAgain=true;tell('Another wave follows this one');return}
+  healWave.start(vehicle.x,vehicle.y);worldMemory.empty();
+  stormTime=0;stormDamage.reset();
+  tell('The world heals');
+}
+document.getElementById('reset-environment')?.addEventListener('click',healWorld);
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -354,6 +364,8 @@ async function start(){
       // While the supercell is on, the storm's clock runs: the tornado moves on and lays
       // its damage into the impact map a few times a second (storm-track.js).
       if(supercellOn&&stormReady){stormTime+=dt;stormDamage.advance(stormTime)}
+      // The healing wave runs on; when it is over, the one asked for meanwhile starts.
+      if(healWave.active&&!healWave.step(dt)&&healAgain){healAgain=false;healWorld()}
       route.stormFoot=supercellOn?route.storm.at(stormTime):null;
       if(weatherMode==='snow')tracks.fill(dt);
       else if(snowCover<.01&&!snowMelted){tracks.melt();snowMelted=true}
