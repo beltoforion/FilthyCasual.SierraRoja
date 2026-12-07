@@ -6,7 +6,7 @@
 import {M} from './materials.js';
 
 export const dustLimit=2048;
-const DUST=0,CLOD=1,SMOKE=2,SNOW=3,FIRE=4,SPRAY=5,FOAM=6,WASH=7;
+const DUST=0,CLOD=1,SMOKE=2,SNOW=3,FIRE=4,SPRAY=5,FOAM=6,WASH=7,PLUME=8;
 // Per kind: life [s], size at birth and at the end [m], opacity, drag [1/s], lift [m/s²].
 const kinds=[
   {life:[2.6,4.4],size:[.45,3.0],alpha:.27,drag:1.6,lift:.30},
@@ -21,6 +21,8 @@ const kinds=[
   {life:[.4,.75],size:[.011,.016],alpha:.55,drag:.4,lift:-9.81},
   {life:[1.9,2.5],size:[.020,.034],alpha:.72,drag:0,lift:0},
   {life:[.3,.6],size:[.055,.12],alpha:.30,drag:1.5,lift:-5},
+  // The plane's dust (emitPlane): small puffs, dense when fresh, low over the ground.
+  {life:[1.2,2.1],size:[.3,.85],alpha:.34,drag:2.0,lift:.16},
 ];
 // Material of foam on the water: the fraction tells the shader it is no dust cloud.
 // (Water in the air is marked apart from foam on the water: the renderer gives it more say
@@ -53,11 +55,11 @@ export function makeWheelDust(groundColour,seed=1){
     vel[3*i]=vx+driftX;vel[3*i+1]=vy+driftY;vel[3*i+2]=vz;
     colour.set(rgb,3*i);
     age[i]=0;life[i]=rand(...k.life)*lasting;kind[i]=type;floor[i]=z-.12;
-    const grow=type===DUST||type===SMOKE?.75+.5*strength:1;
+    const grow=type===DUST||type===SMOKE||type===PLUME?.75+.5*strength:1;
     size[2*i]=k.size[0]*rand(.8,1.2)*scale;size[2*i+1]=k.size[1]*rand(.75,1.25)*grow*scale;
     // Clouds stay below the renderer's surface threshold (.32): they blend softly and never hide what is behind them.
     // (cap: the most a piece may have; above 1 it makes the piece stronger instead.)
-    alpha[i]=Math.min(cap>1?1:cap,type===WASH?.30:type===DUST||type===SMOKE||type===FIRE?.30:1,Math.max(1,cap)*k.alpha*rand(.8,1.12)*Math.min(1,type>=SPRAY?.45+.55*strength:.55+.45*strength));
+    alpha[i]=Math.min(cap>1?1:cap,type===WASH?.30:type===DUST||type===SMOKE||type===FIRE||type===PLUME?.30:1,Math.max(1,cap)*k.alpha*rand(.8,1.12)*Math.min(1,type>=SPRAY?.45+.55*strength:.55+.45*strength));
   }
 
   // Emits for every wheel in contact with the ground, from its slip, its spin and the speed.
@@ -277,6 +279,60 @@ export function makeWheelDust(groundColour,seed=1){
     }
   }
 
+  // What the aeroplane raises (plane-physics.js: car.flying), instead of emit: plumes rooted
+  // at the wheels that carry it, small and low, more of them the faster it rolls, trailing
+  // until the wheels leave the ground; low streaks blown aft by the propeller while the
+  // engine pulls; and a puff where the wheels touch down (tyre smoke on asphalt). Loose
+  // ground only (car.dirt), or snow.
+  // (Dust in the sun is paler than the ground it came from.)
+  let planeDown=true;
+  const pale=(c,i)=>.35*c+(i?i>1?.38:.50:.58);
+  function emitPlane(car,dt,snowCover=0){
+    if(!(dt>0))return;
+    const f=car.frame,{wheels}=car.spec,loose=car.dirt??0,speed=Math.hypot(car.vx,car.vy),sp=Math.min(1.6,speed/25);
+    const down=car.load[0]>0||car.load[1]>0;
+    for(let i=0;i<3;i++){
+      const x=car.x+f[0]*wheels[i].x+f[3]*wheels[i].y,y=car.y+f[1]*wheels[i].x+f[4]*wheels[i].y,z=car.ground[i];
+      if(i<2&&down&&!planeDown&&speed>8){
+        // Touchdown: the tyres spin up in a puff.
+        const ground=loose>.3?groundColour(x,y):null,count=ground?16:7;
+        for(let k=0;k<count;k++){
+          const rgb=ground?ground.map((c,i)=>Math.min(1,pale(c,i)*rand(.85,1.1))):[.80,.80,.79];
+          spawn(ground?PLUME:SMOKE,x+rand(-.2,.2),y+rand(-.2,.2),z+.12,car.vx*rand(.15,.5)+rand(-1.2,1.2),car.vy*rand(.15,.5)+rand(-1.2,1.2),rand(.4,1.6),rgb,1,ground?rand(1,1.5):rand(.14,.22),1,NaN,ground?1:.3);
+        }
+      }
+      if(!(car.load[i]>0))continue;
+      const rate=i<2?loose*(12+130*sp)+snowCover*(8+40*sp):loose*(6+30*sp)+snowCover*(3+12*sp);
+      let due=carry[4*i]+rate*dt;
+      if(due>=1){
+        const ground=loose>.02?groundColour(x,y):null;
+        while(due>=1){
+          due-=1;
+          const snow=!ground||rand()*(loose+snowCover)>loose,b=rand()<.3?rand(.74,.88):rand(.95,1.1);
+          const rgb=snow?[.93,.95,.98]:ground.map((c,i)=>Math.min(1,pale(c,i)*b));
+          // Left behind where the tyre threw it, a little of the wheel's way in it.
+          spawn(snow?DUST:PLUME,x+rand(-.14,.14)-f[3]*rand(0,.3),y+rand(-.14,.14)-f[4]*rand(0,.3),z+.1,car.vx*.3-f[3]*rand(.2,1)+rand(-.5,.5),car.vy*.3-f[4]*rand(.2,1)+rand(-.5,.5),rand(.5,1.5)*(.6+.4*sp),
+            rgb,Math.min(1,.35+.65*sp),snow?(.13+.07*sp)*rand(.85,1.2):(.75+.4*sp)*rand(.85,1.2),1,NaN,snow?.42:1,1.3);
+        }
+      }
+      carry[4*i]=due;
+    }
+    planeDown=down;
+    // The propeller's wash over loose ground: flat streaks that run aft under the fuselage.
+    const wash=loose*(car.throttle??0)*(down||(car.agl??9)<1.2?1:0);
+    let due=carry[12]+wash*(30+40*sp)*dt;
+    if(due>=1){
+      const q=place(car,0,0),ground=groundColour(q[0],q[1]),z=car.ground[2];
+      while(due>=1){
+        due-=1;
+        const at=place(car,rand(-1,1),rand(-2.6,1.2)),aft=rand(5,9)*(.5+.5*car.throttle),out=rand(-1.4,1.4);
+        spawn(PLUME,at[0],at[1],z+.06,car.vx*.5-f[3]*aft+f[0]*out,car.vy*.5-f[4]*aft+f[1]*out,rand(.1,.5),ground.map((c,i)=>Math.min(1,pale(c,i)*rand(.9,1.08))),.5,rand(.5,.8),1,NaN,.5);
+      }
+    }
+    carry[12]=due;
+    primed=true;
+  }
+
   // Writes the live particles as splat records (centre+opacity, half axes, rotation, colour+material).
   function pack(){
     let count=0;
@@ -284,19 +340,19 @@ export function makeWheelDust(groundColour,seed=1){
       if(age[i]>=life[i])continue;
       const t=age[i]/life[i],grown=1-(1-t)*(1-t);
       const r=size[2*i]+(size[2*i+1]-size[2*i])*grown;
-      const fadeIn=Math.min(1,age[i]/(kind[i]>=SPRAY?.03:.09)),fade=(1-t)**(kind[i]===SPRAY||kind[i]===WASH?.6:1.6);
+      const plume=kind[i]===PLUME,fadeIn=Math.min(1,age[i]/(kind[i]>=SPRAY?.03:.09)),fade=(1-t)**(kind[i]===SPRAY||kind[i]===WASH?.6:plume?1.1:1.6);
       const o=16*count++;
-      records[o]=pos[3*i];records[o+1]=pos[3*i+1];records[o+2]=pos[3*i+2]+(kind[i]===DUST||kind[i]===SMOKE?r*.35:0);
+      records[o]=pos[3*i];records[o+1]=pos[3*i+1];records[o+2]=pos[3*i+2]+(kind[i]===DUST||kind[i]===SMOKE||plume?r*.35:0);
       // Fire cools from white-hot to dull red as it dies.
       const cool=kind[i]===FIRE?1-.6*t:1;
       records[o+3]=alpha[i]*fadeIn*fade;
-      const water=kind[i]>=SPRAY;
-      records[o+4]=r;records[o+5]=r;records[o+6]=kind[i]===FOAM?.012:r*(kind[i]===DUST?.7:.85);records[o+7]=0;
+      const water=kind[i]>=SPRAY&&!plume;
+      records[o+4]=r;records[o+5]=r;records[o+6]=kind[i]===FOAM?.012:r*(kind[i]===DUST||plume?.7:.85);records[o+7]=0;
       records[o+8]=1;records[o+9]=0;records[o+10]=0;records[o+11]=0;
       // Drops and mist are small; foam on the water lies in soft pieces up to a metre long.
       const longest=kind[i]===FOAM?.55:kind[i]===WASH?.20:.22;
-      if(kind[i]>=SPRAY){records[o+4]=Math.min(longest,r);records[o+5]=Math.min(kind[i]===FOAM?.34:kind[i]===WASH?.20:.06,r);if(kind[i]===WASH)records[o+6]=Math.min(.16,records[o+6])}
-      if(stretch[i]>1&&kind[i]>=SPRAY){
+      if(water){records[o+4]=Math.min(longest,r);records[o+5]=Math.min(kind[i]===FOAM?.34:kind[i]===WASH?.20:.06,r);if(kind[i]===WASH)records[o+6]=Math.min(.16,records[o+6])}
+      if(stretch[i]>1&&water){
         // A piece of water is long along the way it lies, or along its flight.
         records[o+4]=Math.min(longest,r*stretch[i]);
         if(turn[i]===turn[i]){const a=.5*turn[i];records[o+8]=Math.cos(a);records[o+11]=Math.sin(a)}
@@ -315,5 +371,5 @@ export function makeWheelDust(groundColour,seed=1){
   }
   // Particles of other effects (a meteor): kind by name, size times `scale`.
   const burst=(name,x,y,z,vx,vy,vz,rgb,strength=1,scale=1)=>spawn(kindNames[name],x,y,z,vx,vy,vz,rgb,strength,scale);
-  return {emit,emitWake,step,pack,burst,clear:()=>{age.fill(0);life.fill(0);wake.fill(0);stretch.fill(1);primed=false}};
+  return {emit,emitPlane,emitWake,step,pack,burst,clear:()=>{age.fill(0);life.fill(0);wake.fill(0);stretch.fill(1);primed=false;planeDown=true}};
 }

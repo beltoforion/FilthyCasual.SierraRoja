@@ -101,8 +101,9 @@ export function makeTracks(){
     const loose=(car.dirt??0)>.5,snowy=snowCover>=.04;
     if(!loose&&!snowy){vehicles.delete('player');return}
     const f=car.frame;
+    // (The aeroplane is light and half carried by its wing: faint, narrow tracks.)
     rollWheels('player',car.spec.wheels.map((w,i)=>({x:car.x+f[0]*w.x+f[3]*w.y,y:car.y+f[1]*w.x+f[4]*w.y,
-      down:car.load[i]>0,dig:1+Math.min(1.5,(car.wheels.spin[i]+car.wheels.slip[i])/5)})),loose,snowy);
+      down:car.load[i]>0,dig:(car.flying?.25+.5*Math.min(1,car.gearPress??1):1)+Math.min(1.5,(car.wheels.spin[i]+car.wheels.slip[i])/5)})),loose,snowy);
   }
   // Traffic keeps to the roads, so it leaves tracks only in snow.
   function rollTraffic(cars,snowCover=0){

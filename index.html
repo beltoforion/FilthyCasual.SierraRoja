@@ -18,7 +18,7 @@
 <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M5 16v-3a4 4 0 0 1 4-4h5a3 3 0 0 0 3-3"/></symbol>
 <symbol id="i-pin" viewBox="0 0 24 24"><path d="M18 10c0 5-6 10-6 10S6 15 6 10a6 6 0 0 1 12 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
-<symbol id="i-car" viewBox="0 0 24 24"><path d="M2 15v-3l4-1 3-4h6l5 4 2 1v3h-2M8 15h8M4 15H2"/><circle cx="6" cy="15.5" r="2"/><circle cx="18" cy="15.5" r="2"/></symbol>
+<symbol id="i-plane" viewBox="0 0 24 24"><path d="M12 3.5c.9 0 1.5 1 1.5 2.4V9l7.5 4.3v2L13.5 13v4.2l2.3 1.7v1.6L12 19.4l-3.8 1.1v-1.6l2.3-1.7V13L3 15.300v-2L10.500 9V5.900C10.500 4.500 11.100 3.500 12 3.500z"/></symbol><symbol id="i-car" viewBox="0 0 24 24"><path d="M2 15v-3l4-1 3-4h6l5 4 2 1v3h-2M8 15h8M4 15H2"/><circle cx="6" cy="15.5" r="2"/><circle cx="18" cy="15.5" r="2"/></symbol>
 </defs></svg>
 <header>
   <div class="brand"><svg class="mark" viewBox="0 0 46 30" aria-hidden="true"><path d="M0 26 18 4h7L7 26zm12 0L30 4h7L19 26zm12 0L42 4h4L28 26z" fill="currentColor"/></svg>Splatdrive <strong id="program-version" title="Game version" data-program-version>…</strong></div>
@@ -55,6 +55,7 @@
         <button id="tornado-here" data-key="KeyN" title="Brings the tornado to a point 350 m ahead. From there it wanders on, through whatever stands in its way">Tornado here</button>
         <button id="transform" aria-pressed="false" title="The car flows into another car: the same splats, rearranged"><span>Transform</span> <span id="transform-label">Sports car</span> <kbd>T</kbd></button>
         <button id="fire" data-key="KeyB" title="Sets the vegetation 40 m ahead alight. The fire runs with the wind through whatever burns, and what it leaves stays">Wildfire</button>
+        <button id="fly" aria-pressed="false" title="The car becomes an aeroplane: the same splats, rearranged. Landed and stopped, it is the car again"><span id="fly-label">Fly</span> <kbd>F</kbd></button>
         <button id="reset-environment" class="undo" title="Undo everything: a healing wave runs out from the car, rebuilds the ruins, closes the craters and smooths every track"><svg><use href="#i-reset"/></svg>Reset Environment</button>
       </div>
     </div>
@@ -68,7 +69,10 @@
     </svg>
     <div class="map-bottom"><span>DISTANCE</span><strong id="distance">0.00 km</strong></div>
   </section>
-  <div class="keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><em></em><span><kbd>SPACE</kbd> Handbrake</span></div>
+  <div class="keys drive-keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span><em></em><span><kbd>SPACE</kbd> Handbrake</span><em></em><span><kbd>F</kbd> Fly</span></div>
+  <div class="keys ground-keys"><span><kbd>W</kbd> Throttle up: take off</span><span><kbd>S</kbd> Throttle back, brakes</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><em></em><span><kbd>SPACE</kbd> Brakes</span><em></em><span><kbd>F</kbd> Car</span></div>
+  <div class="keys flight-keys"><span><kbd>S</kbd> Pull up</span><span><kbd>W</kbd> Push down</span><span><kbd>A</kbd><kbd>D</kbd> Bank</span><em></em><span><kbd>E</kbd><kbd>Q</kbd> Throttle</span><em></em><span><kbd>SPACE</kbd> Flaps</span><em></em><span><kbd>F</kbd> Car once landed</span></div>
+  <section class="flight" id="flight" aria-label="Flight instruments" hidden></section>
   <section class="gauge" aria-label="Vehicle telemetry"><div class="gauge-title"><i></i> RALLYE <b>/</b> 07</div>
     <div class="telemetry"><strong id="speed">000</strong><span>KM/H</span><div class="gear-box"><small>GEAR</small><b id="gear">N</b></div></div>
     <div id="revbar" aria-hidden="true"></div>
@@ -103,7 +107,7 @@
 <ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Fast travel</h3><div id="destinations"></div></dialog>
 <dialog id="guide"><div class="dialog-head"><h2>Controls</h2><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>Boat: drive into the sea; back on a beach it is the car again</dt><dd><kbd>W</kbd> ahead · <kbd>S</kbd> astern</dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div><div><dt>Drop a meteor ahead</dt><dd><kbd>X</kbd></dd></div><div><dt>Meteor shower ahead</dt><dd><kbd>V</kbd></dd></div><div><dt>Bring the tornado here</dt><dd><kbd>N</kbd></dd></div><div><dt>Start a wildfire ahead</dt><dd><kbd>B</kbd></dd></div></dl>
+  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>Boat: drive into the sea; back on a beach it is the car again</dt><dd><kbd>W</kbd> ahead · <kbd>S</kbd> astern</dd></div><div><dt>Fly: the car becomes an aeroplane; landed and stopped, the car again</dt><dd><kbd>F</kbd></dd></div><div><dt>Plane on the ground: throttle up · throttle down, then brakes · steer</dt><dd><kbd>W</kbd> · <kbd>S</kbd> · <kbd>A</kbd> <kbd>D</kbd></dd></div><div><dt>Plane in the air: pull up · push down · bank and turn</dt><dd><kbd>S</kbd> · <kbd>W</kbd> · <kbd>A</kbd> <kbd>D</kbd></dd></div><div><dt>Throttle up · down</dt><dd><kbd>E</kbd> or <kbd>SHIFT</kbd> · <kbd>Q</kbd></dd></div><div><dt>Flaps in the air, wheel brakes on the ground</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Auto-level on or off · invert the pitch keys</dt><dd><kbd>H</kbd> · <kbd>I</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div><div><dt>Drop a meteor ahead</dt><dd><kbd>X</kbd></dd></div><div><dt>Meteor shower ahead</dt><dd><kbd>V</kbd></dd></div><div><dt>Bring the tornado here</dt><dd><kbd>N</kbd></dd></div><div><dt>Start a wildfire ahead</dt><dd><kbd>B</kbd></dd></div></dl>
   <p>Hold the left mouse button and drag to look around. Release it to return to the driving view. In orbit view, scroll to zoom.</p>
   <p><a href="src/fahrzeug.html">Open the vehicle model to inspect wheel rotation and steering</a></p>
   <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>

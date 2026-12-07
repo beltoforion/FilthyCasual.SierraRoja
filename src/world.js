@@ -811,7 +811,17 @@ export function makeGround(cx,cy,route){
       c=c.map((v,k)=>v+(bedding(x,y,z).col[k]-v)*warmth);
     }
     const coarseOpacity=.99*(1-smooth(valleyCoverage(x,y)))*(1-(route?.castle?.skin(x,y)??0));
-    cloud.add(x,y,sea?0:z-.20,sigma,sigma,.105,c,0,coarseOpacity,2,...g,duneField(x,y)>.01?104:shore>65?10:sea?58:17);
+    // A steep face (the slip face of a dune) is narrower than the lattice is wide: its sample takes the
+    // fall across its own cell and a disc long enough along the fall line to cover the cell on the map,
+    // or the face stands open from the air and from the far side of a hollow.
+    let long=sigma,turn=0;
+    const steep=Math.hypot(g[0],g[1]);
+    if(steep>.6){
+      const ux=g[0]/steep*step/2,uy=g[1]/steep*step/2,height=uplift>.005?route.surface:elevation;
+      const k=Math.max(.6,(height(x+ux,y+uy)-height(x-ux,y-uy))/step)/steep;
+      g=[g[0]*k,g[1]*k];long=sigma*Math.hypot(1,g[0],g[1]);turn=Math.atan2(g[1],g[0]);
+    }
+    cloud.add(x,y,sea?0:z-.20,long,sigma,.105,c,turn,coarseOpacity,2,...g,duneField(x,y)>.01?104:shore>65?10:sea?58:17);
   }
   if(route)route.lastGround={cx,cy,data:cloud.data};
   return cloud;

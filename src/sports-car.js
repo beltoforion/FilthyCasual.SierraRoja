@@ -34,6 +34,7 @@ import {makeRallyCar} from './rally.js';
 import {defaultCar} from './vehicle-model.js';
 import {addSwarmForm,swarmShader} from './fast-travel.js';
 import {boatStowShader,boatSeam} from './boat-form.js';
+import {planeShader} from './plane-form.js';
 
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp3=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
@@ -1087,7 +1088,7 @@ void morphHinge(inout vec3 p,inout vec4 q,float z,float angle){
   vec2 r=p.yz-vec2(${popupHinge.toFixed(3)},z);
   p.yz=vec2(${popupHinge.toFixed(3)},z)+vec2(cos(angle)*r.x-sin(angle)*r.y,sin(angle)*r.x+cos(angle)*r.y);
   q=morphTurn(vec4(cos(angle*.5),sin(angle*.5),0,0),q);
-}${swarmShader.declarations}`,
+}${swarmShader.declarations}${planeShader.declarations}`,
 special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphFormB==${sportsForm};
   if(sportsLeg&&s.w>=5.){
     // A wheel changes in about a quarter second as the seam passes its axle
@@ -1127,7 +1128,7 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
       if(mark>0.)morphHinge(p.xyz,q,mark>9.?mark-10.:mark,${popupAngle.toFixed(4)}*lampLift);
     }
   }
-  if(!sportsLeg){
+${planeShader.special}  if(!sportsLeg){
     // A wheel that is no wheel in the other form leaves its hub: it is set into the body's
     // frame as it stands (steered, turned, sprung), so nothing jumps where the seam
     // changes its kind. wheelHubs: the hubs of form A (0 to 3) and of form B (4 to 7).
