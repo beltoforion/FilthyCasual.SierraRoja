@@ -25,18 +25,39 @@ export function windowLamp(x,y,z){
   return {brightness:.47+.40*noise(room,5),cool:noise(room,2)};
 }
 
-// Bakes the ground light map from the facade bays. Returns null without facades.
-export function bakeWindowLight(instances){
-  if(!instances?.length)return null;
+// Bakes the ground light map from the facade bays and from the lit windows of the houses
+// (buildings/kit.js), which say themselves what shines: lamps is a list of
+// {x,y: the middle of the opening on the wall; nx,ny: the wall's outward normal; ground: the
+// pavement's height; source: the opening's middle above it; half: half its width;
+// brightness (about .5 to 1.2); cool: 0 warm .. 1 cool}. Returns null without either.
+export function bakeWindowLight(instances=[],lamps=[]){
+  instances??=[];lamps??=[];
+  if(!instances.length&&!lamps.length)return null;
   // The pavement height under each bay: the lowest bay at the same place on the wall.
   const floor=new Map();
   const at=i=>Math.round(i.x*4)+','+Math.round(i.y*4);
   for(const i of instances)floor.set(at(i),Math.min(floor.get(at(i))??Infinity,i.z));
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-  for(const i of instances){x0=Math.min(x0,i.x);y0=Math.min(y0,i.y);x1=Math.max(x1,i.x);y1=Math.max(y1,i.y)}
+  for(const i of [...instances,...lamps]){x0=Math.min(x0,i.x);y0=Math.min(y0,i.y);x1=Math.max(x1,i.x);y1=Math.max(y1,i.y)}
   const reach=10;x0=Math.floor(x0-reach);y0=Math.floor(y0-reach);
   const nx=Math.ceil((x1+reach-x0)/windowCell),ny=Math.ceil((y1+reach-y0)/windowCell);
   const light=new Float32Array(nx*ny),cool=new Float32Array(nx*ny),ground=new Float32Array(nx*ny).fill(-1e9);
+  // A window radiating outwards: on the ground it peaks about source/√3 out,
+  // with ground-floor windows brightest; the peak of one window is about 1.
+  function pool(px,py,nX,nY,base,source,half,brightness,coolness){
+    const tX=-nY,tY=nX,strength=brightness*1.6*1.6/.325;
+    for(let d=0;d<=8;d+=windowCell*.5)for(let u=-half-3;u<=half+3;u+=windowCell*.5){
+      const r2=d*d+source*source;
+      const along=Math.max(0,Math.abs(u)-half),spread=.35+.32*d;
+      const v=strength*d*source/(r2*r2)*Math.exp(-((along/spread)**2))*.25;
+      if(v<.004)continue;
+      const x=px+nX*d+tX*u,y=py+nY*d+tY*u;
+      const cx=Math.floor((x-x0)/windowCell),cy=Math.floor((y-y0)/windowCell);
+      if(cx<0||cy<0||cx>=nx||cy>=ny)continue;
+      const k=cy*nx+cx;
+      light[k]+=v;cool[k]+=v*coolness;ground[k]=Math.max(ground[k],base);
+    }
+  }
   for(const i of instances){
     // Bays without a window and things that stand in a yard (unlit) shed no light.
     if(i.unlit)continue;
@@ -44,25 +65,11 @@ export function bakeWindowLight(instances){
     if(level>1)continue;
     const lamp=windowLamp(i.x,i.y,i.z);
     if(!lamp)continue;
-    // Outward normal of the wall and the direction along it.
-    const nX=i.s,nY=-i.c,tX=i.c,tY=i.s;
+    // Outward normal of the wall (the direction along it is c, s).
     const shop=i.model>=6&&level===0;
-    const source=level*3.3+(shop?1.45:1.65),half=i.width*3.3*(shop?.42:.24);
-    // A window radiating outwards: on the ground it peaks about source/√3 out,
-    // with ground-floor windows brightest; the peak of one window is about 1.
-    const strength=lamp.brightness*(shop?1.35:1)*1.6*1.6/.325;
-    for(let d=0;d<=8;d+=windowCell*.5)for(let u=-half-3;u<=half+3;u+=windowCell*.5){
-      const r2=d*d+source*source;
-      const along=Math.max(0,Math.abs(u)-half),spread=.35+.32*d;
-      const v=strength*d*source/(r2*r2)*Math.exp(-((along/spread)**2))*.25;
-      if(v<.004)continue;
-      const x=i.x+nX*d+tX*u,y=i.y+nY*d+tY*u;
-      const cx=Math.floor((x-x0)/windowCell),cy=Math.floor((y-y0)/windowCell);
-      if(cx<0||cy<0||cx>=nx||cy>=ny)continue;
-      const k=cy*nx+cx;
-      light[k]+=v;cool[k]+=v*lamp.cool;ground[k]=Math.max(ground[k],base);
-    }
+    pool(i.x,i.y,i.s,-i.c,base,level*3.3+(shop?1.45:1.65),i.width*3.3*(shop?.42:.24),lamp.brightness*(shop?1.35:1),lamp.cool);
   }
+  for(const l of lamps)pool(l.x,l.y,l.nx,l.ny,l.ground,l.source,l.half,l.brightness,l.cool);
   // One exactly stored float per cell: light (8 bits), colour (4 bits), pavement height in decimetres.
   const values=new Float32Array(nx*ny);
   for(let k=0;k<values.length;k++){

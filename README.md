@@ -230,6 +230,55 @@ land.boxBeam([x0,y0,z0],[x1,y1,z1],breite,höhe,farbe);                // Balken
 - **Wann Quader, wann weicher Splat:** Quader für alles Gebaute mit Kanten – Wände, Dächer, Balken, Stufen, Rahmen, Kisten, Möbel, Schilder. Weiche Splats für alles Gewachsene und Lockere – Laub, Gras, Gelände, Fels mit runder Form, Rauch, Wasser, Licht – und für weiche Flecken auf Quaderflächen (Schmutz, Moos). Ein Quader ersetzt die fünf Platten eines `block()` aus `harbour-build.js`.
 - **Beispiel:** `src/box-demo.js` baut mit `?boxdemo` in der Adresse am Kai von Puerto del Faro Fischkisten, Paletten und eine Bank einmal aus Platten und daneben aus Quadern, dazu ein Haus aus 110 Quadern.
 
+## Häuser bauen
+
+Die Häuser der Stadt werden neu gebaut: aus Quadern, mit Räumen hinter den Fenstern. Der Pilot ist die Straße, in der das Spiel beginnt (Puerto Sol, Nord-Süd-Straße bei x = 416, beide Seiten über vier Blöcke, 172 m Straße, 21 Häuser, je Seite 100 m Hausfront). Der Baukasten liegt in `src/buildings/`:
+
+| Datei | Inhalt |
+| --- | --- |
+| `old-town.js` | die Straße als Daten: je Haus Breite, Achsen, Geschosse, Farben, Stil, Dach, Laden; `addOldTown` stellt die Häuser auf die Grundstücke, die `scenery.js` weiter auslegt |
+| `house.js` | `buildHouse(cloud,spec,env)`: baut ein Haus aus seiner Beschreibung und gibt einen Datensatz zurück (Umriss, Räume, Öffnungen, Zählung) |
+| `kit.js` | die Teile: Wand mit Öffnungen (`pierce`), Fenster, Läden, Gitter, Türen, Tor, Schaufenster, Ladenschild, Markise, Balkon, Geländer, Wäsche, Bogen, Dachfläche, First, Giebel, Schornstein, Antenne, Gesims, Rinne, Eckquader, Laterne, Straßenschild, Zählerkasten, Schrift |
+| `rooms.js` | Räume: Hülle, Möbel (Wohnzimmer, Schlafzimmer, Küche, Flur, Läden), Vorhänge |
+| `house-shader.js` | Raummaterial (dunkel bei Tag, beleuchtet bei Nacht) und die gezeichneten Oberflächen |
+
+```js
+buildHouse(cloud,{id:'W0b',at:[x,y],angle,width:10,depth:12,seed:12,bays:4,
+  colours:{wall:'e6b9a6',shutter:'5c7889',door:'4a3526',shop:'2f4a3c',plinth:'b9ad98'},
+  style:{surround:'band',cornice:'dentil',plinth:.45,flowers:.35},
+  floors:[{h:3.5,bays:['shop','shopdoor','shop','door']},
+          {h:3.05,bays:['french','french','french','french'],balcony:{type:'long',style:1,pots:3,wash:true}},
+          {h:2.95,bays:['window','window','window','window']}],
+  roof:{type:'gable',pitch:.4,chimneys:[[.2,.62],[.8,.3]]},
+  shop:{name:'PANADERIA',kind:'bakery',awning:['a8452f','efe6d0'],lit:true,tone:1},
+  left:{eaves:6.4},right:{open:true}},{height,obstacle,shelters:route.rainShelters,lamps});
+```
+
+`at` ist die linke vordere Ecke von der Straße aus gesehen, `angle` die Richtung der Front von links nach rechts. Im Haus gilt: u entlang der Front, v ins Haus hinein (0 = Außenfläche der Wand, negativ = über dem Gehweg), z über dem Erdgeschossboden. Achsen im Erdgeschoss: `door`, `gate`, `shop`, `shopdoor`, `window`, `arch` (Arkade), `passage` (Durchfahrt), `blind`; darüber `window`, `tall`, `french`, `small`, `loggia`, `blind`. Dach: `gable` (Traufe zur Straße, mit `dormers`, `chimneys`) oder `terrace` (Brüstung oder Geländer, Pergola, Treppenhaus, Wäscheleine, Wassertank). `left`/`right`: `{open:true}` für ein freies Ende (wird wie eine Front behandelt) oder `{eaves}` für die Höhe des Nachbarn (von der Brandwand wird nur gebaut, was über ihn hinausragt).
+
+**Wie die Häuser gespeichert sind:** als eigene Geometrie in der Landwolke, nicht als Instanzen. Ein Haus hat im Mittel 1.330 Primitive; alle 4.400 Fassadenfelder der Stadt entsprächen etwa 480 Häusern, also rund 650.000 Primitiven – weniger als ein Achtel der bisherigen 4,8 Millionen instanzierten Fassadensplats und ein Viertel der Landwolke. Dafür ist jedes Haus frei (Breite, Achsen, Möbel, Zufall), steht auf seinem eigenen Stück geneigter Straße, und Einsturz, Heilwelle und Aufbau wirken darauf wie auf jedes Stück Land, ohne eigenen Weg im Shader.
+
+**Entfernungsstufen** (`layer`): 8 immer (`FAR`): Wände, Dachflächen, Decken, Rückwand der Räume, Bänder, Ladenschild, Markise, Fensterläden – höchstens etwa 250 je Haus. 12 bis 150 m (`NEAR`): Rahmen, Bänke, Geländer, große Möbel, Seitenwände der Räume. 13 bis 60 m (`CLOSE`, neu): Sprossen, Beschläge, Stäbe, Kleinmöbel, Waren, Schrift. Wer ein Teil baut, fragt: Aus welcher Entfernung liest das Auge es noch?
+
+**Oberflächen statt Quader.** Was nur ein Muster auf einer Fläche ist, wird nicht gebaut, sondern vom Shader auf den Quader gezeichnet – Rechnung pro Pixel wie die Körnung jedes Quaders, kein Bild, keine Textur. Der Bruchteil des Materials 0 wählt die Oberfläche (`SURFACE` in `house-shader.js`, fertige Optionen in `kit.js`): `PLASTER` (verwitterter Putz: Flecken und Läufer, durchgehend von Quader zu Quader), `TILES` (Reihen von Dachpfannen), `STONE` (Quadermauerwerk mit Fugen), `PLANKS` (Bretter), `FLAGS` (Bodenplatten), `LOUVRE` (Fensterladen mit Rahmen und Lamellen: ein Quader je Flügel statt vierzig), `CLOTH` (Faltenwurf). Jede Zeichnung blendet aus, bevor ihre Marken kleiner als ein paar Pixel werden.
+
+**Räume.** Hinter jedem Fenster der Front liegt ein Raum: Boden, Decke mit Balken, Rückwand, Seitenwände, Möbel, Vorhänge; im Erdgeschoss Flure mit Treppe und Läden mit Theke, Regalen und Auslage. Alles im Haus trägt das Material `houseRoom` (98) mit einem Code (`roomCode({tone,lit,lamp,glow,open})`): Bei Tag ist ein Raum auf die Hälfte abgedunkelt (Läden, Arkade, Durchfahrt und Loggia weniger), in der Dämmerung, bei Nacht und im Gewitter zeigen die beleuchteten Räume ihre eigenen Farben im Ton ihrer Lampe (vier Töne von warm bis kühl), die anderen bleiben dunkel. Glas gibt es nicht: Ein Quader kann nicht durchscheinen, und eine weiche Scheibe steht als Schleier im Rahmen; der dunkle Raum hinter den Sprossen liest sich als Glas. Fenster der Rück- und Stirnseiten haben keinen Raum, sondern eine dunkle Scheibe, die nachts leuchtet oder nicht. Jedes beleuchtete Fenster der unteren zwei Geschosse und jede Wandlaterne meldet sich bei `bakeWindowLight` an (`env.lamps`) und beleuchtet nachts den Gehweg.
+
+**Regeln, die die Häuser gut und billig gemacht haben**
+
+- Große Quader für Wände, Dachflächen, Decken; kleine nur für das, was das Auge liest. Die Wand eines Geschosses wird um ihre Öffnungen herum in Stücke geschnitten (`pierce`), nie ein Fenster auf eine geschlossene Wand gesetzt – außer an Rückseiten, wo niemand nah herankommt.
+- **Keine zwei Außenflächen in einer Ebene übereinander.** Deckungsgleiche Flächen verschiedener Quader beschatten sich gegenseitig in der Sonnenkarte und geben fleckige Töne. Was aufliegt (Band, Gewände, Flicken), steht mindestens 6 mm vor.
+- Kein Quader länger als 10 m (`makeFrame` teilt längere selbst): Lampenlicht, Dunst und Nässe werden einmal je Quader bestimmt.
+- Farben heller wählen, als sie wirken sollen: Eine Wand im Schatten zeigt etwa die Hälfte ihres Tons, Grau kippt dort ins Blaue. Blaugrauer Putz wird deshalb als warmes Hellgrau angelegt.
+- Tonwechsel selbst anlegen: Die Farbstreuung je Splat ist für Quader aus. Putz, Stein und Ziegel bringen sie über ihre Oberfläche mit; alles andere bekommt `shade(farbe,rand(.9,1.08))` je Teil.
+- Nichts schwebt: Der Test verbindet alle Quader eines Hauses über Berührung mit dem Boden. Vorhangstangen brauchen Halter, Sofas Füße oder einen Sockel, Mäntel eine Wand.
+- Das Haus steht auf dem höchsten Punkt des Gehwegs vor ihm plus einer Stufe; der Sockel reicht 35 cm unter den tiefsten Punkt. Türen bekommen Stufen bis zum Gehweg.
+- Kein Haus wie das andere: Breite, Achsen, Geschosszahl, Putzfarbe, Ladenfarbe, Sockel (Höhe, Stein oder Putz), Gesims, Balkonform, Dach und `seed` wechseln; Läden unterscheiden sich in Markise (je Fenster, durchgehend, einfarbig, keine) und Schrift (Brett oder auf die Wand gemalt).
+- Gebrauchsspuren machen die Straße bewohnt: Wäsche über dem Geländer, Blumenkästen, Töpfe, Zählerkasten mit Kabel, Antennen, Fenstergitter, halb offene Läden, Hausnummern, Straßenschild, Tische vor der Bar.
+- Budget: ein dreigeschossiges Haus mit vier Achsen höchstens 2.500 Primitive nah (der Pilot: 460 bis 2.310, im Mittel 1.330), höchstens 250 fern (54 bis 234). `tests/old-town.mjs` prüft das.
+
+**Was man vermeidet:** Lamellen, Ziegel, Fugen oder Bretter als einzelne Quader; weiche Splats für Glas oder Flecken (man sieht sie nicht); Flicken und Kleinteile dicht an beleuchteten Fenstern in der Wandebene (sie nehmen nachts das Fensterlicht für sich und stehen als helles Rechteck in der Wand); Quader in der Mitte dicker Wände; Möbel in Räumen, in die kein Fenster zeigt.
+
 ## Screenshots für Feedback
 
 Die Anzeige links oben nennt die Spielerkoordinaten in Metern sowie Blickrichtung und Neigung der aktiven Kamera. Norden liegt bei 0°, Osten bei 90°.

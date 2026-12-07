@@ -423,7 +423,11 @@ ${hook('groundDepth')}
         vec2 front=vec2(abs(r1-nearest)<abs(nearest-l)?r1-nearest:nearest-l,abs(u-nearest)<abs(nearest-d)?u-nearest:nearest-d);
         // Farther behind it counts only as opaque ground: behind another shape that changes
         // nothing, behind a soft splat it closes what that splat lets through.
-        share=max(.00001,1.-gap/max(.000001,length(depthSlope-front)));
+        // A face seen all but edge-on changes its depth by metres from pixel to pixel: by that
+        // rate alone it would show through a wall far in front of it, as a line at eye height
+        // (table tops, shelves) or down the middle of the picture. No more than the slope of a
+        // face at some 75 degrees to the sight line counts.
+        share=max(.00001,1.-gap/max(.000001,min(length(depthSlope-front),4.*depth/focal)));
       }
       // A shape that owns the pixel is opaque; one that covers less, or is translucent, is
       // blended by its coverage in front of the owner.

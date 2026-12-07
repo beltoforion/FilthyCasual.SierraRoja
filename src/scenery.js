@@ -11,6 +11,7 @@ import {plantMediterraneanGrove} from './mediterranean-grove.js';
 import {addCornfield} from './cornfield.js';
 import {addFarmland,fieldAt} from './farmland.js';
 import {addTownscape,blockTaken,townscapeAt} from './townscape.js';
+import {addOldTown,pilotSide} from './buildings/old-town.js';
 
 export function populateZones(cloud,route,height,plant){
   const rand=random(3419),cream=rgb('e5d6b3'),iron=rgb('343c40');
@@ -19,6 +20,8 @@ export function populateZones(cloud,route,height,plant){
   cloud.facades=facades;
   const awnings=['ad4d36','436e66','cb9548'].map(rgb);
   let muted=false;
+  // The footprints the redesigned houses take over (buildings/old-town.js).
+  const redesigned=new Map();
   function obstacle(x,y,r){
     if(muted)return;
     const key=Math.floor(x/20)+','+Math.floor(y/20);
@@ -176,7 +179,8 @@ export function populateZones(cloud,route,height,plant){
     for(const side of [-1,1]){
       const f=1+Math.floor(rand(0,i===2?5:3.7));
       const args=[cx+side*8.15,cy,rand(10.7,13.2),rand(22,28),f,stucco[(i+2*j+(side+1))%6],awnings[(i+j)%3],side];
-      if(!blockTaken(i,j)){building(...args);continue}
+      if(pilotSide(i,j,side))redesigned.set(i+','+j,{cx:args[0],cy:args[1],w:args[2],d:args[3],side});
+      else if(!blockTaken(i,j)){building(...args);continue}
       // Blocks of the new quarters: the old house is still laid out, so the
       // seed sequence of the remaining old town stays as it was, but discarded.
       const kept=[cloud,facades.instances,route.rainShelters];
@@ -221,6 +225,7 @@ export function populateZones(cloud,route,height,plant){
   }
 
   addMarket(cloud,route,height,obstacle);
+  addOldTown(cloud,route,height,obstacle,facades,redesigned);
   addTownscape(cloud,route,height,facades,obstacle);
 
   // Beach and sea run along the eastern edge of the road network. Every 1.5 m of
