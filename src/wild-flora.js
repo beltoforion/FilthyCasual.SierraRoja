@@ -585,7 +585,8 @@ function tallGrass(seed,palette){
 function lavender(seed){
   const leaf=rgb('7d8a72'),bloom=colours(['7b5fb0','8f73c9','6a4fa0','9c84d4']);
   return template(seed,(cloud,rand)=>{
-    cloud.add(0,0,.20,.36,.34,.19,leaf,0,.9);
+    // A dense, darker cushion, not a pale card on the ground.
+    cloud.add(0,0,.22,.27,.25,.2,shade(leaf,.72),0,.92);
     for(let i=0;i<4;i++){
       const a=i*TAU/4+rand(-.3,.3);
       cloud.add(Math.cos(a)*.17,Math.sin(a)*.17,.46,.21,.19,.13,shade(bloom[i%4],rand(.92,1.08)),a,.82);

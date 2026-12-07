@@ -23,7 +23,7 @@ import {carMorphShader,sportsLamp,morphPivots,morphTexels} from './sports-car.js
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
-import {drawbridgeShader} from './castle.js';
+import {drawbridgeShader,moatWaterShader,masonryBedShader,masonryStoneVertex,masonryStoneFragment} from './castle.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 import {lightingShader,hazeShader,makeLighting} from './lighting.js';
 import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon} from './supercell.js';
@@ -364,6 +364,9 @@ ${lightingShader}
 ${cliffSurfShader}
 ${pondVertexShader}
 ${supercellShader}
+${moatWaterShader}
+${masonryBedShader}
+${masonryStoneVertex}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -673,6 +676,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     color*=1.+.9*storm.x;
   }else if(int(surface.a)==M_pondWater){
     placePondWater(p,fract(surface.a),color);
+  }else if(int(surface.a)==M_moatWater){
+    placeMoatWater(p,color,fract(surface.a),color);
   }else if(int(surface.a)==M_pondRipple){
     placePondRipple(p,s,fract(surface.a),color);
   }else if(int(surface.a)==M_seaFoam){
@@ -1067,7 +1072,9 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;
   // Dense survey samples integrate the subpixel filter in optical depth.
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
-exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;`,
+exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
+  stoneShape=vec3(0);
+  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a),a,b,yy,l,m,reach,slope,local);`,
 light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
   // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
   // The first pass shows at once; each further pass darkens the rut a little more.
@@ -1104,7 +1111,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     ||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp||surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow
     ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||(surfaceType==M_wheelDust&&surface.r>1.01);
   bool liquid=surfaceType==M_seaWater||surfaceType==M_seaFoam||surfaceType==M_surfFoam||surfaceType==M_cliffSurf
-    ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank||surfaceType==M_pondWater||surfaceType==M_pondRipple
+    ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank||surfaceType==M_pondWater||surfaceType==M_pondRipple||surfaceType==M_moatWater
     ||surfaceType==M_windowGlassFar||surfaceType==M_windowGlass||surfaceType==M_officeGlassFar||surfaceType==M_officeGlass;
   bool vehicle=batchKind==1||batchKind==2;
   // Leaves, grass and cars count as facing up and let light round their edges; dunes and the
@@ -1186,6 +1193,9 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     }
     pigment.rgb=mix(pigment.rgb,mistTone,clamp(fogged,0.,.985));
   }
+  // The castle's mortar bed fills the joints and seals the wall, but the stones in
+  // front of it carry the colour; near by it turns lime grey, from afar it is the wall.
+  if(surfaceType==M_masonryBed)masonryBed(z,pigment.rgb,blendWeight);
   // Thin wheel dust stays below the surface threshold, so it needs more say in the
   // colour of the volume than the ground right behind it.
   if(surfaceType==M_wheelDust){
@@ -1308,6 +1318,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);
   else if(cellOn)cellGloom(pigment,world,delta,sky,surfaceType,headlightGlow);`,
 fragmentDeclarations:`flat in vec3 groundCenter;
+${masonryStoneFragment}
 flat in vec3 impactPlane;
 ${pondFragmentShader}
 uniform vec3 carPos;
@@ -1376,7 +1387,8 @@ surfaceCheck:`    // A broad Gaussian on a steep convexity can put its far tail 
     if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`,
 groundDepth:`      depth=groundOcclusion(depth);
       if(pondHole(depth))discard;`,
-fragmentClip:`  if(mirrorIndex>=0)pondClip(depth);`,
+fragmentClip:`  if(mirrorIndex>=0)pondClip(depth);
+  if(stoneShape.x>0.)clipStone(r);`,
 };
 // For the shader tests: the game's hooks of the splat shader.
 export const splatHooks=hooks;
@@ -1893,7 +1905,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         }
       });
     }
-    // Layer 12 holds fine detail (ivy leaves, small props), sent only within 150 m.
+    // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m.
     for(const g of spans)if((g.layer!==10||night)&&(g.layer!==12||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])<g.r+150)&&seen(g)){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else add(g.first,g.count);
