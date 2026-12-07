@@ -311,7 +311,8 @@ function telemetry(){
   // Afloat the gauge reads knots and ahead (F), neutral or astern (R).
   const afloat=vehicle.afloat,speed=Math.round(vehicle.groundSpeed*(afloat?knots:3.6));
   const gear=afloat?(vehicle.throttle>.05?'F':vehicle.throttle<-.05?'R':'N'):speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
-  if(afloat!==gaugeAfloat){gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H'}
+  // Afloat the transform button only chooses the car for the shore: it is dimmed.
+  if(afloat!==gaugeAfloat){gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H';el('transform').style.opacity=afloat?'.55':''}
   el('speed').textContent=String(speed).padStart(3,'0');el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
   const n=speed>0?Math.round(vehicle.rpm/6550*22):3;
@@ -410,7 +411,7 @@ async function start(){
       // The shape follows the water: the boat afloat, the car on land (boat.js); during a
       // fast travel it belongs to the journey.
       if(driving){
-        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat: the car becomes a boat':'Ashore: the boat becomes the car again');showModel()}
+        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat · W S throttle · A D rudder':'Ashore: the boat becomes the car again');showModel()}
         boat.step(vehicle);
       }
       carShape.step(dt);travel.step(dt);

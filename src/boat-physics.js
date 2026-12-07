@@ -36,8 +36,14 @@ export const boatSpec=Object.freeze({
   thrust:3.6,thrustSpeed:40,astern:1.1,crashStop:2.2,throttleRate:1.7,
   drag:[.08,.0045],planeRelief:.45,asternDrag:3,sideDrag:[1.8,.9],
   plane:[4.5,9],turnRadius:5.5,turnSpread:.14,propWalk:.32,yawRate:2.6,steerIn:2.6,steerOut:3.2,
-  heave:30,heaveDamp:6.2,pitch:17.6,pitchDamp:4.2,roll:25,rollDamp:4,
-  hump:.10,humpSpeed:5.2,humpWidth:2.6,trim:.035,planeLift:.10,lean:.045,
+  // The hull follows the water under it closely (a spring near its critical damping); in
+  // a rough sea the bow answers later, so it digs into the waves.
+  heave:150,heaveDamp:23,pitch:[100,26],pitchDamp:[19,8],roll:70,rollDamp:15,
+  // Trim by speed: level when slow, bow up over the hump as it climbs out of its own wave,
+  // then a steady few degrees on the plane with the hull lifted and the forefoot clear.
+  hump:.088,humpSpeed:5.3,humpWidth:1.9,trim:.066,trimSpeed:[5.5,8.5],planeLift:.17,lean:.045,
+  // Way above what the engine can hold (a car that drove in fast) is shed within a second.
+  top:17,shed:4.5,
   groundGrip:.9,groundDepth:.22,climb:.40,landSpeed:1.2,landHold:.6});
 
 const groundOf=route=>route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y);
@@ -74,7 +80,7 @@ export function placeBoat(v,route,spawn){
 }
 // The car floats up: from now on stepBoat moves it. Its speed and pose carry over.
 export function launchBoat(v,splash=0){
-  v.afloat=true;v.throttle=0;v.aground=0;v.landHold=0;v.wet=true;v.plane=0;v.bowDip=0;
+  v.afloat=true;v.stow=0;v.throttle=0;v.aground=0;v.landHold=0;v.wet=true;v.plane=0;v.bowDip=0;
   v.slam=Math.max(v.slam??0,splash);
   v.load?.fill(0);
   if(v.wheels){v.wheels.slip.fill(0);v.wheels.spin.fill(0)}
@@ -89,14 +95,20 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   const hp=waterLevel(route,v.x-c*H.half,v.y+s*H.half),hr=waterLevel(route,v.x+c*H.half,v.y-s*H.half);
   const sea=(hb+hs+hp+hr+2*waterLevel(route,v.x,v.y))/6;
   let vf=v.vx*s+v.vy*c,vr=v.vx*c-v.vy*s;
-  const plane=smoothstep(B.plane[0],B.plane[1],vf),float=sea-H.waterline+B.planeLift*plane;
+  const plane=smoothstep(B.plane[0],B.plane[1],vf),lift=B.planeLift*plane,float=sea-H.waterline+lift;
   v.plane=plane;
+  // Under way the fenders are taken in (render.js lays them on the side decks); at rest
+  // and aground they hang out again.
+  v.stow=Math.max(0,Math.min(1,(v.stow??0)+(Math.abs(vf)>2.2&&!(v.aground>.3)?dt/.9:-dt/1.2)));
 
   // The ground under forefoot, keel and stern: how far it carries the hull above where it floats.
   const gb=ground(v.x+s*H.bow,v.y+c*H.bow),g0=ground(v.x,v.y),gs=ground(v.x+s*H.stern,v.y+c*H.stern),sp=Math.sin(v.pitch);
   const support=Math.max(g0-H.keel,gb-H.bowKeel-H.bow*sp,gs-H.sternKeel-H.stern*sp);
   const lifted=support-float,aground=clamp(lifted/B.groundDepth,0,1);
   v.aground=aground;
+  // Where each end of the hull comes to rest: on the water, or on the sand under its keel.
+  const restBow=Math.max(hb-H.waterline+lift,gb-H.bowKeel),restStern=Math.max(hs-H.waterline+lift,gs-H.sternKeel);
+  const rest=Math.max(float,g0-H.keel,(restStern*H.bow-restBow*H.stern)/(H.bow-H.stern)-.02);
   const wet=v.z-float<.30;
   if(wet&&!v.wet&&v.vz<-1.2)v.slam=Math.max(v.slam??0,Math.min(1,-v.vz/5));
   v.wet=wet;v.airborne=!wet;
@@ -113,6 +125,7 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
     af=bite*(t>0?B.thrust*t*clamp(1-vf/B.thrustSpeed,.2,1):t*(vf>.5?B.crashStop:B.astern));
     const speed=Math.abs(vf),resist=(B.drag[0]*speed+B.drag[1]*speed*speed*(1-B.planeRelief*plane))*(vf<0?B.asternDrag:1)*(input.hand?2.2:1);
     af-=Math.sign(vf)*resist;
+    if(vf>B.top)af-=B.shed*(vf-B.top);
     ar=-(B.sideDrag[0]*vr+B.sideDrag[1]*vr*Math.abs(vr))*(1-.3*plane);
     // The rudder turns the boat by its way through the water, and a little by the propeller's wash.
     const slow=1-smoothstep(0,3,Math.abs(vf));
@@ -122,19 +135,19 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   v.vx+=(af*s+ar*c)*dt;v.vy+=(af*c-ar*s)*dt;
 
   // Heave, pitch and roll after the water, with the lag and overshoot of a floating body.
-  const high=v.z-float;
   let az=-gravity;
-  if(wet){
-    az=clamp(-B.heave*high,-gravity,45)-B.heaveDamp*v.vz;
-    // Pushed under, the hull meets the water's resistance.
-    if(high<0&&v.vz<0)az+=5*v.vz*v.vz;
-  }
+  if(wet)az=-B.heave*(v.z-rest)-B.heaveDamp*v.vz;
   v.vz+=az*dt;v.z+=v.vz*dt;
+  // The keel stays in the water: never more than a hand's breadth out of it or under it.
+  if(wet&&v.z>rest+.05){v.z=rest+.05;if(v.vz>0)v.vz*=.5}
+  if(wet&&v.z<rest-.12){v.z=rest-.12;if(v.vz<0)v.vz*=.5}
   const hump=vf>0?B.hump*Math.exp(-(((vf-B.humpSpeed)/B.humpWidth)**2)):0;
-  const pitchGoal=Math.atan((hb-hs)/(H.bow-H.stern))+hump+B.trim*plane+.010*clamp(af,-3,3);
+  const trim=hump+B.trim*smoothstep(B.trimSpeed[0],B.trimSpeed[1],vf)+.006*clamp(af,-3,3);
+  const pitchGoal=Math.atan((restBow-restStern)/(H.bow-H.stern))+trim*(1-.6*aground);
   const rollGoal=Math.atan((hr-hp)/(2*H.half))-clamp(B.lean*v.yawRate*vf,-.4,.4)*(.4+.6*plane);
-  const hold=wet?1:.15;
-  v.pitchRate+=(hold*B.pitch*(pitchGoal-v.pitch)-B.pitchDamp*v.pitchRate)*dt;
+  const hold=wet?1:.15,rough=clamp(route.seaRough??0,0,1);
+  const pitchK=B.pitch[0]+(B.pitch[1]-B.pitch[0])*rough,pitchC=B.pitchDamp[0]+(B.pitchDamp[1]-B.pitchDamp[0])*rough;
+  v.pitchRate+=(hold*pitchK*(pitchGoal-v.pitch)-pitchC*v.pitchRate)*dt;
   v.rollRate+=(hold*B.roll*(rollGoal-v.roll)-B.rollDamp*v.rollRate)*dt;
   v.pitch+=v.pitchRate*dt;v.roll+=v.rollRate*dt;
   v.x+=v.vx*dt;v.y+=v.vy*dt;v.angle+=v.yawRate*dt;

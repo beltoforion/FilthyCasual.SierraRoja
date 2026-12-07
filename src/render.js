@@ -23,7 +23,7 @@ import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {carMorphShader,sportsPopupLamp,morphPivots} from './sports-car.js';
-import {boatLamp,boatLines} from './boat-form.js';
+import {boatLamp,boatLines,boatLightShader} from './boat-form.js';
 import {canonicalLeg} from './engine/morph.js';
 import {bindSwarm} from './fast-travel.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
@@ -121,7 +121,8 @@ vec3 carShadowAt(vec2 xy){
   vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.83,1.25),carMorph))/vec2(.31,.44);
   float contact=exp(-dot(tire,tire))*(1.-boatMorph);
   // A car that has come apart into its swarm (fast-travel.js) casts none.
-  return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact)*carSolid;
+  // Under the boat the shade is the water's own colour a third darker, close round the hull.
+  return 1.-mix(vec3(.64,.62,.56),vec3(.34,.30,.27),boatMorph)*max(.97*bodyShadow,contact)*carSolid;
 }`;
 
 // Splatdrive's content for the engine's splat shader.
@@ -184,6 +185,7 @@ uniform mat3 bodyFrame;
 uniform vec2 lamps;
 // x 1 while the car stands in water or floats: what lies under the sea's surface is cut (boat-physics.js).
 uniform vec2 carWater;
+${boatLightShader}
 ${carMorphShader}
 ${contentDetailShader}
 
@@ -735,7 +737,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(surface.a==float(M_brakeGlow)) p.w*=max(lamps.y,.38*lamps.x);
   if(batchKind==1&&(surface.a==float(M_headlampReflector)||surface.a==float(M_headlampBeam))&&!(boatLocal>.5&&p.y<-2.)){
     vec3 lampView=normalize(transpose(bodyFrame)*(eye-carPos)-p.xyz);
-    p.w*=smoothstep(-.02,.16,lampView.y);
+    // The car's cones are seen from ahead only; the searchlight's shows faintly from astern too.
+    p.w*=mix(boatLocal>.5&&surface.a==float(M_headlampBeam)?.4:0.,1.,smoothstep(-.02,.16,lampView.y));
   }
   origin=carPos;orientation=bodyFrame;
   if(batchKind==1&&s.w>=5.){
@@ -748,18 +751,28 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     origin+=bodyFrame*(wheel[3].xyz+vec3(0.,0.,wheel[3].w));
     orientation=bodyFrame*mat3(wheel);
   }
+  // The boat is a thin shell of flat splats that carry their outward normal (boat-form.js).
+  // What looks away from the eye is its inside, and is not drawn: so the lit cockpit does not
+  // shine through the topsides. Glass and the flag are seen from both sides (q.w < 0).
+  if(batchKind==1&&boatLocal>.5&&q.x>=0.&&s.z<.35*min(s.x,s.y)){
+    vec3 outward=orientation*rotateQ(vec3(0,0,1),q);
+    p.w*=smoothstep(-.07,-.01,dot(outward,normalize(eye-origin-orientation*p.xyz)));
+  }
   if(batchKind==1&&carWater.x>.5){
-    // Wading or afloat: what is under the sea's surface shows through the water for a
-    // hand's breadth, tinted by it, and no deeper. The boat's cockpit stays dry.
+    // Wading or afloat: the sea hides what lies under its surface (the water the stage
+    // draws there, with its small waves), and along the line where it meets hull or tyre
+    // lies a broken edge of foam that breathes with the ripples. The boat's cockpit stays dry.
     vec3 at=origin+orientation*p.xyz;
     vec2 shift;float cap;
-    vec4 over=seaSurface(at.xy,2.25,shift,cap);
-    over=seaSurface(at.xy-shift,2.25,shift,cap);
-    float under=over.x-at.z;
+    vec4 over=seaSurface(at.xy,.6,shift,cap);
+    over=seaSurface(at.xy-shift,.6,shift,cap);
+    float under=over.x-at.z+.010*sin(seconds*1.9+at.x*3.1+at.y*2.3);
     bool dry=boatLocal>.5&&abs(p.x)<.80&&p.y>-1.45&&p.y<.70&&p.z>.50;
-    if(under>0.&&!dry){
-      color=mix(color,color*vec3(.26,.58,.62)+vec3(0.,.025,.035),smoothstep(0.,.09,under));
-      p.w*=1.-smoothstep(.03,.21,under);
+    if(under>-.03&&!dry){
+      float broken=clamp(.78+.34*sin(at.x*23.+at.y*17.+seconds*1.3)*sin(at.x*9.-at.y*13.-seconds*.7)+.2*sin(at.x*4.1+at.y*5.3+seconds*.9),0.,1.);
+      color=mix(color,vec3(.81,.90,.92),.6*broken*smoothstep(-.028,-.010,under)*(1.-smoothstep(.0,.02,under)));
+      color=mix(color,color*vec3(.26,.58,.62)+vec3(0.,.025,.035),smoothstep(.005,.04,under));
+      p.w*=1.-smoothstep(.012,.05,under);
     }
   }
   if(batchKind==6){
@@ -777,7 +790,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     }
     vec3 incoming=transpose(bodyFrame)*normalize(${sunVector});
     vec2 projected=sampleXY-incoming.xy/max(.25,incoming.z)*h;
-    p=vec4(projected,.025+waterline,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x))*carSolid);
+    // On the water the stage shades the surface round the hull itself (carShadowAt): one shade.
+    p=vec4(projected,.025+waterline,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x))*carSolid*(1.-boatMorph)*(1.-carWater.x));
     s=vec4(.224,.219+.11*boatMorph,.016,0.);q=vec4(1,0,0,0);
     surface=vec4(.10,.091,.088,float(M_plain));color=surface.rgb;
   }
@@ -1019,7 +1033,8 @@ visibility:`  if(s.w==4.){
       ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||kind==M_wheelDust)visible=false;
   }`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
-shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)color*=carShadowAt(world.xy);
+shade:`  // Afloat the shade lies on the water, not on the sea bed under it (seen at a slant the two would part).
+  if((batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)&&!(boatMorph>.5&&carWater.x>.5&&world.z<-.04))color*=carShadowAt(world.xy);
   if(batchKind==1&&surfaceType>=M_carPaint&&surfaceType<=M_sideGlass){
     vec3 localView=normalize(transpose(bodyFrame)*(eye-world));
     vec3 n;
@@ -1441,6 +1456,12 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   pigment.rgb=impactLight(pigment.rgb,world,sky);
   // Meteor fire glows by itself (its colour is stored above 1).
   if(surfaceType==M_wheelDust&&surface.r>1.01)pigment.rgb=mix(surface.rgb,pigment.rgb,.25);
+  // White water never outshines the sea it lies on: in a thunderstorm and at night it is
+  // a little lighter than the water round it, no more.
+  if(surfaceType==M_wheelDust&&fract(surface.a)>.25){
+    if(night)pigment.rgb=min(pigment.rgb,vec3(.11,.17,.22));
+    else if(storm.x>.5)pigment.rgb=min(pigment.rgb,vec3(.235,.325,.39));
+  }
   if(litSwitch.w>.5){
     // With the tone curve on, lamps, the sun, lightning and fire may be brighter than white;
     // the composite's bloom spreads that light.
@@ -1464,6 +1485,11 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     else if(surfaceType==M_wheelDust&&surface.r>1.01)gain=1.6;
     else if(batchKind==1&&swarmEmit>0.)gain=1.+swarmEmit*(dark?.6:.15);
     pigment.rgb*=gain;
+  }
+  // The boat's lamps light the boat round them.
+  if(lamps.x>.01&&boatMorph>.5){
+    float lampGain=lamps.x*(night||storm.x>.5?1.:.2);
+    if(batchKind==1&&boatLocal>.5&&surfaceType!=M_headlampBeam&&surfaceType!=M_brakeGlow)pigment.rgb+=(.25+.75*surface.rgb)*boatWash(p.xyz)*lampGain;
   }
   // The supercell lights its own splats and darkens everything around it.
   if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);
@@ -2385,7 +2411,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // The boat (boat-form.js): its share in the shape and in a splat's look, the hubs the
     // wheels leave (sports-car.js), and whether the sea cuts what is under its surface.
     const boat=boatAt<1?0:carLeg.b===boatAt?carLeg.t:carLeg.a===boatAt?1-carLeg.t:0;
-    splats.uniform1i('boatForm',boatAt);splats.uniform1f('boatMorph',boat);
+    splats.uniform1i('boatForm',boatAt);splats.uniform1f('boatMorph',boat);splats.uniform1f('boatStowed',vehicle.stow??0);
+    // Ashore the boat lies on its keel, which reaches below the plane the wheels stand on:
+    // the body is drawn lower by the boat's share of that, so nothing hovers over the sand.
+    if(boat>0&&!vehicle.afloat)splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z-boatLines.keel*boat);
     splats.uniform2f('boatLook',boatAt>0&&carLeg.a===boatAt?1:0,boatAt<1?0:carLeg.b===boatAt?1:carLeg.a===boatAt?-1:0);
     for(let k=0;k<2;k++){
       const hubs=morphSet?.forms[k?carLeg.b:carLeg.a]?.hubs??rallyHubs;

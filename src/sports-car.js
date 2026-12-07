@@ -33,6 +33,7 @@ import {lampMount} from './headlights.js';
 import {makeRallyCar} from './rally.js';
 import {defaultCar} from './vehicle-model.js';
 import {addSwarmForm,swarmShader} from './fast-travel.js';
+import {boatStowShader} from './boat-form.js';
 
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp3=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
@@ -1140,8 +1141,42 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
       if(wheelA){p.xyz=hub+spring+mat3(pose)*(p.xyz-hub);q=morphTurn(turn,q);s.w=1.;}
       else{p2.xyz=hub+spring+mat3(pose)*(p2.xyz-hub);q2=morphTurn(turn,q2);typeB=1.;}
     }
-    // Into the boat and out of it every splat travels to its partner (boat-form.js).
-    if(morphFormA==boatForm||morphFormB==boatForm){modeA=0.;modeB=0.;}
+    if(morphFormA==boatForm||morphFormB==boatForm){
+      modeA=0.;modeB=0.;
+      // Car and boat (boat-form.js) are too unlike for parts to slide into one another:
+      // every splat is the car at its place there until the seam has run over that place,
+      // and the boat at its place there once the seam has run over this one. It shrinks to
+      // nothing in the last hand's breadth before the seam and grows in the first behind it,
+      // so a finished vehicle stands on both sides of a narrow glowing line. Where both places
+      // ask for it at once, the boat has it. The lamps' light cones blend as pairs.
+      bool cone=surface.a==float(M_headlampBeam)||surface.a==float(M_brakeGlow);
+      if(morphFormB==boatForm&&morphFormA!=swarmForm&&!cone){
+        float car=(.5-morphArg(p.xyz,ease))*morphWaveShape.z,boat=(morphArg(p2.xyz,ease)-.5)*morphWaveShape.z,metres;
+        if(p2.w>0.&&boat>0.){
+          metres=boat;
+          p=p2;s=vec4(s2.xyz*smoothstep(0.,.07,boat),typeB);q=q2;surface=c2;
+          // Under way the fenders are taken in and lie on the side decks.
+          boatStow(p.xyz,q,s.xyz,p2.w,boatStowed);
+          morphLocal=1.;morphTravel=1.;
+          // Water thrown off the seam: a few of the splats fly out and up as drops and are back
+          // in their place within a metre of the seam's way.
+          if(float(h&1023u)<morphSpark.a&&boat<.9){
+            float life=max(boat/.9,smoothstep(.75,1.,ease)),far=.16+.16*float((h>>10)&255u)/255.;
+            p.xyz+=normalize(vec3(p.x*1.4,.15*float((h>>18)&7u)-.5,.5))*far*sqrt(life);
+            s.xyz=vec3(.016,.006,.006)*(1.-life*life);
+            surface=vec4(morphSpark.rgb,0.);
+          }
+        }else if(p.w>0.&&car>0.){
+          metres=car;
+          s.xyz*=smoothstep(0.,.07,car);
+          morphLocal=0.;morphTravel=0.;
+        }else{metres=1.;p.w=0.;s.xyz*=0.;}
+        metres/=morphSeamEdge.a;
+        morphGlow=mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.012,.035,metres))*mix(1.5,.35,smoothstep(.012,.05,metres))
+          *(1.-smoothstep(.03,.065,metres))*morphSeamCore.a;
+        return;
+      }
+    }
   }`,
 grown:`      if(sportsLeg){
         s.xyz*=e4.w<-1.5?beamUp:e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.;
@@ -1165,4 +1200,6 @@ uniform float boatMorph;
 uniform vec2 boatLook;
 float boatLocal=0.;
 uniform vec3 wheelHubs[8];
+uniform float boatStowed;
+${boatStowShader}
 ${morphShader(carHooks)}${swarmShader.flight}`;

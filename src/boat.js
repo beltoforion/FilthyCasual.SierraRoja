@@ -12,7 +12,7 @@
 // instead sets which car the boat turns back into.
 import {reverseWave} from './engine/morph.js';
 import {boatWave} from './boat-form.js';
-import {waterLevel} from './boat-physics.js';
+import {waterLevel,waterDepth} from './boat-physics.js';
 
 export const boatSeconds={launch:1.4,land:1.3};
 export const knots=1.943844;
@@ -60,7 +60,12 @@ export function makeBoatControl(shape,{rally=0,sports=1}={}){
     // Tells the physics the sea of this frame: the shader's clock and how rough it is.
     sea(route,seconds,weather){route.seaClock=seconds;route.seaRough=weather==='storm'?1:0},
     // The water's surface at a place, for the wake (bound to a route once, no allocation later).
-    level:route=>(x,y)=>waterLevel(route,x,y),
+    // level.depth(x,y) is the depth of the water there: foam does not lie on wet sand.
+    level(route){
+      const level=(x,y)=>waterLevel(route,x,y);
+      level.depth=(x,y)=>waterDepth(route,x,y);
+      return level;
+    },
   };
   return control;
 }

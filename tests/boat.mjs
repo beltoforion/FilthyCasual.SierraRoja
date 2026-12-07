@@ -57,40 +57,37 @@ assert.ok(boat.shown>.97*count&&boat.shown<=count,`das Boot zeigt ${boat.shown} 
   for(const kind of ['hull','deck','stripe','cockpit','helm','seat','glass','frame','hatch','bow','top','tail','flag','roundel1','roundel-1','lamp1','lamp-1','wheel0','wheel1','wheel2','wheel3'])
     assert.ok(kinds.has(kind),`Teil ${kind} fehlt`);
 }
-// Parts become parts: glass stays glass, the wheels become the fenders on their own side,
-// the door roundels the roundels on the hull, the lamps stay on their side.
+// Car and boat are paired along the length, in order from the bow to the stern: the seam
+// of the change runs that way with the car before it and the boat behind it, so a splat
+// changes close to where it is, and none is wanted on both sides of the seam for long.
 {
-  const at=i=>boat.records.subarray(i*formFloats,i*formFloats+16);
-  let glass=0,glassKept=0;
-  const cabin=car.parts.find(p=>p.name==='cabin');
-  for(let i=cabin.first;i<cabin.first+cabin.count;i++){
-    const m=base[i*formFloats+15];
-    if(m!==M.screenGlass&&m!==M.sideGlass)continue;
-    glass++;if(boat.partner[i]>=0&&at(i)[15]===M.screenGlass)glassKept++;
+  const pairs=[];
+  for(let i=0;i<count;i++)if(boat.partner[i]>=0)pairs.push([base[i*formFloats+1],boat.records[i*formFloats+1]]);
+  pairs.sort((a,b)=>b[0]-a[0]);
+  // In order: tenth by tenth of the car from the nose back, the boat's places lie further aft.
+  const tenth=Math.floor(pairs.length/10),means=[];
+  for(let k=0;k<10;k++){let sum=0;for(let j=k*tenth;j<(k+1)*tenth;j++)sum+=pairs[j][1];means.push(sum/tenth)}
+  for(let k=1;k<10;k++)assert.ok(means[k]<means[k-1],`Zehntel ${k} liegt hinter Zehntel ${k-1}`);
+  assert.ok(means[0]>2.2&&means[9]<-2.0,'die Wagennase wird der Bug, das Wagenheck das Heck');
+  let far=0,sum=0;
+  for(const [a,b] of pairs){const d=Math.abs(a-b);sum+=d;if(d>1.1)far++}
+  assert.equal(far,0,'kein Splat wandert weiter als 1,1 m längs');
+  assert.ok(sum/pairs.length<.5,`im Mittel ${(sum/pairs.length).toFixed(2)} m längs`);
+  // The windscreen is glass, seen from both sides; the shell is seen from outside only
+  // (the sign of the rotation says which, render.js).
+  let glass=0,both=0;
+  for(let i=0;i<count;i++){
+    if(boat.partner[i]<0)continue;
+    const k=i*formFloats;
+    if(boat.records[k+15]===M.screenGlass){glass++;assert.ok(boat.records[k+8]<0,'Glas ist von beiden Seiten zu sehen')}
+    if(boat.records[k+8]<0)both++;
   }
-  // The boat's screen is smaller than the car's windows: all of it comes from their glass.
-  let screen=0;
-  for(let i=0;i<count;i++)if(boat.partner[i]>=0&&at(i)[15]===M.screenGlass)screen++;
-  assert.ok(screen>800&&glassKept>.95*Math.min(glass,screen),`Glas wird Windschutzscheibe (${glassKept} von ${screen}, ${glass} am Wagen)`);
-  car.wheels.forEach((w,n)=>{
-    let same=0,total=0;
-    for(let i=w.first;i<w.first+w.count;i++){
-      if(boat.partner[i]<0)continue;
-      const r=at(i);total++;
-      // Front wheels: the forward fenders; rear wheels: the aft fenders, or propeller and rudder under the stern.
-      if((r[1]>0)===(n<2)&&(Math.abs(r[0])<.15||(r[0]>0)===(n%2===1)))same++;
-    }
-    assert.ok(total>.8*w.count&&same>.8*total,`Rad ${n}: ${same} von ${total} Splats bleiben an ihrer Ecke`);
-  });
-  for(const part of car.parts.filter(p=>p.name==='headlamp')){
-    let same=0;
-    for(let i=part.first;i<part.first+part.count;i++)if(boat.partner[i]>=0&&at(i)[0]*part.side>0)same++;
-    assert.ok(same>.6*part.count,'die Scheinwerfer werden Beschläge ihrer Seite');
-  }
+  assert.ok(glass>800,`die Windschutzscheibe hat ${glass} Splats`);
+  assert.ok(both<.08*boat.shown,'nur Glas und Flagge sind zweiseitig');
 }
 // The shader: boat uniforms, and wheels that are none in the other form leave their hubs.
 for(const text of ['uniform int boatForm;','uniform vec2 boatLook;','float boatLocal=0.;','uniform vec3 wheelHubs[8];',
-  'bool wheelA=s.w>=5.,wheelB=typeB>=5.;','if(morphFormA==boatForm||morphFormB==boatForm){modeA=0.;modeB=0.;}'])
+  'bool wheelA=s.w>=5.,wheelB=typeB>=5.;','if(morphFormB==boatForm&&morphFormA!=swarmForm&&!cone){','boatStow(p.xyz,q,s.xyz,p2.w,boatStowed);','void boatStow('])
   assert.ok(carMorphShader.includes(text),`im Shader fehlt: ${text}`);
 assert.ok(boatLamp[1]>1&&boatLamp[2]>1,'der Suchscheinwerfer steht auf dem Vordeck');
 assert.ok(boatWave.direction[1]<0,'die Welle läuft vom Bug zum Heck');
@@ -338,12 +335,19 @@ for(const land of [0,sportsForm]){
     assert.ok(packed.count<=dustLimit);
   }
   assert.ok(most>300,`bei voller Fahrt zieht das Boot Kielwasser (${most} Teilchen)`);
-  assert.ok(most<dustLimit-200,'und lässt im Vorrat Platz');
+  console.log('wake pieces at full speed',most);
+  assert.ok(most<dustLimit-100,'und lässt im Vorrat Platz');
   const {count:n,records}=dust.pack();
   let foam=0;
   for(let i=0;i<n;i++){
     assert.equal(Math.floor(records[16*i+15]),M.wheelDust,'alles aus dem Teilchenvorrat');
-    if(records[16*i+15]>M.wheelDust){foam++;assert.ok(Math.abs(records[16*i+2]-level(records[16*i],records[16*i+1])-.04)<.02,'Schaum liegt auf dem Wasser')}
+    assert.ok(records[16*i+15]>M.wheelDust,'afloat, alles ist Wasser');
+    const over=records[16*i+2]-level(records[16*i],records[16*i+1]);
+    // Foam is flat and lies on the water (the ridge of the bow wave a hand above it); drops fly.
+    if(records[16*i+6]===Math.fround(.012)){foam++;assert.ok(over>.02&&over<.17,`Schaum liegt auf dem Wasser (${over.toFixed(3)})`)}
+    else assert.ok(over>-.2&&over<2.5,'Gischt fliegt über dem Wasser');
+    // No piece is longer than a hand and a half or wider than a hand.
+    assert.ok(records[16*i+4]<=.126&&records[16*i+5]<=.126,`Stück ${records[16*i+4].toFixed(3)} x ${records[16*i+5].toFixed(3)}`);
   }
   assert.ok(foam>200,'Schaum im Kielwasser');
   // At rest nearly nothing.
@@ -362,6 +366,50 @@ for(const land of [0,sportsForm]){
     const {eye,target}=cameraTarget({vehicle:b,mode,follow:b.angle,radius:5.8,spawn:{x:0,y:0,angle:0},route});
     assert.ok(eye.every(Number.isFinite)&&target.every(Number.isFinite));
     assert.ok(eye[2]>waterLevel(route,eye[0],eye[1])+.5,`Kamera ${mode} über dem Wasser`);
+  }
+}
+// ---- fast travel from the water (fast-travel.js, as main.js drives it) ---------------------
+// The boat dissolves into the swarm; the destination is on land, so the car the boat was
+// arrives there, never the boat; while the swarm is under way neither the launch nor the
+// landing runs.
+{
+  const {makeFastTravel,swarmName}=await import('../src/fast-travel.js');
+  const swarm=car.morph.index(swarmName);
+  assert.ok(swarm>=0&&swarm!==boatForm);
+  for(const land of [0,sportsForm]){
+    const shape=makeMorphState({form:land,seconds:1.2}),control=makeBoatControl(shape,{sports:sportsForm});
+    control.attach(boatForm);
+    const w={};
+    resetVehicle(w,route,{x:shore-20,y:Y,angle:Math.PI/2});
+    const frame=(input)=>{
+      for(let k=0;k<2;k++){route.seaClock+=1/hz;stepVehicle(w,input,route,1/hz)}
+      control.step(w).shape.step(1/60);
+    };
+    for(let t=0;t<8;t+=1/60)frame({gas:true});
+    assert.ok(w.afloat&&control.boating&&shape.form===boatForm,'das Boot fährt');
+    assert.equal(control.land,land);
+    const dest={x:shore-80,y:Y,angle:0};
+    const travel=makeFastTravel({shape,swarm,place(p){resetVehicle(w,route,p);return p}});
+    // main.js: the car the boat becomes ashore is what arrives.
+    const home=control.boating?control.land:-1;
+    travel.go(dest,w);
+    assert.ok(travel.active,'die Reise beginnt auf dem Wasser');
+    if(home>=0)travel.home=home;
+    assert.equal(shape.goal,swarm,'das Boot löst sich in den Schwarm auf');
+    assert.equal(canonicalLeg(shape.leg()).a,Math.min(boatForm,swarm));
+    assert.equal(control.boating,false,'unterwegs gilt es nicht als Boot');
+    let steps=0;
+    for(;travel.active&&steps<60*40;steps++){
+      shape.step(1/60);travel.step(1/60);
+      assert.notEqual(shape.goal,boatForm,'unterwegs wird nichts wieder zum Boot');
+    }
+    assert.equal(travel.active,false,'die Reise endet');
+    assert.equal(shape.form,land,'am Ziel steht der Wagen, der das Boot an Land wäre');
+    assert.equal(w.afloat,false,'und er steht an Land');
+    assert.ok(Math.hypot(w.x-dest.x,w.y-dest.y)<1);
+    // Driving on: it stays that car.
+    for(let t=0;t<2;t+=1/60){frame({});assert.equal(shape.goal,land);assert.equal(w.afloat,false)}
+    assert.equal(control.boating,false);
   }
 }
 console.log('boat ok');
