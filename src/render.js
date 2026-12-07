@@ -966,9 +966,12 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     s.xyz*=.76+.69*cycle;p.w*=sin(3.141593*cycle);
   }
   if(surface.a==float(M_mistBank))p.x+=1.8*sin(seconds*.10+p.y*.021);
-  if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
   // Meteor craters: one read of the impact map moves, turns and tints the splat.
+  // It draws each splat's own random numbers from where the splat lies, so it
+  // comes before anything that moves with the time.
   impactSplat(p,s,q,surface,color,origin,pavedGrain);
+  // Grass sways a little; not where the storm has laid it flat.
+  if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4)*(1.-smoothstep(.1,.4,stormWind));
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;
