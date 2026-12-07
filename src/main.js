@@ -12,7 +12,7 @@ import {setupAtlas,drawZones} from './atlas.js';
 import {zoneText} from './zones.js';
 import {makeRenderer} from './render.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
-import {makeRallyCar} from './rally.js';
+import {makePlayerCar,morphSpec} from './sports-car.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 
@@ -82,6 +82,21 @@ function toggleLights(){
   tell(vehicle.headlights?'Headlights and roof lamps on':'Headlights and roof lamps off');
 }
 el('lights').onclick=toggleLights;
+// The rally car flows into the sports car and back (sports-car.js); the choice is kept.
+const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}catch{return null}})();
+let morphGoal=savedModel==='sports'?1:0;
+vehicle.morph=morphGoal;
+function showModel(){
+  el('transform').setAttribute('aria-pressed',String(morphGoal===1));
+  el('transform-label').textContent=morphGoal?'Rally car':'Sports car';
+}
+function transform(){
+  morphGoal=1-morphGoal;showModel();
+  try{localStorage.setItem('splatdrive-vehicle',morphGoal?'sports':'rally')}catch{}
+  tell(morphGoal?'Transforming into the sports car':'Transforming into the rally car');
+}
+showModel();
+el('transform').onclick=transform;
 el('camera').onclick=changeCamera;el('reset').onclick=reset;
 el('help').onclick=()=>{pressed.clear();mouseLook.reset();dialog.showModal()};
 el('close').onclick=()=>dialog.close();
@@ -101,6 +116,7 @@ window.addEventListener('keydown',e=>{
   }
   if(!e.repeat&&e.code==='KeyC')changeCamera();
   if(!e.repeat&&e.code==='KeyL')toggleLights();
+  if(!e.repeat&&e.code==='KeyT')transform();
   if(!e.repeat&&e.code==='KeyR')reset();
 });
 window.addEventListener('keyup',e=>pressed.delete(e.code));
@@ -200,7 +216,7 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
   'Planting the undergrowth':160,'Pine slope and autumn wood':150,'Fields and morning mist':310,
   'Carving the sea cliffs':120,'Cacti, cherries and wild flowers':40,'The shrine in the cherry valley':100,'Open country':350,
   'Pines and rails on the clifftop':40,
-  'Sky, car and traffic':360,'Uploading the splats to the GPU':700};
+  'Sky, car and traffic':700,'Uploading the splats to the GPU':700};
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
 // Marks the previous step done, shows the next one and lets the browser paint.
@@ -218,7 +234,7 @@ async function start(){
   let step;
   while(!(step=steps.next()).done)await loadingStep(step.value);
   await loadingStep('Sky, car and traffic');
-  const sky=makeSky(),car=makeRallyCar(),fleet=makeTrafficFleet();
+  const sky=makeSky(),car=makePlayerCar(),fleet=makeTrafficFleet();
   await loadingStep('Uploading the splats to the GPU');
   const renderer=makeRenderer(canvas,sky,step.value,car,traffic,fleet,route);
   el('loading').hidden=true;
@@ -234,6 +250,9 @@ async function start(){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))};
       traffic.step(dt,vehicle);
+      // About two seconds for the change; the driving model follows the shape.
+      vehicle.morph+=clamp(morphGoal-vehicle.morph,-dt/2.2,dt/2.2);
+      vehicle.spec=morphSpec(vehicle.morph);
       accumulator+=dt;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}

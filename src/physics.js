@@ -14,15 +14,17 @@ export function resetVehicle(v,route,spawn={x:1.75,y:0,angle:0}){
   placeCar(v,spawn,terrainOf(route));
 }
 function collideWithTrunks(v,route){
+  // The sports car (sports-car.js) is longer and a little wider.
+  const [reach,radius]=v.spec.footprint??[1.17,.81];
   const ix=Math.floor(v.x/20),iy=Math.floor(v.y/20);
   for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
     const trees=route.obstacles.get((ix+dx)+','+(iy+dy));
     if(!trees)continue;
     for(const tree of trees){
       // Three overlapping contact circles approximate the footprint of the car.
-      for(const longitudinal of [-1.17,0,1.17]){
+      for(const longitudinal of [-reach,0,reach]){
         const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
-        const d=Math.hypot(x,y),limit=tree.r+.81;
+        const d=Math.hypot(x,y),limit=tree.r+radius;
         if(d>=limit||d<1e-6)continue;
         const nx=x/d,ny=y/d;
         v.x+=nx*(limit-d);v.y+=ny*(limit-d);
@@ -33,9 +35,9 @@ function collideWithTrunks(v,route){
   }
   // Rocks and trunks of the open country, where the car is away from the roads.
   route.wilds?.obstaclesNear(v.x,v.y,3,tree=>{
-    for(const longitudinal of [-1.17,0,1.17]){
+    for(const longitudinal of [-reach,0,reach]){
       const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
-      const d=Math.hypot(x,y),limit=tree.r+.81;
+      const d=Math.hypot(x,y),limit=tree.r+radius;
       if(d>=limit||d<1e-6)continue;
       const nx=x/d,ny=y/d;
       v.x+=nx*(limit-d);v.y+=ny*(limit-d);

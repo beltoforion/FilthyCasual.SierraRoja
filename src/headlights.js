@@ -9,6 +9,8 @@ const toe=.10,rake=.37,uX=Math.cos(toe),uY=-Math.sin(toe);
 const nX=-uY*Math.cos(rake),nY=uX*Math.cos(rake),nZ=Math.sin(rake);
 const vX=uY*nZ,vY=-uX*nZ,vZ=Math.cos(rake);
 const width=.124,height=.130;
+// The lamp's own axes: across the lens, up the lens and out of it (left-hand lamp mirrored).
+export const lampAxes={u:[uX,uY,0],v:[vX,vY,vZ],n:[nX,nY,nZ],width,height};
 
 export function insideLampOpening(x,y,z){
   if(y<1.70||z<.52||Math.abs(x)<.49)return false;
