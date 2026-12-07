@@ -92,6 +92,9 @@
     <label class="toggle" for="quality">Quality <select id="quality" title="Hoch: full shadows, occlusion and light shafts. Mittel: smaller near shadow map, no ambient occlusion, cheaper light shafts."><option value="hoch" selected>Hoch</option><option value="mittel">Mittel</option></select></label>
     <label for="cloud-height">Cloud height <output id="cloud-height-value" for="cloud-height">100%</output></label>
     <input id="cloud-height" type="range" min="0" max="150" step="1" value="100">
+    <label class="toggle" for="primitive">Primitive <select id="primitive" title="Draws the same splats with another primitive, for comparison. Gaussian: the normal look. Box / Hard ellipsoid: the solid world as opaque, hard-edged cuboids or ellipsoids. Hybrid: only built things as boxes. Everything: clouds, water and foliage too."><option value="gauss" selected>Gaussian</option><option value="box">Box</option><option value="hard">Hard ellipsoid</option><option value="hybrid">Hybrid (built things as boxes)</option><option value="allbox">Box, everything</option></select></label>
+    <label for="box-size">Box size <output id="box-size-value" for="box-size"></output></label>
+    <input id="box-size" type="range" min="50" max="300" step="5" value="150" title="Half extents of the comparison's boxes and ellipsoids, in the splats' half axes (one sigma). No effect on Gaussians or on boxes that were built as boxes.">
     <button id="reset-render">Reset to defaults</button>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
 <dialog id="world-atlas"><div class="dialog-head"><h2>World map</h2><button id="close-atlas" aria-label="Close world map">×</button></div>

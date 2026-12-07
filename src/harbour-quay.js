@@ -12,6 +12,7 @@ import {smooth} from './regions.js';
 import {quayLevel as Q,moleLevel,mole,molePath,moleHeight,lighthouseAt,slip,slipHeight,quayPoint,partAt,harbourHut,harbourStores,harbourHall,hauledBoat,
   hutLamp,wallLamps,quayPlan} from './harbour.js';
 import {buildBoat} from './harbour-boats.js';
+import {boxDemoOn,addBoxDemo} from './box-demo.js';
 
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
@@ -886,4 +887,6 @@ export function furnishQuay(kit){
     {const a=228*Math.PI/180;anchor(x+7.9*Math.cos(a),y+7.9*Math.sin(a),a+1.9,z)}
     kit.count.lighthouseFoot=land.count-from;
   }
+  // On request (?boxdemo): gear of the quay again, from boxes, beside the same from plates (box-demo.js).
+  if(boxDemoOn())addBoxDemo(land,{trays,pallets,bench,rand,pick,obstacle,tones:boxTones,ground});
 }

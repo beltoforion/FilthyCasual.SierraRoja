@@ -5,6 +5,12 @@
 // Stored record (16 floats, four texels):
 //   centre.xyz, opacity | half axes.xyz, type | rotation quaternion (w,x,y,z) | colour.rgb, material
 export const sourceFloats=15,recordFloats=16;
+// A box: a splat drawn as the opaque, hard-edged cuboid of exactly its three half axes
+// (splat-shader.js, "Hard shapes"). In a stored record its type is boxType. An authored
+// splat is a box when its opacity is boxOpacity (cloud.js box); packSplat turns that into
+// the type and full opacity, for splats of the plain type 0 (land, models, facades).
+export const boxType=16,boxOpacity=2;
+export const isBox=(source,n)=>source[sourceFloats*n+10]>=1.5;
 
 // Writes authored splat n of `source` as record i of `records`. The gradient
 // tilts the splat's vertical axis onto the slope before the yaw is applied.
@@ -17,6 +23,7 @@ export function packSplat(records,i,source,n,type,material=source[sourceFloats*n
   records[j+8]=qw*cs;records[j+9]=qx*cs+qy*sn;records[j+10]=qy*cs-qx*sn;records[j+11]=qw*sn;
   records[j+12]=source[k+6];records[j+13]=source[k+7];records[j+14]=source[k+8];
   records[j+15]=material;
+  if(source[k+10]>=1.5){records[j+3]=1;if(type===0)records[j+7]=boxType}
 }
 
 // Writes record i directly. rotation is a unit quaternion (w,x,y,z) that turns

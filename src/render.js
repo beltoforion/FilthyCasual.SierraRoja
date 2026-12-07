@@ -40,6 +40,7 @@ import {makeTerrainShadow,terrainShadowGLSL,terrainShadowUnit} from './terrain-s
 import {connectSunShadow} from './sun-shadow.js';
 import {makeGodrayFeed,godrayVisibility} from './godrays.js';
 import {contentDetailShader} from './realism-detail.js';
+import {primitiveShader,primitiveUniform} from './primitive.js';
 
 const sunVector='sunDirection';
 // What the quality setting (settings.quality) changes: size of the near light map, ambient
@@ -604,7 +605,7 @@ int groundIndex(int instance){
   ivec2 eyeCell=ivec2(floor(eye.xy/groundStep+.5)-groundOffset(eye.xy));
   cell=(cell+eyeCell+width+width/2)%width;
   return cell.y*width+cell.x;
-}`,
+}${primitiveShader.declarations}`,
 // One splat per instance: fetch it or grow it, then move and tint it.
 source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/modelLength:batchKind>=2?instance%modelLength:instance;
   if(batchKind==11&&firstTree==1)modelIndex=modelLength-1-modelIndex;
@@ -996,7 +997,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;
   mirrorInPond(rigid,p,origin,color);`,
-visibility:`  if(s.w==4.){
+visibility:`${primitiveShader.bound}  if(s.w==4.){
     float d=length(delta.xy);
     p.w*=(coverFade.y>0.?smoothstep(coverFade.x,coverFade.y,d):1.)*(1.-smoothstep(coverFade.z,coverFade.w,d));
   }
@@ -1112,7 +1113,7 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
     float mapped=shadowing.z>.5?sunMapCoverage(world):0.;
     if(rockCount>0)shadow=max(shadow,rockShade(world)*(1.-mapped));
     // The stages leave the light maps to the composite, which reads them per pixel.
-    bool composite=pass==0&&shadowing.y>.5;
+    bool composite=(pass==0||primitivePhase>=2||box)&&shadowing.y>.5;
     if(shadowing.x>0.){
       float thrown=terrainShade(world);
       if(mapped>0.&&!composite){
@@ -1173,6 +1174,8 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;
   // Dense survey samples integrate the subpixel filter in optical depth.
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
+// Another primitive than the Gaussian, for comparison (primitive.js).
+shape:primitiveShader.shape,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
   stoneShape=vec3(0);
   // The harbour's broad plates and its boats' planks keep their true depth at any distance:
@@ -1183,7 +1186,8 @@ exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1
     ||(surfaceType==M_asphalt&&max(s.x,s.y)>.12&&harbourRegion(world.xy)))exact=1;
   // (The plates of the industrial yard, industry-yard.js, are solid in the same way.)
   bool yardPlate=world.x>296.&&world.x<413.&&world.y> -203.&&world.y< -99.;
-  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)||yardPlate?2.:0.),a,b,yy,l,m,reach,slope,local);
+  if(shape>0);
+  else if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)||yardPlate?2.:0.),a,b,yy,l,m,reach,slope,local);
   // Planks, panes and discs of the harbour's boats are cut the same way (harbour.js).
   else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);`,
 light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
@@ -1195,7 +1199,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     vec3 lens=vec3(length(ax),length(ay),length(az));
     vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
     float flatness=1.-min(lens.x,min(lens.y,lens.z))/max(lens.x,max(lens.y,lens.z));
-    float up=mix(.45,abs(normalize(thin).z),flatness);
+    float up=box?max(0.,boxFacing.z):mix(.45,abs(normalize(thin).z),flatness);
     bool foliage=surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown||surfaceType==M_leafSpray||surfaceType==M_coniferMass
       ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage;
     // Needles and leaves hold snow on their upper sides; dark gaps stay between the clumps.
@@ -1214,6 +1218,11 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
     vec3 fresh=vec3(.88,.91,.96)*(.80+.20*up)+.05*sparkle;
     fresh*=1.-.13*snowPress;
+    if(box){
+      // Snow lies on a box's level faces and hardly on its upright ones (boxTones).
+      boxSnow=vec3(smoothstep(drift-.09,drift+.09,mix(.04,1.,snow.x*.26)-.08),smoothstep(drift-.09,drift+.09,mix(.04,1.,snow.x*1.18)-.08),1.);
+      boxBare=color;boxFresh=fresh;cover=boxSnowOn(up);
+    }
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
     color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
   }
@@ -1239,6 +1248,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   vec3 normal=vec3(0,0,1);
   if(litSwitch.x>.5&&!sky&&!glows&&!soft&&!ownLight&&!level&&batchKind!=6&&batchKind!=10){
     float flatness;normal=splatNormal(ax,ay,az,eye-world,flatness);
+    // A box is lit by its face that shows the most; its other faces follow (primitive.js).
+    if(box)normal=boxFacing;
   }
   // Wet roads: darker, with the sky, the sun and lamps mirrored (added after the weather below).
   float mirror=0.;vec3 sheen=vec3(0);
@@ -1270,9 +1281,11 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   // At night the mirrored sky is black: a full mirror would swallow the pools of lamps and headlights.
   if(night)mirror*=.55;
   vec3 sunAt=normalize(sunDirection);
-  if(!sky&&batchKind!=6&&batchKind!=10&&!glows&&!liquid&&realism.x>.5&&!vehicle){
+  if(!sky&&batchKind!=6&&batchKind!=10&&!glows&&!liquid&&realism.x>.5&&!vehicle&&!box){
     // Per-splat variation and material detail on the albedo, before the light, seeded by the
     // world place (realism-detail.js). It belongs to the surface, so it stays at night too.
+    // (A box keeps the colour it was built with, or the pieces of one wall would differ; its
+    // faces get their grain per pixel instead, primitive.js boxGrain.)
     vec3 lens=vec3(length(ax),length(ay),length(az));
     vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
     vec3 n=length(thin)>.000001?normalize(thin):vec3(0,0,1);
@@ -1292,10 +1305,10 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
         leafLight=leafTranslucency(delta,sunAt,z)*leafGlow(color)/max(color,vec3(.05))*2.;
         backlit=false;
       }
-      color=litColour(color,normal,wrap,!soft&&!ownLight&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
+      color=litColour(color,normal,wrap,!soft&&!ownLight&&!box&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
         normalize(delta),backlit);
       // A stage hands the composite the direct sun it still receives; the light maps take it there.
-      if(pass==0&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
+      if((pass==0||primitivePhase>=2||box)&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
     }
   }
   vec3 viewDir=normalize(delta);
@@ -1478,8 +1491,10 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   }
   // The supercell lights its own splats and darkens everything around it.
   if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);
-  else if(cellOn)cellGloom(pigment,world,delta,sky,surfaceType,headlightGlow);`,
-fragmentDeclarations:`flat in vec3 groundCenter;
+  else if(cellOn)cellGloom(pigment,world,delta,sky,surfaceType,headlightGlow);${primitiveShader.light}`,
+shapeTint:primitiveShader.shapeTint,
+fragmentDeclarations:`${sunMapGLSL}${primitiveShader.fragmentDeclarations}
+flat in vec3 groundCenter;
 ${masonryStoneFragment}
 flat in vec3 impactPlane;
 ${pondFragmentShader}
@@ -1620,6 +1635,8 @@ function prepareDrive(engine){
     ...(floating?main.map(kind=>[1,kind]):[]),...main.map(kind=>[colour,kind]),
     // The casters of the sun's light maps.
     ...(floating?[0,1,2,3,5,8,9].map(kind=>[6,kind]):[])];
+  // Another primitive (primitive.js) draws the stages' splats in the volume as well.
+  if(floating)keys.push(...[-1,-2,6,7].flatMap(kind=>[[1,kind],[2,kind]]));
   engine.shader.prepare(keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false})));
   if(floating)engine.shader.prepare([{pass:2,countOnly:true}]);
   engine.pipeline.prepare({marches:Object.values(qualityLevels).map(q=>q.godrays).filter(Boolean)});
@@ -1931,7 +1948,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // 'hoch' the full look; 'mittel' a cheaper setup of the same features: the near light map
     // at 1024² instead of 2048², no ambient occlusion, light shafts with 10 instead of 20 steps
     // (qualityLevels); the screen taps stay, with fewer the shafts would miss far occluders and brighten.
-    quality:'hoch'};
+    quality:'hoch',
+    // The primitive every splat is drawn with, for comparison (primitive.js): 'gauss' (default),
+    // 'box', 'hard', 'hybrid' or 'allbox'; boxSize is the shapes' size in half axes (null: the mode's own).
+    primitive:'gauss',boxSize:null};
   const godrayFeed=makeGodrayFeed(sky,route);
   const lighting=makeLighting();
   let lightClock=null;
@@ -1971,6 +1991,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     shader.uniform1i(u.modelLength,this.length);shader.uniform1i(u.firstTree,this.firstTree);
     if(this.kind===3||this.kind===5||this.kind===8)shader.uniform1i(u.treeCoarse,this.coarse);
     if(this.fade)shader.uniform4fv(u.coverFade,this.fade);
+    shader.uniform1i('primitivePhase',this.phase??0);
   }
   // The casters of a light map: everything in its square that throws a sun shadow (trees,
   // understory near the camera, facades, rock tiles, built objects, traffic and the player's
@@ -2446,6 +2467,18 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(showerPower)meta.submitted+=showerSky.count;
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
     for(const b of [...backdrop,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
+    // Another primitive (primitive.js): the solid world's shapes are all drawn in the volume, where
+    // the nearest wins; the stages keep what stays a Gaussian of theirs (water), and their detail
+    // (markings, grains, the car's shadow blobs) joins the volume whole.
+    const shapes=primitiveUniform(settings),shaped=shapes[0]>0;
+    splats.uniform4f('primitive',...shapes);
+    let volume=batches;
+    if(shaped){
+      const staged=[...(shapes[2]===1?[]:[terrain,...groundTiles]),...survey,...pavement];
+      for(const b of [terrain,...groundTiles,...survey,...pavement])b.phase=1;
+      volume=[...staged.map(b=>({...b,phase:2})),...details.map(b=>({...b,phase:3})),...batches];
+      for(const b of details)b.phase=-1;
+    }
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
     if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1],cellShift)*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
     if(assembly)clear=assembly.clear(clear);
@@ -2480,7 +2513,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         details:[{pass:0,batches:details}],
         lowClouds:cloudsInWorld?[{pass:0,batches:backdrop}]:[],
       },
-      volume:batches,count:counting});
+      volume,count:counting,census:frame.census??null});
     const counted=pipeline.stats.counted;
     if(counted){
       meta.visible=counted[0]+counted[1]+counted[2]+counted[3];
