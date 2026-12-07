@@ -11,7 +11,7 @@ import {makeTrafficFleet} from './traffic-cars.js';
 import {setupAtlas,drawZones} from './atlas.js';
 import {zoneText} from './zones.js';
 import {makeRenderer} from './render.js';
-import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
+import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
@@ -191,9 +191,35 @@ function telemetry(){
   const [x,y]=map(vehicle.x,vehicle.y);
   for(const id of ['map-dot','map-halo','atlas-dot']){el(id).setAttribute('cx',x);el(id).setAttribute('cy',y)}
 }
+// Rough share of the start-up time of each step (milliseconds measured on a
+// desktop), so the bar moves at an even pace; unknown steps count 150.
+const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving the Wawona road':100,
+  'Scattering sand and gravel':280,'Carving rocks and mesas':1100,'Distant outcrops':720,'Debris fans':50,
+  'Growing the forests':220,'Raising Yosemite Valley':1300,'Building Puerto Sol and the fields':250,
+  'Planting the undergrowth':160,'Pine slope and autumn wood':150,'Fields and morning mist':310,
+  'Cacti, cherries and wild flowers':40,'The shrine in the cherry valley':100,'Open country':40,
+  'Sky, car and traffic':360,'Uploading the splats to the GPU':700};
+const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
+let loadingDone=0,loadingLabel=null;
+// Marks the previous step done, shows the next one and lets the browser paint.
+function loadingStep(label){
+  if(loadingLabel)loadingDone+=loadingWeights[loadingLabel]??150;
+  loadingLabel=label;
+  const percent=Math.min(99,Math.round(100*loadingDone/loadingTotal));
+  el('loading-fill').style.width=percent+'%';el('loading-percent').textContent=percent+' %';
+  el('loading-step').textContent=label;el('loading').setAttribute('aria-valuenow',percent);
+  return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+}
 async function start(){
-  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-  const renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficFleet(),route);
+  await loadingStep('Laying out the roads');
+  const steps=landscapeSteps(route);
+  let step;
+  while(!(step=steps.next()).done)await loadingStep(step.value);
+  await loadingStep('Sky, car and traffic');
+  const sky=makeSky(),car=makeRallyCar(),fleet=makeTrafficFleet();
+  await loadingStep('Uploading the splats to the GPU');
+  const renderer=makeRenderer(canvas,sky,step.value,car,traffic,fleet,route);
+  el('loading').hidden=true;
   bindRenderControls(renderer.settings);shots.ready();
   // Zones on the maps, worked out in idle time now that the open country exists.
   drawZones(route,map,locations).catch(e=>console.error(e));
@@ -236,4 +262,4 @@ async function start(){
   };
   requestAnimationFrame(loop);
 }
-start().catch(e=>{notice.textContent=e.message;el('render-state').textContent='ERROR';console.error(e)});
+start().catch(e=>{el('loading').hidden=true;notice.textContent=e.message;el('render-state').textContent='ERROR';console.error(e)});

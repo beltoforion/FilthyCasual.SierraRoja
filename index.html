@@ -57,7 +57,8 @@
   </section>
   <div class="touch"><button data-key="ArrowLeft" aria-label="Steer left">←</button><button data-key="ArrowRight" aria-label="Steer right">→</button><span></span><button data-key="ArrowDown" aria-label="Brake or reverse">↓</button><button data-key="ArrowUp" aria-label="Accelerate">↑</button></div>
   <div id="shot-result" hidden role="status"><span id="shot-message"></span><input id="shot-path" readonly hidden aria-label="Screenshot file path"><button id="choose-shot-folder" hidden>Choose /tmp folder</button><button id="copy-path" hidden>Copy path</button><button id="dismiss-shot" aria-label="Dismiss screenshot notification">×</button></div>
-  <div id="notice" role="status">Generating splats…</div>
+  <div id="notice" role="status"></div>
+  <div id="loading" role="progressbar" aria-label="Generating splats" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><strong>Generating splats</strong><div class="loading-bar"><i id="loading-fill"></i></div><span id="loading-step">Laying out the roads</span><small id="loading-percent">0 %</small></div>
 </main>
 <footer><span class="live"><i></i> <b id="render-state">LOADING</b></span><span class="foot-divider"></span><span>GAUSSIAN SPLATTING</span><button class="stats" id="show-debug" aria-controls="debug" aria-keyshortcuts="F2" title="Splat metrics (F2)" aria-expanded="false"><strong id="splats">—</strong> SPLATS <span class="foot-divider"></span><strong id="fps">—</strong> FPS <kbd>F2</kbd></button></footer>
 <aside id="debug" hidden aria-label="Renderer debug overlay"><div class="dialog-head"><h2>Splat metrics</h2><button id="close-debug" aria-label="Close metrics">×</button></div>

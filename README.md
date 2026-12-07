@@ -16,7 +16,7 @@ Im Projektverzeichnis ausführen und anschließend [die Fahrdemo öffnen](http:/
 python3 serve.py
 ```
 
-Der Browser benötigt WebGL 2 mit aktiver Grafikbeschleunigung. Der lokale Spielserver speichert Ingame-Screenshots unter `/tmp` und archiviert eine identische Kopie direkt in `screenshots/`. Der kopierte Pfad verweist auf die Datei in `/tmp`. Dateiname und Telemetrie enthalten die Version der geöffneten Spielansicht.
+Beim Start zeigt ein Fortschrittsbalken, welcher Teil der Welt gerade aus Splats erzeugt wird (`landscapeSteps` in `src/world.js`). Der Browser benötigt WebGL 2 mit aktiver Grafikbeschleunigung. Der lokale Spielserver speichert Ingame-Screenshots unter `/tmp` und archiviert eine identische Kopie direkt in `screenshots/`. Der kopierte Pfad verweist auf die Datei in `/tmp`. Dateiname und Telemetrie enthalten die Version der geöffneten Spielansicht.
 
 Spiel und Fahrzeugansicht zeigen dieselbe Programmversion. Der Server gleicht beim Öffnen die Inhalte des Programms mit dem letzten veröffentlichten Stand ab. Ein geänderter Stand erhält die nächste ganze Nummer. `python3 tools/version.py` führt denselben Abgleich von Hand aus. `./build-dist.sh` übernimmt die Nummer auch in die direkt von der Festplatte nutzbare Distribution. Der Versionsstand steht dauerhaft in `src/version.js`.
 
@@ -26,7 +26,7 @@ Das [isolierte Rallyefahrzeug](http://127.0.0.1:8173/src/fahrzeug.html) lässt s
 
 ## Distribution
 
-Die fertige Demo lässt sich über `dist/index.html` direkt im Browser öffnen. Zum Veröffentlichen den Inhalt von `dist/` auf einen statischen Webserver kopieren. Die relativen Asset-Pfade funktionieren auch in einem Unterverzeichnis.
+Die fertige Demo liegt im Ordner `dist/sierra roja/` und lässt sich über dessen `index.html` direkt im Browser öffnen. Zum Veröffentlichen den Inhalt dieses Ordners auf einen statischen Webserver kopieren. Die relativen Asset-Pfade funktionieren auch in einem Unterverzeichnis.
 
 Mit Node.js und npm lässt sich die Distribution neu erzeugen. Das Skript ruft esbuild in einer festgelegten Version auf.
 

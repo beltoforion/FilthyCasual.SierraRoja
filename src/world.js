@@ -303,7 +303,9 @@ export function makeSky() {
   return sky;
 }
 
-export function makeLandscape(route){
+// The landscape is built in named steps, so a page can show its progress and
+// draw in between; makeLandscape runs all of them at once.
+export function* landscapeSteps(route){
   const land=new Cloud(1100000),pavingRandom=random(42),asphalt=rgb('625d5b');
   const sin=Math.sin,cos=Math.cos,pi=Math.PI;
   // The older scenery leaves the shrine's forecourt and lane free (see makeShrine).
@@ -356,6 +358,7 @@ export function makeLandscape(route){
   }
   // A narrow lane has its own random stream, so the older roads keep their grain.
   const laneRandom=random(5541);
+  yield 'Paving the roads';
   for(const road of route.roads.filter(r=>!r.pavedByTurnout))for(let s=0;s<road.length;s+=.9){
     const p=road.at(s),a=Math.atan2(p.ny,p.nx),narrow=road.halfWidth,grain=narrow?laneRandom:pavingRandom;
     const left=road===wawonaMain?road.length-s:Infinity,half=narrow??4.4;
@@ -386,6 +389,7 @@ export function makeLandscape(route){
   }
   // Paint is sampled at its own physical pitch: a centreline station on an
   // outside bend may cover twice as much distance as one on the inside.
+  yield 'Paving the Wawona road';
   for(const road of [wawonaAccess,wawonaMain])for(let s=0;s<road.length;s+=.24){
     const p=road.at(s);
     if(p.x>=-1210||p.y>=-732)continue;
@@ -400,6 +404,7 @@ export function makeLandscape(route){
         yaw,.94*smooth((left-1.6)/2),6,67);
     }
   }
+  yield 'Scattering sand and gravel';
   for(let i=0;i<85000;i++){
     const p=route.at(pavingRandom(0,route.length)),off=pavingRandom(-15,15),r=pavingRandom(.018,.11);
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
@@ -408,6 +413,7 @@ export function makeLandscape(route){
   }
   // Keep the existing scenery seed independent of the number of paving splats.
   const rand=random(3702546593);
+  yield 'Carving rocks and mesas';
   const detail=makeRockDetail();land.rockTiles=detail.tiles;
   const strata=['ad6849','bc7853','955941','c3865e','b67550','c48b63','a56549','cb8c61'].map(rgb);
   function mesa(cx,cy,rx,ry,H){
@@ -511,6 +517,7 @@ export function makeLandscape(route){
   }
   for(const m of formations)if(fitsOutcrop(...m))mesa(...m);
   // Distant outcrops punctuate the open sections of the long route.
+  yield 'Distant outcrops';
   for(let s=120;s<route.length;s+=148){
     const p=route.at(s),off=rand(65,118)*(rand(0,1)>.5?1:-1),x=p.x+p.nx*off,y=p.y+p.ny*off;
     if(woods(x,y)>.4||route.nearest(x,y).d<30)continue;
@@ -533,6 +540,7 @@ export function makeLandscape(route){
       detail.clast(x,y,z,b*1.53,b*1.15,h*1.38,a,col);
     }
   }
+  yield 'Debris fans';
   for(let i=0;i<16500;i++){
     const x=rubble(-465,249),y=rubble(-800,-140);
     const patch=sin(x*.058-y*.026)+.65*cos(y*.074+x*.018);
@@ -565,6 +573,7 @@ export function makeLandscape(route){
     const r=h*.066;
     floor(x+.15*h,y-.26*h,-.07,r*1.4,h*.36,.02,shadow,.5,.56,3);
   }
+  yield 'Growing the forests';
   const forest=makeForest();
   land.forest=forest;
   function plant(type,x,y,h){
@@ -619,20 +628,26 @@ export function makeLandscape(route){
       plant(i%7===0?'olive':i%4===0?'umbrella':'pine',x,y,rand(3.2,15.4));
     }
   }
+  yield 'Raising Yosemite Valley';
   const fallPoint=addGraniteValley(land,route.surface,route,detail);
   addYosemiteTunnel(land,route,route.surface,detail);
   addWawonaSigns(land,route,obstacle);
   addBridalveil(land,fallPoint);
   addValleyForest(land,route,(x,y)=>graniteHeight(x,y,elevation),fallPoint,[mouth,[valleyView.x,valleyView.y]]);
+  yield 'Building Puerto Sol and the fields';
   populateZones(land,route,elevation,plant);
+  yield 'Planting the undergrowth';
   addUnderstory(forest,route,woods,slopes);
   addMesaHabitat(forest,route,slopes);
   addCoastalPlants(forest,route,slopes,plant);
+  yield 'Pine slope and autumn wood';
   addPinarSlope(land,route,slopes,obstacle);
   addIndianSummer(land,route,slopes,obstacle);
+  yield 'Fields and morning mist';
   addMistAndFields(land,route,elevation);
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
   // Everything between the authored regions is open country, grown cell by cell.
+  yield 'Cacti, cherries and wild flowers';
   const wildModels=Object.assign(addWildFlora(forest.models),forest.index),fans=route.talus.formations;
   for(const {type,pick,...t} of roadsideCacti){
     const made=wildModels[type];
@@ -640,7 +655,9 @@ export function makeLandscape(route){
   }
   const kept=forest.trees.filter(t=>!t.cleared);
   forest.trees.length=0;forest.trees.push(...kept);
+  yield 'The shrine in the cherry valley';
   addShrine(land,route,{forest,models:wildModels,obstacle,floor,slopes});
+  yield 'Open country';
   const authored=(x,y)=>{
     if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y)||townscapeAt(x,y))return 1;
     const shrineWoods=route.shrine.cover(x,y);
@@ -655,6 +672,10 @@ export function makeLandscape(route){
   route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,roads:route.roads.filter(r=>r!==shrineRoad),
     habitat:(x,y)=>forestHabitat(x,y,woods(x,y))>.45?'pines':null});
   return land;
+}
+export function makeLandscape(route){
+  const steps=landscapeSteps(route);
+  for(;;){const r=steps.next();if(r.done)return r.value}
 }
 
 
