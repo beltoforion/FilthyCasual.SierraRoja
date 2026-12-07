@@ -808,7 +808,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(surface.a==float(M_mistBank))p.x+=1.8*sin(seconds*.10+p.y*.021);
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
   // Meteor craters: one read of the impact map moves, turns and tints the splat.
-  impactSplat(p,s,q,surface,color,origin);
+  impactSplat(p,s,q,surface,color,origin,pavedGrain);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;
@@ -946,7 +946,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     if(foliage)up=max(up,.80);
     float drift=.55*snowNoise(world.xy*.075)+.30*snowNoise(world.xy*.37+17.)+.15*snowNoise(world.xy*1.9+41.);
     // Grains on the asphalt must match it, or the near road looks snowier than the road ahead.
-    bool road=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
+    bool road=(surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain)&&impactWreck<.4;
     float amount=snow.x*1.18*(.22+.78*smoothstep(.35,.93,up))*(road?.85:1.);
     float cover=smoothstep(drift-.09,drift+.09,mix(.04,1.,amount)-.08);
     // Wheels push thin snow aside down to the ground; deep snow is only packed down.
@@ -1665,8 +1665,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       splats.uniform1i('tracksNear',Number((tracks?.tiles.size??0)>0));
     }
     if(impacts){
-      impacts.upload(store,impactOffset);
       const m=impacts.uniforms(seconds),flash=impacts.flash??[0,0,0,0];
+      impacts.upload(store,impactOffset);
       splats.uniform1i('impactOffset',impacts.impacts.length?impactOffset:-1);
       splats.uniform4fv('impactBox',m.box);splats.uniform1i('impactRows',m.rows);
       splats.uniform4fv('impactRecent[0]',m.recent);splats.uniform4fv('impactFlash',flash);
