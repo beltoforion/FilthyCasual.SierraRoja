@@ -33,7 +33,25 @@ export function duneField(x,y){
   if(x<=198||x>=615||y>=-168||y<=-665)return 0;
   // Ease the existing western irrigated field and the coastal plain into sand.
   const west=208+122*smooth((y+412)/136);
-  return smooth((x-west)/42)*smooth((615-x)/51)*smooth((-168-y)/48)*smooth((y+665)/53);
+  // The sand ends in bays and tongues, not along the straight sides of its field: it draws
+  // back from them by a width that changes along the rim.
+  const inside=Math.min(x-west,615-x,-168-y,y+665);
+  const bay=6+52*(.5+.5*Math.sin(.036*x+1.9*Math.sin(.027*y+.4)))*(.55+.45*Math.cos(.043*y-1.4*Math.sin(.031*x)));
+  return smooth((x-west)/42)*smooth((615-x)/51)*smooth((-168-y)/48)*smooth((y+665)/53)*smooth((inside-bay)/34);
+}
+// The field's heights and slopes on a 2 m grid, for the renderer: [height, dz/dx, dz/dy, 0] per
+// node. The sand is lit by them pixel by pixel, and the ground test of the picture reads them.
+export const duneGrid={x:196,y:-667,step:2,width:211,height:251};
+export function duneHeights(elevation){
+  const {x,y,step,width,height}=duneGrid,h=new Float32Array(width*height),data=new Float32Array(4*width*height);
+  for(let j=0;j<height;j++)for(let i=0;i<width;i++)h[i+width*j]=elevation(x+i*step,y+j*step);
+  for(let j=0;j<height;j++)for(let i=0;i<width;i++){
+    const a=Math.max(0,i-1),b=Math.min(width-1,i+1),c=Math.max(0,j-1),d=Math.min(height-1,j+1),k=4*(i+width*j);
+    data[k]=h[i+width*j];
+    data[k+1]=(h[b+width*j]-h[a+width*j])/((b-a)*step);
+    data[k+2]=(h[i+width*d]-h[i+width*c])/((d-c)*step);
+  }
+  return data;
 }
 function roadClearance(x,y){
   let nearest=400;
