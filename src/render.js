@@ -25,6 +25,7 @@ import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader} from './castle.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
+import {lightingShader,hazeShader,makeLighting} from './lighting.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -115,7 +116,7 @@ mat3 rockFrame;
 uniform vec3 carPos;
 uniform vec3 sunDirection;
 uniform vec3 storm;
-// Realism prototypes: x per-splat variation, y aerial perspective, z sky and sun light.
+// Realism switches: x per-splat variation (lighting.js has its own in litSwitch).
 uniform vec4 realism;
 float snowHash(vec2 p){vec3 h=fract(p.xyx*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 float snowNoise(vec2 x){
@@ -290,6 +291,7 @@ ${vehicleLightShader}
 ${cityLighting}
 ${windowLightShader}
 ${seaLightShader}
+${lightingShader}
 ${cliffSurfShader}
 ${pondVertexShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
@@ -916,7 +918,9 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
   if(!sky&&pass!=1&&pass!=4){
     float shadow=surveyShadow(world);
     if(rockCount>0)shadow=max(shadow,rockShade(world));
-    color*=mix(vec3(1),vec3(.50,.55,.63),shadow);
+    // With the sky light on, a shadow takes only the sun's share (litColour in the light hook).
+    sunShadow=shadow;
+    if(litSwitch.x<.5||night)color*=mix(vec3(1),vec3(.50,.55,.63),shadow);
   }
   vec3 headlightGlow=vec3(0);
   if(batchKind!=1&&batchKind!=6&&!sky&&lamps.x>.5){
@@ -975,16 +979,38 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
     color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
   }
-  // Realism prototypes (settings.realism); none of them applies at night.
+  // Light by the time of day (lighting.js; settings.realism skylight, aerial, wet).
+  // Lamps and fire shine by themselves; water, glass and mist only take the colour of the light.
   bool glows=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens||surfaceType==M_headlampReflector
-    ||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp||(surfaceType>=M_streetlampBulb&&surfaceType<=M_officeGlass)
-    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||surfaceType==M_wheelDust;
+    ||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp||surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow
+    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||(surfaceType==M_wheelDust&&surface.r>1.01);
   bool liquid=surfaceType==M_seaWater||surfaceType==M_seaFoam||surfaceType==M_surfFoam||surfaceType==M_cliffSurf
-    ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank;
+    ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank||surfaceType==M_pondWater||surfaceType==M_pondRipple
+    ||surfaceType==M_windowGlassFar||surfaceType==M_windowGlass||surfaceType==M_officeGlassFar||surfaceType==M_officeGlass;
   bool vehicle=batchKind==1||batchKind==2;
-  vec3 sunAt=normalize(sunDirection);
-  if(!sky&&!night&&batchKind!=6&&batchKind!=10&&!glows&&!liquid){
-    if(realism.x>.5&&!vehicle){
+  // Leaves, grass and cars count as facing up and let light round their edges; dunes and the
+  // valley terrain are lit by their own normal in the source hook already.
+  bool soft=vehicle||batchKind==4||batchKind==8||surfaceType==M_grass||surfaceType==M_leafSpray||surfaceType==M_coniferMass
+    ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage||(surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown)
+    ||(surfaceType>=M_cornCrown&&surfaceType<=M_cornDetail);
+  bool ownLight=liquid||surfaceType==M_duneSand||surfaceType==M_valleyTerrain;
+  // The ground's own splats (terrain, gravel, soil, verges, roads) make up one level surface:
+  // single tilted grains would light up as specks against a low sun.
+  bool level=batchKind<0||batchKind==7||surfaceType==M_ground||surfaceType==M_roadVerge||pavedSplat;
+  vec3 normal=vec3(0,0,1);
+  if(litSwitch.x>.5&&!sky&&!glows&&!soft&&!ownLight&&!level&&batchKind!=6&&batchKind!=10){
+    float flatness;normal=splatNormal(ax,ay,az,eye-world,flatness);
+  }
+  // Wet roads: darker, with the sky, the sun and lamps mirrored (added after the weather below).
+  float mirror=0.;vec3 sheen=vec3(0);
+  float paved=pavedSplat?1.:(surfaceType==M_ground||surfaceType==M_roadVerge||surfaceType==M_valleyTerrain||surfaceType==M_duneSand||batchKind==7)
+    ?(world.x>290.&&world.x<544.&&abs(world.y)<124.?.7:.3):0.;
+  if(paved>0.&&!sky&&!moving&&(litSwitch.z>.002||litLevel.z>0.))
+    sheen=groundSheen(color,world,normalize(eye-world),paved,night||storm.x>.5,mirror);
+  // At night the mirrored sky is black: a full mirror would swallow the pools of lamps and headlights.
+  if(night)mirror*=.55;
+  if(!sky&&!night&&batchKind!=6&&batchKind!=10&&!glows){
+    if(realism.x>.5&&!vehicle&&!liquid){
       // Per-splat variation: each Gaussian a little lighter or darker, warmer or cooler,
       // over a broad mottling of a few metres. Seeded by its world place, so it never swims.
       float grain=snowHash(world.xy*13.7+world.z*3.1)-.5,hue=snowHash(world.yx*7.3-world.z*5.9+11.)-.5;
@@ -993,53 +1019,25 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       float size=max(length(ax),max(length(ay),length(az)));
       color*=(1.+.20*grain*(1.-smoothstep(.15,.6,size))+.20*broad+.12*medium)*vec3(1.+.08*hue,1.,1.-.08*hue);
     }
-    if(realism.z>.5){
-      // Sun and sky light by the splat's normal (its shortest axis, facing the eye). Volumetric
-      // splats (foliage, grass) and round ones are lit as if they faced up. Lit in linear light and
-      // normalised so that level ground under the default sun keeps its colour.
-      vec3 lens=vec3(length(ax),length(ay),length(az));
-      vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
-      float flatness=1.-min(lens.x,min(lens.y,lens.z))/max(.000001,max(lens.x,max(lens.y,lens.z)));
-      bool soft=vehicle||batchKind==4||surfaceType==M_grass||surfaceType==M_leafSpray||surfaceType==M_coniferMass
-        ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage||(surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown)
-        ||(surfaceType>=M_cornCrown&&surfaceType<=M_cornDetail);
-      vec3 n=length(thin)>.000001?normalize(thin):vec3(0,0,1);
-      // Level discs (ground, roofs, caps) face up even seen from below their plane; walls face the eye.
-      if(abs(n.z)>.7?n.z<0.:dot(n,eye-world)<0.)n=-n;
-      n=normalize(mix(vec3(0,0,1),n,soft?0.:smoothstep(.45,.8,flatness)));
-      float height=sunAt.z,sunPower=(1.-storm.x)*(1.-snow.y);
-      vec3 sunColour=mix(vec3(1.,.50,.24),vec3(1.,.97,.92),smoothstep(.03,.45,height));
-      vec3 skyColour=mix(vec3(.66,.66,.80),vec3(.88,.92,1.),smoothstep(0.,.40,height))*mix(.55,1.,smoothstep(0.,.35,height));
-      // Light bounced off the warm ground reaches faces turned down.
-      vec3 bounce=vec3(.78,.66,.54)*(.08+.22*sunPower*max(height,0.));
-      vec3 lit=.42*skyColour*(.5+.5*n.z)+bounce*(.5-.5*n.z)+.80*sunPower*sunColour*max(0.,dot(n,sunAt));
-      // Reference: level ground, with the sun no lower than 20 degrees (the evening still darkens a little).
-      float reference=dot(.42*skyColour+.80*sunPower*vec3(1.,.97,.92)*max(height,.34),vec3(.2126,.7152,.0722));
-      color*=pow(clamp(lit/max(.02,reference),vec3(.0001),vec3(4.)),vec3(1./2.2));
-    }
+    // Sun, sky and ground light by the splat's normal, in the colour of the hour.
+    // Crowns and leaves glow when the sun shines through them (foliageBacklight, wild-flora hooks).
+    bool backlit=soft&&!vehicle&&batchKind!=4&&surfaceType!=M_grass;
+    if(litSwitch.x>.5)color=litColour(color,normal,soft&&!vehicle?.45:0.,!soft&&!ownLight&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
+      normalize(delta),backlit);
   }
-  float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
+  vec3 viewDir=normalize(delta);
+  if(sky&&!night&&litSwitch.x>.5){
+    // The sky by the time of day: its colour, the glow of a low sun, clouds and the sun in its light.
+    if(surfaceType==M_plain)color=skyColourAt(viewDir);
+    else if(surfaceType==M_cumulus)color=cloudColour(color,smoothstep(-.40,.86,dot(rotateQ(vec3(0,0,1),q),normalize(sunDirection))));
+    else if(surfaceType==M_cirrus||surfaceType==M_sunShaft)color=cloudColour(color,.7);
+    else if(surfaceType==M_sunDisc)color*=pow(litSun/vec3(1.,.97,.92),vec3(1./2.2));
+  }
+  // With the aerial perspective on, the composite hazes the frame per pixel instead (lighting.js).
+  float mist=sky||litSwitch.y>.5?0.:1.-exp(-.00175*max(0.,z-12.));
   if(surface.a==float(M_seaWater))mist=min(.47,mist*.61);
   if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))mist*=mix(.57,1.,smoothstep(80.,275.,z));
   pigment.rgb=mix(color,vec3(.75,.78,.80),mist);
-  if(realism.y>.5&&!sky&&!night&&!glows){
-    // Aerial perspective: blue light scatters out first, the haze is bluer away from the sun and
-    // brighter and warmer towards it, and thinner high above the valley floor.
-    float toward=pow(max(0.,dot(normalize(delta),sunAt)),3.);
-    vec3 into=mix(vec3(1.,.74,.50),vec3(.95,.90,.80),smoothstep(.05,.45,sunAt.z));
-    vec3 haze=mix(vec3(.64,.73,.85),into,.15+.70*toward);
-    float thin=mix(.55,1.,exp(-max(0.,world.z)/220.));
-    vec3 veil=1.-exp(-vec3(.0013,.0017,.0022)*max(0.,z-12.)*thin);
-    if(surface.a==float(M_seaWater))veil*=.61;
-    if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))veil*=mix(.57,1.,smoothstep(80.,275.,z));
-    pigment.rgb=color*(1.-veil)+haze*veil;
-  }
-  if(sky&&!night&&realism.z>.5&&surfaceType!=M_star){
-    // A low sun warms the sky and the clouds around it and towards the horizon.
-    float low=1.-smoothstep(.06,.42,sunAt.z),around=pow(max(0.,dot(normalize(delta),sunAt)),2.);
-    float horizon=1.-smoothstep(0.,.35,normalize(delta).z);
-    pigment.rgb=mix(pigment.rgb,pigment.rgb*vec3(1.08,.80,.62)+vec3(.30,.13,.02)*around,low*(.35+.65*max(horizon,around))*(1.-storm.x));
-  }
   // Thin wheel dust stays below the surface threshold, so it needs more say in the
   // colour of the volume than the ground right behind it.
   if(surfaceType==M_wheelDust){
@@ -1090,7 +1088,9 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
         pigment.rgb=surfaceType==M_plain?atmosphere:atmosphere+color*vec3(.028,.033,.040);
       }
     }else{
-      vec3 ambient=mix(color*vec3(.13,.17,.22),vec3(.039,.058,.086),mist);
+      // Moon and night sky by the normal (lighting.js), or the old flat moonlight.
+      vec3 moonlit=litSwitch.x>.5&&!glows?nightLight(normal):vec3(.13,.17,.22);
+      vec3 ambient=mix(color*moonlit,vec3(.039,.058,.086),mist);
       float emit=batchKind==1?(surfaceType==M_headlampReflector?lamps.x:surfaceType==M_tailLampLens?max(.36+.64*lamps.y,.86*lamps.x):surfaceType==M_headlampBeam?lamps.x:surfaceType==M_brakeGlow?max(lamps.y,.5*lamps.x):0.):0.;
       if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
       if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
@@ -1127,9 +1127,35 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     float exposure=night?1.:mix(.047,.37,storm.x);
     pigment.rgb+=bounced*exposure*(.55+.80*dot(surface.rgb,vec3(.26,.64,.10)));
   }
+  // The mirrored sky replaces part of the road's own colour; lamps and the sun add their glints.
+  // A lightning flash shows in the wet road as well.
+  if(storm.y>.001)sheen+=vec3(.73,.80,.91)*storm.y*mirror*.8;
+  pigment.rgb=pigment.rgb*(1.-mirror)+sheen;
   pigment.rgb=impactLight(pigment.rgb,world,sky);
   // Meteor fire glows by itself (its colour is stored above 1).
-  if(surfaceType==M_wheelDust&&surface.r>1.01)pigment.rgb=mix(surface.rgb,pigment.rgb,.25);`,
+  if(surfaceType==M_wheelDust&&surface.r>1.01)pigment.rgb=mix(surface.rgb,pigment.rgb,.25);
+  if(litSwitch.w>.5){
+    // With the tone curve on, lamps, the sun, lightning and fire may be brighter than white;
+    // the composite's bloom spreads that light.
+    bool dark=night||storm.x>.5;
+    float gain=1.;
+    if(sky&&surfaceType==M_sunDisc)gain=s.x>10.?1.25:night?1.8:6.;
+    else if(sky&&surfaceType>=M_lightningBolt&&surfaceType<=M_lightningBolt2)gain=3.5;
+    else if(sky&&surfaceType==M_star)gain=1.4;
+    else if(surfaceType==M_streetlampBulb)gain=night?4.:1.;
+    else if(surfaceType==M_streetlampGlow)gain=1.6;
+    else if(night&&(surfaceType==M_windowGlass||surfaceType==M_windowGlassFar||surfaceType==M_officeGlass||surfaceType==M_officeGlassFar))gain=1.5;
+    else if(surfaceType==M_beaconLamp)gain=3.;
+    else if(surfaceType==M_beaconHalo||surfaceType==M_beaconBeam)gain=1.4;
+    else if(surfaceType==M_aviationLight)gain=2.;
+    else if(batchKind==1&&surfaceType==M_headlampReflector)gain=1.+lamps.x*(dark?2.6:.8);
+    else if(batchKind==1&&surfaceType==M_headlampBeam)gain=dark?1.4:1.;
+    else if(batchKind==1&&(surfaceType==M_tailLampLens||surfaceType==M_brakeGlow))gain=1.+max(lamps.y,.5*lamps.x)*(dark?1.8:.6);
+    else if(batchKind==2&&surfaceType==M_trafficHeadlamp)gain=dark?3.:1.;
+    else if(batchKind==2&&surfaceType==M_trafficTailLamp)gain=dark?2.:1.;
+    else if(surfaceType==M_wheelDust&&surface.r>1.01)gain=1.6;
+    pigment.rgb*=gain;
+  }`,
 fragmentDeclarations:`flat in vec3 groundCenter;
 flat in vec3 impactPlane;
 ${pondFragmentShader}
@@ -1286,7 +1312,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false}],
-      context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer});
+      context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
+      // Aerial perspective per pixel in the composite (lighting.js).
+      atmosphere:hazeShader});
   }catch(error){
     if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
     throw error;
@@ -1466,10 +1494,16 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const deg=180/Math.PI;
   const settings={opacity:1,size:.70,weather:'day',snowCover:0,sunAzimuth:(360+deg*Math.atan2(sunlight[0],sunlight[1]))%360,
     sunElevation:deg*Math.atan2(sunlight[2],Math.hypot(sunlight[0],sunlight[1])),
-    // Realism prototypes, each 0 (off) or 1 (on): grade (filmic tone curve and colour grading),
-    // occlusion (screen-space ambient occlusion), variation (per-splat colour jitter),
-    // aerial (sun-dependent aerial perspective), skylight (hemispheric sky light).
-    realism:{grade:0,occlusion:0,variation:0,aerial:0,skylight:0}};
+    // Realism switches, each 0 (off) or 1 (on): grade (half-float frame, filmic tone curve and
+    // colour grade), bloom (glow of what is brighter than white), skylight (sun, sky and ground light
+    // by the splat's normal and the sky by the time of day), aerial (haze in the colour of the horizon),
+    // wet (wet and glossy roads in and after rain), occlusion (screen-space ambient occlusion),
+    // variation (per-splat colour jitter). See lighting.js and engine/post.js.
+    realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1,occlusion:0,variation:0},
+    // How wet the roads are, 0 to 1; null follows the weather (lighting.js).
+    wetness:null};
+  const lighting=makeLighting();
+  let lightClock=null;
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
     ...(route?.archShadows??[]).map(f=>({...f,arch:true}))];
   const rockBounds=new Float32Array(shadowLimit*4),rockScale=new Float32Array(shadowLimit*4);
@@ -1723,7 +1757,17 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform1f(u.seconds,seconds);
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     const realism=settings.realism;
-    splats.uniform4f('realism',realism.variation,realism.aerial,realism.skylight,0);
+    splats.uniform4f('realism',realism.variation,0,0,0);
+    // Light, sky, haze and wet roads by the time of day and the weather (lighting.js).
+    const clock=began*.001,lit=lighting.update(settings,{night,storm:!!rain,snowing:!!snowing,snowCover},
+      lightClock===null?0:Math.min(1,clock-lightClock));
+    lightClock=clock;
+    // Without float targets there is no composite: the old per-splat mist stays.
+    splats.uniform4f('litSwitch',lit.switches[0],floating?lit.switches[1]:0,lit.switches[2],floating?lit.switches[3]:0);
+    splats.uniform3f('litSun',...lit.sunLight);splats.uniform3f('litSky',...lit.skyLight);splats.uniform3f('litGround',...lit.groundLight);
+    splats.uniform4f('litLevel',...lit.levels);
+    splats.uniform3f('skyZenith',...lit.zenith);splats.uniform3f('skyHorizon',...lit.horizon);
+    splats.uniform4f('skyGlow',...lit.glow);splats.uniform4f('skyAnti',...lit.anti);splats.uniform4f('skyHalo',...lit.halo);
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));
@@ -1749,7 +1793,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
     if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
-      post:{grade:settings.realism.grade,occlusion:settings.realism.occlusion},
+      post:{grade:realism.grade,occlusion:realism.occlusion,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
+        grading:lit.grading,atmosphere:floating?lit.atmosphere:null},
       content:{
         sky:[{pass:0,batches:[background]}],
         background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],

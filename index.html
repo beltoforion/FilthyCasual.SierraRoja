@@ -73,7 +73,8 @@
     <label for="sun-azimuth">Sun azimuth (0° = north) <output id="sun-azimuth-value" for="sun-azimuth"></output></label>
     <input id="sun-azimuth" type="range" min="0" max="360" step="0.1">
     <label for="sun-elevation">Sun elevation <output id="sun-elevation-value" for="sun-elevation"></output></label>
-    <input id="sun-elevation" type="range" min="5" max="90" step="0.1">
+    <input id="sun-elevation" type="range" min="-4" max="90" step="0.1">
+    <label class="toggle" for="realistic-light">Realistic light, haze and tone curve <input id="realistic-light" type="checkbox" checked></label>
     <button id="reset-render">Reset to defaults</button>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
 <dialog id="world-atlas"><div class="dialog-head"><h2>World map</h2><button id="close-atlas" aria-label="Close world map">×</button></div>

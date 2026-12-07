@@ -181,18 +181,23 @@ function updateMetrics(m,ms){
 }
 function bindRenderControls(settings){
   const opacity=el('transparency'),size=el('splat-size');
-  const azimuth=el('sun-azimuth'),altitude=el('sun-elevation');
+  const azimuth=el('sun-azimuth'),altitude=el('sun-elevation'),realistic=el('realistic-light');
+  // The light model, haze, wet roads and tone curve (lighting.js) switch together, for before and after.
+  const lightSwitches=['grade','bloom','skylight','aerial','wet'],lightDefaults=lightSwitches.map(k=>settings.realism[k]);
   azimuth.value=azimuth.defaultValue=settings.sunAzimuth.toFixed(1);
   altitude.value=altitude.defaultValue=settings.sunElevation.toFixed(1);
   function apply(){
     settings.opacity=1-opacity.valueAsNumber/100;settings.size=size.valueAsNumber/100;
     settings.sunAzimuth=azimuth.valueAsNumber;settings.sunElevation=altitude.valueAsNumber;
+    lightSwitches.forEach((k,i)=>{settings.realism[k]=realistic.checked?lightDefaults[i]:0});
     el('transparency-value').value=opacity.value+'%';el('size-value').value=size.value+'%';
     el('sun-azimuth-value').value=pos(settings.sunAzimuth)+'°';el('sun-elevation-value').value=pos(settings.sunElevation)+'°';
   }
   const controls=[opacity,size,azimuth,altitude];
   for(const control of controls)control.oninput=apply;
-  el('reset-render').onclick=()=>{for(const control of controls)control.value=control.defaultValue;apply()};
+  // Give the keys back to driving: a focused checkbox would take the space bar (handbrake).
+  realistic.onchange=()=>{apply();realistic.blur()};
+  el('reset-render').onclick=()=>{for(const control of controls)control.value=control.defaultValue;realistic.checked=true;apply()};
   apply();
 }
 function camera(now){
