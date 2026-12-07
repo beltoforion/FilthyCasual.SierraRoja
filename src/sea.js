@@ -111,6 +111,9 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   float offshore=-coastDistance(xy),rough=seaRough(),w=swellOmega();
   float psi=swellPhase(offshore,xy.y),group=swellGroup(psi,xy.y);
   vec2 swell=swellAmplitude(offshore,group);
+  // Behind the mole the harbour lies calm: a little of the swell gets in, and none of it breaks (harbour.js).
+  float lee=harbourShelter(xy);
+  swell*=vec2(1.-.93*lee,1.-lee);
   // The phase gradient across the coast and along it.
   float k=w/sqrt(seaGravity*floorSlope*max(offshore,.5));
   float coastTurn=26./129.*cos(xy.y/129.)+10./52.*cos(xy.y/52.);
@@ -127,7 +130,7 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   float u=fract(psi/6.2831853);
   float foam=swell.y*(max(smoothstep(.90,.99,u),exp(-u/(.09+.10*rough)))*(.45+.55*group)+.05+.25*rough);
   // The wind sea: three short Gerstner waves from the open water, calmer in the shallows.
-  float chop=mix(1.,3.2,rough)*smoothstep(2.,26.,offshore);
+  float chop=mix(1.,3.2,rough)*smoothstep(2.,26.,offshore)*(1.-.82*lee);
   whitecap=0.;
   for(int i=0;i<3;i++){
     vec4 wave=i==0?vec4(-.958,.287,21.,.070):i==1?vec4(-.912,-.410,12.5,.045):vec4(-.622,.783,7.3,.025);
@@ -146,11 +149,17 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
 export const seaLightShader=`
 // Foam. Under the dark sky of a thunderstorm it must still stand out from the water.
 #define seaWhite (vec3(.90,.94,.93)*(1.+.9*storm.x))
+// How much the still water of the harbour basin mirrors the glow of the evening sky here (set by seaBody).
+float seaDusk=0.;
 // The colour of the water itself: turquoise over the sand, deep blue further out.
 vec3 seaBody(vec2 xy){
   float depth=max(0.,-coastDistance(xy));
   vec3 shallows=mix(vec3(.38,.66,.63),vec3(.105,.47,.51),smoothstep(0.,25.,depth));
-  return mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
+  vec3 body=mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
+  // The dredged basin of the harbour is deep, still and dark; at dusk it mirrors the glow of the sky.
+  float lee=harbourShelter(xy),glow=smoothstep(.34,.1,normalize(sunDirection).z)*float(!night)*(1.-storm.x);
+  seaDusk=glow*lee;
+  return mix(body,mix(vec3(.040,.150,.172),vec3(.075,.235,.30),.75*glow),.82*lee);
 }
 // The face of a steepening swell wave, between the trough and its crest: it mirrors
 // little sky and shows the dark body of the water, and the light shining through its
@@ -159,7 +168,7 @@ vec2 swellFace(vec2 xy){
   float offshore=-coastDistance(xy),psi=swellPhase(offshore,xy.y),u=fract(psi/6.2831853);
   float group=swellGroup(psi,xy.y);
   float shoal=mix(${sea.swell[0].toFixed(2)},${sea.swell[1].toFixed(2)},seaRough())*group*pow(200./max(offshore,12.),.25);
-  float steep=smoothstep(.45,1.,shoal/max(.39*floorSlope*offshore,.0001))*smoothstep(1.,6.,offshore);
+  float steep=smoothstep(.45,1.,shoal/max(.39*floorSlope*offshore,.0001))*smoothstep(1.,6.,offshore)*(1.-harbourShelter(xy));
   float face=smoothstep(.62,.90,u)*(1.-smoothstep(.95,.99,u));
   float top=smoothstep(.86,.94,u)*(1.-smoothstep(.96,.995,u));
   return steep*vec2(face,top);
@@ -173,6 +182,16 @@ vec3 seaShade(vec3 at,vec3 normal,vec3 body,float crest,float sharpness,float fo
   float fresnel=.02+.98*pow(1.-facing,5.);
   vec3 mirror=reflect(-view,normal);
   vec3 skyTone=mix(vec3(.70,.79,.86),vec3(.36,.55,.79),smoothstep(0.,.55,mirror.z));
+  if(seaDusk>0.){
+    // The still basin at dusk: dark blue-green where one looks down into it, pale silver and
+    // lilac where the sightline grazes it, and towards the sun the warm sky in broken streaks.
+    vec3 silver=mix(vec3(.80,.78,.87),vec3(.50,.54,.70),smoothstep(0.,.5,mirror.z));
+    vec2 v2=normalize(at.xy-eye.xy);
+    float a=dot(at.xy,v2),b=dot(at.xy,vec2(-v2.y,v2.x));
+    float ripple=.5+.5*sin(a*2.6+1.9*sin(b*.37+.4*seconds)+.7*seconds);
+    float streak=smoothstep(.62,.9,ripple*(.75+.25*sin(a*.83-b*.21)))*smoothstep(-.2,.7,dot(v2,normalize(sun.xy)));
+    skyTone=mix(skyTone,mix(silver,vec3(1.02,.86,.72),.7*streak),seaDusk);
+  }
   vec3 water=body*(.66+.38*lit)+vec3(.06,.26,.19)*crest;
   water=mix(water,body*.48,.7*face.x)+vec3(.09,.30,.21)*face.y;
   vec3 colour=mix(water,skyTone,.72*fresnel*(1.-.75*face.x));
@@ -229,7 +248,7 @@ void placeSurf(inout vec4 p,inout vec4 s,float code){
     float breaking=swellAmplitude(offshore,swellGroup(swellPhase(offshore,y),y)).y;
     // The white water rides on the front face of the crest and widens as it runs in.
     p.xyz=vec3(xy+shift-vec2(.3,0.),max(surf.x,0.)+.07);
-    p.w*=breaking*(.72+.28*seed);
+    p.w*=breaking*(.72+.28*seed)*(1.-harbourShelter(xy));
     s.y*=1.+.5*seaRough();
     s.x*=1.2+1.6*breaking*smoothstep(4.,25.,offshore);
   }

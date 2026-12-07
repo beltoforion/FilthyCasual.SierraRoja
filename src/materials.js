@@ -23,6 +23,7 @@ set(38,'showerShaft',        // rain hanging under a shower, drifting with the c
 set(40,'waterfallRivulet','waterfallSpray','waterfallSheet',   // one range; the first two carry a fraction
   'mesaFar','sandstoneDetail');
 set(48,'graniteDetail','valleyTerrain');
+set(52,'harbour');            // moved by the shader (harbour.js); the fraction holds a kind (afloat, mirror image, surf) and its payload
 set(58,'seaWater',            // the sea surface
   'surfFoam','seaFoam',       // both carry a fraction: surf lines (row and seed) and foam patches (seed)
   'cliffSurf',                // surf against the sea cliffs; its fraction holds kind and seed (cliffs.js)
