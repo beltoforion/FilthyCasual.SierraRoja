@@ -10,7 +10,7 @@ import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {setupAtlas,drawZones} from './atlas.js';
 import {zoneText} from './zones.js';
-import {makeRenderer} from './render.js';
+import {startRenderer,rendererSteps} from './render.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makePlayerCar,morphSpec} from './sports-car.js';
 import {resetVehicle,stepVehicle} from './physics.js';
@@ -253,7 +253,7 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
   'Planting the undergrowth':160,'Pine slope and autumn wood':150,'Fields and morning mist':310,
   'Carving the sea cliffs':120,'Red rock around the Arco Rojo':1000,'Cacti, cherries and wild flowers':40,'The shrine in the cherry valley':100,'Open country':350,'Castillo del Espliego':500,
   'Pines and rails on the clifftop':40,
-  'Sky, car and traffic':700,'Uploading the splats to the GPU':700};
+  'Sky, car and traffic':700,'Uploading the splats to the GPU':700,'Compiling the shaders':3000,'Drawing the first frame':100};
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
 // Marks the previous step done, shows the next one and lets the browser paint.
@@ -265,28 +265,56 @@ function loadingStep(label){
   el('loading-step').textContent=label;el('loading').setAttribute('aria-valuenow',percent);
   return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 }
+// Moves the bar within the current step (share 0 to 1).
+function loadingShare(share){
+  const percent=Math.min(99,Math.round(100*(loadingDone+share*(loadingWeights[loadingLabel]??150))/loadingTotal));
+  el('loading-fill').style.width=percent+'%';el('loading-percent').textContent=percent+' %';
+  el('loading').setAttribute('aria-valuenow',percent);
+}
+// Ends the task, so that no piece of the start-up blocks the page for long.
+const breathe=()=>new Promise(resolve=>setTimeout(resolve,0));
 async function start(){
   await loadingStep('Laying out the roads');
+  // The graphics first: the driver compiles the shader programs in the background
+  // while the world is generated (render.js startRenderer).
+  const engine=startRenderer(canvas);
+  await breathe();
   const steps=landscapeSteps(route);
   let step;
   while(!(step=steps.next()).done)await loadingStep(step.value);
   await loadingStep('Sky, car and traffic');
-  const sky=makeSky(),car=makePlayerCar(),fleet=makeTrafficFleet();
+  const sky=makeSky();await breathe();
+  const car=makePlayerCar();await breathe();
+  const fleet=makeTrafficFleet();
   await loadingStep('Uploading the splats to the GPU');
-  const renderer=makeRenderer(canvas,sky,step.value,car,traffic,fleet,route);
+  const building=rendererSteps(canvas,sky,step.value,car,traffic,fleet,route,{engine});
+  let built;
+  while(!(built=building.next()).done)await breathe();
+  const renderer=built.value;
   // Realism switches from the address, for before and after: ?realism=sunShadows:0,terrainShadows:0,occlusion:0
   for(const pair of (new URLSearchParams(location.search).get('realism')??'').split(',').filter(Boolean)){
     const [key,value]=pair.split(':');
     if(key in renderer.settings.realism)renderer.settings.realism[key]=Number(value??1);
   }
-  el('loading').hidden=true;
-  bindRenderControls(renderer.settings);shots.ready();
-  // Zones on the maps, worked out in idle time now that the open country exists.
-  drawZones(route,map,locations).catch(e=>console.error(e));
+  bindRenderControls(renderer.settings);
+  // The shader programs of the first frame, ready before it is drawn: nothing in it waits
+  // for the driver, and the bar shows how far the compile has come.
+  await loadingStep('Compiling the shaders');
+  renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;
+  await renderer.prepare(camera(performance.now()),vehicle,loadingShare);
+  await loadingStep('Drawing the first frame');
+  // The bar goes when the first frame has been drawn and shown, at the start of the next one.
+  let drawn=false,shown=false;
+  function finishLoading(){
+    shown=true;el('loading').hidden=true;shots.ready();
+    // Zones on the maps, worked out in idle time now that the open country exists.
+    drawZones(route,map,locations).catch(e=>console.error(e));
+    notice.textContent='';el('render-state').textContent='LIVE';
+  }
   el('splats').textContent=numbers.format(renderer.modelCount);
   let prev=performance.now(),frames=0,since=prev,uiTime=0,accumulator=0,frameMs=16.7;
-  notice.textContent='';el('render-state').textContent='LIVE';
   const loop=now=>{
+    if(drawn&&!shown)finishLoading();
     const dt=Math.min(.10,(now-prev)/1000);prev=now;
     if(!dialog.open&&!atlas.open){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
@@ -316,7 +344,7 @@ async function start(){
     snowCover=Math.min(1,Math.max(0,snowCover+dt*(weatherMode==='snow'?1/150:-1/90)));
     renderer.settings.snowCover=snowCover;
     thunder(now*.001,cam.eye[0],cam.eye[1],weatherMode==='storm');
-    renderer.draw(cam,vehicle,!el('debug').hidden);frames++;
+    renderer.draw(cam,vehicle,!el('debug').hidden);frames++;drawn=true;
     if(now-uiTime>70||shots.pending){
       const [coords,look]=locationText(cam);
       el('coordinates').textContent=coords;el('view-angle').textContent=look;

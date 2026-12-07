@@ -311,9 +311,9 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
   }
   // Bloom, tone curve and grade after the composite (post.js), when frame.post asks for them.
   const post=floating?makePost(gl):null;
-  // The occlusion programs are built at their first use.
+  // The occlusion programs are built at their first use (or by prepare).
   let occlusionProgram=null,blurProgram=null,occlusionUniforms=null,blurUniforms=null;
-  // Target and program of the half-resolution stages, made at their first use.
+  // Target and program of the half-resolution stages, made at their first use (the program also by prepare).
   let half=null,halfProgram=null,halfUniforms=null;
   const vao=gl.createVertexArray();
   const timer=noTimer?null:gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -377,7 +377,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       half={texture,fbo:framebuffer(gl,[texture]),hw,hh};
     }
-    if(!halfProgram){halfProgram=compileProgram(gl,screenVertex,halfStageBlend);halfUniforms=uniformLocations(gl,halfProgram,'source screen')}
+    buildHalf();
     gl.bindFramebuffer(gl.FRAMEBUFFER,half.fbo);gl.viewport(0,0,half.hw,half.hh);
     gl.clearColor(0,0,0,0);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT);
     applyMode(stage.mode);
@@ -391,17 +391,22 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
   }
+  function buildHalf(){
+    if(!halfProgram){halfProgram=compileProgram(gl,screenVertex,halfStageBlend);halfUniforms=uniformLocations(gl,halfProgram,'source screen')}
+  }
   function screenPass(program,target,w,h){
     gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);gl.useProgram(program);
   }
+  function buildOcclusion(){
+    if(occlusionProgram)return;
+    occlusionProgram=compileProgram(gl,screenVertex,occlusionPass);
+    occlusionUniforms=uniformLocations(gl,occlusionProgram,'stageDepth volumeDepth view');
+    blurProgram=compileProgram(gl,screenVertex,occlusionBlur);
+    blurUniforms=uniformLocations(gl,blurProgram,'source axis');
+  }
   // Ambient occlusion at half resolution, then blurred across and down.
   function occlude(){
-    if(!occlusionProgram){
-      occlusionProgram=compileProgram(gl,screenVertex,occlusionPass);
-      occlusionUniforms=uniformLocations(gl,occlusionProgram,'stageDepth volumeDepth view');
-      blurProgram=compileProgram(gl,screenVertex,occlusionBlur);
-      blurUniforms=uniformLocations(gl,blurProgram,'source axis');
-    }
+    buildOcclusion();
     screenPass(occlusionProgram,deep.occlusionFbo[0],deep.hw,deep.hh);
     gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,deep.stage);gl.uniform1i(occlusionUniforms.stageDepth,3);
     gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);gl.uniform1i(occlusionUniforms.volumeDepth,4);
@@ -612,5 +617,14 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     gl.activeTexture(gl.TEXTURE0);
   }
   // passNames: the passes of the last frame, in order (stages without content are left out).
-  return {floating,timer:!!timer,render,readProfile,stats,passNames,get deep(){return !!deep},godrays:shafts};
+  // Builds now the programs otherwise made at their first use: the occlusion, the blend of the
+  // half-resolution stages and further marches of the light shafts (marches: [{steps,taps}]),
+  // so that they compile while the game loads (gl.js compiles without waiting).
+  function prepare({marches=[]}={}){
+    if(!floating)return;
+    buildOcclusion();
+    if(stages.some(s=>s.half))buildHalf();
+    for(const m of marches)shafts?.prepare(m.steps,m.taps);
+  }
+  return {floating,timer:!!timer,render,readProfile,prepare,stats,passNames,get deep(){return !!deep},godrays:shafts};
 }

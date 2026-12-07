@@ -4,6 +4,8 @@
 // switch named in a key is compiled in as a constant, so the GLSL compiler
 // drops every branch that key never takes; the others stay ordinary uniforms.
 // Uniform values are set on the family and reach each program when it is used.
+import {compileProgram,checkProgram} from './gl.js';
+
 const methods=['uniform1i','uniform1f','uniform2f','uniform3f','uniform4f','uniform1iv','uniform1fv','uniform2fv',
   'uniform3fv','uniform4fv','uniformMatrix3fv','uniformMatrix4fv'];
 
@@ -21,25 +23,14 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     const id=Object.keys(types).map(name=>name in key?key[name]:'').join('|');
     let entry=programs.get(id);
     if(entry)return entry;
-    const program=gl.createProgram(),shaders=[];
-    for(const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
-      const shader=gl.createShader(type);
-      gl.shaderSource(shader,specialise(source,key));gl.compileShader(shader);
-      gl.attachShader(program,shader);shaders.push(shader);
-    }
-    gl.linkProgram(program);
-    // The link result is read at first use, so the driver may compile several programs in parallel.
-    entry={program,shaders,checked:false,synced:0,locations:new Map()};
+    // The link result is read at first use (or by settlePrograms in gl.js), so the
+    // driver may compile several programs in parallel.
+    entry={program:compileProgram(gl,specialise(vertex,key),specialise(fragment,key)),checked:false,synced:0,locations:new Map()};
     programs.set(id,entry);
     return entry;
   }
   function check(entry){
-    if(!gl.getProgramParameter(entry.program,gl.LINK_STATUS)){
-      const logs=entry.shaders.map(s=>gl.getShaderParameter(s,gl.COMPILE_STATUS)?'':gl.getShaderInfoLog(s));
-      throw Error(logs.join('\n')+gl.getProgramInfoLog(entry.program));
-    }
-    for(const shader of entry.shaders)gl.deleteShader(shader);
-    entry.shaders=null;entry.checked=true;
+    checkProgram(gl,entry.program);entry.checked=true;
   }
   function send(entry,name,value){
     let location=entry.locations.get(name);
@@ -61,16 +52,22 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     prepare(keys){for(const key of keys)build(key)},
     // A handle for use(): look a key up once, not per draw call.
     variant(key){return build(key)},
+    // While collecting (a frame rehearsed during loading to learn its programs), use()
+    // only starts the compile of a program and returns false: nothing is drawn or waited for.
+    collect:false,
     // Activate the program for this key or handle and bring its uniforms up to date.
+    // Returns false when nothing may be drawn (collecting).
     use(key){
       const entry=key.locations?key:build(key);
-      if(entry===current)return;
+      if(family.collect)return false;
+      if(entry===current)return true;
       if(!entry.checked)check(entry);
       gl.useProgram(entry.program);current=entry;
       if(entry.synced<clock){
         for(const [name,value] of values)if(value.version>entry.synced)send(entry,name,value);
         entry.synced=clock;
       }
+      return true;
     },
     // Another program was activated behind the family's back.
     release(){current=null},
