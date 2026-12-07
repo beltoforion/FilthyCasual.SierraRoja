@@ -1,5 +1,5 @@
 import {shoreline} from './regions.js';
-import {zoneRaster,zoneShapeSteps} from './zones.js';
+import {zoneRaster,zoneShapeSteps,zoneText} from './zones.js';
 
 const ns='http://www.w3.org/2000/svg';
 const svg=(tag,attributes={})=>{
@@ -7,6 +7,21 @@ const svg=(tag,attributes={})=>{
   for(const [k,v] of Object.entries(attributes))node.setAttribute(k,v);
   return node;
 };
+
+// The point of any road closest to (x,y), with the heading along the road.
+export function nearestRoadPoint(route,x,y){
+  let best=Infinity,spot=null;
+  for(const road of route.roads){
+    const pts=road.points;
+    for(let i=0;i+1<pts.length;i++){
+      const [ax,ay]=pts[i],[bx,by]=pts[i+1],dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy||1;
+      const t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len2));
+      const px=ax+t*dx,py=ay+t*dy,d=(x-px)**2+(y-py)**2;
+      if(d<best){best=d;spot={x:px,y:py,angle:Math.atan2(dx,dy)}}
+    }
+  }
+  return {...spot,name:'Fast travel'};
+}
 
 export function setupAtlas(route,places,travel){
   const el=id=>document.getElementById(id);
@@ -40,6 +55,19 @@ export function setupAtlas(route,places,travel){
     const name=document.createElement('strong');name.textContent=place.name;
     const type=document.createElement('small');type.textContent=place.type;
     button.append(swatch,name,type);button.onclick=()=>travel(place);el('destinations').append(button);
+  });
+  // Fast travel by clicking the world map: a click near a destination goes there,
+  // anywhere else to the nearest point of any road, facing along it.
+  const atlas=el('atlas');
+  atlas.addEventListener('click',e=>{
+    const m=atlas.getScreenCTM();
+    if(!m)return;
+    const at=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());
+    const near=places.find(p=>{const [x,y]=map(p.x,p.y);return Math.hypot(at.x-x,at.y-y)<3.2});
+    if(near)return travel(near);
+    const wx=(xmin+xmax)/2+(at.x-95)/scale,wy=(ymin+ymax)/2-(at.y-52)/scale;
+    const spot=nearestRoadPoint(route,wx,wy);
+    travel({...spot,name:zoneText(spot.x,spot.y,route.wilds)});
   });
   return map;
 }

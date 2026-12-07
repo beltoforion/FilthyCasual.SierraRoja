@@ -163,7 +163,57 @@ async function drive(x,y,angle,seconds,input,weather='day',view=null){
   return {x:vehicle.x,y:vehicle.y,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
 }
 
+// Films a drive with a fixed clock, frame by frame, so the clip never stutters
+// however long a frame takes to render. `plan` is a list of phases
+// {until (s), speed (m/s) to cruise along the nearest road, lane (m right of
+// its centre), or input ({gas,brake,hand,steer}) held as given}. Traffic, dust,
+// tracks and the chase camera run as in the game. filmFrame() returns a JPEG.
+let film=null;
+async function filmStart({x,y,angle,weather='day',plan,fps=30,seconds=12,mode=stations[0].mode,radius=5.8}){
+  await ready;
+  vehicle={headlights:true,tracks:benchTracks};
+  resetVehicle(vehicle,route,{x,y,angle});
+  benchTracks.clearPath();
+  renderer.settings.weather=weather;
+  film={t:0,fps,seconds,plan,mode,radius,follow:angle,spawn:{x,y,angle},dust:makeWheelDust((x,y)=>groundTint(x,y,route))};
+  return true;
+}
+function autopilot(phase){
+  const v=vehicle,near=route.nearest(v.x,v.y),s=near.segment;
+  const fx=Math.sin(v.angle),fy=Math.cos(v.angle);
+  let tx=s.dx/s.len,ty=s.dy/s.len;
+  if(tx*fx+ty*fy<0){tx=-tx;ty=-ty}
+  // Right of the driving direction, and how far right of the centre line the car is.
+  const rx=ty,ry=-tx,off=(v.x-s.x)*rx+(v.y-s.y)*ry;
+  // Aim at a point on the chosen lane some way ahead along the road.
+  const ahead=9+.5*Math.abs(v.speed??0),lane=phase.lane??2.1;
+  const want=Math.atan2(tx*ahead+rx*(lane-off),ty*ahead+ry*(lane-off));
+  let err=want-v.angle;err=Math.atan2(Math.sin(err),Math.cos(err));
+  const speed=v.speed??0;
+  return {gas:speed<phase.speed,brake:speed>phase.speed+4,hand:false,steer:Math.max(-1,Math.min(1,err*2.2))};
+}
+async function filmFrame(){
+  const f=film,dt=1/f.fps;
+  for(let k=0;k<120/f.fps;k++){
+    const t=f.t+k/120,phase=f.plan.find(p=>t<p.until)??f.plan.at(-1);
+    stepVehicle(vehicle,phase.input??autopilot(phase),route,1/120);
+  }
+  traffic.step(dt,vehicle);
+  f.dust.emit(vehicle,dt,renderer.settings.snowCover);f.dust.step(dt);
+  benchTracks.roll(vehicle,renderer.settings.snowCover);benchTracks.rollTraffic(traffic.cars,renderer.settings.snowCover);
+  vehicle.dust=f.dust.pack();
+  f.follow+=(vehicle.angle-f.follow)*(1-Math.exp(-5*dt));
+  f.t+=dt;
+  const target=cameraTarget({vehicle,mode:f.mode,follow:f.follow,radius:f.radius,spawn:f.spawn,route});
+  const cam=cameraFrame(target.eye,target.target,target.fov,false);
+  renderer.draw(cam,vehicle,false,{seconds:f.seconds+f.t});
+  await frameReady();
+  renderer.draw(cam,vehicle,false,{seconds:f.seconds+f.t});
+  return {jpeg:canvas.toDataURL('image/jpeg',.93),x:vehicle.x,y:vehicle.y,speed:vehicle.speed,angle:vehicle.angle};
+}
+
 window.splatBench={
+  filmStart,filmFrame,
   drive,
   ready,census,look,cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
