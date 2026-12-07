@@ -13,6 +13,7 @@ import {makeForest} from './trees.js';
 import {addUnderstory,forestHabitat} from './understory.js';
 import {addWildFlora} from './wild-flora.js';
 import {makeWilds} from './wilds.js';
+import {addShrine,makeShrine,shrineTerrace} from './shrine.js';
 import {inFarmland} from './farmland.js';
 import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
@@ -70,7 +71,7 @@ function naturalElevation(x,y) {
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
   const d=shoreline(y)-x,t=smooth((195-d)/130);
   const beach=clamp(d*.085,-3.6,13)+Math.sin(y*.048+d*.11)*.23*smooth(d/15);
-  return inland+(beach-inland)*t+duneRise(x,y);
+  return shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y));
 }
 export function elevation(x,y){
   return roadGrade.height(x,y,naturalElevation(x,y));
@@ -114,11 +115,13 @@ function makeLoopPoints(){
 }
 const points=makeLoopPoints(),loop=makePath(points,true,16);
 const connectingRoads=connections(points[samples*4],points[samples*17]);
-const roadGrade=makeRoadGrade([loop,...connectingRoads,wawonaAccess],naturalElevation);
+// The narrow lane to the shrine leaves the northern coast road.
+const shrine=makeShrine(connectingRoads.at(-1)),shrineRoad=shrine.road;
+const roadGrade=makeRoadGrade([loop,...connectingRoads,wawonaAccess,shrineRoad],naturalElevation);
 
 export function makeCourse() {
   const {length,at}=loop;
-  const roads=[loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches];
+  const roads=[loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad];
   const cells=new Map(),owners=new Map(),roadOrder=new Map(roads.map((r,i)=>[r,i])),cellSize=60;
   const cellKey=(ix,iy)=>ix+','+iy;
   const cellAt=(x,y)=>cells.get(cellKey(Math.floor(x/cellSize),Math.floor(y/cellSize)));
@@ -146,7 +149,7 @@ export function makeCourse() {
          (road===wawonaMain&&other===wawonaAccess&&p.start>other.length-26))continue;
       if(other===road||(earlierOnly&&roadOrder.get(other)>=roadOrder.get(road)))continue;
       const dx=x-p.x,dy=y-p.y,along=(dx*p.dx+dy*p.dy)/p.len,t=clamp(along/p.len,0,1);
-      const halfWidth=other.pavedByTurnout?2.45:4.42;
+      const halfWidth=other.halfWidth??(other.pavedByTurnout?2.45:4.42);
       let edge=Math.hypot(dx-t*p.dx,dy-t*p.dy)-halfWidth;
       if(!other.closed){
         if(p===other.segments[0])edge=Math.max(edge,-along);
@@ -156,10 +159,13 @@ export function makeCourse() {
     }
     return best;
   }
-  function nearest(x,y){
+  // `original` leaves out the shrine lane, which was added after the scenery
+  // was seeded: what grows away from the lane keeps its place that way.
+  function nearest(x,y,original=false){
     const cell=cellAt(x,y);
     let best=Infinity,segment=null,offset=0,bank=0;
     for(const s of cell?.segments||[]){
+      if(original&&owners.get(s)===shrineRoad)continue;
       const t=clamp(((x-s.x)*s.dx+(y-s.y)*s.dy)/(s.len*s.len),0,1);
       const dx=x-s.x-t*s.dx,dy=y-s.y-t*s.dy,d=dx*dx+dy*dy;
       if(d<best){best=d;segment=s;offset=(dx*s.dy-dy*s.dx)/s.len;bank=s.bank+t*s.dBank}
@@ -170,14 +176,14 @@ export function makeCourse() {
       const s=segment;
       pastEnd=Math.max(0,((x-s.x)*s.dx+(y-s.y)*s.dy)/s.len-s.len);
     }
-    return {d:Math.sqrt(best),segment,offset,bank,pastEnd};
+    return {d:Math.sqrt(best),segment,offset,bank,pastEnd,half:owners.get(segment)?.halfWidth??4.42};
   }
   const talus=makeTalus();
   function surface(x,y,near=nearest(x,y)){
     const fade=clamp((12-near.d)/5,0,1);
     return elevation(x,y)+near.offset*near.bank*fade+talus.rise(x,y)*smooth((near.d-8)/11);
   }
-  return {points,length,roads,nearest,at,surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage};
+  return {points,length,roads,nearest,at,surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine};
 
 }
 
@@ -298,7 +304,8 @@ export function makeSky() {
 export function makeLandscape(route){
   const land=new Cloud(1100000),pavingRandom=random(42),asphalt=rgb('625d5b');
   const sin=Math.sin,cos=Math.cos,pi=Math.PI;
-  const located=(x,y,z,sx,sy,sz,c,a=0,opacity=.98,layer=8)=>land.add(x,y,elevation(x,y)+z,sx,sy,sz,c,a,opacity,layer);
+  // The older scenery leaves the shrine's forecourt and lane free (see makeShrine).
+  const located=(x,y,z,sx,sy,sz,c,a=0,opacity=.98,layer=8)=>{if(!route.shrine.clear(x,y))land.add(x,y,elevation(x,y)+z,sx,sy,sz,c,a,opacity,layer)};
   const groundColor=(x,y)=>soilColor(x,y,woods(x,y));
   function floor(x,y,z,sx,sy,sz,c,a,opacity,layer){
     land.add(x,y,elevation(x,y)+z,sx,sy,sz,c,a,opacity,layer,...slopes(x,y));
@@ -345,15 +352,24 @@ export function makeLandscape(route){
     const dx=c[0]-a[0],dy=c[1]-a[1],norm=Math.hypot(dx,dy)||1;
     return {x:(a[0]+2*b[0]+c[0])*.25,y:(a[1]+2*b[1]+c[1])*.25,nx:dy/norm,ny:-dx/norm,curvature:0};
   }
+  // A narrow lane has its own random stream, so the older roads keep their grain.
+  const laneRandom=random(5541);
   for(const road of route.roads.filter(r=>!r.pavedByTurnout))for(let s=0;s<road.length;s+=.9){
-    const p=road.at(s),a=Math.atan2(p.ny,p.nx);
-    const left=road===wawonaMain?road.length-s:Infinity;
-    const capWidth=left>=2.4?5.2:5.2*Math.sqrt(Math.max(0,1-(1-left/2.4)**2));
+    const p=road.at(s),a=Math.atan2(p.ny,p.nx),narrow=road.halfWidth,grain=narrow?laneRandom:pavingRandom;
+    const left=road===wawonaMain?road.length-s:Infinity,half=narrow??4.4;
+    const capWidth=left>=2.4?half+.8:5.2*Math.sqrt(Math.max(0,1-(1-left/2.4)**2));
     for(let j=-7;j<=7;j++){
       const off=j*.67,x=p.x+p.nx*off,y=p.y+p.ny*off;
       if(Math.abs(off)>capWidth)continue;
-      const col=Math.abs(off)>4.4?shade(groundColor(x,y),.86):shade(asphalt,.99+.018*sin(s*.23)+pavingRandom(-.034,.034));
-      pave(road,p,off,.002,.52,.86,.021,col,a,.98,4,Math.abs(off)>4.4?10:11);
+      const col=Math.abs(off)>half?shade(groundColor(x,y),.86):shade(asphalt,.99+.018*sin(s*.23)+grain(-.034,.034));
+      pave(road,p,off,.002,.52,.86,.021,col,a,.98,4,Math.abs(off)>half?10:11);
+    }
+    if(narrow){
+      for(const off of [-4.6,4.6]){
+        const x=p.x+p.nx*off,y=p.y+p.ny*off;
+        if(Math.round(s/.9)%3===0)pave(road,p,off,-.10,1.6,2.0,.06,groundColor(x,y),a,.98,3,10);
+      }
+      continue;
     }
     const mountainMark=(road===wawonaMain||road===wawonaAccess)&&p.x< -1210&&p.y< -732;
     if(!mountainMark)for(const off of [-4.18,4.18,0]){
@@ -539,7 +555,9 @@ export function makeLandscape(route){
     rand(.37,.59);rand(.37,.59); // keeps the shared random stream as it was
     const pick=cactusRandom(0,1),a=cactusRandom(0,TAU);
     const [type,scale]=pick<.55?['saguaro',cactusRandom(2.6,6.8)/10]:pick<.78?['cholla',cactusRandom(1.0,2.0)]:['pricklyPear',cactusRandom(.8,1.5)];
-    roadsideCacti.push({type,x,y,z:elevation(x,y),scale,c:Math.cos(a),s:Math.sin(a),pick:cactusRandom(0,1)});
+    const variant=cactusRandom(0,1);
+    if(route.shrine.clear(x,y))return;
+    roadsideCacti.push({type,x,y,z:elevation(x,y),scale,c:Math.cos(a),s:Math.sin(a),pick:variant});
     // A saguaro stops the car; low chollas and prickly pears are driven over.
     if(type==='saguaro')obstacle(x,y,Math.max(.25,5.2*scale*.1));
     const r=h*.066;
@@ -550,6 +568,9 @@ export function makeLandscape(route){
   function plant(type,x,y,h){
     const base=route.surface(x,y);
     forest.plant(type,x,y,base,h);
+    // Trees on the shrine's lane and forecourt are taken out once the
+    // understory has grown around them, so every other tree keeps its draw.
+    if(route.shrine.clear(x,y)){forest.trees.at(-1).cleared=true;return}
     obstacle(x,y,h*(type.startsWith('palm')?.023:.034));
     const spread=type.startsWith('palm')?.15:type==='pine'?.19:.25;
     floor(x+h*.14,y-h*.36,.026,h*spread,h*.39,.046,shade(shadow,.72),.31,.68,7);
@@ -563,7 +584,7 @@ export function makeLandscape(route){
     const p=route.at(s);
     for(const side of [-1,1]){
       const off=side*rand(6.7,105),x=p.x+p.nx*off,y=p.y+p.ny*off,w=woods(x,y);
-      if(route.nearest(x,y).d<6.5)continue;
+      if(route.nearest(x,y,true).d<6.5)continue;
       if(rand(0,1)<w*.87){
         plant(rand(0,1)<.27?'umbrella':'pine',x,y,rand(6,16));
         continue;
@@ -592,7 +613,7 @@ export function makeLandscape(route){
       const a=rand(0,TAU),r=Math.sqrt(rand(0,1));
       const x=cx+rx*r*cos(a),y=cy+ry*r*sin(a);
       const clearing=.55+.23*sin(x*.047+y*.032)+.19*cos(y*.074-x*.015);
-      if(rand(0,1)>clearing||route.nearest(x,y).d<7.8||inTown(x,y))continue;
+      if(rand(0,1)>clearing||route.nearest(x,y,true).d<7.8||inTown(x,y))continue;
       plant(i%7===0?'olive':i%4===0?'umbrella':'pine',x,y,rand(3.2,15.4));
     }
   }
@@ -614,14 +635,21 @@ export function makeLandscape(route){
     const made=wildModels[type];
     forest.trees.push({...t,model:made[Math.floor(pick*made.length)],tint:(.88+.2*pick)*(type==='saguaro'?1:-1)});
   }
+  const kept=forest.trees.filter(t=>!t.cleared);
+  forest.trees.length=0;forest.trees.push(...kept);
+  addShrine(land,route,{forest,models:wildModels,obstacle,floor,slopes});
   const authored=(x,y)=>{
     if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y))return 1;
+    const shrineWoods=route.shrine.cover(x,y);
+    if(shrineWoods>.999)return 1;
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return 0;
+    return shrineWoods;
   };
-  route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,roads:route.roads,
+  // The open country keeps its distance from the original roads only: the
+  // shrine lane runs through the forest that replaces it there.
+  route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,roads:route.roads.filter(r=>r!==shrineRoad),
     habitat:(x,y)=>forestHabitat(x,y,woods(x,y))>.45?'pines':null});
   return land;
 }
@@ -648,6 +676,8 @@ export function groundTint(x,y,route){
   }
   const gravel=townGravel(x,y);
   if(gravel>0)c=c.map((v,k)=>v+([.59,.53,.46][k]*light-v)*gravel);
+  const raked=route?.shrine?.gravel(x,y)??0;
+  if(raked>0)c=c.map((v,k)=>v+([.74,.72,.67][k]*light-v)*raked);
   return c;
 }
 export function makeGround(cx,cy,route){

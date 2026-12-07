@@ -106,6 +106,8 @@ Abseits der Straßen und der gestalteten Regionen wächst die Welt zellenweise w
 
 An der Küste stehen Palmen und Dünengras, selten ein Steinkreis. Eine Zelle misst 64 m und ist eine reine Funktion ihrer Koordinaten: Der Renderer erzeugt die Zellen im Blickfeld bis 640 m (höchstens acht neue je Bild), die Physik fragt dieselben Zellen nach festen Stämmen und Felsen ab. Der Boden nimmt die Farbe des Bioms an, und auf Schnee, Sand und Stein wächst kaum Gras. Die Spielleiste zeigt den Namen des Bioms.
 
+Über dem Valle de los Cerezos liegt ein Shintō-Schrein (`src/shrine.js`): Eine schmale Zufahrt zweigt mit einem Torii von der nördlichen Küstenstraße ab, führt durch eine Kirschallee und ein zinnoberrotes Torii auf einen Kiesplatz mit Steinlaternen, Gebetshalle und fünfstöckiger Pagode (24 m), umgeben von dichtem Wald aus Sicheltannen (Sugi), Ahorn und Kirschen.
+
 Das Geländeraster in der Ferne wird beim Weiterfahren nicht mehr ganz neu berechnet, sondern nur der neue Randstreifen (rund 7 statt 37 ms alle 96 m).
 
 ## Topografie

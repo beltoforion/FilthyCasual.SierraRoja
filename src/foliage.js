@@ -22,12 +22,13 @@ export function barkGrain(cloud,a,b,radius,rand,base,furrow,sections=6){
 }
 
 // Keep trunk grain and the smallest split leaves in a contiguous near-only
-// range so distant instances never submit them to the GPU.
-export function treeLods(cloud,coarse){
+// range so distant instances never submit them to the GPU. Splats from
+// `nearFrom` on are near-only detail as well.
+export function treeLods(cloud,coarse,nearFrom=cloud.count){
   const d=cloud.data,near=[],mid=[];
   for(let i=coarse;i<cloud.count;i++){
     const k=15*i,material=d[k+14],minor=Math.min(d[k+3],d[k+4]);
-    const close=material===101||(material!==104&&minor<.045&&d[k+5]<.052&&i%3!==0);
+    const close=material===101||i>=nearFrom||(material!==104&&minor<.045&&d[k+5]<.052&&i%3!==0);
     if(close&&material!==101)d[k+14]=102;
     (close?near:mid).push(i);
   }

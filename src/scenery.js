@@ -277,7 +277,9 @@ export function addMistAndFields(cloud,route,height){
   for(const road of route.roads)for(let s=0;s<road.length;s+=.80){
     const p=road.at(s),off=rand(6.6,31)*(rand(0,1)<.5?-1:1);
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
-    if(inTown(x,y)||shoreline(y)-x<8||route.nearest(x,y).d<6.2||fieldAt(x,y))continue;
+    if(inTown(x,y)||shoreline(y)-x<8||route.nearest(x,y,true).d<6.2||fieldAt(x,y))continue;
+    // The shrine lane came later: its random draws stay, its tussocks do not.
+    const shrine=route.shrine,hidden=route.nearest(x,y).d<6.2||!!shrine&&(road===shrine.road?shrine.court(x,y)<3:shrine.clear(x,y));
     const basin=mesaValley(x,y)>.08;
     const z=height(x,y),h=rand(.21,.76),dry=y< -400&&x>55||basin;
     const col=shade(dry?ochre:green,rand(.68,1.10));
@@ -286,14 +288,14 @@ export function addMistAndFields(cloud,route,height){
       const end=[x+dx,y+dy,z+h*rand(.67,1.10)];
       if(basin){
         const knee=[x+dx*.46,y+dy*.46,z+.68*(end[2]-z)];
-        cloud.stroke([x+dx*.18,y+dy*.18,z],knee,.017,col,.94,8,.010);
-        cloud.stroke(knee,end,.012,shade(col,1.08),.94,8,.008);
-        if(k<2)cloud.stroke(end,[end[0]+.085*Math.cos(a),end[1]+.085*Math.sin(a),end[2]+.075],
+        hidden||cloud.stroke([x+dx*.18,y+dy*.18,z],knee,.017,col,.94,8,.010);
+        hidden||cloud.stroke(knee,end,.012,shade(col,1.08),.94,8,.008);
+        if(k<2&&!hidden)cloud.stroke(end,[end[0]+.085*Math.cos(a),end[1]+.085*Math.sin(a),end[2]+.075],
           .016,shade(col,1.27),.92,8,.009);
         continue;
       }
-      cloud.stroke([x+dx*.22,y+dy*.22,z],end,.062,col,.94,8,.028);
-      if(k<2)cloud.add(...end,.043,.039,.102,shade(dry?ochre:green,1.22),a,.94,8,0,0,8);
+      hidden||cloud.stroke([x+dx*.22,y+dy*.22,z],end,.062,col,.94,8,.028);
+      if(k<2&&!hidden)cloud.add(...end,.043,.039,.102,shade(dry?ochre:green,1.22),a,.94,8,0,0,8);
     }
   }
 }
