@@ -140,11 +140,32 @@ export function makeTracks(){
     for(const [k,t] of tiles)if(!changed.has(k)&&!keep(t.tx,t.ty)){tiles.delete(k);gone.push(k)}
     return gone;
   }
+  // Lays plants over and presses the ground in a disc of the given radius around
+  // (x,y), as shape(dx,dy) says: {bend, dir, press}, each 0..255. Like the wheels
+  // it only ever adds, so laying the same shape again changes nothing.
+  function scour(x,y,radius,shape){
+    let cells=0;
+    const x0=Math.floor((x-radius)/trackCell),x1=Math.floor((x+radius)/trackCell);
+    const y0=Math.floor((y-radius)/trackCell),y1=Math.floor((y+radius)/trackCell);
+    for(let iy=y0;iy<=y1;iy++)for(let ix=x0;ix<=x1;ix++){
+      const dx=(ix+.5)*trackCell-x,dy=(iy+.5)*trackCell-y;
+      if(dx*dx+dy*dy>radius*radius)continue;
+      const {bend=0,dir=0,press=0}=shape(dx,dy);
+      if(!bend&&!press)continue;
+      const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),t=tile(tx,ty);
+      const i=(iy-ty*trackTile)*trackTile+(ix-tx*trackTile);
+      let changed=false;
+      if(bend>t.bend[i]){t.bend[i]=bend;t.dir[i]=dir;changed=true}
+      if(press>t.data[i]){t.data[i]=press;changed=true}
+      if(changed){touch(key(tx,ty),t);cells++}
+    }
+    return cells;
+  }
   function clearAll(){
     for(const k of tiles.keys()){dirty.add(k);changed.add(k)}
     tiles.clear();vehicles.clear();
   }
-  return {roll,rollTraffic,fill,melt,tiles,dirty,takeChanges,restore,release,clearAll,
+  return {roll,rollTraffic,fill,melt,scour,tiles,dirty,takeChanges,restore,release,clearAll,
     tileAt:(tx,ty)=>tiles.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
 }
 

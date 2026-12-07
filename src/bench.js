@@ -11,10 +11,13 @@ import {makeWheelDust} from './wheel-dust.js';
 import {makeTracks} from './tracks.js';
 // Tracks stay between drives, so repeated passes over the same ground can be checked.
 const benchTracks=makeTracks();
+// The ground the tornado has scoured round its foot (supercell.js).
+scarGround(benchTracks);
 import {makeRenderer} from './render.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
+import {scarGround} from './supercell.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');

@@ -22,6 +22,7 @@ import {inShrineWoods} from './shrine.js';
 import {cliffZone,inCliffs} from './cliffs.js';
 import {inCastleGrounds} from './castle.js';
 import {birchCover,birchWood} from './birch-swamp.js';
+import {stormZone} from './supercell.js';
 
 const pineHabitat=(x,y)=>forestHabitat(x,y,woods(x,y))>.45;
 const olives=(x,y)=>groveDensity(x,y)>.3;
@@ -51,6 +52,8 @@ export const zones=[
   {key:'dunes',name:'Mar de Dunas',type:'Dunes',color:'#efd9a4',test:(x,y)=>duneField(x,y)>.5},
   {key:'mesas',name:'Valle de las Mesas',type:'Mesa basin',color:'#c88f6c',test:(x,y)=>mesaValley(x,y)>.5},
   {key:'arch',name:'Arco Rojo',type:'Desert',color:'#e27a52',test:(x,y)=>((x-330)/270)**2+((y+735)/150)**2<1},
+  // The savanna under the supercell, round the tornado's foot.
+  stormZone,
   // Away from the authored regions: the biomes of the climate map.
   biome('pines','#4f8f57',pineHabitat),
   biome('badlands','#a59a8a'),

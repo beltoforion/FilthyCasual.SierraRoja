@@ -3,6 +3,7 @@ import {shoreline} from './regions.js';
 import {cliffRescue} from './cliffs.js';
 import {wheelRadius} from './wheels.js';
 import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
+import {tornadoWind} from './supercell.js';
 
 // The game side of driving: it tells the car model (vehicle-model.js) what
 // ground it stands on, and adds obstacles, traffic, the shore and the gearbox.
@@ -66,6 +67,9 @@ export function stepVehicle(v,input,road,dt){
   const terrain=terrainOf(road,dirt,v);
   const oldX=v.x,oldY=v.y,oldZ=v.z;
   stepCar(v,input,terrain,dt);
+  // Near the tornado its wind pushes the car round its foot (supercell.js).
+  const [windX,windY]=tornadoWind(v.x,v.y);
+  v.vx+=windX*dt;v.vy+=windY*dt;
   collideWithTrunks(v,road);
   const forwardX=Math.sin(v.angle),forwardY=Math.cos(v.angle);
   for(const other of road.traffic||[]){

@@ -3,6 +3,7 @@ import {places} from './regions.js';
 import {autumnView,autumnWood} from './indian-summer.js';
 import {cliffView,cliffZone} from './cliffs.js';
 import {birchView,birchWood,pondView} from './birch-swamp.js';
+import {stormZone,stormView} from './supercell.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -18,7 +19,10 @@ export function makeLocations(route){
   const lane=route.roads.find(r=>r.lane?.name==='Camino del Castillo'),gate=lane.at(lane.length-40);
   const castle={name:'Castillo del Espliego',type:'Castle',x:gate.x,y:gate.y,angle:Math.atan2(-gate.ny,gate.nx),color:'#8c7b9e'};
   const birches={...birchWood,...birchView,color:'#d6b84a'};
-  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches].map(p=>({...p}));
+  // The tornado: from the end of the Camino de la Sabana the car looks across the
+  // savanna at the funnel, about 400 m away, with the rain core behind it.
+  const tornado={name:stormZone.name,type:stormZone.type,...stormView(route),color:stormZone.color};
+  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -69,7 +73,9 @@ export function makeLocations(route){
   ['#steilkueste',{...cliffView}],
   ['#cabo-leitplanke',{x:664.6,y:900,angle:11.5*Math.PI/180}],
   ['#castillo',{x:castle.x,y:castle.y,angle:castle.angle}],
-  ['#castillo-noche',{x:castle.x,y:castle.y,angle:castle.angle,weather:'night'}]
+  ['#castillo-noche',{x:castle.x,y:castle.y,angle:castle.angle,weather:'night'}],
+  ['#tornado',{x:tornado.x,y:tornado.y,angle:tornado.angle}],
+  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night'}]
 ]);
   return {locations,photoLocations};
 }
