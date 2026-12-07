@@ -116,8 +116,9 @@ async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
 }
 
 // Places the car anywhere in the world and leaves that view on the canvas, for inspection.
-// `view` ({eye,target}) replaces the chase camera, to look at something other than the player's car.
-async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=null){
+// `view` ({eye,target}) replaces the chase camera, to look at something other than the player's car;
+// `seconds` is the shader time of the picture (waves, clouds and rain move with it).
+async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=null,seconds=12){
   await ready;
   const spawn={x,y,angle};
   vehicle={headlights:true,tracks:benchTracks};
@@ -127,8 +128,8 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   target.eye[2]+=lift;
   if(view){target.eye=view.eye;target.target=view.target}
   const cam=cameraFrame(target.eye,target.target,target.fov,false);
-  for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
-  renderer.draw(cam,vehicle,false,{seconds:12});
+  for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
+  renderer.draw(cam,vehicle,false,{seconds});
   const probe=document.createElement('canvas');probe.width=canvas.width;probe.height=canvas.height;
   const ink=probe.getContext('2d');ink.drawImage(canvas,0,0);
   // Mean colour of each requested rectangle [x,y,w,h], in canvas pixels of the finished frame.

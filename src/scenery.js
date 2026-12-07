@@ -6,6 +6,7 @@ import {addStreetlights} from './night-lights.js';
 import {addArch} from './geology.js';
 import {clamp,rgb,shade,random,TAU} from './cloud.js';
 import {gridX,gridY,shoreline,inTown} from './regions.js';
+import {M} from './materials.js';
 import {makeFacades,stucco} from './facades.js';
 import {plantMediterraneanGrove} from './mediterranean-grove.js';
 import {addCornfield} from './cornfield.js';
@@ -212,20 +213,24 @@ export function populateZones(cloud,route,height,plant){
 
   addMarket(cloud,route,height,obstacle);
 
-  // Beach and sea run along the eastern edge of the road network.
+  // Beach and sea run along the eastern edge of the road network. Every 1.5 m of
+  // coast holds five surf splats and three foam patches; the shader moves them with
+  // the swell (see seaSurface in render.js). The surf rows are the swash front, the
+  // foam lace it leaves on the sand and the white bores of the last three broken
+  // waves; they rest in the middle of their run. The material's fraction carries the
+  // row and a seed. A generator of their own keeps the scenery after them unchanged.
+  const surfRand=random(5821),foam=rgb('e4f0ec');
   for(let y=-980;y<=850;y+=1.5){
     const coast=shoreline(y);
-    for(let row=0;row<3;row++){
-      const swell=Math.sin(.044*y+row*2.7)+.42*Math.sin(.11*y-row);
-      const x=coast+.54+row*3.1+swell*.97;
-      const crest=clamp(.37+.69*Math.sin(.083*y+.84*row)+.31*Math.sin(.21*y-.51*row),0,1);
-      const bearing=.10*Math.cos(.044*y+row*2.7);
-      cloud.add(x,y,.045+.054*crest,.31+.19*crest,1.04+.58*crest,.041,
-        shade(rgb('bdd9d1'),rand(.91,1.02)*(.94+.06*crest)),bearing,(.21+.53*crest)/(1.+.62*row),6);
+    for(let row=0;row<5;row++){
+      const tone=row<3?rand(.91,1.02):surfRand(.91,1.02);
+      cloud.add(coast+24,y,.05,surfRand(.30,.46),surfRand(1.0,1.45),.04,shade(foam,tone),surfRand(-.06,.06),.9,6,0,0,
+        M.surfFoam+(row+surfRand(0,.9))/5);
     }
     for(let j=0;j<3;j++){
       const x=coast+rand(8,390);
-      cloud.add(x,y,.07,rand(.16,.62),rand(1.2,4.6),.04,shade(rgb('84bebd'),rand(.84,1.09)),rand(-.33,.33),.6,5);
+      cloud.add(x,y,.07,rand(.16,.62),rand(1.2,4.6),.04,shade(rgb('84bebd'),rand(.84,1.09)),rand(-.33,.33),.6,5,0,0,
+        M.seaFoam+surfRand(0,.99));
     }
   }
   plantMediterraneanGrove(route,plant);
