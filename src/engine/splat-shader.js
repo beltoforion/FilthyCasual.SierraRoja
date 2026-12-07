@@ -442,9 +442,14 @@ ${hook('shapeTint')}
     // reveal the background through an opaque surface wherever a soft foreground tail overlaps it.
     float tolerance=.042+.005*max(0.,nearest);
     float proximity=max(.00001,exp(-max(0.,depth-nearest)/tolerance));
-    float weight=proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*(.25+3.*alpha*alpha)*blendWeight;
+    // A veil (smoke, flames: a negative blendWeight) weighs by its optical depth against the
+    // surface it hangs in front of, wherever that lies: so it dims far woods as it dims near ground.
+    float weight=blendWeight<0.?-blendWeight*proximity*clamp(4./(1.+.04*max(nearest<2399.?nearest:depth,0.)),.08,4.)/(1.-min(alpha,.96))
+      :proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*(.25+3.*alpha*alpha)*blendWeight;
     pixel=vec4(tint,1.)*alpha*weight;
     thickness.r=-log(max(.001,1.-alpha));
+    // How much of the cover is veil: the composite keeps the haze of what lies far behind it off it.
+    if(blendWeight<0.)thickness.g=thickness.r;
   }else{
     // Screen-door transparency on hardware without renderable floating point textures.
     float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))+viewDepth*.031));

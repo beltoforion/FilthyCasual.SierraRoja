@@ -1402,6 +1402,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     blendWeight=10.;
     // A cloud the camera is inside would only veil the whole picture.
     pigment.a*=smoothstep(2.,6.5,z);
+    // The fire's smoke and flames (fire-pool.js marks them with a fraction) are veils.
+    if(!sky&&fract(surface.a)>.015)blendWeight=surface.r>1.01?-4.:-3.25;
   }
   if(snow.y>.001&&!night){
     // A low, bright overcast while it snows: no sun, soft light and a white haze.

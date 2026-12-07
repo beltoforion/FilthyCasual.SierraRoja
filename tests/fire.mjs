@@ -7,6 +7,7 @@ import {fireShader} from '../src/fire-shader.js';
 import {makeWorldFire} from '../src/fire-world.js';
 import {makeHealWave} from '../src/heal.js';
 import {makeCourse} from '../src/world.js';
+import {inlandWater} from '../src/waters.js';
 
 const box={x0:0,y0:0,nx:400,ny:400};
 const grass=()=>fuelIndex.grass;
@@ -267,7 +268,8 @@ function extent(map,x,y){
   // A thunderstorm soaks everything.
   fire.frame(1/60,{...game,weather:'storm'});
   assert.equal(fire.lightAhead({x:-100,y:1650,angle:0}),'wet');
-  for(let k=0;k<3600;k++)fire.frame(1/30,{...game,weather:'storm'});
+  // (A tree that caught just before the rain burns down for its two and a half minutes.)
+  for(let k=0;k<6000;k++)fire.frame(1/30,{...game,weather:'storm'});
   assert.equal(fire.burning,0,'das Gewitter löscht');
   // Bare places: nothing to burn.
   fire.frame(1/60,game);
@@ -299,5 +301,65 @@ function extent(map,x,y){
   assert.match(fireShader,/vec3 fireLight\(/);
   assert.match(fireShader,/uniform highp sampler2D fireMap;/);
   assert.equal(fireCell,2);
+}
+
+// Round 2: a fire starts in one place and grows; water, wet banks and bare islands; the flames
+// are licks that rise, the far smoke is painted in the order of its light; the key.
+{
+  // The button's fire: the middle cell at once, the cells round it seconds later.
+  const m=makeFireMap(box,grass),w=air();
+  const lit=m.ignite(401,401,3.2,w,1.5);
+  assert.ok(lit>=5,'die Zellen um die Mitte fangen mit: '+lit);
+  m.advance(2.5,w);
+  assert.ok(m.stateAt(401,401).flame>0,'die Mitte brennt nach zwei Sekunden');
+  assert.ok(m.stateAt(403.5,403.5).age<0,'die Zellen daneben noch nicht');
+  m.advance(6,w);
+  assert.ok(m.stateAt(403.5,403.5).age>0,'ein paar Sekunden später schon');
+
+  // Rivers and lakes: water and the wet bank carry no fire, the reeds beyond burn poorly.
+  const route=makeCourse(),fire=makeWorldFire(route);
+  const fuelAt=(x,y)=>fuels[fire.fuelAt(fire.at(x,y))]?.name??'none';
+  let wet=0,water=0,reeds=0,bank=0;
+  for(let y=-2000;y<=2000&&water<400;y+=7)for(let x=-2000;x<=2000;x+=7){
+    if(!inlandWater(x,y))continue;
+    water++;
+    assert.equal(fuelAt(x,y),'none','Wasser brennt nicht ('+x+','+y+')');
+    for(const [dx,dy] of [[2,0],[-2,0],[0,2],[0,-2]])if(!inlandWater(x+dx,y+dy)){bank++;assert.equal(fuelAt(x+dx,y+dy),'none','das nasse Ufer brennt nicht')}
+    for(const [dx,dy] of [[7,0],[-7,0],[0,7],[0,-7]])if(!inlandWater(x+dx,y+dy)&&!inlandWater(x+dx/2,y+dy/2)){
+      const f=fuelAt(x+dx,y+dy);
+      if(f!=='none'){reeds++;if(f==='wet')wet++}
+    }
+  }
+  assert.ok(water>50&&bank>0,'Flüsse und Seen gefunden: '+water);
+  assert.ok(reeds>0&&wet===reeds,'am Ufer steht nur schwer brennbares Schilf: '+wet+'/'+reeds);
+  // Bare islands in the savanna: some cells of the grassland carry nothing.
+  let bare=0,all=0;
+  for(let y=1500;y<1800;y+=2)for(let x=-250;x<50;x+=2){all++;if(fuelAt(x,y)==='none')bare++}
+  assert.ok(bare>all*.01&&bare<all*.2,'kahle Inseln im Grasland: '+bare+'/'+all);
+
+  // The far smoke: with the sun behind the viewer the lit lobes are painted last.
+  const wood=makeFireMap(box,()=>fuelIndex.conifer),wind=air({wind:()=>[5,1]});
+  const pool=makeFirePool(wood);
+  pool.sun([0,-.7,.7]);
+  wood.ignite(400,400,8,wind);wood.advance(300,wind);
+  for(let k=0;k<50;k++)wood.light(.1);
+  const eye=[400,-2600,2];
+  pool.settle(240,eye,{wind:[5,1]},.5);
+  const far=pool.pack(eye);
+  assert.ok(far.sky>60,'Rauchsäule am Himmel: '+far.sky);
+  const mean=(a,b)=>{let sum=0;for(let k=a;k<b;k++)sum+=far.records[16*k+12];return sum/(b-a)};
+  assert.ok(mean(far.world+far.sky-20,far.world+far.sky)>mean(far.world,far.world+20)+.05,'die besonnten Ballen liegen obenauf');
+  for(let k=far.world;k<far.world+far.sky;k++)assert.ok(far.records[16*k+15]%1>.015,'jeder Rauchballen ist als Schleier markiert');
+
+  // The shader: flames are licks that rise from their plant; no beam, no tongue pulsing in place.
+  assert.match(fireShader,/void fireLick\(/);
+  assert.doesNotMatch(fireShader,/fireTongue/);
+  assert.match(fireShader,/float fireSurge\(vec2 at\)/);
+  // The key: B (F flies the aeroplane).
+  const {readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
+  assert.match(html,/<button id="fire" data-key="KeyB"/);
+  assert.match(html,/Start a wildfire ahead<\/dt><dd><kbd>B<\/kbd>/);
+  assert.doesNotMatch(main,/KeyF'[^\n]*lightFire/);
 }
 console.log('fire ok');

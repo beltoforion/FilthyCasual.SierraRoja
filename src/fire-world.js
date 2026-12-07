@@ -1,6 +1,7 @@
 // The wildfire in the world of Splatdrive: what burns where, the weather the fire
 // burns in, and the ways it starts (the Fire button, lightning, a meteor's crater).
 // fire.js knows nothing of the world; this module asks the world for it.
+import {inlandWater} from './waters.js';
 import {makeFireMap,fuelIndex,fuels,fireCell} from './fire.js';
 import {makeFirePool} from './fire-pool.js';
 import {mapBox} from './meteor.js';
@@ -77,6 +78,13 @@ export function worldFuel(route,tracks=null){
       route.castle?.paving(x,y)??0,route.rockBare?.(x,y)??0)>.5)return 0;
     if(route.castle?.moatCell?.(x,y,fireCell)||route.water?.(x,y)||underRoof(x,y))return 0;
     for(const p of route.ponds??[])if(Math.hypot(x-p.x,y-p.y)<Math.max(p.rx??0,p.ry??0)+1)return 0;
+    // Rivers and lakes (riverscape.js) and their wet banks stop the fire; the reeds beyond burn poorly.
+    const water=route.inlandWater??inlandWater;
+    let reeds=false;
+    if(water){
+      if(water(x,y)||water(x+3,y)||water(x-3,y)||water(x,y+3)||water(x,y-3))return 0;
+      reeds=!!(water(x+8,y)||water(x-8,y)||water(x,y+8)||water(x,y-8));
+    }
     const [gx,gy]=slopes(x,y);
     if(Math.hypot(gx,gy)>1.1)return 0;
     const impacts=route.impacts;
@@ -89,6 +97,9 @@ export function worldFuel(route,tracks=null){
     if(zone.key==='yosemite'&&patch(x,y,38)<.36)fuel=F.grass;
     if(zone.key==='coast'||zone.key==='wildCoast'){if(shore<42)return 0}
     if(fuel===F.sparse&&patch(x,y,5)*.7+hash(Math.floor(x/2),Math.floor(y/2))*.3>(sparseCover[zone.key]??.4))return 0;
+    if(reeds&&fuel)fuel=F.wet;
+    // Bare and grazed spots some metres across carry nothing: the fire runs round them and leaves green islands.
+    if((fuel===F.grass||fuel===F.brush)&&patch(x+91,y-37,7)*.6+patch(x-13,y+55,19)*.4>.76)return 0;
     // The verge of a road is mown short.
     if(road<8&&fuel>F.grass&&fuel!==F.wet)fuel=F.grass;
     return fuel;
@@ -167,7 +178,7 @@ export function makeWorldFire(route,{tracks=null}={}){
   const weather=makeFireWeather(route);
   const pool=makeFirePool(map,{surface:(x,y)=>route.surface(x,y)+(route.impacts?.height(x,y)??0)});
   map.weather=weather;
-  let lastStrike=-1;
+  let lastStrike=-1,wasBurning=false;
   const seenImpacts=new WeakSet(),sootProbe={flame:0,fuel:0,sev:0,since:0,burn:0};
   const nowhere=[0,0,0],poolState={wind:null,rain:0,night:false},ash=[0,0,0];
   const fire=Object.assign(map,{pool,air:weather,
@@ -179,7 +190,8 @@ export function makeWorldFire(route,{tracks=null}={}){
       const spot=map.fuelNear(x,y,60);
       if(!spot)return 'none';
       if(weather.moist(spot.x,spot.y)>.7)return 'wet';
-      const cells=map.ignite(spot.x,spot.y,3.2,weather);
+      // It starts in one place and grows from there: the cells round it catch some seconds later.
+      const cells=map.ignite(spot.x,spot.y,3.2,weather,1.5);
       return cells?{...spot,cells,name:fuels[spot.fuel].name}:'wet';
     },
     // One frame: the weather, the spread (at most `budget` cells), the glow, the pool.
@@ -191,6 +203,9 @@ export function makeWorldFire(route,{tracks=null}={}){
       map.light(dt);
       const eye=game.eye??nowhere;
       poolState.wind=weather.wind(eye[0],eye[1]);poolState.rain=weather.rainAt(eye[0],eye[1]);poolState.night=!!game.night;
+      // The player must see it catch at once: the pool looks at the fire again in the frame it was lit.
+      if(map.burning&&!wasBurning)pool.look();
+      wasBurning=map.burning>0;
       pool.step(dt,eye,poolState);
       // Lightning in a thunderstorm now and then sets a tree alight; the rain keeps it from running.
       if(game.weather==='storm'){
@@ -206,7 +221,7 @@ export function makeWorldFire(route,{tracks=null}={}){
     // (a single tree burns); whether it spreads is up to the weather.
     strike(x,y){
       const spot=map.fuelNear(x,y,12);
-      return spot?map.ignite(spot.x,spot.y,2.4,{...weather,moist:()=>0,snow:0}):0;
+      return spot?map.ignite(spot.x,spot.y,2.4,{...weather,moist:()=>0,snow:0},1.5):0;
     },
     // A meteor has struck: the hot rim of its crater sets the vegetation round it alight.
     // Craters brought back from the store (their time lies far in the past) light nothing.
@@ -247,7 +262,8 @@ export function makeWorldFire(route,{tracks=null}={}){
     // The colour of the dust the wheels raise: grey ash on burnt ground.
     ashTint(x,y,ground){
       if(!map.charAt(x,y))return ground;
-      for(let k=0;k<3;k++)ash[k]=ground[k]+(.21-ground[k])*.88;
+      // Ash dust is pale grey (dark it would stand as a black lump behind the car).
+      for(let k=0;k<3;k++)ash[k]=ground[k]+(.46-ground[k])*.85;
       return ash;
     }});
   return fire;

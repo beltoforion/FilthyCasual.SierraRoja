@@ -24,6 +24,7 @@ import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {showerCells} from './showers.js';
 import {makeHealWave} from './heal.js';
 import {makeWorldFire} from './fire-world.js';
+import {sunVector} from './fire-pool.js';
 import {makeAssembly} from './assemble.js';
 
 const params=new URLSearchParams(location.search);
@@ -48,6 +49,7 @@ const fireWeather=(weather,seconds=12)=>({...fireGame,weather,seconds,showers:re
 // Before a picture: the fire's weather, its light settled, its pool run in.
 function showFire(eye,weather,seconds){
   fireEye=eye;
+  if(renderer)fire.pool.sun(sunVector(renderer.settings));
   const air=fire.air.update(0,fireWeather(weather,seconds));
   for(let k=0;k<80;k++)fire.light(.1);
   if(fireSettle===null)return;
@@ -504,10 +506,10 @@ window.splatBench={
   // place alight (the nearest fuel within 60 m if there is none) and runs the fire on for
   // `advance` seconds of its clock, as fast as it computes; weather and wind as fireAdvance.
   // Returns what caught and fireStats().
-  fire(x,y,{radius=3.2,advance=0,weather='day',wind,sunElevation,snowCover}={}){
+  fire(x,y,{radius=3.2,pace=1.5,advance=0,weather='day',wind,sunElevation,snowCover}={}){
     const air=fire.air.update(0,{...fireWeather(weather),...(wind!==undefined?{wind}:{}),...(sunElevation!==undefined?{sunElevation}:{}),...(snowCover!==undefined?{snowCover}:{})});
     const spot=fire.fuelNear(x,y,60);
-    const cells=spot&&air.snow<.25?fire.ignite(spot.x,spot.y,radius,air):0;
+    const cells=spot&&air.snow<.25?fire.ignite(spot.x,spot.y,radius,air,pace):0;
     if(advance>0)fire.advance(advance,air);
     return {spot,cells,...splatBench.fireStats()};
   },
@@ -541,6 +543,33 @@ window.splatBench={
   fireAt:(x,y)=>fire.stateAt(x,y),
   // The coarse map at a place as the shader reads it: [light, burnt share, smoke near the ground], each 0..1.
   fireGlow:(x,y)=>[0,1,2].map(channel=>fire.glowAt(x,y,channel)),
+  // A place for a camera near (x,y) that looks at (tx,ty): no trunk or rock within `free`
+  // metres of it and none within `aside` metres of the first `ahead` metres of its sight line
+  // (so that it stands neither in a crown nor behind a branch). The nearest such place, or null.
+  // The trunks of the trees within `reach` metres of (x,y), nearest first: [{x,y,high}] (high: the
+  // tree's height in metres). The forests' trees (world.js) and the wild ones (wilds.js).
+  trunksNear(x,y,reach=40){
+    const found=[];
+    for(const list of route.obstacles?.values()??[])for(const o of list)if(Math.hypot(o.x-x,o.y-y)<reach)found.push({x:o.x,y:o.y,high:o.r/.034});
+    route.wilds?.obstaclesNear(x,y,reach,o=>{if(o.name&&!/^(boulder|outcrop|menhir|termite|fallen|snag|saguaro)/.test(o.name)&&Math.hypot(o.x-x,o.y-y)<reach)found.push({x:o.x,y:o.y,high:o.size})});
+    return found.sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
+  },
+  clearEye(x,y,tx,ty,{free=6.5,aside=4.5,ahead=18,reach=40}={}){
+    const feet=[],add=o=>feet.push(o);
+    route.wilds?.obstaclesNear(x,y,reach+ahead+8,add);
+    for(const list of route.obstacles?.values()??[])for(const o of list)if(Math.hypot(o.x-x,o.y-y)<reach+ahead+8)add(o);
+    for(let ring=0;ring<=reach;ring+=2)for(let k=0;k<Math.max(1,Math.round(ring*1.6));k++){
+      const a=k/Math.max(1,Math.round(ring*1.6))*2*Math.PI,ex=x+ring*Math.cos(a),ey=y+ring*Math.sin(a);
+      const l=Math.hypot(tx-ex,ty-ey)||1,ux=(tx-ex)/l,uy=(ty-ey)/l;
+      let ok=true;
+      for(const o of feet){
+        const dx=o.x-ex,dy=o.y-ey,along=dx*ux+dy*uy,off=Math.abs(dx*uy-dy*ux);
+        if(Math.hypot(dx,dy)<free+o.r||(along>0&&along<ahead&&off<aside+o.r)){ok=false;break}
+      }
+      if(ok)return [ex,ey,feet.length];
+    }
+    return null;
+  },
   // The nearest fuel to a place within `reach` metres, or null.
   fuelNear:(x,y,reach=60)=>fire.fuelNear(x,y,reach),
   // The game's Fire button for a car at (x,y) facing `angle`.

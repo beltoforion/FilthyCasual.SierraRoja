@@ -27,7 +27,7 @@ const screenDraws=gl=>gl.calls.filter(c=>c[0]==='drawArrays').length;
   assert.equal(gl.calls.filter(c=>c[0]==='createProgram').length,built,'keine Programme für Verdeckung');
   // The full-size targets of the picture (post.js adds its own frame after them).
   const formats=gl.calls.filter(c=>c[0]==='texStorage2D'&&c[4]===8).map(c=>c[3]).slice(0,4);
-  assert.deepEqual(formats,['RGBA16F','RGBA16F','R16F','DEPTH_COMPONENT24'],'nur die Ziele des Grundbilds');
+  assert.deepEqual(formats,['RGBA16F','RGBA16F','RG16F','DEPTH_COMPONENT24'],'nur die Ziele des Grundbilds');
 }
 { // Occlusion on: one half-resolution pass and two blur passes before the composite.
   const gl=fakeGl(),pipeline=makePipeline(gl,{stages,family,noTimer:true});

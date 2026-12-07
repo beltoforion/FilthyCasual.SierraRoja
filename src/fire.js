@@ -367,8 +367,9 @@ export function makeFireMap(box,fuelOf=()=>2){
       }
     }
   }
-  // Sets fire to the burnable cells within `radius` metres of (x,y). Returns how many caught.
-  function igniteAt(x,y,radius=3,weather=env){
+  // Sets fire to the burnable cells within `radius` metres of (x,y): the middle at once, the
+  // rest `pace` seconds later per metre from it. Returns how many caught.
+  function igniteAt(x,y,radius=3,weather=env,pace=.4){
     env=weather;
     if(env.snow>=.25)return 0;
     let n=0;
@@ -380,7 +381,7 @@ export function makeFireMap(box,fuelOf=()=>2){
       const c=j*nx+i;
       if(burntAt(c)||!fuelAt(c)||env.moist(px,py,map.clock)>.7)continue;
       const [wx,wy]=env.wind(px,py,map.clock);
-      if(ignite(c,map.clock+.5+.4*d,Math.hypot(wx,wy),-1,1,px-x,py-y))n++;
+      if(ignite(c,map.clock+.5+pace*d,Math.hypot(wx,wy),-1,1,px-x,py-y))n++;
     }
     return n;
   }
@@ -480,11 +481,11 @@ export function makeFireMap(box,fuelOf=()=>2){
     glowTaken[0]=glowRows[0];glowTaken[1]=glowRows[1];glowRows[0]=Infinity;glowRows[1]=-1;
     return glowTaken;
   }
+  const glowCell=(a,b,channel)=>a<0||b<0||a>=gx||b>=gy?0:glow[4*(b*gx+a)+channel]/255;
   // Light of the fire at a place, 0..1, between the cells of the glow map (as the shader reads it).
   function glowAt(x,y,channel=0){
     const u=(x-x0)/(cell*glowCells)-.5,v=(y-y0)/(cell*glowCells)-.5,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
-    const g=(a,b)=>a<0||b<0||a>=gx||b>=gy?0:glow[4*(b*gx+a)+channel]/255;
-    return (g(i,j)*(1-fx)+g(i+1,j)*fx)*(1-fy)+(g(i,j+1)*(1-fx)+g(i+1,j+1)*fx)*fy;
+    return (glowCell(i,j,channel)*(1-fx)+glowCell(i+1,j,channel)*fx)*(1-fy)+(glowCell(i,j+1,channel)*(1-fx)+glowCell(i+1,j+1,channel)*fx)*fy;
   }
   // The tiles the GPU must get again: calls send(i0,j0,width,height) for at most `limit` of them.
   function takeTiles(send,limit=96){

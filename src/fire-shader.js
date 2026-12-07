@@ -18,6 +18,8 @@
 // behind the splat store every frame, as the wheel dust is.
 import {fireCell,fireTick,glowCells} from './fire.js';
 import {healTimes} from './heal.js';
+import {boxType} from './engine/splat-format.js';
+import {sunVector} from './fire-pool.js';
 
 // Texture units of the two maps (0 the splat store, 5 to 11 light maps and showers).
 export const fireUnit=14,fireGlowUnit=15;
@@ -39,12 +41,15 @@ uniform vec4 fireAir;
 // What the fire makes of the current splat: how much of it is flame, the colour of
 // that flame, light it gives off besides (embers), and how black it is burnt.
 float fireFlame=0.,fireChar=0.;
+// The way the fire ran over the cell read last (a unit vector).
+vec2 fireWay=vec2(1.,0.);
 vec3 fireFlameColour=vec3(0),fireEmber=vec3(0);
 float fireHash(vec3 v){return fract(sin(dot(v,vec3(12.9898,78.233,37.719)))*43758.5453);}
-// The colour of a flame from its hot base (0) to its tip (1).
+// The colour of a flame from its white-yellow bed (0) over orange to the dark red of a tip (1).
 vec3 fireColour(float t){
-  vec3 c=mix(vec3(1.60,.96,.30),vec3(1.34,.50,.09),smoothstep(0.,.45,t));
-  return mix(c,vec3(.74,.16,.03),smoothstep(.5,1.,t));
+  vec3 c=mix(vec3(1.8,1.08,.32),vec3(1.45,.62,.11),smoothstep(0.,.28,t));
+  c=mix(c,vec3(1.15,.36,.05),smoothstep(.25,.62,t));
+  return mix(c,vec3(.45,.08,.02),smoothstep(.62,1.,t));
 }
 // The life of a burnt place, 'since' seconds after the front reached it, flaming for
 // 'burn' seconds (fireCurve in fire.js): x flames, y char, z embers, w ash.
@@ -73,6 +78,7 @@ bool fireRead(vec2 xy,out float since,out float burn,out int sev,out bool renewe
   if(ticks>61440.)ticks-=65536.;
   float cross=pow(1.8,float((b.z>>6)|((flags>>7)<<2))),a=float((flags>>4)&7)*.7853982;
   vec2 d=vec2(cos(a),sin(a));
+  fireWay=d;
   float along=clamp(dot(fract(g)-.5,d)/(abs(d.x)+abs(d.y))+.5,0.,1.);
   since=ticks*${fireTick}-cross*along;
   return true;
@@ -91,32 +97,47 @@ float fireHealed(vec2 at,bool renewed,float delay,float burntNow){
 }
 // What puts flames out at a place: the thunderstorm's rain, a shower's (showers.js), lying snow.
 float fireRain(vec2 xy){return max(max(fireAir.z,clamp(snow.x*3.,0.,1.)),showers.w>0.?showerAt(xy).r*showers.w:0.);}
-// Turns the current splat into a tongue of flame: upright, slender, leaning with
-// the wind and wavering; 'amount' 0..1, 'tall' its height in metres, 'heat' 0 base .. 1 tip.
-// A flame is built of many such splats: h2 says which part this one is, from the short,
-// broad, bright base (0) to the long thin red tip (1) that stands highest.
-void fireTongue(inout vec4 p,inout vec4 s,inout vec4 q,float amount,float tall,float h1,float h2,mat3 frame,bool placed){
-  float t=fireNow.w,ph=6.2832*h1;
-  // Two slow beats and a faster one: the tongue stretches, sinks and sways, never jumps.
-  float beat=.62+.22*sin(t*5.3+ph)+.16*sin(t*8.9+2.3*ph);
-  float sway=.5*sin(t*3.7+1.9*ph)+.3*sin(t*6.1+ph);
-  // The splat becomes a tongue at once (a leaf half turned into a flame is an orange disc);
-  // a weak flame is a small tongue.
-  float shape=smoothstep(0.,.18,amount);
-  float high=tall*beat*(.3+.7*amount),centre=high*(.20+.62*h2);
-  // Every tongue stands a little beside its plant, so that rows of plants do not show as rows of flames.
-  vec2 beside=(vec2(fireHash(vec3(h1,h2,.31)),fireHash(vec3(h2,h1,.73)))-.5)*.8*tall;
-  vec3 lean=vec3((fireAir.xy*.10+vec2(sway,sin(t*4.3+3.1*ph)*.5)*.16)*centre+beside,centre*(.8+.5*fireHash(vec3(h2,.5,h1))));
-  if(placed)lean=transpose(frame)*lean;
-  p.xyz+=shape*lean;
-  float wide=max(.024,min(high,1.6)*(.075-.042*h2));
-  s.xyz=mix(s.xyz,vec3(wide,wide*(.6+.5*h1),high*(.22+.15*h2)),shape);
-  // Upright, leaning a little with the wind.
-  vec2 w=fireAir.xy*.07;
+// Low-frequency unrest of the fire at a place, 0..1: it flares here and sinks there, slowly,
+// in patches of a few metres and of a dozen, so a front is two or three times as high in
+// one place as in the next.
+float fireSurge(vec2 at){
+  float t=fireNow.w;
+  float a=.5+.5*sin(at.x*.83+1.7*sin(at.y*.61+t*.31))*sin(at.y*.97+1.3*sin(at.x*.53-t*.23));
+  float b=.5+.5*sin(at.x*.21+1.9*sin(at.y*.17-t*.11))*sin(at.y*.26+1.4*sin(at.x*.15+t*.13));
+  return .55*a+.45*b;
+}
+// The middle one of a splat's three sizes: small for a blade, a twig or a needle.
+float fireMid(vec3 s){return s.x+s.y+s.z-max(s.x,max(s.y,s.z))-min(s.x,min(s.y,s.z));}
+// Turns the current splat into a lick of flame that stands on its plant. A flame is built
+// of many such splats; 'part' says which one this is: the bed (0: broad, low, white-yellow),
+// the body, or a tip (1: small, dark, tearing off). Each lick is born at its place, rises,
+// leans its own way, narrows, reddens and fades; then the next is born there. 'tall': the
+// height of the flame in metres, 'amount' 0..1 how fully it burns.
+void fireLick(inout vec4 p,inout vec4 s,inout vec4 q,float amount,float tall,float h1,float part,mat3 frame,bool placed){
+  float period=(.5+.45*part)*(.75+.3*sqrt(tall))*(.8+.4*fireHash(vec3(part,h1,.11)));
+  float cycle=fireNow.w/period+h1*17.;
+  float n=floor(cycle),u=cycle-n;
+  float r1=fireHash(vec3(h1,n*.37,.17)),r2=fireHash(vec3(n*.61,part,.59)),r3=fireHash(vec3(part+n*.23,h1,.83));
+  float reach=tall*(.45+.95*r1*r1)*(.3+.7*amount);
+  // Where the lick starts and where it ends, in shares of the flame's height.
+  float lo=.5*smoothstep(.45,1.,part),hi=.16+1.0*smoothstep(.05,.95,part);
+  float high=reach*mix(lo,hi,u*(1.6-.6*u));
+  // Its own lean, the wind's (more the higher it stands) and a slow sway.
+  vec2 dir=vec2(cos(6.2832*r2),sin(6.2832*r2))*.42*r3;
+  vec2 tilt=fireAir.xy*.10*(.5+part)+dir+.07*vec2(sin(fireNow.w*2.3+9.*h1),cos(fireNow.w*1.9+7.*part));
+  vec2 beside=(vec2(fireHash(vec3(h1,part,.31)),fireHash(vec3(part,h1,.73)))-.5)*min(.7,.35*tall);
+  vec3 move=vec3(tilt*high+beside,high);
+  if(placed)move=transpose(frame)*move;
+  p.xyz+=move;
+  float wide=clamp(reach*mix(.17,.05,part)*(1.-.5*u)*(.7+.6*r3),.03,.3);
+  s.xyz=vec3(wide,wide*(.75+.4*r1),wide*mix(1.25,2.5,part)*(1.+.6*u));
+  vec2 w=tilt*.5;
   if(placed)w=(transpose(frame)*vec3(w,0.)).xy;
-  q=normalize(mix(q,vec4(1.,-.5*w.y,.5*w.x,0.),shape));
-  p.w=mix(p.w,min(p.w,(.62-.34*h2)*(.75+.4*beat)*mix(1.,.6,smoothstep(1.2,3.5,tall))),shape);
-  fireFlame=max(fireFlame,shape);
+  q=normalize(vec4(1.,-w.y,w.x,0.));
+  // The bed of a flame has body, its tips are thin; all are veils (render.js weighs them so).
+  p.w=min(.38,mix(.38,.22,part)*smoothstep(0.,.15,u)*(1.-smoothstep(mix(.8,.5,part),1.,u))*smoothstep(0.,.2,amount)*4.*clamp(p.w,0.,.25));
+  fireFlame=1.;
+  fireFlameColour=fireColour(clamp(.62*part+.5*u-.15*r1,0.,1.))*(.85+.3*r3);
 }
 // What the fire has done to one splat of the world: moves, shrinks and tints it and
 // sets fireFlame, fireFlameColour, fireEmber and fireChar for the light hook.
@@ -125,31 +146,51 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
   if(s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
   int m=int(surface.a);
   if(m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_cliffSurf||m==M_wheelDust||m==M_mistBank||m==M_rainDrop
-    ||m==M_pondWater||m==M_pondRipple||m==M_moatWater||(m>=M_waterfallRivulet&&m<=M_waterfallSheet)
+    ||m==M_pondWater||m==M_pondRipple||m==M_moatWater||m==M_inlandWater||m==M_landmarkFar||(m>=M_waterfallRivulet&&m<=M_waterfallSheet)
     ||(m>=M_streetlampBulb&&m<=M_officeGlass)||(m>=M_beaconLamp&&m<=M_aviationLight))return;
   bool placed=batchKind==3||batchKind==5||batchKind==8;
+  // A box (engine/splat-format.js) is a built thing wherever it stands.
+  bool boxed=s.w==${boxType}.&&batchKind!=3&&batchKind!=8;
   vec3 scorched=vec3(.050,.044,.040);
   float h1=fireHash(p.xyz),h2=fireHash(p.zxy+.37);
-  // Broad splats of the ground, the far ground levels, and buildings: the coarse map.
-  if(batchKind==5||batchKind==-1||(!placed&&max(s.x,s.y)>2.6)){
+  // Broad splats of the ground, the far ground levels, and buildings.
+  if(batchKind==5||batchKind==-1||boxed||(!placed&&max(s.x,s.y)>2.6)){
     vec3 world=batchKind==5?origin+orientation*p.xyz:p.xyz;
     vec4 g=fireGlowAt(world.xy);
     if(g.g<.004)return;
     float keep=fireHealed(world.xy,false,0.,g.g);
-    if(batchKind==5||batchKind==0&&m==M_plain&&max(s.x,s.y)<=2.6){
-      // Walls take soot where the land around them has burnt, in streaks.
+    if(batchKind==5||boxed||batchKind==0&&m==M_plain&&max(s.x,s.y)<=2.6){
+      // Walls take soot where the land around them has burnt: most at the foot, in streaks
+      // that run up from it.
       float streak=.5+.5*sin(world.x*1.9+world.y*2.3+3.*sin(world.z*.8));
-      color=mix(color,scorched*1.6,.55*keep*smoothstep(.05,.6,g.g)*(.45+.55*streak));
+      float low=batchKind==5?1.-smoothstep(1.5,7.,p.z)*.7:boxed?.8:1.;
+      color=mix(color,scorched*1.6,.62*keep*smoothstep(.05,.6,g.g)*(.4+.6*streak)*low);
       return;
     }
-    float burntShare=keep*smoothstep(.02,.75,g.g);
+    // The splat's own cell, read a little beside itself, gives the burn a ragged edge that
+    // is sharp where the splat is small; a broad splat takes the share of its surroundings.
+    vec2 warp=world.xy+2.4*vec2(sin(world.y*.31+1.3*sin(world.x*.17)),sin(world.x*.29+1.7*sin(world.y*.19)))
+      +.8*vec2(sin(world.y*1.7+1.3*sin(world.x*.9)),sin(world.x*1.9+1.7*sin(world.y*1.1)));
+    float since,burn;int sev;bool renewed;
+    bool here=fireRead(warp,since,burn,sev,renewed)&&since>0.;
+    float own=here?smoothstep(0.,4.,since):0.;
+    // (A broad splat reads the coarse map some metres beside itself: the edge of a burn seen from far is ragged too.)
+    float burntShare=keep*mix(own,smoothstep(.36,.60,fireGlowAt(world.xy+4.*(warp-world.xy)).g+.22*(h1-.5)),smoothstep(6.,16.,max(s.x,s.y)));
     bool rock=m==M_solidRock||m==M_mesaFar||m==M_sandstoneDetail||m==M_graniteDetail||m==M_asphalt||m==M_mountainRoadPaint;
-    // From afar burnt land is not one black sheet: darker and browner patches, grey where ash lies.
+    // Round the burn the heat has browned what did not burn.
+    float rim=(1.-burntShare)*smoothstep(.03,.4,g.g)*keep*(rock?0.:1.);
+    color=mix(color,color*vec3(.70,.55,.38)+vec3(.035,.022,.008),.7*rim);
+    if(burntShare<.004)return;
+    // Burnt land is not one black sheet: darker where much stood, browner where little,
+    // pale ash drawn out in streaks the way the fire ran, greyer as it ages.
     float mott=.5+.5*sin(world.x*.37+1.7*sin(world.y*.23))*sin(world.y*.41+1.3*sin(world.x*.19));
-    float ashen=smoothstep(.55,.95,.5+.5*sin(world.x*.11+2.1*sin(world.y*.07))*sin(world.y*.13+1.9*sin(world.x*.09)));
-    fireChar=burntShare*(rock?.3:.86);
     float broad=.5+.5*sin(world.x*.031+1.9*sin(world.y*.023))*sin(world.y*.037+1.4*sin(world.x*.027));
-    vec3 tone=mix(mix(vec3(.084,.062,.046),vec3(.195,.145,.105),.6*mott+.4*broad),vec3(.32,.30,.27),.5*ashen)*(.9+.2*h1);
+    float along=dot(world.xy,fireWay),across=dot(world.xy,vec2(-fireWay.y,fireWay.x));
+    float streak=smoothstep(.40,.85,.5+.5*sin(across*.55+2.3*sin(along*.045+across*.13))*sin(along*.07+1.7*sin(across*.21)));
+    float aged=here?smoothstep(40.,900.,since):1.;
+    fireChar=burntShare*(rock?.3:.9);
+    vec3 tone=mix(vec3(.045,.038,.034),vec3(.215,.160,.110),smoothstep(.2,.8,.55*mott+.45*broad));
+    tone=mix(tone,vec3(.46,.44,.41),(.75*streak+.12*aged)*(sev>=2?1.:.8)*(1.-.5*fireAir.z));
     color=mix(color,tone,fireChar);
     return;
   }
@@ -161,16 +202,19 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
   if(!fireRead(read,since,burn,sev,renewed))return;
   if(since<-.5)return;
   float rain=fireRain(at);
-  // A fire does not burn evenly: it flares here and sinks there, slowly, in patches of some metres.
-  float surge=.60+.40*sin(at.x*.83+1.7*sin(at.y*.61+fireNow.w*.31))*sin(at.y*.97+1.3*sin(at.x*.53-fireNow.w*.23));
+  // A fire that has only just started is small: its flames grow with the fire around them.
+  float surge=fireSurge(at);surge=(.25+2.2*surge*surge)*(.3+.7*smoothstep(0.,.22,fireGlowAt(at).r));
   float delay=batchKind==3||batchKind==8?${healTimes.delay.toFixed(2)}*fireHash(vec3(floor(at*4.),.5)):0.;
-  float keep=fireHealed(at,renewed,delay,1.);
+  float keep=fireHealed(at,renewed,delay,.5);
   if(keep<=0.)return;
+  float wet=1.-.85*rain;
   if(batchKind==3){
-    // A tree. The fire climbs it from the foot; how high it reaches depends on the fire.
+    // A tree. Not all trees of a place catch at once; the fire creeps up the trunk, and
+    // once it has the lower branches of a tree that torches it runs up through the crown.
     float tree=fireHash(vec3(floor(origin.xy*2.),.71)),h=p.z;
     float reach=sev>=3?1e3:sev==2?3.2+2.6*tree:1.2+.9*tree;
-    float local=since-h/(sev>=3?1.3:.55)-1.2*h1;
+    float start=since-7.*tree;
+    float climb=sev>=3?(h<3.?h/.42:7.1+(h-3.)/1.5):h/.4;
     bool green=color.g>color.r*1.02&&color.g>color.b;
     float top=max(color.r,max(color.g,color.b)),sat=top>0.?(top-min(color.r,min(color.g,color.b)))/top:0.;
     bool pink=color.r>.6&&color.b>color.g*1.05;
@@ -178,85 +222,100 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
       ||(m>=M_cornCrown&&m<=M_cornDetail)||(m!=M_barkGrain&&m!=M_duneSand&&(green||pink||sat>.62));
     float inReach=1.-smoothstep(reach-.6,reach+.6,h);
     if(leaf){
-      // Leaves and needles flare up for some seconds, curl, and are gone.
-      float flare=7.+9.*h2;
+      // Foliage goes from the outside in: it darkens and shrivels as the heat reaches it,
+      // flames for some seconds, and is gone.
+      float local=start-climb-1.6*h1+.6*min(length(p.xy),3.)-1.2;
+      float flare=5.+7.*h2;
       vec4 life=fireCurve(local,flare);
-      float gone=smoothstep(.45*flare,flare,local)*inReach*keep;
+      float dark=smoothstep(0.,1.6,local)*inReach*keep;
+      float gone=smoothstep(.25*flare,.85*flare,local)*inReach*keep;
       // Above the reach of a ground fire the heat still browns the foliage and thins it.
-      float singed=(1.-inReach)*smoothstep(reach+7.,reach,h)*smoothstep(0.,20.,since)*keep*(sev>=2?1.:.4);
-      color=mix(color,vec3(.30,.19,.09)*(.7+.6*h1),.8*singed);
-      p.w*=1.-.35*singed*step(.5,h2);
-      float flame=life.x*inReach*keep*(1.-.85*rain)*surge;
-      color=mix(color,scorched,min(1.,life.y*1.4)*inReach*keep);
-      s.xyz*=1.-.55*gone;
-      p.w*=1.-gone;
-      fireChar=max(fireChar,life.y*inReach*keep);
+      float singed=(1.-inReach)*smoothstep(reach+(sev>=2?14.:5.5),reach+.5,h)*smoothstep(0.,25.,start)*keep*(sev>=2?1.:.8);
+      color=mix(color,vec3(.30,.19,.09)*(.7+.6*h1),.9*singed);
+      p.w*=1.-.5*singed*step(.45,h2);
+      color=mix(color,scorched*(1.+.8*h1),dark);
+      fireChar=max(fireChar,dark);
+      float flame=life.x*inReach*keep*wet;
       float pick=fireHash(p.zyx*1.31+.77);
-      if(pick<.2&&flame>.01){
-        fireFlame=flame;fireFlameColour=fireColour(.08+.84*h2)*(.8+.5*fireHash(p.yzx));
-        fireTongue(p,s,q,flame,(sev>=3?6.:3.)*(.35+1.3*h1*h1),h1,h2,orientation,true);
+      if(pick<(sev>=3?.30:.22)&&flame>.01){
+        fireLick(p,s,q,flame,(sev>=3?5.2:sev==2?2.6:1.3)*surge*(.6+.8*h1),h1,.3+.7*h2,orientation,true);
       }else{
-        // The leaf itself glows for a moment before it curls away black.
-        float slim=1.-smoothstep(.035,.11,s.x+s.y+s.z-max(s.x,max(s.y,s.z))-min(s.x,min(s.y,s.z)));
-        fireFlame=.4*flame*(1.-life.y*.7)*(.4+.6*h2)*slim;fireFlameColour=fireColour(.55+.45*h2)*(.7+.5*h1);
+        s.xyz*=1.-.5*max(dark*.6,gone);
+        p.w*=1.-gone;
+        // A needle or a small leaf glows at its rim for a moment as it curls.
+        float slim=(1.-smoothstep(.03,.08,fireMid(s.xyz)))*(1.-smoothstep(.3,.7,max(s.x,max(s.y,s.z))));
+        fireFlame=.35*life.x*(1.-gone)*slim*inReach*keep*wet;fireFlameColour=fireColour(.55+.4*h2);
       }
       return;
     }
-    // Wood: trunk and branches char black as the flames lick them and glow on in the cracks.
+    // Wood: trunk and branches char black as the flames reach them; twigs burn as small
+    // flames for as long as the place burns, thick wood only blackens.
+    float local=start-climb-1.2*h1;
     vec4 life=fireCurve(local,burn);
     float black=life.y*inReach*keep;
     color=mix(color,scorched*(.8+.7*h1),.93*black);
     fireChar=max(fireChar,black);
-    float lick=life.x*inReach*keep*(1.-.85*rain)*surge;
-    float beat=.6+.25*sin(fireNow.w*4.7+6.2832*h1)+.15*sin(fireNow.w*7.9+12.*h2);
-    // Thin twigs burn like flames; a thick trunk only glows in its cracks.
-    float thin=1.-smoothstep(.10,.32,s.x+s.y+s.z-max(s.x,max(s.y,s.z))-min(s.x,min(s.y,s.z)));
-    fireFlame=.32*lick*beat*step(h2,.45)*(.1+.9*thin);fireFlameColour=fireColour(.45+.5*h1);
-    fireEmber=vec3(1.5,.40,.06)*life.z*sqrt(life.z)*inReach*keep*(1.-.7*rain)*smoothstep(.45,1.,h1)*(.25+.75*thin)*(1.-life.x)*(.6+.4*beat);
+    float mid=fireMid(s.xyz),longest=max(s.x,max(s.y,s.z));
+    float twig=(1.-smoothstep(.04,.11,mid))*(1.-smoothstep(.35,.8,longest));
+    float lick=life.x*inReach*keep*wet;
+    if(twig>.5&&h2<.5&&lick>.01){
+      fireLick(p,s,q,lick,(sev>=3?2.6:1.4)*surge*(.6+.8*h1),h1,.3+.7*fract(h2*2.),orientation,true);
+      return;
+    }
+    // Embers sit in thin wood only: a glowing trunk would show its splats.
+    fireEmber=vec3(1.5,.40,.06)*life.z*sqrt(life.z)*inReach*keep*(1.-.7*rain)*smoothstep(.5,1.,h1)*twig*(1.-life.x)
+      *(.6+.4*sin(fireNow.w*1.1+40.*h2));
     return;
   }
   if(batchKind==8){
-    // A small plant, a bush or a crop: it burns from the ground up and falls into stubble.
+    // A small plant, a bush or a crop: it burns from the ground up and what is left is
+    // a little black stubble.
     float h=max(0.,p.z);
     float local=since-h/1.1-1.5*h1,flare=clamp(.5*burn,6.,22.);
     vec4 life=fireCurve(local,flare);
-    float flame=life.x*keep*(1.-.85*rain)*surge,done=smoothstep(.4*flare,flare,local)*keep;
-    color=mix(color,scorched*(.8+.6*h2),min(1.,1.3*life.y)*keep);
+    float flame=life.x*keep*wet,done=smoothstep(.3*flare,.9*flare,local)*keep;
+    color=mix(color,scorched*(.8+.6*h2),min(1.,1.5*life.y)*keep);
     fireChar=max(fireChar,life.y*keep);
     float pick=fireHash(p.zyx*1.31+.77);
-    if(pick<.24&&flame>.01&&h>.05){
-      fireFlame=flame;fireFlameColour=fireColour(.08+.84*h2)*(.8+.5*fireHash(p.yzx));
-      fireTongue(p,s,q,flame,(1.+.8*min(h,2.))*(.35+1.5*h1*h1),h1,h2,orientation,true);
-      p.w*=1.-done;
+    if(pick<.30&&flame>.01){
+      fireLick(p,s,q,flame,(1.+1.5*min(h,2.))*surge*(.6+.8*h1),h1,h2,orientation,true);
       return;
     }
-    float slim=1.-smoothstep(.035,.11,s.x+s.y+s.z-max(s.x,max(s.y,s.z))-min(s.x,min(s.y,s.z)));
-    fireFlame=.4*flame*smoothstep(0.,.3,h)*(1.-.6*life.y)*slim;fireFlameColour=fireColour(.55+.45*h2)*(.7+.5*h1);
-    // What is left sinks into black stubble; most of it is gone.
-    p.z*=1.-.72*done;p.xy*=1.-.15*done*h2;
-    s.xyz*=1.-.5*done;
-    p.w*=1.-done*step(.4,h2);
-    fireEmber=vec3(1.4,.36,.05)*life.z*sqrt(life.z)*keep*step(.8,h1)*(1.-life.x)*(1.-.7*rain);
+    float slim=(1.-smoothstep(.03,.08,fireMid(s.xyz)))*(1.-smoothstep(.3,.7,max(s.x,max(s.y,s.z))));
+    fireFlame=.35*flame*smoothstep(0.,.3,h)*(1.-.6*life.y)*slim;fireFlameColour=fireColour(.55+.4*h2);
+    // Stalks and leaves collapse and are gone; of the thin stalks one in three stays as short stubble.
+    bool stalk=fireMid(s.xyz)<.05&&h2<.33;
+    p.z*=1.-.86*done;p.xy*=1.-.1*done*h2;
+    s.xyz*=1.-.6*done;
+    p.w*=1.-done*(stalk?0.:1.);
+    color=mix(color,vec3(.33,.32,.30),.5*done*step(.7,h1)*life.w);
+    fireEmber=vec3(1.4,.36,.05)*life.z*sqrt(life.z)*keep*step(.8,h1)*(1.-life.x)*(1.-.7*rain)*slim;
     return;
   }
   // The ground and what lies on it.
   bool grass=m==M_grass;
   float local=since-(grass?1.6*h1:.8*h1);
   vec4 life=fireCurve(local,grass?min(burn,8.+6.*h2):burn);
-  float flame=life.x*keep*(1.-.85*rain)*surge;
-  bool hard=m==M_asphalt||m==M_mountainRoadPaint||m==M_solidRock||m==M_mesaFar||m==M_sandstoneDetail||m==M_graniteDetail||m==M_masonryBed||m==M_masonryStone;
-  float black=life.y*keep*(hard?.35:grass?1.:.93);
+  float flame=life.x*keep*wet;
+  float big=max(s.x,s.y),mid=fireMid(s.xyz);
+  // Rock, road and masonry take soot only; so do boulders (batch 9).
+  bool hard=batchKind==9||m==M_asphalt||m==M_mountainRoadPaint||m==M_solidRock||m==M_mesaFar||m==M_sandstoneDetail||m==M_graniteDetail||m==M_masonryBed||m==M_masonryStone;
+  // The flat pad of shade under a tuft of grass goes with the tuft: left lying it would be a dark disc.
+  bool pad=grass&&mid>.07;
+  float black=life.y*keep*(hard?.32:grass?1.:.93);
   // Ash: pale flecks where much has burnt, showing as the place cools; wet ash is darker.
   float fleck=fireHash(vec3(floor(p.xy*3.1),.3));
   float ash=life.w*keep*(hard?0.:1.)*smoothstep(sev>=2?.50:.74,1.,.6*fleck+.4*h1)*(1.-.5*rain);
   float mott=.5+.5*sin(p.x*.37+1.7*sin(p.y*.23))*sin(p.y*.41+1.3*sin(p.x*.19));
-  float fine=1.-smoothstep(.25,1.,max(s.x,s.y));
+  float fine=1.-smoothstep(.25,1.,big);
   color=mix(color,mix(vec3(.066,.054,.044),vec3(.150,.120,.094),mott)*(1.+(.6*h2-.15)*fine),black);
   // Only small things turn ash white; a broad splat of the ground just greys a little.
-  float small=1.-smoothstep(.10,.45,max(s.x,s.y));
+  float small=1.-smoothstep(.10,.45,big);
   color=mix(color,vec3(.56,.55,.53)*(.8+.4*h1),ash*(.25+.55*small));
-  // Ash lies in pale patches some metres across where the fire was hot.
-  float lying=smoothstep(.58,.92,.5+.5*sin(p.x*.83+2.1*sin(p.y*.47))*sin(p.y*.91+1.9*sin(p.x*.53)));
+  // Ash lies in pale streaks the way the fire ran, and in patches where it was hot.
+  float along=dot(p.xy,fireWay),across=dot(p.xy,vec2(-fireWay.y,fireWay.x));
+  float lying=max(smoothstep(.58,.92,.5+.5*sin(p.x*.83+2.1*sin(p.y*.47))*sin(p.y*.91+1.9*sin(p.x*.53))),
+    .8*smoothstep(.50,.95,.5+.5*sin(across*.55+2.3*sin(along*.045+across*.13))*sin(along*.07+1.7*sin(across*.21))));
   color=mix(color,vec3(.45,.44,.42)*(.8+.4*h2),.72*lying*life.w*keep*(hard?0.:1.)*(sev>=2?1.:.75)*(1.-.5*rain));
   // Tyres leave light tracks in the ash (tracks.js): the pressed char shows grey.
   // (The light hook darkens pressed ground afterwards; that is taken out again here.)
@@ -265,26 +324,29 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
   if(!hard&&pressed>0.)color=mix(color,vec3(.40,.375,.34)/mix(1.,.58,rut),min(.85,pressed)*black*(.3+.7*life.w));
   fireChar=max(fireChar,black);
   if(grass){
-    // Flat pads and broad leaves of the cover only char; the blades burn.
-    float mid=s.x+s.y+s.z-max(s.x,max(s.y,s.z))-min(s.x,min(s.y,s.z));
-    float blade=1.-smoothstep(.03,.07,mid);
     float pick=fireHash(p.zyx*1.31+.77);
-    if(pick<.5&&flame>.01){
-      fireFlame=flame;fireFlameColour=fireColour(.08+.84*h2)*(.8+.5*fireHash(p.yzx));
-      fireTongue(p,s,q,flame,(.7+2.6*h1*h1)*(.75+.25*float(sev)),h1,h2,mat3(1.),false);
+    float tall=(.55+1.5*h1*h1)*(.75+.25*float(sev))*surge;
+    if(pad){
+      // While its tuft burns the pad is the bed of the flame; then it is gone.
+      if(flame>.01&&pick<.7)fireLick(p,s,q,flame,tall,h1,.12*h2,mat3(1.),false);
+      else p.w*=1.-smoothstep(0.,.5,life.y)*keep;
+    }else if(pick<.42&&flame>.01){
+      fireLick(p,s,q,flame,tall,h1,.25+.75*h2,mat3(1.),false);
     }else{
-      fireFlame=.5*flame*blade;fireFlameColour=fireColour(.6+.4*h2)*(.7+.5*h1);
+      // The blade shrinks away black; one in five stays as a stub.
+      float done=smoothstep(1.5,7.,local)*keep;
+      s.xyz*=1.-.6*done;
+      p.w*=1.-done*step(.2,h2);
     }
-    // The blade shrinks away; one in four stays as a black stub.
-    float done=smoothstep(3.,9.,local)*keep;
-    s.xyz*=1.-.6*done;
-    p.w*=1.-done*step(.25,h2);
-  }else if(!hard){
-    fireFlame=.3*flame*step(.6,h1)*(1.-smoothstep(.05,.3,max(s.x,s.y)));fireFlameColour=fireColour(.7);
+    return;
   }
-  // Embers in the ground glow on after the flames, here and there.
-  if(!hard)fireEmber=vec3(1.5,.38,.05)*life.z*sqrt(life.z)*keep*step(.86,fleck)*(1.-life.x)*(1.-.7*rain)
-    *(.65+.35*sin(fireNow.w*1.3+40.*fleck));
+  if(hard)return;
+  // The glowing bed: small things on the ground glow where the fire is, unevenly, and
+  // embers glow on here and there after the flames. Nothing broad glows as a shape.
+  float tiny=1.-smoothstep(.06,.22,big);
+  fireFlame=.45*flame*step(.5,h1)*tiny*min(1.,surge);fireFlameColour=fireColour(.5+.3*h2);
+  fireEmber=vec3(1.5,.38,.05)*life.z*sqrt(life.z)*keep*step(.80,fleck)*tiny*(1.-life.x)*(1.-.7*rain)
+    *(.6+.4*sin(fireNow.w*1.3+40.*fleck));
 }
 // The light of the fire on the current splat (colour passes), and the splat's own fire.
 // albedo: its unlit colour; sky: a sky splat; smoke: a splat of the smoke pools.
@@ -294,23 +356,27 @@ vec3 fireLight(vec3 pigment,vec3 albedo,vec3 world,bool sky,int surfaceType,floa
     // Behind smoke the sun is a dull red disc.
     if(!smoke&&surfaceType==M_sunDisc&&!night)pigment*=mix(vec3(1.),vec3(.80,.27,.07),fireAir.w);
     if(!smoke||fireNow.y<.5)return pigment;
-    // A far smoke column, drawn with the sky: its colour by the light of the day, lit from
-    // below by its fire (the fraction of its material), paler in the haze of the distance.
+    // A far smoke column, drawn with the sky. Its puffs carry their own light and shade
+    // (fire-pool.js); here the light of the day, the fire under it (the fraction of its
+    // material) and the haze of the distance.
     vec3 view=normalize(delta);
     float under=fract(material),far=length(delta);
-    vec3 lit=night?albedo*vec3(.05,.06,.08):albedo*(.72+.38*max(0.,dot(view.xy,-normalize(sunDirection).xy)));
-    if(!night&&storm.x>.5)lit*=.55;
-    lit+=vec3(1.5,.52,.14)*under*(night?1.:.3);
+    vec3 lit=night?albedo*vec3(.05,.06,.08):albedo*(storm.x>.5?.55:1.);
+    lit+=vec3(1.5,.52,.14)*under*(night?1.:.22);
     vec3 air=night?vec3(.035,.05,.08):storm.x>.5?vec3(.33,.36,.39):snow.y>.5?vec3(.74,.77,.80):litSwitch.x>.5?skyColourAt(vec3(view.xy,max(view.z,.02))):vec3(.75,.78,.80);
-    return mix(lit,air,1.-exp(-far/4200.));
+    return mix(lit,air,1.-exp(-far/5200.));
   }
   // Under the smoke the daylight is dull and warm.
   if(!night&&fireAir.w>.004&&!(surfaceType==M_wheelDust&&albedo.r>1.01))pigment*=mix(vec3(1.),vec3(.86,.75,.64),fireAir.w);
+  if(smoke&&fract(material)>.015){
+    // The fire's smoke carries its own light and shade; the engine's light on dust is replaced.
+    pigment=night?albedo*vec3(.05,.055,.07):albedo*(storm.x>.5?.55:snow.y>.5?.8:1.);
+  }
   if(fireNow.z>.5&&batchKind!=10){
     vec4 g=fireGlowAt(world.xy);
     // Smoke hangs near the ground round the fire: what lies in it pales with the distance.
     if(g.b>.01&&!smoke){
-      float veil=.6*g.b*(1.-exp(-length(delta)*.012));
+      float veil=.2*g.b*(1.-exp(-length(delta)*.012));
       pigment=mix(pigment,night?vec3(.035,.03,.028)+vec3(.30,.12,.04)*g.r:vec3(.46,.43,.40)*(storm.x>.5?.6:1.),veil);
     }
     if(g.r>.003){
@@ -322,10 +388,12 @@ vec3 fireLight(vec3 pigment,vec3 albedo,vec3 world,bool sky,int surfaceType,floa
       if(smoke)pigment+=(albedo+.2)*warm*(.12+1.6*fract(material));
       else pigment+=(albedo*(1.-.8*fireChar)+.03)*warm;
     }
-    if(smoke)pigment+=vec3(1.1,.40,.11)*fract(material)*(night?.30:.14);
+    if(smoke)pigment+=vec3(1.1,.40,.11)*fract(material)*(night?.30:.10);
   }
   // Burning splats shine by themselves; embers glow on what has burnt.
-  pigment=mix(pigment,fireFlameColour*(night?1.:.9),fireFlame)+fireEmber*(night?1.:.3);
+  pigment=mix(pigment,fireFlameColour*(night?1.:.95),fireFlame)+fireEmber*(night?1.:.3);
+  // A lick of flame is a veil like the pool's flames (render.js, the wheel dust's weight).
+  if(fireFlame>.99)blendWeight=-4.;
   return pigment;
 }`;
 
@@ -379,10 +447,9 @@ export function makeFireFeed(gl,fire,pool=null){
     uniforms(splats,wind=[0,0],rain=0,settings=null,eye=null){
       if(!fire){splats.uniform4f('fireNow',0,0,0,0);return}
       let shade=0;
-      if(pool&&settings&&eye&&fire.glowing){
-        const az=settings.sunAzimuth*Math.PI/180,alt=settings.sunElevation*Math.PI/180;
-        sun[0]=Math.sin(az)*Math.cos(alt);sun[1]=Math.cos(az)*Math.cos(alt);sun[2]=Math.sin(alt);
-        shade=pool.shade(eye,sun);
+      if(pool&&settings){
+        sunVector(settings,sun);pool.sun(sun);
+        if(eye&&fire.glowing)shade=pool.shade(eye,sun);
       }
       const ticks=fire.clock/fireTick;
       splats.uniform4f('fireBox',fire.x0,fire.y0,1/fireCell,1/(fireCell*glowCells));

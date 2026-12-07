@@ -273,6 +273,10 @@ void main(){
     float sunlitSight=1.;
     ${shafts?'if(shafted)sunlitSight=1.-.55*(1.-godrayLitShare(shaft))*min(1.,godrayReach/max(distance,1.));':''}
     c=c*transmittance+inscatter*sunlitSight;
+    // A veil (smoke, flames) hangs in the air this side of what the depth belongs to: the
+    // haze of the distance behind it is not laid over it.
+    float veil=1.-exp(-texelFetch(opticalDepth,p,0).g);
+    if(veil>.002)c+=veil*(volumeColour*(1.-transmittance)-inscatter*sunlitSight);
   }
   // 4. The light shafts: over the haze only their forward-scattered light beyond the haze's own.
   ${shafts?'if(shafted)c=godrayTint.w>1.5?godrayApply(vec3(0),shaft,depth>2399.,false):godrayApply(c,shaft,depth>2399.,hazed);':''}
@@ -355,7 +359,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);
     // The stages' colour is half-float: the sky and the lamps may be brighter than white.
     // Their depth target is optional (deepen).
-    const textures=[gl.RGBA16F,gl.RGBA16F,gl.R16F].map(f=>targetTexture(gl,f,w,h));
+    // The third: r the optical depth of the volume, g that of its veils (smoke, flames) alone.
+    const textures=[gl.RGBA16F,gl.RGBA16F,gl.RG16F].map(f=>targetTexture(gl,f,w,h));
     const nearest=targetTexture(gl,gl.DEPTH_COMPONENT24,w,h);
     const nearestFbo=framebuffer(gl,[textures[0]]);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,nearest,0);
