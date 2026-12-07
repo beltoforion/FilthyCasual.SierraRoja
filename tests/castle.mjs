@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,elevation} from '../src/world.js';
 import {resetVehicle,stepVehicle} from '../src/physics.js';
-import {castleCentre,courtLevel,toLocal,toWorld,wallDistance,bridge,moat,gatehouse,inCastleGrounds} from '../src/castle.js';
+import {castleCentre,courtLevel,toLocal,toWorld,wallDistance,bridge,moat,gatehouse,inCastleGrounds,waterLevel} from '../src/castle.js';
+import {M} from '../src/materials.js';
 import {wildCell} from '../src/wilds.js';
 import {zoneAt} from '../src/zones.js';
 
@@ -98,4 +99,59 @@ const [hx,hy]=toWorld(bridge.hinge+bridge.length/2,0);
 assert.ok(Math.abs(castle.ground(hx,hy,courtLevel-4,courtLevel)-bridge.top)<1e-6,'Die Brücke trägt das Auto');
 castle.step(far,.5);
 assert.ok(castle.lift>0&&castle.ground(hx,hy,courtLevel-4,courtLevel)<courtLevel-3,'Die Brücke hebt sich wieder, das Auto fällt in den Graben');
+// The ground round the moat is closed: from the rim outwards either the castle's
+// walk (solid, among the volume, so the counterscarp behind it cannot show
+// through) or the whole coarse lattice of the land lies on it, and the cover
+// tiles grow again just beyond the rim. The moat holds water from wall to wall.
+{
+  const walk=new Map(),water=new Map(),key=(x,y)=>Math.floor(x)+','+Math.floor(y);
+  for(let i=0;i<land.count;i++){
+    const k=15*i,d=land.data,x=d[k],y=d[k+1];
+    if(Math.abs(x-castleCentre.x)>110||Math.abs(y-castleCentre.y)>110)continue;
+    const mat=Math.floor(d[k+14]);
+    if(mat===M.ground&&d[k+11]===8&&d[k+10]>.9){const q=key(x,y);(walk.get(q)??walk.set(q,[]).get(q)).push([x,y,d[k+2]])}
+    if(mat===M.moatWater){const q=key(x,y);(water.get(q)??water.set(q,[]).get(q)).push([x,y,d[k+2]])}
+  }
+  const nearest=(map,x,y)=>{
+    let best=Infinity,z=NaN;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const p of map.get(key(x+i,y+j))??[]){
+      const r=Math.hypot(p[0]-x,p[1]-y);if(r<best){best=r;z=p[2]}
+    }
+    return [best,z];
+  };
+  let open=0,low=0,dry=0,samples=0;
+  for(let a=0;a<2*Math.PI;a+=.01){
+    const ray=d=>{
+      // Walk out from the castle centre along a until the wall distance is d.
+      let r=20;while(r<140&&wallDistance(r*Math.cos(a),r*Math.sin(a))<d)r+=.05;
+      return toWorld(r*Math.cos(a),r*Math.sin(a));
+    };
+    for(let d=moat.top+.3;d<moat.top+24;d+=.5){
+      const [x,y]=ray(d),[u,v]=toLocal(x,y);
+      if(u>bridge.abutment-1&&Math.abs(v)<bridge.half+1)continue;
+      samples++;
+      if(castle.skin(x,y)<.05)continue;
+      const [r,z]=nearest(walk,x,y);
+      if(r>.7)open++;
+      else if(Math.abs(z-elevation(x,y))>.12)low++;
+    }
+    assert.ok(!castle.moatCell(...ray(moat.top+2.4),2.5),'Die Bodenkacheln wachsen bis an den Graben');
+    const [x,y]=ray((moat.foot+moat.outer)/2),[u,v]=toLocal(x,y);
+    if(u>bridge.hinge-1&&Math.abs(v)<bridge.half+1)continue;
+    const [r,z]=nearest(water,x,y);
+    if(!(r<.8&&Math.abs(z-waterLevel)<.1))dry++;
+  }
+  assert.equal(open,0,`Löcher im Boden um den Graben (${open} von ${samples} Stellen)`);
+  assert.equal(low,0,`Der Weg um den Graben liegt nicht auf dem Gelände (${low} Stellen)`);
+  assert.equal(dry,0,`Der Graben ist nicht überall voll Wasser (${dry} Stellen)`);
+  assert.ok(waterLevel<courtLevel-1.2&&waterLevel>courtLevel-1.8,'Der Wasserspiegel liegt 1,2 bis 1,8 m unter dem Rand');
+  // A car in the water is pulled out onto the lane before the bridge.
+  let mu=20;while(wallDistance(mu,-20)<(moat.foot+moat.outer)/2)mu+=.05;
+  const [x,y]=toWorld(mu,-20),car={};
+  resetVehicle(car,route,{x,y,angle:0});
+  car.z=waterLevel-1;
+  for(let t=0;t<1;t+=1/120)stepVehicle(car,{gas:false,brake:false,hand:false,steer:0},route,1/120);
+  const [cu,cv]=toLocal(car.x,car.y);
+  assert.ok(cu>bridge.abutment&&Math.abs(cv)<2&&car.z>courtLevel-1,`Aus dem Graben zurück auf die Zufahrt (u ${cu.toFixed(1)}, z ${(car.z-courtLevel).toFixed(2)})`);
+}
 console.log(`castle ok: Zufahrt ${lane.length.toFixed(0)} m, Land ${land.count} Splats, Hof bei u ${down.u.toFixed(1)}`);
