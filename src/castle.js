@@ -191,11 +191,11 @@ void masonryBed(float z,inout vec3 color,inout float weight){
 // part drops what lies outside and fades the last pixel, so the joints are smooth.
 // The edge in authored sigma; the renderer draws every splat at splatStyle.y
 // (0.7) of its size, so on screen the edge lies at 0.625 sigma.
-const stoneEdge=.4375;
+export const stoneEdge=.4375;
 export const masonryStoneVertex=`
 flat out vec4 stoneFrame;
 flat out vec3 stoneShape;
-void shapeStone(float f,vec3 a,vec3 b,float yy,float l,float m,float reach,vec2 slope,inout vec2 local){
+void shapeStone(float f,vec3 a,vec3 b,float yy,float l,float m,inout float reach,vec2 slope,inout vec2 local){
   // Columns: the screen offsets of one sigma along the stone's length and height.
   mat2 P=mat2(a.y,b.y,a.z,b.z),L=mat2(l,m,0.,sqrt(max(.09,yy-m*m)));
   float det=abs(determinant(P)),pixel=det>1e-6?inversesqrt(det):1.;
@@ -205,6 +205,14 @@ void shapeStone(float f,vec3 a,vec3 b,float yy,float l,float m,float reach,vec2 
   stoneFrame=vec4(F[0],F[1]);
   float edge=${stoneEdge}/splatStyle.y,c=edge+2.*pixel;
   stoneShape=vec3(edge,2.+10.*f,pixel);
+  if(exact>0&&pass!=6){
+    // Near by the engine bounds the perspective silhouette of the ellipsoid of
+    // \`reach\` sigmas, whose middle is not the stone's: bound the ellipsoid through
+    // the stone's corners instead, so a stone seen flat from close by stays whole.
+    float k=min(1.,1.4143*c/reach);
+    local*=k;reach*=k;
+    return;
+  }
   vec2 r=max(abs(G*vec2(c,c)),abs(G*vec2(c,-c)));
   float k=min(1.,max(r.x,r.y)/reach);
   local*=k;

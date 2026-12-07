@@ -8,6 +8,7 @@
 import {clamp,random,rgb,shade} from './cloud.js';
 import {makePath,roundCorners} from './regions.js';
 import {cliffPlans} from './cliffs.js';
+import {harbourPlans} from './harbour.js';
 
 // half: half width of the carriageway [m]. dirt: loose ground for the physics (0 asphalt .. 1).
 export const laneKinds={
@@ -86,7 +87,17 @@ export function makeSideRoads(mainRoads){
     named.set(plan.name,path);lanes.push(path);
   }
   const pinned=(x,y)=>pins.some(p=>Math.abs(p[0]-x)<.001&&Math.abs(p[1]-y)<.001);
-  return {lanes,pinned};
+  // Lanes on stone over the water (harbour.js): drawn on the maps and found by fast travel like
+  // any lane, but neither graded nor painted, and they start on the road they leave.
+  const decks=harbourPlans.map(plan=>{
+    const points=plan.points.map(p=>p.slice());
+    points[0]=onto(mainRoads,points[0]);
+    const kind=laneKinds[plan.kind],path=makePath(points);
+    path.lane={name:plan.name,kind:plan.kind,...kind,pad:4.42-kind.half,deck:true};
+    for(const s of path.segments)s.lane=true;
+    return path;
+  });
+  return {lanes,pinned,decks};
 }
 
 // Distance from (x,y) to the nearest edge of the paths (negative on one), at most reach,

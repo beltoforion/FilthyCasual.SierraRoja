@@ -76,6 +76,9 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   float offshore=-coastDistance(xy),rough=seaRough(),w=swellOmega();
   float psi=swellPhase(offshore,xy.y),group=swellGroup(psi,xy.y);
   vec2 swell=swellAmplitude(offshore,group);
+  // Behind the mole the harbour lies calm: a little of the swell gets in, and none of it breaks (harbour.js).
+  float lee=harbourShelter(xy);
+  swell*=vec2(1.-.93*lee,1.-lee);
   // The phase gradient across the coast and along it.
   float k=w/sqrt(seaGravity*floorSlope*max(offshore,.5));
   float coastTurn=26./129.*cos(xy.y/129.)+10./52.*cos(xy.y/52.);
@@ -92,7 +95,7 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   float u=fract(psi/6.2831853);
   float foam=swell.y*(max(smoothstep(.90,.99,u),exp(-u/(.09+.10*rough)))*(.45+.55*group)+.05+.25*rough);
   // The wind sea: three short Gerstner waves from the open water, calmer in the shallows.
-  float chop=mix(1.,3.2,rough)*smoothstep(2.,26.,offshore);
+  float chop=mix(1.,3.2,rough)*smoothstep(2.,26.,offshore)*(1.-.82*lee);
   whitecap=0.;
   for(int i=0;i<3;i++){
     vec4 wave=i==0?vec4(-.958,.287,21.,.070):i==1?vec4(-.912,-.410,12.5,.045):vec4(-.622,.783,7.3,.025);
@@ -115,7 +118,9 @@ export const seaLightShader=`
 vec3 seaBody(vec2 xy){
   float depth=max(0.,-coastDistance(xy));
   vec3 shallows=mix(vec3(.38,.66,.63),vec3(.105,.47,.51),smoothstep(0.,25.,depth));
-  return mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
+  vec3 body=mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
+  // The dredged basin of the harbour is deep, still and dark.
+  return mix(body,vec3(.040,.150,.172),.82*harbourShelter(xy));
 }
 // The face of a steepening swell wave, between the trough and its crest: it mirrors
 // little sky and shows the dark body of the water, and the light shining through its
@@ -124,7 +129,7 @@ vec2 swellFace(vec2 xy){
   float offshore=-coastDistance(xy),psi=swellPhase(offshore,xy.y),u=fract(psi/6.2831853);
   float group=swellGroup(psi,xy.y);
   float shoal=mix(${sea.swell[0].toFixed(2)},${sea.swell[1].toFixed(2)},seaRough())*group*pow(200./max(offshore,12.),.25);
-  float steep=smoothstep(.45,1.,shoal/max(.39*floorSlope*offshore,.0001))*smoothstep(1.,6.,offshore);
+  float steep=smoothstep(.45,1.,shoal/max(.39*floorSlope*offshore,.0001))*smoothstep(1.,6.,offshore)*(1.-harbourShelter(xy));
   float face=smoothstep(.62,.90,u)*(1.-smoothstep(.95,.99,u));
   float top=smoothstep(.86,.94,u)*(1.-smoothstep(.96,.995,u));
   return steep*vec2(face,top);
@@ -194,7 +199,7 @@ void placeSurf(inout vec4 p,inout vec4 s,float code){
     float breaking=swellAmplitude(offshore,swellGroup(swellPhase(offshore,y),y)).y;
     // The white water rides on the front face of the crest and widens as it runs in.
     p.xyz=vec3(xy+shift-vec2(.3,0.),max(surf.x,0.)+.07);
-    p.w*=breaking*(.72+.28*seed);
+    p.w*=breaking*(.72+.28*seed)*(1.-harbourShelter(xy));
     s.y*=1.+.5*seaRough();
     s.x*=1.2+1.6*breaking*smoothstep(4.,25.,offshore);
   }

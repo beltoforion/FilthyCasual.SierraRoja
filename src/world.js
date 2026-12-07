@@ -16,6 +16,8 @@ import {refineTemplates} from './foliage.js';
 import {makeWilds} from './wilds.js';
 import {addShrine,makeShrine,shrineTerrace} from './shrine.js';
 import {addCastle,castleMound,castleMoat,makeCastle} from './castle.js';
+import {makeHarbour,harbourSeabed} from './harbour.js';
+import {addHarbour} from './harbour-build.js';
 import {inFarmland} from './farmland.js';
 import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
@@ -82,7 +84,8 @@ function openElevation(x,y) {
   const d=shoreline(y)-x,t=smooth((195-d)/130);
   const beach=clamp(d*.085,-3.6,13)+Math.sin(y*.048+d*.11)*.23*smooth(d/15);
   // North of the coast road the headland of the Cabo de los Farallones rises (cliffs.js).
-  return cliffTerrain(x,y,shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y)));
+  // The harbour basin is dredged (harbour.js).
+  return harbourSeabed(x,y,cliffTerrain(x,y,shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y))));
 }
 export function elevation(x,y){
   const z=roadGrade.height(x,y,naturalElevation(x,y));
@@ -142,6 +145,8 @@ const sideGrade=makeRoadGrade(side.lanes,(x,y)=>roadGrade.height(x,y,naturalElev
 
 export function makeCourse() {
   const {length,at}=loop;
+  // The harbour's lane runs on stone over the water (side.decks): the maps and fast travel know
+  // it, but it has no ground of its own, so nearest() and the grades leave it out.
   const roads=[loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad,...side.lanes];
   const cells=new Map(),owners=new Map(),roadOrder=new Map(roads.map((r,i)=>[r,i])),cellSize=60;
   const cellKey=(ix,iy)=>ix+','+iy;
@@ -214,7 +219,11 @@ export function makeCourse() {
     const fade=clamp((12-near.d)/5,0,1);
     return elevation(x,y)+near.offset*near.bank*fade+talus.rise(x,y)*smooth((near.d-8)/11);
   }
-  return {points,length,roads,nearest,at,surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine,castle:makeCastle(),
+  // The quay, the mole and the jetties of the harbour carry a car: they are part of the
+  // surface. `ground` is the land and the sea floor without them, for the ground cover.
+  const harbour=makeHarbour();
+  const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y);return deck!=null&&deck>z?deck:z};
+  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine,castle:makeCastle(),harbour,
     hideLanes:hidden=>{lanesHidden=hidden}};
 
 }
@@ -703,7 +712,7 @@ export function* landscapeSteps(route){
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02||birchCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return Math.max(shrineWoods,cliffAuthored(x,y),route.castle.cover(x,y),sandstone.authored(x,y));
+    return Math.max(shrineWoods,cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y));
   };
   // The open country keeps its distance from the original roads only: the
   // shrine lane runs through the forest that replaces it there, and side lanes
@@ -717,6 +726,8 @@ export function* landscapeSteps(route){
   paintSideRoads(land,route,side.lanes,{elevation,slopes,tint:(x,y)=>groundTint(x,y,route)});
   yield 'Castillo del Espliego';
   addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
+  yield 'Puerto del Faro';
+  addHarbour(land,route,{forest,obstacle,elevation});
   // Every crown gets clumps, inner shade and fine near leaves (foliage.js).
   // Palms, cherries, maples and the conifers of the shrine keep their fronds, clouds and tiers.
   const keepShape=new Set(['palm','palmFan','palmClump','cherry','momiji','momijiRed','sugi','cypress','snowFir']

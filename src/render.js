@@ -24,6 +24,7 @@ import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader,moatWaterShader,masonryBedShader,masonryStoneVertex,masonryStoneFragment} from './castle.js';
+import {harbourBasinShader,harbourShader,harbourLighting} from './harbour.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 import {lightingShader,hazeShader,makeLighting} from './lighting.js';
 import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon,gloomCentre,gloomInner,gloomFade} from './supercell.js';
@@ -97,6 +98,7 @@ bool coverProfile(vec2 xy,int level,out vec3 profile){
 float nearGroundFade(float distanceXY){return 1.-smoothstep(90.,119.,distanceXY);}
 float middleGroundFade(float distanceXY){return 1.-smoothstep(170.,204.,distanceXY);}
 float coastDistance(vec2 xy){return 682.+26.*sin(xy.y/129.)+10.*sin(xy.y/52.)-xy.x;}
+${harbourBasinShader}
 ${seaSurfaceShader}
 
 `;
@@ -145,7 +147,7 @@ float snowNoise(vec2 x){
 }
 // Water, glass and anything that glows stays free of snow.
 bool snowable(int m){
-  return m!=M_seaWater&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
+  return m!=M_seaWater&&m!=M_harbour&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
     &&m!=M_mistBank&&!(m>=M_tailLampLens&&m<=M_brakeGlow)&&m!=M_trafficTailLamp&&m!=M_trafficHeadlamp
     &&!(m>=M_streetlampBulb&&m<=M_officeGlass)&&!(m>=M_beaconLamp&&m<=M_aviationLight)&&m!=M_rainDrop&&m!=M_wheelDust;
 }
@@ -376,6 +378,8 @@ ${supercellShader}
 ${moatWaterShader}
 ${masonryBedShader}
 ${masonryStoneVertex}
+${harbourShader}
+${harbourLighting}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -691,6 +695,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     placeMoatWater(p,color,fract(surface.a),color);
   }else if(int(surface.a)==M_pondRipple){
     placePondRipple(p,s,fract(surface.a),color);
+  }else if(int(surface.a)==M_harbour){
+    // Boats and buoys on the water, mirror images in the basin, surf on the armour (harbour.js).
+    placeHarbour(p,s,q,fract(surface.a),color);
   }else if(int(surface.a)==M_seaFoam){
     // Foam patches out on the water: faint streaks that turn into whitecaps on steep
     // crests, and into white water where the waves break.
@@ -949,7 +956,8 @@ visibility:`  if(s.w==4.){
     int kind=int(surface.a);
     if(kind==M_seaWater||kind==M_seaFoam||kind==M_surfFoam||kind==M_cliffSurf||(kind>=M_waterfallRivulet&&kind<=M_waterfallSheet)
       ||kind==M_mistBank||kind==M_pondWater||kind==M_pondRipple||kind==M_headlampBeam||kind==M_brakeGlow||kind==M_streetlampBulb
-      ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||kind==M_wheelDust)visible=false;
+      ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||kind==M_wheelDust
+      ||(kind==M_harbour&&fract(surface.a)>=.25))visible=false;
   }`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
 shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)color*=carShadowAt(world.xy);
@@ -1290,11 +1298,11 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
       if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
       pigment.rgb=mix(ambient,color,emit)+headlightGlow*3.2;
-      pigment.rgb+=color*streetIllumination(world)*.72;
+      pigment.rgb+=color*(streetIllumination(world)+harbourIllumination(world))*.72;
       // Lit windows throw warm pools onto the pavement in front of them.
       if(batchKind!=5)pigment.rgb+=(color+.05)*windowIllumination(world)*1.3;
       if(surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow)pigment.rgb=vec3(1.,.88,.62);
-      if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo)pigment.rgb=surface.rgb;
+      if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo||(surfaceType==M_harbour&&harbourLamp(surface.a)))pigment.rgb=surface.rgb;
       if(surfaceType==M_aviationLight)pigment.rgb=vec3(1.,.10,.05)*(.25+1.6*step(.45,fract(seconds*.62)));
       // Offices light whole floors of a wing; spandrel panels (fraction >= .5) stay dark.
       if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)&&fract(surface.a)<.49){
