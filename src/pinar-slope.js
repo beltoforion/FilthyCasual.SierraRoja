@@ -4,7 +4,7 @@ import {fields} from './farmland.js';
 import {barkGrain,leafyTwig,treeLods,makeEvergreenOak} from './foliage.js';
 
 // Sheltered hollows drain northwest through the dry eastern side of Pinar Alto.
-function extent(x,y){
+export function pinarExtent(x,y){
   if(x<=196||x>=664||y<=202||y>=830)return 0;
   return smooth((x-196)/104)*smooth((664-x)/80)*smooth((y-202)/99)*smooth((830-y)/102)*clear(x,y);
 }
@@ -22,13 +22,13 @@ function drainage(x,y){
   return Math.sin(.035*y+.022*x+1.9*Math.sin(x*.021))+.27*Math.sin(y*.077-x*.031);
 }
 export function pinarRelief(x,y){
-  const area=extent(x,y);
+  const area=pinarExtent(x,y);
   if(!area)return 0;
   const g=drainage(x,y),spine=.5+.5*Math.cos(y*.020-x*.016);
   return area*(4.8*spine+3.1*Math.sin(.024*x+.014*y)-4.5*Math.exp(-4.3*g*g));
 }
 export function pinarCover(x,y){
-  const area=extent(x,y);
+  const area=pinarExtent(x,y);
   if(!area)return 0;
   const g=drainage(x,y);
   const hollow=Math.exp(-2.2*g*g),shade=.5+.5*Math.sin(.031*x-.019*y);
@@ -103,7 +103,7 @@ export function addPinarSlope(land,route,slopes,obstacle){
   // Fissured, low ledges cross dry spurs. Each exposed boulder has a darker
   // buried base and individually lit rounded faces following the local dip.
   for(let i=0;i<910;i++){
-    const x0=rand(205,655),y0=rand(213,823),d=extent(x0,y0);
+    const x0=rand(205,655),y0=rand(213,823),d=pinarExtent(x0,y0);
     if(!d||rand(0,1)>d*.42*(1-pinarCover(x0,y0)))continue;
     const angle=.43+.46*Math.sin(y0*.020)+rand(-.20,.20),length=rand(5,21),width=rand(.8,2.7);
     for(let j=0;j<length;j+=rand(1.0,2.8)){

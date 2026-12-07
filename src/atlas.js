@@ -1,4 +1,12 @@
 import {shoreline} from './regions.js';
+import {zoneRaster,zoneShapeSteps} from './zones.js';
+
+const ns='http://www.w3.org/2000/svg';
+const svg=(tag,attributes={})=>{
+  const node=document.createElementNS(ns,tag);
+  for(const [k,v] of Object.entries(attributes))node.setAttribute(k,v);
+  return node;
+};
 
 export function setupAtlas(route,places,travel){
   const el=id=>document.getElementById(id);
@@ -6,6 +14,9 @@ export function setupAtlas(route,places,travel){
   const xmin=Math.min(...xs)-150,xmax=930,ymin=Math.min(...ys)-155,ymax=Math.max(...ys)+170;
   const scale=Math.min(186/(xmax-xmin),100/(ymax-ymin));
   const map=(x,y)=>[95+(x-(xmin+xmax)/2)*scale,52-(y-(ymin+ymax)/2)*scale];
+  // The world rectangle behind the whole 190 × 104 view box.
+  map.scale=scale;
+  map.view={x0:(xmin+xmax)/2-95/scale,x1:(xmin+xmax)/2+95/scale,y0:(ymin+ymax)/2-52/scale,y1:(ymin+ymax)/2+52/scale};
   const xy=p=>map(...p).map(v=>v.toFixed(2)).join(' ');
   const path=p=>'M'+p.map(xy).join('L');
   const roads=route.roads.map(r=>path(r.points)+(r.closed?'Z':'')).join('');
@@ -14,14 +25,15 @@ export function setupAtlas(route,places,travel){
   for(const type of ['map','atlas']){
     el(type+'-road').setAttribute('d',roads);el(type+'-sea').setAttribute('d',sea);
   }
-  const ns='http://www.w3.org/2000/svg';
+  map.labels=[];
   places.forEach((place,i)=>{
-    const [x,y]=map(place.x,place.y),g=document.createElementNS(ns,'g');
-    const dot=document.createElementNS(ns,'circle');dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.setAttribute('r','2.1');dot.setAttribute('fill',place.color);
-    g.append(dot);
-    const label=document.createElementNS(ns,'text');
-    label.setAttribute('x',x+(i===1?4:-4));label.setAttribute('y',y+(i===0?4:-2));
-    label.setAttribute('text-anchor',i===1?'start':'end');label.textContent=place.name;
+    const [x,y]=map(place.x,place.y),g=svg('g');
+    g.append(svg('circle',{cx:x,cy:y,r:'2.1',fill:place.color}));
+    const lx=x+(i===1?4:-4),ly=y+(i===0?4:-2),anchor=i===1?'start':'end';
+    const label=svg('text',{x:lx,y:ly,'text-anchor':anchor});label.textContent=place.name;
+    // Room the label takes, for the zone names placed around it (3.2-unit monospace).
+    const w=place.name.length*1.95;
+    map.labels.push([anchor==='start'?lx:lx-w,ly-2.6,anchor==='start'?lx+w:lx,ly+.8],[x-2.4,y-2.4,x+2.4,y+2.4]);
     g.append(label);el('atlas-places').append(g);
     const button=document.createElement('button');button.type='button';button.title='Fast travel to '+place.name;
     const swatch=document.createElement('i');swatch.style.backgroundColor=place.color;
@@ -30,4 +42,85 @@ export function setupAtlas(route,places,travel){
     button.append(swatch,name,type);button.onclick=()=>travel(place);el('destinations').append(button);
   });
   return map;
+}
+
+// Tinted zones on both maps, zone names and a legend on the world map. The raster
+// is filled and outlined in idle time once the open country exists, a few rows or
+// one zone per step, so the drive never waits for it.
+export function drawZones(route,map,places){
+  const el=id=>document.getElementById(id);
+  const margin=40,{x0,x1,y0,y1}=map.view;
+  const raster=zoneRaster({x0:x0-margin,x1:x1+margin,y0:y0-margin,y1:y1+margin,cell:16},route.wilds);
+  const idle=window.requestIdleCallback?f=>requestIdleCallback(f,{timeout:120}):f=>setTimeout(()=>f({timeRemaining:()=>0}),40);
+  let steps=null;
+  return new Promise(done=>{
+    // A busy game leaves little idle time: then each call still works for a few milliseconds.
+    const work=deadline=>{
+      const until=performance.now()+Math.max(6,deadline.timeRemaining()-2);
+      do{
+        if(!raster.done){raster.fill(2);continue}
+        steps??=zoneShapeSteps(raster);
+        const r=steps.next();
+        if(r.done){show(r.value);done(r.value);return}
+      }while(performance.now()<until);
+      idle(work);
+    };
+    idle(work);
+  });
+  function show({shapes,areas}){
+    const d=ring=>'M'+ring.map(p=>map(...p).map(v=>v.toFixed(1)).join(' ')).join('L')+'Z';
+    for(const type of ['map','atlas']){
+      const group=el(type+'-zones');group.replaceChildren();
+      for(const {zone,rings} of shapes)group.append(svg('path',{d:rings.map(d).join(''),fill:zone.color,stroke:zone.color,'data-zone':zone.key}));
+    }
+    labelZones(areas);
+    const legend=el('atlas-legend');legend.replaceChildren();
+    for(const {zone} of shapes){
+      const item=document.createElement('li'),swatch=document.createElement('i'),name=document.createElement('strong'),type=document.createElement('small');
+      swatch.style.backgroundColor=zone.color;name.textContent=zone.name;type.textContent=zone.type;
+      item.append(swatch,name,type);legend.append(item);
+    }
+  }
+  // Every zone gets its name once, inside its largest area; further areas of a
+  // zone get one when the name fits. A destination of the same name already
+  // labels the area it lies in. Names never cover each other or a destination.
+  function labelZones(areas){
+    const group=el('atlas-zone-labels');group.replaceChildren();
+    const taken=[...map.labels],s=map.scale;
+    const free=([a,b,c,e])=>a>1&&b>1&&c<189&&e<103&&taken.every(([p,q,r,t])=>c<p||a>r||e<q||b>t);
+    const named=new Set(places.map(p=>p.name));
+    const byPlace=area=>places.some(p=>p.name===area.zone.name&&p.x>area.box[0]-150&&p.x<area.box[2]+150&&p.y>area.box[1]-150&&p.y<area.box[3]+150);
+    function put(area,size,force){
+      const words=area.zone.name.split(' ');
+      // One line, or two when the name has several words and the area is narrow.
+      const options=[[area.zone.name]];
+      if(words.length>2){
+        const cut=Math.ceil(words.length/2);
+        options.push([words.slice(0,cut).join(' '),words.slice(cut).join(' ')]);
+      }
+      const roomW=(area.box[2]-area.box[0])*s,roomH=2*area.depth*s;
+      const [cx,cy]=map(area.x,area.y);
+      for(const lines of options)for(const f of [size,size*.85]){
+        const w=Math.max(...lines.map(l=>l.length))*f*.56,h=lines.length*f*1.1;
+        if(!force&&(w>roomW*1.05||h>roomH*1.2))continue;
+        for(const [dx,dy] of [[0,0],[0,-h],[0,h],[-w*.6,0],[w*.6,0],[0,-2*h],[0,2*h],[-w*.6,-h],[w*.6,-h],[-w*.6,h],[w*.6,h]]){
+          const box=[cx+dx-w/2,cy+dy-h/2,cx+dx+w/2,cy+dy+h/2];
+          if(!free(box))continue;
+          taken.push(box);
+          const x=(cx+dx).toFixed(2),text=svg('text',{x,y:(cy+dy-h/2+f*.85).toFixed(2),style:`font-size:${f.toFixed(2)}px`,'data-zone':area.zone.key,'aria-label':area.zone.name});
+          lines.forEach((line,i)=>{const span=svg('tspan',{x,dy:i?(f*1.1).toFixed(2):'0'});span.textContent=line;text.append(span)});
+          group.append(text);
+          return true;
+        }
+      }
+      return false;
+    }
+    const done=new Set();
+    // The biggest area of every zone first, in the order of the zone table.
+    const largest=new Map();
+    for(const a of areas)if(!largest.has(a.zone))largest.set(a.zone,a);
+    for(const a of areas)if(named.has(a.zone.name)&&byPlace(a))done.add(a.zone);
+    for(const [zone,a] of largest)if(!done.has(zone)&&(put(a,2.4,false)||put(a,2.4,true)))done.add(zone);
+    for(const a of areas)if(!(named.has(a.zone.name)&&byPlace(a))&&a.area>.09e6&&a!==largest.get(a.zone))put(a,2.1,false);
+  }
 }

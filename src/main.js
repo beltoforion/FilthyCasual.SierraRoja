@@ -1,4 +1,3 @@
-import {inValley} from './yosemite.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {startThunder} from './weather.js';
@@ -7,17 +6,13 @@ import {makeTracks} from './tracks.js';
 import {rememberTracks} from './world-memory.js';
 import {setupScreenshots} from './screenshot.js';
 import {programVersion} from './version.js';
-import {inTown,shoreline} from './regions.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
-import {setupAtlas} from './atlas.js';
+import {setupAtlas,drawZones} from './atlas.js';
+import {zoneText} from './zones.js';
 import {makeRenderer} from './render.js';
-import {makeCourse,makeLandscape,makeSky,woods,groundTint} from './world.js';
+import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
-import {forestHabitat} from './understory.js';
-import {fieldAt,inFarmland} from './farmland.js';
-// Name of the open country at a place; the red desert is the land around the roads.
-const wildPlace=(x,y)=>{const p=route.wilds?.place(x,y);return p?p.name+' · '+p.type:'Desierto Rojo · Desert'};
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 
@@ -200,6 +195,8 @@ async function start(){
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   const renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficFleet(),route);
   bindRenderControls(renderer.settings);shots.ready();
+  // Zones on the maps, worked out in idle time now that the open country exists.
+  drawZones(route,map,locations).catch(e=>console.error(e));
   el('splats').textContent=numbers.format(renderer.modelCount);
   let prev=performance.now(),frames=0,since=prev,uiTime=0,accumulator=0,frameMs=16.7;
   notice.textContent='';el('render-state').textContent='LIVE';
@@ -233,7 +230,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();el('biome').textContent=inValley(vehicle.x,vehicle.y)?'Tunnel View · Yosemite':inTown(vehicle.x,vehicle.y)?'Puerto Sol · City':shoreline(vehicle.y)-vehicle.x<98?'Costa Clara · Coast':forestHabitat(vehicle.x,vehicle.y,woods(vehicle.x,vehicle.y))>.45?'Pine forest':inFarmland(vehicle.x,vehicle.y)||vehicle.x>135&&vehicle.x<299&&Math.abs(vehicle.y)<290?'Farmland'+(fieldAt(vehicle.x,vehicle.y)?' · '+fieldAt(vehicle.x,vehicle.y).label:''):wildPlace(vehicle.x,vehicle.y);uiTime=now}
+    if(now-uiTime>70){telemetry();el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);
   };
