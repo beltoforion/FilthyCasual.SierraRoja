@@ -21,6 +21,7 @@ import {addPinarSlope,pinarCover,pinarRelief} from './pinar-slope.js';
 import {addIndianSummer,autumnCover,litterTint} from './indian-summer.js';
 import {populateZones,addMistAndFields} from './scenery.js';
 import {townscapeAt,townscapePaving} from './townscape.js';
+import {makeSideRoads,clearSideRoads,paintSideRoads,edgeDistance} from './side-roads.js';
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
 import {addNightStars,addWeatherSky} from './weather.js';
 
@@ -76,10 +77,13 @@ function naturalElevation(x,y) {
   return shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y));
 }
 export function elevation(x,y){
-  return roadGrade.height(x,y,naturalElevation(x,y));
+  const z=roadGrade.height(x,y,naturalElevation(x,y));
+  if(!sideGrade.nearby(x,y))return z;
+  // The grade of a side road never lifts or lowers a built road: it fades out before its edge.
+  return z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7);
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -120,10 +124,16 @@ const connectingRoads=connections(points[samples*4],points[samples*17]);
 // The narrow lane to the shrine leaves the northern coast road.
 const shrine=makeShrine(connectingRoads.at(-1)),shrineRoad=shrine.road;
 const roadGrade=makeRoadGrade([loop,...connectingRoads,wawonaAccess,shrineRoad],naturalElevation);
+// Side roads and tracks into every zone (side-roads.js), graded on top of the roads they join.
+const side=makeSideRoads([loop,...connectingRoads]);
+// Next to a built road a side road keeps to the ground that road was graded into.
+const builtEdge=edgeDistance([loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad],r=>r.halfWidth??(r.pavedByTurnout?2.45:4.42),8);
+const sideGrade=makeRoadGrade(side.lanes,(x,y)=>roadGrade.height(x,y,naturalElevation(x,y)),
+  {pinned:(x,y)=>side.pinned(x,y)||builtEdge(x,y)<7.6});
 
 export function makeCourse() {
   const {length,at}=loop;
-  const roads=[loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad];
+  const roads=[loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad,...side.lanes];
   const cells=new Map(),owners=new Map(),roadOrder=new Map(roads.map((r,i)=>[r,i])),cellSize=60;
   const cellKey=(ix,iy)=>ix+','+iy;
   const cellAt=(x,y)=>cells.get(cellKey(Math.floor(x/cellSize),Math.floor(y/cellSize)));
@@ -151,7 +161,7 @@ export function makeCourse() {
          (road===wawonaMain&&other===wawonaAccess&&p.start>other.length-26))continue;
       if(other===road||(earlierOnly&&roadOrder.get(other)>=roadOrder.get(road)))continue;
       const dx=x-p.x,dy=y-p.y,along=(dx*p.dx+dy*p.dy)/p.len,t=clamp(along/p.len,0,1);
-      const halfWidth=other.halfWidth??(other.pavedByTurnout?2.45:4.42);
+      const halfWidth=other.lane?.half??other.halfWidth??(other.pavedByTurnout?2.45:4.42);
       let edge=Math.hypot(dx-t*p.dx,dy-t*p.dy)-halfWidth;
       if(!other.closed){
         if(p===other.segments[0])edge=Math.max(edge,-along);
@@ -161,16 +171,23 @@ export function makeCourse() {
     }
     return best;
   }
-  // `original` leaves out the shrine lane, which was added after the scenery
+  // While the world is built, the side roads are hidden from nearest(): the scenery
+  // grows as before, and clearSideRoads() then takes it off the lanes.
+  let lanesHidden=false;
+  // A narrower lane counts by its edge: pad is what its centre line lies further from
+  // its edge than a full road's (true distance d, ranked by d+pad).
+  // `original` also leaves out the shrine lane, which was added after the scenery
   // was seeded: what grows away from the lane keeps its place that way.
   function nearest(x,y,original=false){
     const cell=cellAt(x,y);
-    let best=Infinity,segment=null,offset=0,bank=0;
+    let best=Infinity,segment=null,offset=0,bank=0,pad=0,rank=Infinity;
     for(const s of cell?.segments||[]){
       if(original&&owners.get(s)===shrineRoad)continue;
+      if(s.lane&&lanesHidden)continue;
       const t=clamp(((x-s.x)*s.dx+(y-s.y)*s.dy)/(s.len*s.len),0,1);
-      const dx=x-s.x-t*s.dx,dy=y-s.y-t*s.dy,d=dx*dx+dy*dy;
-      if(d<best){best=d;segment=s;offset=(dx*s.dy-dy*s.dx)/s.len;bank=s.bank+t*s.dBank}
+      const dx=x-s.x-t*s.dx,dy=y-s.y-t*s.dy,d=dx*dx+dy*dy,p=s.lane?owners.get(s).lane.pad:0;
+      const r=p?(Math.sqrt(d)+p)**2:d;
+      if(r<rank){rank=r;best=d;pad=p;segment=s;offset=(dx*s.dy-dy*s.dx)/s.len;bank=s.bank+t*s.dBank}
     }
     if(bank&&cell.mixed)bank*=smooth(clearance(owners.get(segment),x,y)/9);
     let pastEnd=0;
@@ -178,14 +195,18 @@ export function makeCourse() {
       const s=segment;
       pastEnd=Math.max(0,((x-s.x)*s.dx+(y-s.y)*s.dy)/s.len-s.len);
     }
-    return {d:Math.sqrt(best),segment,offset,bank,pastEnd,half:owners.get(segment)?.halfWidth??4.42};
+    // The shrine lane is ranked by its centre line, but reports its edge like a side road.
+    const owner=owners.get(segment);
+    if(!pad&&owner?.halfWidth)pad=4.42-owner.halfWidth;
+    return {d:Math.sqrt(best),segment,offset,bank,pastEnd,pad,road:owner,half:owner?.lane?.half??owner?.halfWidth??4.42};
   }
   const talus=makeTalus();
   function surface(x,y,near=nearest(x,y)){
     const fade=clamp((12-near.d)/5,0,1);
     return elevation(x,y)+near.offset*near.bank*fade+talus.rise(x,y)*smooth((near.d-8)/11);
   }
-  return {points,length,roads,nearest,at,surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine};
+  return {points,length,roads,nearest,at,surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine,
+    hideLanes:hidden=>{lanesHidden=hidden}};
 
 }
 
@@ -307,6 +328,7 @@ export function makeSky() {
 // draw in between; makeLandscape runs all of them at once.
 export function* landscapeSteps(route){
   const land=new Cloud(1100000),pavingRandom=random(42),asphalt=rgb('625d5b');
+  route.hideLanes(true);
   const sin=Math.sin,cos=Math.cos,pi=Math.PI;
   // The older scenery leaves the shrine's forecourt and lane free (see makeShrine).
   const located=(x,y,z,sx,sy,sz,c,a=0,opacity=.98,layer=8)=>{if(!route.shrine.clear(x,y))land.add(x,y,elevation(x,y)+z,sx,sy,sz,c,a,opacity,layer)};
@@ -357,9 +379,10 @@ export function* landscapeSteps(route){
     return {x:(a[0]+2*b[0]+c[0])*.25,y:(a[1]+2*b[1]+c[1])*.25,nx:dy/norm,ny:-dx/norm,curvature:0};
   }
   // A narrow lane has its own random stream, so the older roads keep their grain.
+  // Side roads and tracks are painted by side-roads.js.
   const laneRandom=random(5541);
   yield 'Paving the roads';
-  for(const road of route.roads.filter(r=>!r.pavedByTurnout))for(let s=0;s<road.length;s+=.9){
+  for(const road of route.roads.filter(r=>!r.pavedByTurnout&&!r.lane))for(let s=0;s<road.length;s+=.9){
     const p=road.at(s),a=Math.atan2(p.ny,p.nx),narrow=road.halfWidth,grain=narrow?laneRandom:pavingRandom;
     const left=road===wawonaMain?road.length-s:Infinity,half=narrow??4.4;
     const capWidth=left>=2.4?half+.8:5.2*Math.sqrt(Math.max(0,1-(1-left/2.4)**2));
@@ -668,9 +691,14 @@ export function* landscapeSteps(route){
     return shrineWoods;
   };
   // The open country keeps its distance from the original roads only: the
-  // shrine lane runs through the forest that replaces it there.
-  route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,roads:route.roads.filter(r=>r!==shrineRoad),
+  // shrine lane runs through the forest that replaces it there, and side lanes
+  // only keep their carriageway free.
+  route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,
+    roads:route.roads.filter(r=>!r.lane&&r!==shrineRoad),lanes:side.lanes,
     habitat:(x,y)=>forestHabitat(x,y,woods(x,y))>.45?'pines':null});
+  clearSideRoads(land,route,side.lanes);
+  paintSideRoads(land,route,side.lanes,{elevation,slopes,tint:(x,y)=>groundTint(x,y,route)});
+  route.hideLanes(false);
   return land;
 }
 export function makeLandscape(route){

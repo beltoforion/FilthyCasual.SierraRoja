@@ -5,6 +5,7 @@
 import {biomes,biomeAt,biomeIndex,noise} from './biomes.js';
 import {clamp,TAU,random} from './cloud.js';
 import {smooth,shoreline,inTown} from './regions.js';
+import {laneEdges} from './side-roads.js';
 
 export const wildCell=64;
 // The most large elements (rocks, trees) and small plants one cell can hold.
@@ -48,7 +49,10 @@ function cellSeed(ix,iy){
 // authored(x,y): 1 where a hand-made region already fills the land, 0 where not.
 // roads: paths with length and at(s), kept clear of everything.
 // habitat(x,y): the key of a biome that an authored region continues into open country, or null.
-export function makeWilds({models,surface,slopes,authored,roads,habitat=()=>null}){
+// lanes: side roads and tracks (side-roads.js). They leave the biome as it is and only keep
+// their carriageway free: plants up to its edge, rocks and trunks a little further off.
+export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat=()=>null}){
+  const laneEdge=lanes.length?laneEdges(lanes):null;
   // Distance to the nearest road, rasterised once.
   const step=16,reach=176,samples=[];
   for(const road of roads)for(let s=0;s<=road.length;s+=8){const p=road.at(s);samples.push(p.x,p.y)}
@@ -138,7 +142,7 @@ export function makeWilds({models,surface,slopes,authored,roads,habitat=()=>null
     const cx=ox+wildCell/2,cy=oy+wildCell/2;
     function put(list,name,x,y,size,isSmall){
       const made=models[name];
-      if(!made)return;
+      if(!made||laneEdge&&laneEdge(x,y)<(isSmall?.25:1.6+size*(foot[name]??.1)))return;
       const a=rand(0,TAU),scale=tall.has(name)?size/10:size;
       // Small plants and young junipers give way to a car: a negative tint lets
       // the shader bend them over where one has driven (see trackBend).

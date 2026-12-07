@@ -290,7 +290,8 @@ export function addMistAndFields(cloud,route,height){
   addCornfield(cloud,route,height);
   addFarmland(cloud,route,height);
   // Larger tussocks and their seed heads carry the roadside vegetation into the distance.
-  for(const road of route.roads)for(let s=0;s<road.length;s+=.80){
+  // Side roads and tracks (side-roads.js) keep the vegetation of their zone instead.
+  for(const road of route.roads.filter(r=>!r.lane))for(let s=0;s<road.length;s+=.80){
     const p=road.at(s),off=rand(6.6,31)*(rand(0,1)<.5?-1:1);
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
     if(inTown(x,y)||townscapeAt(x,y)||shoreline(y)-x<8||route.nearest(x,y,true).d<6.2||fieldAt(x,y))continue;
