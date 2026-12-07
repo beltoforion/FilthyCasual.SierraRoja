@@ -23,7 +23,8 @@ set(40,'waterfallRivulet','waterfallSpray','waterfallSheet',   // one range; the
 set(48,'graniteDetail','valleyTerrain');
 set(58,'seaWater',            // the sea surface
   'surfFoam','seaFoam',       // both carry a fraction: surf lines (row and seed) and foam patches (seed)
-  'cliffSurf');               // surf against the sea cliffs; its fraction holds kind and seed (cliffs.js)
+  'cliffSurf',                // surf against the sea cliffs; its fraction holds kind and seed (cliffs.js)
+  'pondWater','pondRipple');  // still pools (pond-water.js); fractions: the pool's number / 16, a ripple's seed
 set(64,'drawbridge',          // turned about its hinge by the shader (castle.js)
   'drawbridgeChain');         // carries its share of the chain's length as a fraction
 set(67,'mountainRoadPaint');

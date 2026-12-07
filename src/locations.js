@@ -2,6 +2,7 @@ import {tunnelView,valleyView,tunnelPanorama} from './yosemite.js';
 import {places} from './regions.js';
 import {autumnView,autumnWood} from './indian-summer.js';
 import {cliffView,cliffZone} from './cliffs.js';
+import {birchView,birchWood,pondView} from './birch-swamp.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -16,7 +17,8 @@ export function makeLocations(route){
   // drawbridge, which lowers as it comes near.
   const lane=route.roads.find(r=>r.lane?.name==='Camino del Castillo'),gate=lane.at(lane.length-40);
   const castle={name:'Castillo del Espliego',type:'Castle',x:gate.x,y:gate.y,angle:Math.atan2(-gate.ny,gate.nx),color:'#8c7b9e'};
-  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle].map(p=>({...p}));
+  const birches={...birchWood,...birchView,color:'#d6b84a'};
+  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -60,6 +62,8 @@ export function makeLocations(route){
   ['#felsstrasse',{x:9.8,y:-102.5,angle:338.75*Math.PI/180}],
   ['#wuestental',{x:61.7,y:-222.8,angle:222.75*Math.PI/180}],
   ['#indian-summer',{...autumnView}],
+  ['#birkenwald',{...birchView}],
+  ['#turbera',{...pondView}],
   ['#santuario',{x:262,y:975,angle:Math.PI/2}],
   ['#desierto-anfahrt',{x:100.7,y:1.1,angle:90.45*Math.PI/180}],
   ['#steilkueste',{...cliffView}],

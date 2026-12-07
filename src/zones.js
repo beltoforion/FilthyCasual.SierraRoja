@@ -21,6 +21,7 @@ import {autumnCover,autumnWood} from './indian-summer.js';
 import {inShrineWoods} from './shrine.js';
 import {cliffZone,inCliffs} from './cliffs.js';
 import {inCastleGrounds} from './castle.js';
+import {birchCover,birchWood} from './birch-swamp.js';
 
 const pineHabitat=(x,y)=>forestHabitat(x,y,woods(x,y))>.45;
 const olives=(x,y)=>groveDensity(x,y)>.3;
@@ -39,6 +40,7 @@ export const zones=[
   {key:'castle',name:'Castillo del Espliego',type:'Castle',color:'#8c7b9e',test:inCastleGrounds},
   {key:'maples',...autumnWood,color:'#d9472b',test:(x,y)=>autumnCover(x,y)>.15},
   {...cliffZone,test:inCliffs},
+  {key:'birchBog',...birchWood,color:'#d6b84a',test:(x,y)=>birchCover(x,y)>.3},
   {key:'coast',name:'Costa Clara',type:'Coast',color:'#7fd0d0',test:(x,y)=>shoreline(y)-x<118&&coastRoadSpan(y)},
   {key:'wildCoast',name:'Costa Brava',type:'Coast',color:'#5fa6b4',test:(x,y)=>shoreline(y)-x<118},
   // The fields, and the open farm land around the farm road.

@@ -20,6 +20,7 @@ import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
 import {addPinarSlope,pinarCover,pinarRelief} from './pinar-slope.js';
 import {addIndianSummer,autumnCover,litterTint} from './indian-summer.js';
+import {addBirchSwamp,birchCover,birchTint,swampRelief,swampNearby} from './birch-swamp.js';
 import {populateZones,addMistAndFields} from './scenery.js';
 import {townscapeAt,townscapePaving} from './townscape.js';
 import {makeSideRoads,clearSideRoads,paintSideRoads,edgeDistance} from './side-roads.js';
@@ -66,7 +67,9 @@ function reshapeSlope(raw,gx,gy,x,y){
   const share=1/(1+Math.exp(-(raw+inlandRise(h)-plainLevel(d))/plainSoftness));
   return [-plain+share*(gx-rise+plain),plain*along+share*(gy+(rise-plain)*along)];
 }
-function naturalElevation(x,y) {
+// The pools of the birch bog are dug into the open ground (birch-swamp.js).
+function naturalElevation(x,y){return swampRelief(x,y,openElevation(x,y),openElevation)}
+function openElevation(x,y) {
   const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The surveyed valley and its approach were modelled on the rolling ground and rise with it.
@@ -87,7 +90,7 @@ export function elevation(x,y){
   return castleMoat(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -670,6 +673,7 @@ export function* landscapeSteps(route){
   yield 'Pine slope and autumn wood';
   addPinarSlope(land,route,slopes,obstacle);
   addIndianSummer(land,route,slopes,obstacle);
+  addBirchSwamp(land,route,slopes,obstacle,side.lanes);
   yield 'Fields and morning mist';
   addMistAndFields(land,route,elevation);
   yield 'Carving the sea cliffs';
@@ -691,7 +695,7 @@ export function* landscapeSteps(route){
     if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y)||townscapeAt(x,y))return 1;
     const shrineWoods=route.shrine.cover(x,y);
     if(shrineWoods>.999)return 1;
-    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02)return 1;
+    if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02||birchCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
     return Math.max(shrineWoods,cliffAuthored(x,y),route.castle.cover(x,y));
@@ -731,6 +735,7 @@ export function groundTint(x,y,route){
   if(route?.wilds)c=route.wilds.soil(x,y,c);
   // The autumn wood lies on a floor of fallen leaves.
   c=litterTint(x,y,c,light);
+  c=birchTint(x,y,c,light);
   const shore=shoreline(y)-x,sea=shore<0;
   if(shore<75){
     const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];
