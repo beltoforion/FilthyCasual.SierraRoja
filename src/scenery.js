@@ -4,12 +4,13 @@ import {addMarket} from './market.js';
 import {addLighthouse} from './lighthouse.js';
 import {addStreetlights} from './night-lights.js';
 import {addArch} from './geology.js';
-import {clamp,rgb,shade,random,TAU} from './cloud.js';
+import {Cloud,clamp,rgb,shade,random,TAU} from './cloud.js';
 import {gridX,gridY,shoreline,inTown} from './regions.js';
 import {makeFacades,stucco} from './facades.js';
 import {plantMediterraneanGrove} from './mediterranean-grove.js';
 import {addCornfield} from './cornfield.js';
 import {addFarmland,fieldAt} from './farmland.js';
+import {addTownscape,blockTaken,townscapeAt} from './townscape.js';
 
 export function populateZones(cloud,route,height,plant){
   const rand=random(3419),cream=rgb('e5d6b3'),iron=rgb('343c40');
@@ -17,7 +18,9 @@ export function populateZones(cloud,route,height,plant){
   route.rainShelters=[];
   cloud.facades=facades;
   const awnings=['ad4d36','436e66','cb9548'].map(rgb);
+  let muted=false;
   function obstacle(x,y,r){
+    if(muted)return;
     const key=Math.floor(x/20)+','+Math.floor(y/20);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
     route.obstacles.get(key).push({x,y,r});
@@ -172,7 +175,14 @@ export function populateZones(cloud,route,height,plant){
     }
     for(const side of [-1,1]){
       const f=1+Math.floor(rand(0,i===2?5:3.7));
-      building(cx+side*8.15,cy,rand(10.7,13.2),rand(22,28),f,stucco[(i+2*j+(side+1))%6],awnings[(i+j)%3],side);
+      const args=[cx+side*8.15,cy,rand(10.7,13.2),rand(22,28),f,stucco[(i+2*j+(side+1))%6],awnings[(i+j)%3],side];
+      if(!blockTaken(i,j)){building(...args);continue}
+      // Blocks of the new quarters: the old house is still laid out, so the
+      // seed sequence of the remaining old town stays as it was, but discarded.
+      const kept=[cloud,facades.instances,route.rainShelters];
+      cloud=new Cloud(4096);facades.instances=[];route.rainShelters=[];muted=true;
+      building(...args);
+      [cloud,facades.instances,route.rainShelters]=kept;muted=false;
     }
     const kerb=rgb('b6aba0'),kerbFace=rgb('968a7e'),corner=17.42;
     function kerbStone(x,y,a,tone){
@@ -211,6 +221,7 @@ export function populateZones(cloud,route,height,plant){
   }
 
   addMarket(cloud,route,height,obstacle);
+  addTownscape(cloud,route,height,facades,obstacle);
 
   // Beach and sea run along the eastern edge of the road network.
   for(let y=-980;y<=850;y+=1.5){
@@ -277,7 +288,7 @@ export function addMistAndFields(cloud,route,height){
   for(const road of route.roads)for(let s=0;s<road.length;s+=.80){
     const p=road.at(s),off=rand(6.6,31)*(rand(0,1)<.5?-1:1);
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
-    if(inTown(x,y)||shoreline(y)-x<8||route.nearest(x,y).d<6.2||fieldAt(x,y))continue;
+    if(inTown(x,y)||townscapeAt(x,y)||shoreline(y)-x<8||route.nearest(x,y).d<6.2||fieldAt(x,y))continue;
     const basin=mesaValley(x,y)>.08;
     const z=height(x,y),h=rand(.21,.76),dry=y< -400&&x>55||basin;
     const col=shade(dry?ochre:green,rand(.68,1.10));

@@ -18,6 +18,7 @@ import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
 import {addPinarSlope,pinarCover,pinarRelief} from './pinar-slope.js';
 import {populateZones,addMistAndFields} from './scenery.js';
+import {townscapeAt,townscapePaving} from './townscape.js';
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
 import {addNightStars,addWeatherSky} from './weather.js';
 
@@ -615,7 +616,7 @@ export function makeLandscape(route){
     forest.trees.push({...t,model:made[Math.floor(pick*made.length)],tint:(.88+.2*pick)*(type==='saguaro'?1:-1)});
   }
   const authored=(x,y)=>{
-    if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y))return 1;
+    if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y)||townscapeAt(x,y))return 1;
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
@@ -646,7 +647,7 @@ export function groundTint(x,y,route){
     const blend=1-smooth((shore-40)/35);
     c=c.map((v,k)=>v+(target[k]*light-v)*blend);
   }
-  const gravel=townGravel(x,y);
+  const gravel=Math.max(townGravel(x,y),townscapePaving(x,y));
   if(gravel>0)c=c.map((v,k)=>v+([.59,.53,.46][k]*light-v)*gravel);
   return c;
 }
