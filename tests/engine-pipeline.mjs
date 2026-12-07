@@ -98,4 +98,14 @@ function frame(gl,content,volume,extra={}){
   makePipeline(gl,{stages:[],family:{use(){},release(){},uniform1i(){}},noTimer:true});
   assert.ok(gl.calls.some(c=>c[0]==='texStorage2D'&&c[3]==='RGBA16F'&&c[4]===countBins&&c[5]===1),'das Zählziel ist so breit wie die Fächerzahl');
 }
+{ // A half:true stage: drawn into a half-size target, then one triangle blends it over the frame.
+  const gl=fakeGl(),fam={release(){fam.released=(fam.released??0)+1}};
+  const pipeline=makePipeline(gl,{stages:[{name:'sky',mode:'backdrop'},{name:'storm',mode:'backdrop',occluding:false,half:true},{name:'paint',mode:'blend'}],family:fam,noTimer:true});
+  const f=frame(gl,{sky:[{pass:0,batches:[{id:'s'}]}],storm:[{pass:0,batches:[{id:'c'}]}],paint:[{pass:0,batches:[{id:'p'}]}]},[]);
+  pipeline.render(f.spec);
+  assert.deepEqual(f.names(),['s:0:draw','c:0:draw','p:0:draw'],'Reihenfolge bleibt');
+  assert.ok(gl.calls.some(c=>c[0]==='viewport'&&c[3]===4&&c[4]===2),'halbe Auflösung');
+  assert.equal(gl.calls.filter(c=>c[0]==='drawArrays').length,2,'Überblenden und Composite');
+  assert.ok(gl.calls.some(c=>c[0]==='texParameteri'&&c[3]==='LINEAR'),'bilinear hochgerechnet');
+}
 console.log('engine-pipeline ok');

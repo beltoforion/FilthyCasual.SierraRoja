@@ -1481,7 +1481,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
       texels:casterStart+sunCascades.length*chosenRows*2048,
       // The stages that prepare the opaque world, in drawing order.
-      stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
+      // The body of the supercell (anvil, tower, cloud base) is large and soft: its many layers
+      // are filled at half resolution. Rain, bolts and the funnel stay sharp, in their order.
+      stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'storm',mode:'backdrop',occluding:false,half:true},
+        {name:'stormFront',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
         {name:'lowClouds',mode:'blend',occluding:false}],
       context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
@@ -2065,7 +2068,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     }
     // The supercell: segments far from the eye are painted as sky, near ones join
     // the volume; a segment across the boundary is drawn in both, each splat once.
-    const cellSky=[],cellLate=[];
+    // cellSky: the storm painted as sky, in its painting order: the parts reaching the ground
+    // before its body (cellBack), the body (cellBody, half resolution), those after it (cellFront).
+    const cellBack=[],cellBody=[],cellFront=[],cellSky=[],cellLate=[];
     if(supercell){
       const ridge=cellHorizon(cam.eye);
       splats.uniform1fv('cellRidge[0]',ridge.values);splats.uniform3f('cellRidgeSpan',...ridge.span);
@@ -2076,9 +2081,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         const [x,y,z]=g.anchor,d=Math.hypot(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2]);
         if(d-g.radius>g.reach||d<g.beyond||!sphereVisible(cam,hf,vf,x,y,z,g.radius))continue;
         const b={first:cellAt+g.first,count:g.count,kind:11,length:g.count,firstTree:0};
-        if(d+g.radius>cellSplit-50)(g.ground&&ridge.span[2]?cellLate:cellSky).push(b);
+        if(d+g.radius>cellSplit-50){
+          if(g.ground&&ridge.span[2])cellLate.push(b);
+          else (g.ground?cellBody.length?cellFront:cellBack:cellBody).push(b);
+        }
         if(d-g.radius<cellSplit+50)batches.push({...b});
       }
+      cellSky.push(...cellBack,...cellBody,...cellFront);
     }else splats.uniform1i('cellOn',0);
     const survey=groundBatches[2];
     const pavement=[...groundBatches.slice(0,2).flat(),...groundBatches.slice(3,5).flat()];
@@ -2159,7 +2168,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         shadowLight:lit.switches[0]>0&&!night?{sky:lit.skyLight,sun:lit.sunLight}:null},
       sunMap:mapOn?sunMap:null,godrays,
       content:{
-        sky:cloudsInWorld?[{pass:0,batches:cellSky}]:[{pass:0,batches:[background,...cellSky]}],
+        sky:cloudsInWorld?[{pass:0,batches:cellBack}]:[{pass:0,batches:[background,...cellBack]}],
+        storm:[{pass:0,batches:cellBody}],stormFront:[{pass:0,batches:cellFront}],
         background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles,...cellLate]}],
         groundDepth:[{pass:4,batches:[terrain,...groundTiles]},{pass:1,batches:survey}],
         pavement:[{pass:0,batches:[...survey,...pavement]}],

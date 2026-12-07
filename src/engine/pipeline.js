@@ -13,6 +13,10 @@
 //   depth     depth only, colour masked
 //   blend     blended over, depth-tested against the depth stages
 //   A stage with occluding:false adds no depth to the ambient occlusion of the composite.
+//   A backdrop stage with half:true is drawn at half resolution into a target of its own,
+//   cleared transparent, and then blended over the frame with bilinear upsampling: for
+//   large, soft splats whose fill costs much and whose detail needs no full resolution.
+//   It adds nothing to the depth target either.
 //
 // options.atmosphere: GLSL with its uniforms that defines
 //   void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter)
@@ -275,6 +279,13 @@ void main(){
   // there before the tone curve.
   result=vec4(c,1.);
 }`;
+// A half-resolution stage over the frame: premultiplied colour, bilinear.
+const halfStageBlend=`#version 300 es
+precision highp float;
+uniform sampler2D source;
+uniform vec2 screen;
+out vec4 result;
+void main(){result=texture(source,gl_FragCoord.xy/screen);}`;
 const countInterval=850,timerInterval=700;
 
 // options.stages: [{name,mode}]; options.family: the splat shader family;
@@ -302,6 +313,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
   const post=floating?makePost(gl):null;
   // The occlusion programs are built at their first use.
   let occlusionProgram=null,blurProgram=null,occlusionUniforms=null,blurUniforms=null;
+  // Target and program of the half-resolution stages, made at their first use.
+  let half=null,halfProgram=null,halfUniforms=null;
   const vao=gl.createVertexArray();
   const timer=noTimer?null:gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const stageNames=new Set(stages.map(s=>s.name));
@@ -329,6 +342,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     width=w;height=h;
     if(!floating)return;
     release();
+    if(half){gl.deleteTexture(half.texture);gl.deleteFramebuffer(half.fbo);half=null}
     if(targets){
       targets.textures.forEach(t=>gl.deleteTexture(t));
       gl.deleteFramebuffer(targets.base);gl.deleteFramebuffer(targets.soft);gl.deleteFramebuffer(targets.nearestFbo);
@@ -354,6 +368,28 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     const occlusion=[0,1].map(()=>targetTexture(gl,gl.RG16F,hw,hh));
     deep={stage,occlusion,hw,hh,base:framebuffer(gl,[targets.textures[0],stage],targets.depth),
       occlusionFbo:occlusion.map(t=>framebuffer(gl,[t]))};
+  }
+  // Draws a half:true stage into its own half-size target and blends that over the frame.
+  function drawHalf(stage,groups,draw,target){
+    if(!half){
+      const hw=Math.max(1,Math.ceil(width/2)),hh=Math.max(1,Math.ceil(height/2)),texture=targetTexture(gl,gl.RGBA16F,hw,hh);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      half={texture,fbo:framebuffer(gl,[texture]),hw,hh};
+    }
+    if(!halfProgram){halfProgram=compileProgram(gl,screenVertex,halfStageBlend);halfUniforms=uniformLocations(gl,halfProgram,'source screen')}
+    gl.bindFramebuffer(gl.FRAMEBUFFER,half.fbo);gl.viewport(0,0,half.hw,half.hh);
+    gl.clearColor(0,0,0,0);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT);
+    applyMode(stage.mode);
+    for(const group of groups)for(const b of group.batches)draw(b,group.pass,false);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,width,height);
+    if(deep)gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE]);
+    gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(halfProgram);family.release();
+    gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,half.texture);gl.uniform1i(halfUniforms.source,9);
+    gl.uniform2f(halfUniforms.screen,width,height);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
   }
   function screenPass(program,target,w,h){
     gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);gl.useProgram(program);
@@ -466,7 +502,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     }
     gl.viewport(0,0,width,height);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER,floating?(deepFrame?deep.base:targets.base):null);
+    const stageTarget=floating?(deepFrame?deep.base:targets.base):null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,stageTarget);
     gl.clearColor(...frame.clear,1);
     gl.colorMask(true,true,true,true);gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     // The last stage of the previous frame may have switched the depth target off; clear it as well.
@@ -475,6 +512,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       const groups=content[stage.name];
       if(!groups?.some(g=>g.batches.length))continue;
       phase(stage.name);passNames.push(stage.name);
+      if(stage.half&&floating){drawHalf(stage,groups,draw,stageTarget);continue}
       applyMode(stage.mode);
       // Small details (grains, markings) stay out of the depth the occlusion reads.
       if(deepFrame)gl.drawBuffers([gl.COLOR_ATTACHMENT0,stage.occluding===false?gl.NONE:gl.COLOR_ATTACHMENT1]);
