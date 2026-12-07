@@ -277,6 +277,8 @@ window.splatBench={
   },
   // How wet the roads are in the next pictures (0 to 1), or null to follow the weather.
   wet:value=>{renderer.settings.wetness=value},
+  // Quality setting: 'hoch' (default) or 'mittel' (render.js, qualityLevels).
+  quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
   content:switches=>Object.assign(renderer.settings.content,switches),
   // The same reset as the game's "Reset Environment" button.

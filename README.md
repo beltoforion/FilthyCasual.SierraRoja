@@ -53,7 +53,7 @@ Mit Node.js und npm lässt sich die Distribution neu erzeugen. Das Skript ruft e
 | Linke Maustaste im Spielbild halten und ziehen | Horizontal und vertikal umsehen. Beim Loslassen kehrt die Kamera sanft in die Fahransicht zurück. |
 | Mausrad in der Rundumansicht | Kameradistanz einstellen |
 | M | Weltkarte und Schnellreise |
-| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand und Wolkenhöhe (unter 60 % sinken die Wolken als Nebel auf das Land, bei 0 % dichter Bodennebel) |
+| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand, Wolkenhöhe (unter 60 % sinken die Wolken als Nebel auf das Land, bei 0 % dichter Bodennebel) und Qualität (Hoch / Mittel) |
 | Screenshot (oben in der Spielleiste) | PNG unter `/tmp` speichern und Pfad kopieren |
 | R | Am zuletzt gewählten Startort neu aufsetzen |
 
@@ -161,7 +161,7 @@ Sonnenstrahlen entstehen aus dem, was wirklich zwischen Sonne und Luft steht: Ei
 
 ## Debugoverlay
 
-Mit **F2** lassen sich Transparenz, Splat-Größe, Himmelsrichtung und Höhe der Sonne während der Fahrt verstellen. **Reset to defaults** stellt 0 % Transparenz und 70 % Größe wieder her. „Submitted to GPU“ zählt die Kandidaten aus sichtbaren Kacheln. „In view“ ist eine asynchron gelesene GPU-Stichprobe vor dem Tiefentest, sofern Gleitkomma-Farbpuffer verfügbar sind. Der Weltzähler umfasst instanzierte Baum- und Fahrzeugsplats sowie die möglichen Halme und Bodendetails der geladenen Kacheln.
+Mit **F2** lassen sich Transparenz, Splat-Größe, Himmelsrichtung und Höhe der Sonne während der Fahrt verstellen. **Quality** wählt zwischen *Hoch* (Standard, der volle Look) und *Mittel* (nahe Schattenkarte 1024² statt 2048², keine Umgebungsverdeckung, Lichtstrahlen mit 10 statt 20 Schritten; etwa 0,6 bis 1,3 ms schneller), die Wahl bleibt gespeichert (`settings.quality`, `render.js` `qualityLevels`, in der Messseite `splatBench.quality('mittel')`). **Reset to defaults** stellt 0 % Transparenz und 70 % Größe wieder her. „Submitted to GPU“ zählt die Kandidaten aus sichtbaren Kacheln. „In view“ ist eine asynchron gelesene GPU-Stichprobe vor dem Tiefentest, sofern Gleitkomma-Farbpuffer verfügbar sind. Der Weltzähler umfasst instanzierte Baum- und Fahrzeugsplats sowie die möglichen Halme und Bodendetails der geladenen Kacheln.
 
 „CPU · scene submission“ misst die Zeit im JavaScript-Aufruf für Kachelauswahl, Uploads und Zeichenbefehle. „GPU · render time“ misst die Zeichenpässe mit einer GPU-Zeitabfrage, sofern der Treiber sie unterstützt. Die Framezeit umfasst auch Simulation, Browser und Wartezeiten.
 

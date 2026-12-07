@@ -102,10 +102,10 @@ float sunMapVisibility(vec3 world,float size,float spread){
 export function makeSunMap(gl,family,cascades=sunCascades){
   const blendable=!!gl.getExtension('EXT_color_buffer_float');
   const levels=cascades.map(c=>{
-    const make=()=>{
+    const make=(size=c.size)=>{
       const texture=gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D,texture);
-      gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA16F,c.size,c.size);
+      gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA16F,size,size);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       const fbo=gl.createFramebuffer();
@@ -116,7 +116,7 @@ export function makeSunMap(gl,family,cascades=sunCascades){
     };
     // A cascade spread over several frames draws into a second buffer.
     const buffers=c.frames>1?[make(),make()]:[make()];
-    return {...c,buffers,live:c.live?make():null,front:0,phase:0,view:null,pending:null,batches:[],parts:[],valid:false,
+    return {...c,make,buffers,live:c.live?make():null,front:0,phase:0,view:null,pending:null,batches:[],parts:[],valid:false,
       drawnAt:0,state:null,moving:[],copied:[],fresh:false};
   });
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -265,6 +265,15 @@ export function makeSunMap(gl,family,cascades=sunCascades){
       if(shader)writeUniforms(shader);
     },
     uniforms:writeUniforms,writeTo,
+    // A cascade at another size in pixels (the quality setting); it is drawn anew.
+    resize(i,size){
+      const c=levels[i];
+      if(c.size===size)return;
+      for(const b of [...c.buffers,c.live].filter(Boolean)){gl.deleteTexture(b.texture);gl.deleteFramebuffer(b.fbo)}
+      c.size=size;c.buffers=c.buffers.map(()=>c.make(size));c.live=c.live?c.make(size):null;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      c.phase=0;c.valid=false;c.view=null;c.pending=null;c.copied=[];scales.set([1,size,0,0],4*i);
+    },
     // Forget the maps (night, or the feature switched off): receivers see no cascade.
     reset(){
       for(const c of levels){c.phase=0;c.valid=false;c.view=null;c.pending=null;c.moving=[];c.copied=[]}

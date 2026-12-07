@@ -44,6 +44,15 @@ let base=0;
   assert.ok(viewports.includes('0x0x8x4'),'halbe Auflösung');
   assert.equal(viewports.at(-1),'0x0x16x8','danach wieder volle Größe');
 }
+{ // A cheaper march (the quality setting) is compiled once, at its first use.
+  const gl=fakeGl(),pipeline=makePipeline(gl,{stages,family,noTimer:true,godrays:{visibility:godrayVisibility}});
+  const first=programs(gl);
+  pipeline.render(frame({godrays:{...shafts,steps:10,taps:4}}));
+  pipeline.render(frame({godrays:{...shafts,steps:10,taps:4}}));
+  assert.equal(programs(gl),first+1,'eine Variante dazu');
+  pipeline.render(frame({godrays:shafts}));
+  assert.equal(programs(gl),first+1,'die gewohnte bleibt');
+}
 { // Without float colour buffers there are no shafts at all.
   const gl=fakeGl({extensions:new Set()}),pipeline=makePipeline(gl,{stages,family,noTimer:true,godrays:{visibility:godrayVisibility}});
   assert.equal(pipeline.godrays,null);

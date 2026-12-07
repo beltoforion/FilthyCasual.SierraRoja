@@ -100,6 +100,13 @@ const screenDraws=gl=>gl.calls.filter(c=>c[0]==='drawArrays').length;
   assert.ok(map.plan([sunCascades[0].slack+2,0,2],[0,1,0],[.4,.3,.8],time-5)[0],'Uhr zurückgestellt');
   map.setCasters(0,[]);map.setCasters(1,[]);map.render(()=>{});
   assert.ok(map.plan([sunCascades[0].slack+2,0,2],[0,1,0],[.4,.3,.8],time-5,'Zugbrücke 0.3')[0],'die Welt hat sich bewegt');
+  // The quality setting: the near map at another size is made anew and drawn again.
+  map.setCasters(0,[]);map.setCasters(1,[]);map.render(()=>{});
+  const before=gl.calls.length;
+  map.resize(0,1024);map.resize(0,1024);
+  assert.deepEqual(gl.calls.slice(before).filter(c=>c[0]==='texStorage2D').map(c=>c[4]),[1024,1024],'Karte und Kopie, einmal');
+  assert.ok(map.plan([sunCascades[0].slack+2,0,2],[0,1,0],[.4,.3,.8],time-5,'Zugbrücke 0.3')[0],'neu gezeichnet');
+  map.resize(0,sunCascades[0].size);
   assert.equal(map.active,true);
   map.reset();
   assert.equal(map.active,false);

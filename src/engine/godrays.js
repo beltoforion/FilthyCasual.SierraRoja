@@ -229,11 +229,19 @@ vec3 godrayAdd(vec3 c,ivec2 p){
 // options.visibility: GLSL defining float sunVisibility(vec3 world) and its uniforms.
 export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){return 1.;}',steps=godraySteps,taps=godrayTaps}={}){
   const prepare=compileProgram(gl,screenVertex,prepareShader);
-  const march=compileProgram(gl,screenVertex,marchShader(visibility,steps,taps,godrayBlobs));
+  const marchNames='occluders screen eye rightDir upDir forwardDir sunDir focal medium phase reach blobs[0] blobDensity';
+  // The march for the default steps and taps now, others (frame.steps, frame.taps) at their first use.
+  const marches=new Map();
+  const marchFor=(n,k)=>{
+    const key=n+','+k;
+    let m=marches.get(key);
+    if(!m){const program=compileProgram(gl,screenVertex,marchShader(visibility,n,k,godrayBlobs));marches.set(key,m={program,at:uniformLocations(gl,program,marchNames)})}
+    return m;
+  };
+  const march=marchFor(steps,taps).program;
   const blur=compileProgram(gl,screenVertex,blurShader);
   const at={
     prepare:uniformLocations(gl,prepare,'stageDepth volumeDepth opticalDepth screen'),
-    march:uniformLocations(gl,march,'occluders screen eye rightDir upDir forwardDir sunDir focal medium phase reach blobs[0] blobDensity'),
     blur:uniformLocations(gl,blur,'light occluders axis size'),
   };
   let targets=null,width=0,height=0;
@@ -248,7 +256,7 @@ export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){retu
 
   // input: {stageDepth, volumeDepth, opticalDepth} textures and the full size;
   // frame: {camera:{eye,forward,right,up}, focal, sun:[x,y,z] towards the sun, medium, phase, reach,
-  //   blobs (4 vec4), blobDensity (4), bind(gl,program,firstUnit)}
+  //   blobs (4 vec4), blobDensity (4), bind(gl,program,firstUnit), steps?, taps? (a cheaper march)}
   function render(input,frame){
     if(!targets||Math.ceil(input.width/2)!==width||Math.ceil(input.height/2)!==height)resize(input.width,input.height);
     const [occluders,light,spare]=targets.textures,[occluderFbo,lightFbo,spareFbo]=targets.fbos;
@@ -260,8 +268,8 @@ export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){retu
     gl.uniform2f(at.prepare.screen,input.width,input.height);
     pass(occluderFbo,prepare);
 
-    const m=at.march,c=frame.camera;
-    gl.useProgram(march);
+    const chosen=marchFor(frame.steps??steps,frame.taps??taps),m=chosen.at,c=frame.camera;
+    gl.useProgram(chosen.program);
     bindTexture(0,occluders,m.occluders);
     gl.uniform2f(m.screen,input.width,input.height);
     gl.uniform3fv(m.eye,c.eye);gl.uniform3fv(m.rightDir,c.right);gl.uniform3fv(m.upDir,c.up);gl.uniform3fv(m.forwardDir,c.forward);
@@ -269,8 +277,8 @@ export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){retu
     gl.uniform4fv(m.medium,frame.medium);gl.uniform4fv(m.phase,frame.phase);gl.uniform4fv(m.reach,frame.reach);
     gl.uniform4fv(m['blobs[0]'],frame.blobs??new Float32Array(4*godrayBlobs));
     gl.uniform4fv(m.blobDensity,frame.blobDensity??[0,0,0,0]);
-    frame.bind?.(gl,march,1);
-    pass(lightFbo,march);
+    frame.bind?.(gl,chosen.program,1);
+    pass(lightFbo,chosen.program);
 
     gl.useProgram(blur);
     gl.uniform2f(at.blur.size,width,height);

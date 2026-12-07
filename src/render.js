@@ -34,6 +34,12 @@ import {makeGodrayFeed,godrayVisibility} from './godrays.js';
 import {contentDetailShader} from './realism-detail.js';
 
 const sunVector='sunDirection';
+// What the quality setting (settings.quality) changes: size of the near light map, ambient
+// occlusion, steps and screen taps of the light shafts (null: those of engine/godrays.js).
+export const qualityLevels={
+  hoch:{nearMap:sunCascades[0].size,occlusion:true,godrays:null},
+  mittel:{nearMap:1024,occlusion:false,godrays:{steps:10}},
+};
 const shadowLimit=14;
 const rockSamples=32;
 const coverStarts=coverLevels.map((_,level)=>groundLattice.side**2+
@@ -1699,7 +1705,11 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Cloud height as a share of the built height above the ground under the eye (debug slider).
     cloudHeight:1,
     // Light shafts (godrays.js): 0 off, 1 on, 2 the shafts alone.
-    godrays:1};
+    godrays:1,
+    // 'hoch' the full look; 'mittel' a cheaper setup of the same features: the near light map
+    // at 1024² instead of 2048², no ambient occlusion, light shafts with 10 instead of 20 steps
+    // (qualityLevels); the screen taps stay, with fewer the shafts would miss far occluders and brighten.
+    quality:'hoch'};
   const godrayFeed=makeGodrayFeed(sky,route);
   const lighting=makeLighting();
   let lightClock=null;
@@ -2013,6 +2023,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     }
     // Light maps of the sun: choose casters for each cascade whose refresh starts now.
     const mapOn=!!sunMap&&realismSwitches.sunShadows>0&&sunStrength>.02;
+    const tier=qualityLevels[settings.quality]??qualityLevels.hoch;
+    if(sunMap)sunMap.resize(0,tier.nearMap);
     if(mapOn){
       // What moves in the still maps: the drawbridge, and craters that appear.
       const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0}`);
@@ -2102,6 +2114,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     meta.total=baseCount+loadedCover+(supercell?.count??0);meta.submitted=sky.count+[...cellSky,...cellLate,...all].reduce((n,b)=>n+b.count,0);
     const sunAt=sunlightAt(cam);
     const godrays=floating?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began}):null;
+    if(godrays&&tier.godrays)Object.assign(godrays,tier.godrays);
     splats.uniform1f('godrayShafts',godrays?1:0);
     splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
     splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
@@ -2160,7 +2173,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // terrain, trees and the car sit inside the clouds instead of in front of a backdrop.
     const cloudsInWorld=(settings.cloudHeight??1)<.999;
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
-      post:{grade:realism.grade,occlusion:realism.occlusion,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
+      post:{grade:realism.grade,occlusion:tier.occlusion?realism.occlusion:0,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
         grading:lit.grading,atmosphere:floating?lit.atmosphere:null,
         // Sun shadows of the stages: with the light model the composite takes out the sun's
         // share in the colour of the hour, else it darkens by the fixed tint.

@@ -120,7 +120,7 @@ window.addEventListener('keydown',e=>{
   if(e.code==='F2'){e.preventDefault();if(!e.repeat)toggleDebug();return}
   if(e.code==='KeyM'&&!dialog.open&&!e.repeat){e.preventDefault();toggleAtlas();return}
   if(atlas.open||dialog.open||e.altKey||e.ctrlKey||e.metaKey)return;
-  if(e.target?.matches?.('#debug input, #shot-result input'))return;
+  if(e.target?.matches?.('#debug input, #debug select, #shot-result input'))return;
   if(controls.includes(e.code)){
     if(e.code==='Space'&&document.activeElement?.tagName==='BUTTON')return;
     e.preventDefault();canvas.focus({preventScroll:true});pressed.add(e.code);
@@ -183,6 +183,9 @@ function updateMetrics(m,ms){
 function bindRenderControls(settings){
   const opacity=el('transparency'),size=el('splat-size');
   const azimuth=el('sun-azimuth'),altitude=el('sun-elevation'),realistic=el('realistic-light'),clouds=el('cloud-height');
+  // Quality (render.js qualityLevels): Hoch is the full look, Mittel cheaper shadows, occlusion and shafts; kept.
+  const quality=el('quality');
+  try{const saved=localStorage.getItem('splatdrive-quality');if(saved==='hoch'||saved==='mittel')quality.value=saved}catch{}
   // The light model, haze, wet roads and tone curve (lighting.js) switch together, for before and after.
   const lightSwitches=['grade','bloom','skylight','aerial','wet'],lightDefaults=lightSwitches.map(k=>settings.realism[k]);
   azimuth.value=azimuth.defaultValue=settings.sunAzimuth.toFixed(1);
@@ -192,6 +195,8 @@ function bindRenderControls(settings){
     settings.sunAzimuth=azimuth.valueAsNumber;settings.sunElevation=altitude.valueAsNumber;
     settings.cloudHeight=clouds.valueAsNumber/100;el('cloud-height-value').value=clouds.value+'%';
     lightSwitches.forEach((k,i)=>{settings.realism[k]=realistic.checked?lightDefaults[i]:0});
+    settings.quality=quality.value;
+    try{localStorage.setItem('splatdrive-quality',quality.value)}catch{}
     el('transparency-value').value=opacity.value+'%';el('size-value').value=size.value+'%';
     el('sun-azimuth-value').value=pos(settings.sunAzimuth)+'°';el('sun-elevation-value').value=pos(settings.sunElevation)+'°';
   }
@@ -199,7 +204,8 @@ function bindRenderControls(settings){
   for(const control of controls)control.oninput=apply;
   // Give the keys back to driving: a focused checkbox would take the space bar (handbrake).
   realistic.onchange=()=>{apply();realistic.blur()};
-  el('reset-render').onclick=()=>{for(const control of controls)control.value=control.defaultValue;realistic.checked=true;apply()};
+  quality.onchange=()=>{apply();quality.blur()};
+  el('reset-render').onclick=()=>{for(const control of controls)control.value=control.defaultValue;realistic.checked=true;quality.value='hoch';apply()};
   apply();
 }
 function camera(now){
