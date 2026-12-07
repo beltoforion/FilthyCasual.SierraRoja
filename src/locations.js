@@ -1,6 +1,7 @@
 import {tunnelView,valleyView,tunnelPanorama} from './yosemite.js';
 import {places} from './regions.js';
 import {autumnView,autumnWood} from './indian-summer.js';
+import {cliffView,cliffZone} from './cliffs.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -8,7 +9,10 @@ export function makeLocations(route){
   // looking east to the torii, with the hall and the pagoda behind it.
   const shrine={name:'Santuario de los Cerezos',type:'Shrine',x:262,y:975,angle:Math.PI/2,color:'#c8324a'};
   const autumn={...autumnWood,...autumnView,color:'#d9472b'};
-  const locations=[...places,tunnelView,shrine,autumn].map(p=>({...p}));
+  // The sea cliffs: from the northern lay-by the car looks south along the
+  // cliffs to the headland and its stacks.
+  const cliffs={name:cliffZone.name,type:cliffZone.type,...cliffView,color:cliffZone.color};
+  const locations=[...places,tunnelView,shrine,autumn,cliffs].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -53,7 +57,9 @@ export function makeLocations(route){
   ['#wuestental',{x:61.7,y:-222.8,angle:222.75*Math.PI/180}],
   ['#indian-summer',{...autumnView}],
   ['#santuario',{x:262,y:975,angle:Math.PI/2}],
-  ['#desierto-anfahrt',{x:100.7,y:1.1,angle:90.45*Math.PI/180}]
+  ['#desierto-anfahrt',{x:100.7,y:1.1,angle:90.45*Math.PI/180}],
+  ['#steilkueste',{...cliffView}],
+  ['#cabo-leitplanke',{x:664.6,y:900,angle:11.5*Math.PI/180}]
 ]);
   return {locations,photoLocations};
 }

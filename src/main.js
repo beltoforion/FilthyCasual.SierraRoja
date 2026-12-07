@@ -197,7 +197,8 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
   'Scattering sand and gravel':280,'Carving rocks and mesas':1100,'Distant outcrops':720,'Debris fans':50,
   'Growing the forests':220,'Raising Yosemite Valley':1300,'Building Puerto Sol and the fields':250,
   'Planting the undergrowth':160,'Pine slope and autumn wood':150,'Fields and morning mist':310,
-  'Cacti, cherries and wild flowers':40,'The shrine in the cherry valley':100,'Open country':350,
+  'Carving the sea cliffs':120,'Cacti, cherries and wild flowers':40,'The shrine in the cherry valley':100,'Open country':350,
+  'Pines and rails on the clifftop':40,
   'Sky, car and traffic':360,'Uploading the splats to the GPU':700};
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
@@ -234,7 +235,7 @@ async function start(){
       traffic.step(dt,vehicle);
       accumulator+=dt;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
-      if(vehicle.recovered){tell('Vehicle recovered to shore');vehicle.recovered=false;wheelDust.clear()}
+      if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
       wheelDust.emit(vehicle,dt,snowCover);
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();

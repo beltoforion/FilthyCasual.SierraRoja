@@ -22,6 +22,7 @@ import {addIndianSummer,autumnCover,litterTint} from './indian-summer.js';
 import {populateZones,addMistAndFields} from './scenery.js';
 import {townscapeAt,townscapePaving} from './townscape.js';
 import {makeSideRoads,clearSideRoads,paintSideRoads,edgeDistance} from './side-roads.js';
+import {cliffTerrain,cliffKeep,cliffShore,cliffTint,cliffSand,cliffAuthored,addCliffRock,addCliffLife} from './cliffs.js';
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
 import {addNightStars,addWeatherSky} from './weather.js';
 
@@ -74,13 +75,15 @@ function naturalElevation(x,y) {
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
   const d=shoreline(y)-x,t=smooth((195-d)/130);
   const beach=clamp(d*.085,-3.6,13)+Math.sin(y*.048+d*.11)*.23*smooth(d/15);
-  return shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y));
+  // North of the coast road the headland of the Cabo de los Farallones rises (cliffs.js).
+  return cliffTerrain(x,y,shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y)));
 }
 export function elevation(x,y){
   const z=roadGrade.height(x,y,naturalElevation(x,y));
   if(!sideGrade.nearby(x,y))return z;
-  // The grade of a side road never lifts or lowers a built road: it fades out before its edge.
-  return z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7);
+  // The grade of a side road never lifts or lowers a built road: it fades out before its edge,
+  // and it stops at the rim of the sea cliffs.
+  return z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y);
 }
 export function slopes(x,y) {
   if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
@@ -668,6 +671,8 @@ export function* landscapeSteps(route){
   addIndianSummer(land,route,slopes,obstacle);
   yield 'Fields and morning mist';
   addMistAndFields(land,route,elevation);
+  yield 'Carving the sea cliffs';
+  const cliffTops=addCliffRock(land,route,{height:elevation,detail});
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
   // Everything between the authored regions is open country, grown cell by cell.
   yield 'Cacti, cherries and wild flowers';
@@ -688,7 +693,7 @@ export function* landscapeSteps(route){
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return shrineWoods;
+    return Math.max(shrineWoods,cliffAuthored(x,y));
   };
   // The open country keeps its distance from the original roads only: the
   // shrine lane runs through the forest that replaces it there, and side lanes
@@ -696,6 +701,8 @@ export function* landscapeSteps(route){
   route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,
     roads:route.roads.filter(r=>!r.lane&&r!==shrineRoad),lanes:side.lanes,
     habitat:(x,y)=>forestHabitat(x,y,woods(x,y))>.45?'pines':null});
+  yield 'Pines and rails on the clifftop';
+  addCliffLife(land,route,{forest,models:wildModels,obstacle,floor,slopes,tops:cliffTops});
   clearSideRoads(land,route,side.lanes);
   paintSideRoads(land,route,side.lanes,{elevation,slopes,tint:(x,y)=>groundTint(x,y,route)});
   route.hideLanes(false);
@@ -725,9 +732,10 @@ export function groundTint(x,y,route){
   if(shore<75){
     const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];
     const target=sea?water:[.85,.75,.56];
-    const blend=1-smooth((shore-40)/35);
+    const blend=(1-smooth((shore-40)/35))*(sea?1:cliffSand(y));
     c=c.map((v,k)=>v+(target[k]*light-v)*blend);
   }
+  c=cliffTint(x,y,c,light);
   const gravel=Math.max(townGravel(x,y),townscapePaving(x,y));
   if(gravel>0)c=c.map((v,k)=>v+([.59,.53,.46][k]*light-v)*gravel);
   const raked=route?.shrine?.gravel(x,y)??0;
@@ -749,7 +757,8 @@ export function makeGround(cx,cy,route){
     }
     const x=cx+i*step,y=cy+j*step;
     let c=groundTint(x,y,route);
-    const shore=shoreline(y)-x,sea=shore<0;
+    // Below the cliffs the ground under the wall is drawn as sea (cliffs.js).
+    const shore=cliffShore(x,y,shoreline(y)-x),sea=shore<0;
     const uplift=route?.talus.rise(x,y)??0;
     let z=elevation(x,y),g=sea?[0,0]:slopes(x,y);
     if(!sea&&uplift>.005){
