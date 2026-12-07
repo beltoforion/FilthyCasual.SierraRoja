@@ -229,10 +229,13 @@ window.splatBench={
   snow:cover=>{renderer.settings.snowCover=cover},
   // Position of a photo or map place by its name (without '#'), for look().
   place:name=>{const p=places.get(name);return p&&{x:p.x,y:p.y,angle:p.angle,weather:p.weather??'day'}},
-  // Sun direction in degrees (azimuth from north, elevation), as the game's sun sliders.
-  sun:(azimuth,elevation)=>{renderer.settings.sunAzimuth=azimuth;renderer.settings.sunElevation=elevation},
   // Switches of the realism prototypes (render.js, settings.realism).
   realism:switches=>Object.assign(renderer.settings.realism,switches),
+  // Sun azimuth and elevation in degrees for the next pictures; no arguments restore the default sun.
+  sun:(azimuth,elevation)=>{
+    const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];
+    [s.sunAzimuth,s.sunElevation]=azimuth==null?s.defaultSun:[azimuth,elevation];
+  },
   // The same reset as the game's "Reset Environment" button.
   clearTracks:()=>benchTracks.clearAll(),
   // Drops a meteor at (x,y) at shader time 0; it strikes at 1.3 s. The fireball,

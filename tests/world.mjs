@@ -151,7 +151,8 @@ assert.ok(nearbyPalms.length>=10&&new Set(nearbyPalms.map(t=>t.model)).size>=5,'
 assert.ok([...coastalPatch,...nearbyPalms].every(t=>route.nearest(t.x,t.y).d>5.1&&shoreline(t.y)-t.x>4.2));
 assert.ok(new Set(nearBend.map(t=>t.model)).size>=8,'Der Unterwuchs der Waldkurve fehlt');
 assert.ok(nearBend.every(t=>route.nearest(t.x,t.y).d>5.3),'Unterwuchs auf der Fahrbahn');
-assert.ok(!floor.some(t=>Math.hypot(t.x-310,t.y+660)<100),'Waldunterwuchs am Wüstenstandort');
+// Desert plants between the sandstone of the Arco Rojo (sandstone.js) are no forest undergrowth.
+assert.ok(!floor.some(t=>!route.sandstone.flora.has(t)&&Math.hypot(t.x-310,t.y+660)<100),'Waldunterwuchs am Wüstenstandort');
 for(const t of nearBend){
   const m=land.forest.models[t.model];
   assert.ok(m.coarse>0&&m.coarse<m.cloud.count);
