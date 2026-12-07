@@ -1109,7 +1109,7 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
     float mapped=shadowing.z>.5?sunMapCoverage(world):0.;
     if(rockCount>0)shadow=max(shadow,rockShade(world)*(1.-mapped));
     // The stages leave the light maps to the composite, which reads them per pixel.
-    bool composite=(pass==0||primitivePhase>=2)&&shadowing.y>.5;
+    bool composite=(pass==0||primitivePhase>=2||box)&&shadowing.y>.5;
     if(shadowing.x>0.){
       float thrown=terrainShade(world);
       if(mapped>0.&&!composite){
@@ -1193,7 +1193,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     vec3 lens=vec3(length(ax),length(ay),length(az));
     vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
     float flatness=1.-min(lens.x,min(lens.y,lens.z))/max(lens.x,max(lens.y,lens.z));
-    float up=mix(.45,abs(normalize(thin).z),flatness);
+    float up=box?max(0.,boxFacing.z):mix(.45,abs(normalize(thin).z),flatness);
     bool foliage=surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown||surfaceType==M_leafSpray||surfaceType==M_coniferMass
       ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage;
     // Needles and leaves hold snow on their upper sides; dark gaps stay between the clumps.
@@ -1212,6 +1212,11 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
     vec3 fresh=vec3(.88,.91,.96)*(.80+.20*up)+.05*sparkle;
     fresh*=1.-.13*snowPress;
+    if(box){
+      // Snow lies on a box's level faces and hardly on its upright ones (boxTones).
+      boxSnow=vec3(smoothstep(drift-.09,drift+.09,mix(.04,1.,snow.x*.26)-.08),smoothstep(drift-.09,drift+.09,mix(.04,1.,snow.x*1.18)-.08),1.);
+      boxBare=color;boxFresh=fresh;cover=boxSnowOn(up);
+    }
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
     color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
   }
@@ -1237,6 +1242,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   vec3 normal=vec3(0,0,1);
   if(litSwitch.x>.5&&!sky&&!glows&&!soft&&!ownLight&&!level&&batchKind!=6&&batchKind!=10){
     float flatness;normal=splatNormal(ax,ay,az,eye-world,flatness);
+    // A box is lit by its face that shows the most; its other faces follow (primitive.js).
+    if(box)normal=boxFacing;
   }
   // Wet roads: darker, with the sky, the sun and lamps mirrored (added after the weather below).
   float mirror=0.;vec3 sheen=vec3(0);
@@ -1268,9 +1275,11 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   // At night the mirrored sky is black: a full mirror would swallow the pools of lamps and headlights.
   if(night)mirror*=.55;
   vec3 sunAt=normalize(sunDirection);
-  if(!sky&&batchKind!=6&&batchKind!=10&&!glows&&!liquid&&realism.x>.5&&!vehicle){
+  if(!sky&&batchKind!=6&&batchKind!=10&&!glows&&!liquid&&realism.x>.5&&!vehicle&&!box){
     // Per-splat variation and material detail on the albedo, before the light, seeded by the
     // world place (realism-detail.js). It belongs to the surface, so it stays at night too.
+    // (A box keeps the colour it was built with, or the pieces of one wall would differ; its
+    // faces get their grain per pixel instead, primitive.js boxGrain.)
     vec3 lens=vec3(length(ax),length(ay),length(az));
     vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
     vec3 n=length(thin)>.000001?normalize(thin):vec3(0,0,1);
@@ -1290,10 +1299,10 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
         leafLight=leafTranslucency(delta,sunAt,z)*leafGlow(color)/max(color,vec3(.05))*2.;
         backlit=false;
       }
-      color=litColour(color,normal,wrap,!soft&&!ownLight&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
+      color=litColour(color,normal,wrap,!soft&&!ownLight&&!box&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
         normalize(delta),backlit);
       // A stage hands the composite the direct sun it still receives; the light maps take it there.
-      if((pass==0||primitivePhase>=2)&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
+      if((pass==0||primitivePhase>=2||box)&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
     }
   }
   vec3 viewDir=normalize(delta);

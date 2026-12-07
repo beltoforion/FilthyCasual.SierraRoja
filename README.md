@@ -53,7 +53,7 @@ Mit Node.js und npm lässt sich die Distribution neu erzeugen. Das Skript ruft e
 | Linke Maustaste im Spielbild halten und ziehen | Horizontal und vertikal umsehen. Beim Loslassen kehrt die Kamera sanft in die Fahransicht zurück. |
 | Mausrad in der Rundumansicht | Kameradistanz einstellen |
 | M | Weltkarte und Schnellreise |
-| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand, Wolkenhöhe (unter 60 % sinken die Wolken als Nebel auf das Land, bei 0 % dichter Bodennebel) und Qualität (Hoch / Mittel) |
+| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand, Wolkenhöhe (unter 60 % sinken die Wolken als Nebel auf das Land, bei 0 % dichter Bodennebel), Qualität (Hoch / Mittel) und Primitiv (Gauß / Quader / hartes Ellipsoid / Hybrid, zum Vergleich) |
 | Screenshot (oben in der Spielleiste) | PNG unter `/tmp` speichern und Pfad kopieren |
 | R | Am zuletzt gewählten Startort neu aufsetzen; während einer Schnellreise: die Reise sofort beenden |
 
@@ -207,6 +207,28 @@ Sonnenstrahlen entstehen aus dem, was wirklich zwischen Sonne und Luft steht: Ei
 Mit **F2** lassen sich Transparenz, Splat-Größe, Himmelsrichtung und Höhe der Sonne während der Fahrt verstellen. **Quality** wählt zwischen *Hoch* (Standard, der volle Look) und *Mittel* (nahe Schattenkarte 1024² statt 2048², keine Umgebungsverdeckung, Lichtstrahlen mit 10 statt 20 Schritten; etwa 0,6 bis 1,3 ms schneller), die Wahl bleibt gespeichert (`settings.quality`, `render.js` `qualityLevels`, in der Messseite `splatBench.quality('mittel')`). **Reset to defaults** stellt 0 % Transparenz und 70 % Größe wieder her. „Submitted to GPU“ zählt die Kandidaten aus sichtbaren Kacheln. „In view“ ist eine asynchron gelesene GPU-Stichprobe vor dem Tiefentest, sofern Gleitkomma-Farbpuffer verfügbar sind. Der Weltzähler umfasst instanzierte Baum- und Fahrzeugsplats sowie die möglichen Halme und Bodendetails der geladenen Kacheln.
 
 „CPU · scene submission“ misst die Zeit im JavaScript-Aufruf für Kachelauswahl, Uploads und Zeichenbefehle. „GPU · render time“ misst die Zeichenpässe mit einer GPU-Zeitabfrage, sofern der Treiber sie unterstützt. Die Framezeit umfasst auch Simulation, Browser und Wartezeiten.
+
+**Primitive** zeichnet dieselben Splats zum Vergleich mit einem anderen Grundbaustein (`src/primitive.js`): *Gaussian* ist das normale Bild; *Box* und *Hard ellipsoid* zeichnen die feste Welt als undurchsichtige, hartkantige Quader bzw. Ellipsoide (Wolken, Wasser, Staub, Regen, Lichter und Schattenflecken bleiben weich); *Hybrid* nur Gebautes (Fassaden, Fahrzeuge, Burg, Straßenbelag, Fels); *Box, everything* wirklich alles. **Box size** ist dabei die halbe Kantenlänge in Halbachsen der Splats (Quader 125 %, Ellipsoid 150 %: damit bleibt die Fläche so geschlossen wie mit Gauß-Splats). Die Wahl gilt sofort, wird nicht gespeichert, und „Reset to defaults“ stellt *Gaussian* wieder her; `?prim=box` in der Adresse startet damit. Auf echte Quader (nächster Abschnitt) hat der Schalter keinen Einfluss.
+
+## Quader
+
+Neben dem weichen Gauß-Splat gibt es einen zweiten Baustein: den **Quader** (`src/engine/splat-format.js`, `src/engine/splat-shader.js` „Hard shapes“, `src/primitive.js`, `node tests/box-primitive.mjs`). Er ist derselbe Datensatz – Mittelpunkt, drei halbe Kantenlängen, Drehung, Farbe, Material –, wird aber als undurchsichtiger Körper mit harten Kanten gezeichnet: Der Sehstrahl wird pro Pixel mit dem Quader geschnitten, jede der sechs Flächen hat ihre wahre Tiefe und ihre eigene Normale, der nächste Quader gewinnt, weiche Splats davor und dahinter mischen sich wie gewohnt.
+
+```js
+land.box([x,y,z],[hx,hy,hz],winkel,farbe,{material,layer});          // Mitte, halbe Kantenlängen in Metern, Drehung um die Hochachse
+land.box(mitte,halb,{x:[..],z:[..]},farbe);                           // frei im Raum: Richtung der x- und der z-Achse
+land.boxUpright(x,y,z0,z1,winkel,halbeLänge,halbeBreite,farbe);       // stehender Quader über einem Rechteck, von z0 bis z1
+land.boxWall([x0,y0],[x1,y1],z0,z1,dicke,farbe);                      // Wandstück zwischen zwei Punkten
+land.boxBeam([x0,y0,z0],[x1,y1,z1],breite,höhe,farbe);                // Balken, Pfosten, Rohr mit rechteckigem Querschnitt
+```
+
+- **Kennzeichnung:** Ein autorierter Splat mit Deckkraft `boxOpacity` (2) ist ein Quader; `packSplat` macht daraus den Typ `boxType` (16) im gespeicherten Datensatz. Das gilt für Splats vom Typ 0 (Land, Modelle, Fassaden); Fahrzeuge nummerieren mit dem Typ ihre Räder und können noch keine Quader tragen. Gauß-Splats bleiben, wie sie sind.
+- **Farbe:** die reine Materialfarbe, ohne eingebackenes Licht. Der Shader beleuchtet jede Fläche nach ihrer Normale (Sonne, Himmel, Bodenreflex, nachts Mond und Lampen), legt die Sonnenschatten der Lichtkarten pro Pixel darauf, Schnee auf waagrechte Flächen und eine feine Körnung auf jede Fläche. Die Splat-Variation pro Splat entfällt, damit die Stücke einer Wand gleich aussehen – Farbunterschiede zwischen Bauteilen setzt der Bauende selbst.
+- **Schatten:** Ein Quader wirft den Schatten seines wahren Umrisses und empfängt Schatten pro Pixel; ein großer Quader ist also nicht entweder ganz hell oder ganz dunkel.
+- **Größen:** von etwa 1 cm bis zu ganzen Wänden und Dachflächen. Ein Quader kleiner als ein Pixel wird als Pixel mit seinem Flächenanteil gezeichnet und flimmert nicht; dünner als ein Pixel wird er nach seiner Abdeckung eingeblendet. Layer 8 ist immer zu sehen, Layer 12 nur bis 150 m – Kleinteile (Sprossen, Beschläge, Ziegelreihen) gehören auf Layer 12. In Fassadenmodellen stehen die Quader der Fernstufe vorn (innerhalb `coarse`).
+- **Zerstörung:** Meteor, Tornado und Heilwelle bewegen einen Quader wie jeden Splat. Beim Einsturz bleibt er, was er war – Platte, Balken, Block –, wird auf höchstens gut zwei Meter gekürzt, legt sich auf seine breite Seite und liegt mit der tiefsten Kante auf dem Boden. Ein Quader zerbricht nicht in mehrere Teile: Wer viel Schutt will, baut Wände aus mehreren Stücken. Was mit seiner Mitte tiefer als 0,3 m über dem Boden liegt (eine Sockelreihe), bleibt als Mauerfuß stehen.
+- **Wann Quader, wann weicher Splat:** Quader für alles Gebaute mit Kanten – Wände, Dächer, Balken, Stufen, Rahmen, Kisten, Möbel, Schilder. Weiche Splats für alles Gewachsene und Lockere – Laub, Gras, Gelände, Fels mit runder Form, Rauch, Wasser, Licht – und für weiche Flecken auf Quaderflächen (Schmutz, Moos). Ein Quader ersetzt die fünf Platten eines `block()` aus `harbour-build.js`.
+- **Beispiel:** `src/box-demo.js` baut mit `?boxdemo` in der Adresse am Kai von Puerto del Faro Fischkisten, Paletten und eine Bank einmal aus Platten und daneben aus Quadern, dazu ein Haus aus 110 Quadern.
 
 ## Screenshots für Feedback
 

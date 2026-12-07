@@ -11,6 +11,7 @@
 // Fireball, smoke and the dust of the blast are particles of the wheel-dust pool.
 import {shoreline} from './regions.js';
 import {healTimes,healKeep} from './heal.js';
+import {boxType} from './engine/splat-format.js';
 
 export const impactCell=3,recentLimit=4;
 // Seconds the meteor falls, and the radius of a crater [m].
@@ -723,9 +724,27 @@ float impactCollapse(inout vec4 p,inout vec4 q,inout vec4 s,inout vec3 color,flo
   float heap=(.15+2.1*r.y)*min(1.,tall/5.)*(1.-.8*far);
   p.xyz=mix(p.xyz,vec3(spread,floorZ+heap),e);
   float spin=6.2831853*r.w;
-  q=impactTurn(e*(.6+1.4*r.x),vec3(cos(spin),sin(spin),0.),q);
-  // Thin wall and roof splats break into chunks.
-  s.xyz=mix(s.xyz,min(.5,.27*(s.x+s.y+s.z))*(.6+.6*r.z)*vec3(.75+.5*r.x,.55+.4*r.w,.3+.3*r.y),e);
+  if(s.w==${boxType}.){
+    // A box (engine/splat-format.js) stays what it was, a slab, a beam or a block, broken
+    // down to a piece of at most some two metres; what was thin stays as thick. It comes
+    // to lie on its broad side, a little askew, and rests on the ground with its lowest edge.
+    float longest=max(s.x,max(s.y,s.z));
+    vec3 size=s.xyz*mix(vec3(1),vec3(min(1.,1.1/longest)),s.xyz/longest)*(.7+.3*r.z);
+    vec3 thin=rotateQ(s.x<s.y?(s.x<s.z?vec3(1,0,0):vec3(0,0,1)):(s.y<s.z?vec3(0,1,0):vec3(0,0,1)),q);
+    if(thin.z<0.)thin=-thin;
+    vec3 axis=cross(thin,vec3(0,0,1));
+    float lean=length(axis);
+    if(lean>.0001)q=impactTurn(e*atan(lean,thin.z),axis/lean,q);
+    q=impactTurn(e*.5*(r.x-.5),vec3(cos(spin),sin(spin),0.),q);
+    s.xyz=mix(s.xyz,size,e);
+    float reach=abs(rotateQ(vec3(s.x,0,0),q).z)+abs(rotateQ(vec3(0,s.y,0),q).z)+abs(rotateQ(vec3(0,0,s.z),q).z);
+    p.z=mix(floorZ+h,floorZ+.15*heap+reach,e);
+    p.z=max(p.z,mix(p.z,floorZ+reach,smoothstep(0.,.4,e)));
+  }else{
+    q=impactTurn(e*(.6+1.4*r.x),vec3(cos(spin),sin(spin),0.),q);
+    // Thin wall and roof splats break into chunks.
+    s.xyz=mix(s.xyz,min(.5,.27*(s.x+s.y+s.z))*(.6+.6*r.z)*vec3(.75+.5*r.x,.55+.4*r.w,.3+.3*r.y),e);
+  }
   color=mix(color*(1.-.35*e),vec3(.50,.46,.41)*(.8+.4*r.y),.45*e);
   impactRuin=max(impactRuin,e);
   return e;

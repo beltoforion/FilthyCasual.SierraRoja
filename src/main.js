@@ -11,6 +11,7 @@ import {makeTrafficFleet} from './traffic-cars.js';
 import {setupAtlas,drawZones} from './atlas.js';
 import {zoneText} from './zones.js';
 import {startRenderer,rendererSteps} from './render.js';
+import {primitiveModes,primitiveSizes} from './primitive.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
@@ -265,12 +266,23 @@ function bindRenderControls(settings){
     el('transparency-value').value=opacity.value+'%';el('size-value').value=size.value+'%';
     el('sun-azimuth-value').value=pos(settings.sunAzimuth)+'°';el('sun-elevation-value').value=pos(settings.sunElevation)+'°';
   }
+  // Another primitive for the same splats, for comparison (primitive.js). Not kept between
+  // visits; ?prim= in the address starts with one. Each has its own usual size.
+  const primitive=el('primitive'),boxSize=el('box-size');
+  const usualSize=()=>{boxSize.value=Math.round(primitiveSizes[primitive.value]*100);settings.boxSize=null;el('box-size-value').value=boxSize.value+'%'};
+  if(primitiveModes.includes(settings.primitive))primitive.value=settings.primitive;
+  usualSize();
+  primitive.onchange=()=>{settings.primitive=primitive.value;usualSize();primitive.blur()};
+  boxSize.oninput=()=>{settings.boxSize=boxSize.valueAsNumber/100;el('box-size-value').value=boxSize.value+'%'};
   const controls=[opacity,size,azimuth,altitude,clouds];
   for(const control of controls)control.oninput=apply;
   // Give the keys back to driving: a focused checkbox would take the space bar (handbrake).
   realistic.onchange=()=>{apply();realistic.blur()};
   quality.onchange=()=>{apply();quality.blur()};
-  el('reset-render').onclick=()=>{for(const control of controls)control.value=control.defaultValue;realistic.checked=true;quality.value='hoch';apply()};
+  el('reset-render').onclick=()=>{
+    for(const control of controls)control.value=control.defaultValue;realistic.checked=true;quality.value='hoch';
+    primitive.value=settings.primitive='gauss';usualSize();apply();
+  };
   apply();
 }
 function camera(now){
@@ -354,6 +366,7 @@ async function start(){
     const [key,value]=pair.split(':');
     if(key in renderer.settings.realism)renderer.settings.realism[key]=Number(value??1);
   }
+  {const prim=new URLSearchParams(location.search).get('prim');if(primitiveModes.includes(prim))renderer.settings.primitive=prim}
   bindRenderControls(renderer.settings);
   // The shader programs of the first frame, ready before it is drawn: nothing in it waits
   // for the driver, and the bar shows how far the compile has come.

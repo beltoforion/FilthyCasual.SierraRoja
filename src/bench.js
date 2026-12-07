@@ -16,6 +16,7 @@ import {makeTracks} from './tracks.js';
 const benchTracks=makeTracks();
 import {makeRenderer} from './render.js';
 import {primitiveModes} from './primitive.js';
+import {boxDemoPlace,demoCounts} from './box-demo.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
@@ -429,6 +430,8 @@ window.splatBench={
     }
     return out;
   },
+  // The demonstration of the box primitive (box-demo.js, with ?boxdemo): where it stands and its splat counts.
+  boxDemo:()=>({...boxDemoPlace,at:null,counts:{...demoCounts}}),
   // Quality setting: 'hoch' (default) or 'mittel' (render.js, qualityLevels).
   quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
