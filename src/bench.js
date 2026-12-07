@@ -111,6 +111,36 @@ const ready=(async()=>{
   while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
 })();
 
+// Frame time while driving: the car of a station rolls straight ahead at `speed` m/s for
+// `frames` frames (1/60 s each) under the chase camera, as in the game. Returns the time per
+// frame from the first to the last measured frame, including the wait until the GPU finished
+// the last one (with vsync off in the browser this is the real frame time: animation frames
+// alone may run ahead of the GPU), the median CPU time of a draw call and the GPU times sampled
+// meanwhile; with picture, the last frame as PNG.
+async function sweep(id,{speed=25,frames=180,turn=0,picture=false}={}){
+  await ready;
+  const s=stations.find(x=>x.id===id),spawn=places.get(s.place);
+  renderer.settings.weather=s.weather;
+  let angle=spawn.angle,x=spawn.x,y=spawn.y;
+  const cpu=[],gpu=[],gl=canvas.getContext('webgl2'),pixel=new Uint8Array(4);
+  let started=0,cam=null,seconds=0;
+  for(let i=0;i<frames+10;i++){
+    vehicle={headlights:true};
+    resetVehicle(vehicle,route,{x,y,angle});
+    vehicle.speed=speed;
+    const target=cameraTarget({vehicle,mode:s.mode,follow:angle,radius:5.8,spawn:{x,y,angle},route});
+    cam=cameraFrame(target.eye,target.target,target.fov,false);seconds=s.seconds+i/60;
+    renderer.draw(cam,vehicle,false,{seconds});
+    await frameReady();
+    if(i===9){gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);started=performance.now()}
+    if(i>=10){cpu.push(renderer.meta.cpuMs);if(renderer.meta.gpuMs!=null)gpu.push(renderer.meta.gpuMs)}
+    x+=Math.sin(angle)*speed/60;y+=Math.cos(angle)*speed/60;angle+=turn/60;
+  }
+  gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+  return {frameMs:(performance.now()-started)/frames,cpuMs:median(cpu),gpuMs:gpu.length?median(gpu):null,
+    png:picture?(renderer.draw(cam,vehicle,false,{seconds}),canvas.toDataURL('image/png')):null};
+}
+
 // Submitted and visible splats of one station by splat kind (see batchKind in render.js).
 async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
   await ready;
@@ -276,5 +306,5 @@ window.splatBench={
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),
   stations:()=>stations.map(s=>({...s})),
-  render
+  render,sweep
 };

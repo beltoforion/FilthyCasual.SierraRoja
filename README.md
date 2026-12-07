@@ -202,7 +202,10 @@ node tools/bench/run.mjs --images --fallback            # Rauchtest ohne Gleitko
 ```bash
 node tools/bench/run.mjs                 # alle Stationen mit Zeiten, Ergebnis unter /tmp/splat-bench/
 node tools/bench/run.mjs --only puerto-sol-nord-0-day-0
+node tools/bench/run.mjs --headless --images --out DIR   # ohne Fenster, nur Anfragen an 127.0.0.1
 ```
+
+`--headless` startet Chrome ohne Fenster, aber auf der Grafikkarte; die GPU-Zeitmessung (`EXT_disjoint_timer_query_webgl2`) funktioniert dort ebenso. Der Lauf beginnt auf `about:blank` und blockiert jede Anfrage, die nicht an 127.0.0.1 geht. Für die Bildzeit beim Fahren gibt es auf der Messseite `splatBench.sweep(id,{speed,frames})`: Das Auto einer Station rollt geradeaus, die Verfolgerkamera fährt mit, und die Seite meldet die Zeit je Bild bis einschließlich des Wartens auf die GPU (mit `--disable-gpu-vsync --disable-frame-rate-limit`; die Abstände der Animationsbilder allein können der GPU vorauslaufen), die CPU-Zeit je Bild und die gemessenen GPU-Zeiten. Bei stehender Kamera fallen Arbeiten weg, die nur beim Fahren anfallen (etwa das Neuzeichnen der Lichtkarten).
 
 ### Messergebnis vom 6. Dezember 2026
 

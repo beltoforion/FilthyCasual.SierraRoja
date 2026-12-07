@@ -2,9 +2,11 @@
 // Benchmark run: renders every station of src/bench.html in a visible Chrome on
 // the real GPU and stores GPU timings plus one PNG per station.
 //
-//   node tools/bench/run.mjs [--port 8174] [--out DIR] [--only id1,id2] [--fallback] [--no-lock] [--images]
+//   node tools/bench/run.mjs [--port 8174] [--out DIR] [--only id1,id2] [--fallback] [--no-lock] [--images] [--headless]
 //
 // --images renders every station once without timing: the picture check after a renderer change.
+// --headless runs Chrome without a window (still on the GPU, timer queries included); it starts at
+// about:blank and blocks every request that does not go to 127.0.0.1.
 //
 // Heavy jobs of other sessions on this machine share /tmp/rechnerlast.lock
 // (flock -s) after passing /tmp/rechnerlast.gate. The run closes the gate and
@@ -25,6 +27,7 @@ const only=option('--only',null)?.split(',');
 const fallback=args.includes('--fallback');
 // --images renders every station once without any timing: a picture check, not a measurement.
 const imagesOnly=args.includes('--images');
+const headless=args.includes('--headless');
 const WIDTH=1500,HEIGHT=700;
 
 class Fatal extends Error{}
@@ -78,8 +81,14 @@ async function main(){
   try{
     const quietCores=args.includes('--no-lock')||imagesOnly?null:await waitQuiet();
     server=await startServer();
-    browser=await chromium.launch({channel:'chrome',headless:false,args:['--ignore-gpu-blocklist']});
-    const page=await browser.newPage({viewport:{width:WIDTH,height:HEIGHT},deviceScaleFactor:1});
+    browser=await chromium.launch(headless?{channel:'chrome',headless:true,
+      args:['--ignore-gpu-blocklist','--enable-gpu','--use-angle=default','--no-first-run','--disable-background-networking','--no-default-browser-check']}
+      :{channel:'chrome',headless:false,args:['--ignore-gpu-blocklist']});
+    const context=await browser.newContext({viewport:{width:WIDTH,height:HEIGHT},deviceScaleFactor:1});
+    // Nothing leaves the machine: only the local game server answers.
+    if(headless)await context.route('**/*',r=>/^(http:\/\/127\.0\.0\.1[:/]|data:|blob:)/.test(r.request().url())?r.continue():r.abort());
+    const page=await context.newPage();
+    if(headless)await page.goto('about:blank');
     const errors=[];
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
     page.on('pageerror',e=>errors.push(e.message));
