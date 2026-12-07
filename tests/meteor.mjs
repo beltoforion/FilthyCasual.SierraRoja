@@ -20,7 +20,7 @@ import {makeWheelDust} from '../src/wheel-dust.js';
 const route=makeCourse();
 const map=makeImpactMap(route);
 console.log(`Einschlagkarte ${map.nx}×${map.ny} Zellen à ${impactCell} m, ${(map.bytes/1048576).toFixed(1)} MiB`);
-assert.ok(map.bytes<16*1048576,'die Karte bleibt klein');
+assert.ok(map.bytes<26*1048576,'die Karte bleibt klein');
 assert.equal(map.height(250,0),0,'ohne Einschlag bleibt der Boden');
 
 // Many craters: memory stays the same, they add up, nothing is limited to a count.
@@ -38,8 +38,8 @@ assert.equal(map.height(250,0),0,'ohne Einschlag bleibt der Boden');
 {
   map.stamp(241,2,12,-1e9,false);
   const i=Math.floor((241-map.x0)/map.cell),j=Math.floor((2-map.y0)/map.cell),c=j*map.nx+i;
-  const a=map.texels[2*c],b=map.texels[2*c+1];
-  assert.equal(Math.fround(a),a);assert.equal(Math.fround(b),b);
+  const a=map.texels[4*c];
+  for(let n=0;n<4;n++){const v=map.texels[4*c+n];assert.ok(Number.isInteger(v)&&v>=0&&v<2**24,'drei Bytes je Float')}
   const hq=(a%256)-128;
   assert.ok(Math.abs(hq*.05-map.height(map.x0+(i+.5)*map.cell,map.y0+(j+.5)*map.cell))<.051,'Höhe wie im Shader');
   const k=map.craterOf(241,2);
@@ -73,6 +73,65 @@ assert.equal(map.height(250,0),0,'ohne Einschlag bleibt der Boden');
   // Obstacles in the blast are knocked down, those far away stay.
   assert.ok(map.clears(x+10,y)&&!map.clears(x+60,y));
   delete route.impacts;
+}
+
+// Damage only adds up: a later meteor never rebuilds what an earlier one threw
+// down, before, during or after its shock. Two houses in a town block.
+{
+  const hx=418,hy=-17,hz=route.surface(hx,hy);
+  const house=[hx-5,hy-4,hx+5,hy+4,hz+9],other=[hx+60,hy-4,hx+70,hy+4,hz+9];
+  const town={roads:route.roads,surface:route.surface,rainShelters:[house,other]};
+  const m=makeImpactMap(town),wall=[hx+5,hy];
+  const grid=[];
+  for(let x=hx-60;x<=hx+100;x+=2.5)for(let y=hy-40;y<=hy+40;y+=2.5)grid.push([x,y]);
+  const blasts=now=>grid.map(([x,y])=>m.damage(x,y,now).blast);
+  const never=(before,after,what)=>before.forEach((b,n)=>assert.ok(after[n]>=b-1e-9,
+    `${what}: Druckwelle bei ${grid[n]} fiel von ${b.toFixed(3)} auf ${after[n].toFixed(3)}`));
+  // A, 15 m west of the house, brings it down.
+  m.time=0;m.stamp(hx-15,hy,12,1.3);
+  assert.ok(!m.clears(...wall,1)&&m.damage(hx,hy,1).fall===0,'vor dem Einschlag steht das Haus');
+  assert.ok(m.clears(...wall,3)&&m.damage(hx,hy,4).fall===1,'A wirft es um');
+  m.time=4;m.settle(4);
+  assert.ok(m.collapsed(hx,hy)&&m.pending.length===0,'nach dem Schock ist A in der Karte');
+  // B, 30 m east of the house: alone it would leave the house standing.
+  assert.ok(craterShape(30/12).blast<.5);
+  let last=blasts(4);
+  m.time=10;m.stamp(hx+30,hy,12,11.3);
+  for(const now of [10,11.3,11.5,11.8,12.4,13.2,13.9,14,20]){
+    m.time=now;m.settle(now);
+    const d=m.damage(hx,hy,now);
+    assert.ok(d.fall===1&&m.collapsed(hx,hy)&&m.clears(...wall,now),`das Haus bleibt Ruine (${now} s)`);
+    assert.ok(m.height(hx-15,hy,now)< -1.5,`Krater A bleibt (${now} s)`);
+    const b=blasts(now);never(last,b,`B nach ${now} s`);last=b;
+  }
+  assert.ok(m.height(hx+30,hy)< -1.5,'beide Schüsseln');
+  // The other house: A' leaves it standing but damaged; B' on its far side
+  // brings it down, and its damage only grows meanwhile.
+  const ox=hx+65,oy=hy;
+  m.time=30;m.stamp(ox-30,oy,12,-1e9);
+  const half=m.damage(ox,oy).blast;
+  assert.ok(half>.1&&half<.5&&!m.collapsed(ox,oy),`angeschlagen, steht noch (${half.toFixed(2)})`);
+  m.stamp(ox+24,oy,12,31.3);last=blasts(30);
+  let fall=0;
+  for(let now=30;now<=36;now+=.1){
+    m.time=now;m.settle(now);
+    const d=m.damage(ox,oy,now);
+    assert.ok(d.blast>=half-1e-9&&d.fall>=fall-1e-9,`nur mehr Schaden (${now.toFixed(1)} s)`);
+    fall=d.fall;
+    const b=blasts(now);never(last,b,`B' nach ${now.toFixed(1)} s`);last=b;
+  }
+  assert.ok(fall===1&&m.collapsed(ox,oy)&&m.collapsed(hx,hy),'jetzt liegen beide');
+  // Overlapping craters keep both bowls, and a third crater over both (kept
+  // only as a floor in some cells) takes nothing away.
+  m.time=50;m.stamp(hx-15+9,hy+3,12,-1e9);
+  assert.ok(m.height(hx-15,hy)< -1.5&&m.height(hx-6,hy+3)< -1.5,'überlappende Krater behalten beide Schüsseln');
+  const b3=blasts(50);m.stamp(hx-10,hy-8,11,-1e9);never(b3,blasts(50),'dritter Krater');
+  assert.ok(m.collapsed(hx,hy),'Ruinen bleiben');
+  // The rubble floor under a building is the ground there.
+  const c=Math.floor((hy-m.y0)/m.cell)*m.nx+Math.floor((hx-m.x0)/m.cell),low=m.texels[4*c+3]%65536*.1-200;
+  assert.ok(Math.abs(low-hz)<1.5,`Boden unter dem Haus ${low.toFixed(1)} m (Gelände ${hz.toFixed(1)} m)`);
+  m.clear();
+  assert.ok(!m.collapsed(hx,hy)&&m.blastAt(hx,hy)===0,'Reset Environment baut alles wieder auf');
 }
 
 // Persistence: impacts come back as a list and stamp the same map again.

@@ -233,8 +233,9 @@ window.splatBench={
   // dust and flash `after` seconds from the drop are shown by the next look(),
   // which should then be given seconds=after. Craters stay until clearImpacts().
   meteor(x,y,{r,after=0,from=[0,1]}={}){
-    // Earlier bench craters count as old: only this one strikes now.
-    for(const old of route.impacts.impacts)old.t=-1e9;
+    // Earlier bench craters count as old and are settled: only this one strikes now.
+    const map=route.impacts;
+    map.time=0;for(const old of map.impacts)old.t=-1e9;map.settle(0);
     const dust=makeWheelDust((x,y)=>groundTint(x,y,route)),meteors=makeMeteors(route,dust);
     const done=meteors.dropAt(x,y,0,from[0],from[1],r);
     if(done!==true)return done;
@@ -245,6 +246,9 @@ window.splatBench={
   },
   clearImpacts:()=>{route.impacts.clear();route.impacts.flash=null},
   impactHeight:(x,y,at=1e3)=>route.impacts.height(x,y,at),
+  // Blast and collapse at a place, and the buildings (rain shelters) near it.
+  impactState:(x,y)=>({blast:route.impacts.blastAt(x,y),collapsed:route.impacts.collapsed(x,y),
+    buildings:route.rainShelters.filter(b=>Math.hypot((b[0]+b[2])/2-x,(b[1]+b[3])/2-y)<60)}),
   surface:(x,y)=>route.surface(x,y),
   wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,

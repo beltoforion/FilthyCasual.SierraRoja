@@ -3,8 +3,8 @@
 // trees are blown flat and burnt, houses collapse into rubble heaps.
 //
 // Nothing is added to the world. Every impact is stamped into one world-wide
-// impact map (3 m cells over the whole map, two cells per texel of the splat
-// store), and every splat reads its cell with a single texel fetch in the shader
+// impact map (3 m cells over the whole map, one texel of the splat store per
+// cell), and every splat reads its cell with a single texel fetch in the shader
 // and moves, turns and tints itself. The memory is fixed by the size of the map,
 // not by the number of craters; any number of impacts adds up in it. The physics
 // reads the same map on the CPU, so the car drives into the bowl it sees.
@@ -36,44 +36,68 @@ export function craterAt(x,y,cx,cy,r){
   s.ejecta*=.45+.55*(.5+.5*Math.sin(13*angle+p2)*Math.sin(7*angle+p1));
   return Object.assign(s,{u,angle});
 }
-// Offsets to the crater centre are stored in steps of this many metres (±44 m).
-const centreStep=.35;
+// Offsets to the crater centre are stored in steps of this many metres (±47 m),
+// an eighth of a cell; every crater centre lies on this grid, so a crater in
+// the map is exactly the one that was worked out during its shock.
+const centreStep=.375;
+// Seconds after its impact when a crater is written into the map. Until then
+// its shock is worked out on top of the map, in the shader and for the physics.
+export const settleAge=2.6;
+// Bits of the flags byte of a cell: the older of its two craters is the second;
+// a building stands on it; it has collapsed; it falls to the impact in slot n
+// (PENDING<<n) whose shock is still running.
+const OLDER=1,COLLAPSED=2,STRUCTURE=4,PENDING=8;
 
 // The impact map. The world rectangle comes from the road network with a margin.
-// Per cell: the height change in 5 cm steps and the slope (for tilting splats
-// between cell centres), summed over all craters; and the centre and radius of
-// the crater nearest in radii, from which blast, scorch and ejecta are worked out
-// exactly at each splat. Two floats per cell, each holding three bytes exactly.
+// One texel of the splat store per 3 m cell, four floats of three exact bytes:
+//   the height change in 5 cm steps and the slope, summed over all craters;
+//   the two craters the cell lies nearest to, in radii (centre and radius), from
+//     which blast, scorch and ejecta are worked out exactly at each splat;
+//   flags, and either floors of blast and scorch left by any further crater
+//   (worked out for the corner of the cell nearest to it, so they never fall
+//   short) or, under a building, the height of the ground for its rubble.
+// Damage only adds up: blast and scorch are the strongest of all craters, a
+// building that has collapsed stays down, and a tree keeps the direction it fell.
+// A building (route.rainShelters: everything with a roof) collapses as a whole
+// when the blast at its centre reaches one half, or stays standing as it is.
 export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   const pts=route.roads.flatMap(r=>r.points);
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
   for(const [x,y] of pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   x0=Math.floor((x0-margin)/cell)*cell;y0=Math.floor((y0-margin)/cell)*cell;
-  const nx=2*Math.ceil((x1+margin-x0)/cell/2),ny=Math.ceil((y1+margin-y0)/cell);
-  const cells=nx*ny,rowTexels=2048;
-  const rows=Math.ceil(cells/2/rowTexels);
-  const h=new Int16Array(cells),nearest=new Uint8Array(cells).fill(255);
+  const nx=Math.ceil((x1+margin-x0)/cell),ny=Math.ceil((y1+margin-y0)/cell);
+  const cells=nx*ny,rowTexels=2048,rows=Math.ceil(cells/rowTexels);
+  const h=new Int16Array(cells),floorBlast=new Uint8Array(cells),floorScorch=new Uint8Array(cells),flags=new Uint8Array(cells);
+  const ground=new Map();
   const texels=new Float32Array(rows*rowTexels*4);
-  const dirty=new Set(),impacts=[],fresh=[];
-  const map={x0,y0,nx,ny,cell,rows,texels,impacts,dirty,time:0,bytes:texels.byteLength};
+  const dirty=new Set(),impacts=[],fresh=[],pending=[];
+  const map={x0,y0,nx,ny,cell,rows,texels,impacts,pending,dirty,time:0,bytes:texels.byteLength};
   const index=(i,j)=>j*nx+i;
-  function pack(i,j){
+  const touch=c=>dirty.add(Math.floor(c/rowTexels));
+  function packHeight(i,j){
     const c=index(i,j),hl=h[Math.max(0,i-1)+j*nx],hr=h[Math.min(nx-1,i+1)+j*nx];
     const hd=h[i+Math.max(0,j-1)*nx],hu=h[i+Math.min(ny-1,j+1)*nx];
     const q=v=>Math.max(-127,Math.min(127,Math.round(v)));
     // Slope in 1/64 from the neighbours, metres per metre.
     const gx=q((hr-hl)*.05/(2*cell)*64),gy=q((hu-hd)*.05/(2*cell)*64),hq=q(h[c]);
-    const a=hq||gx||gy?(hq+128)+256*(gx+128)+65536*(gy+128):0;
-    texels[2*c+0]=a;
-    dirty.add(Math.floor(c/2/rowTexels));
+    texels[4*c]=hq||gx||gy?(hq+128)+256*(gx+128)+65536*(gy+128):0;
+    touch(c);
   }
-  // Stamps one crater into the map. t: the time of impact in seconds (the clock
-  // of the renderer); before it the shader and the physics leave the ground as it was.
-  function stamp(x,y,r=craterRadius,t=-1e9,remember=true){
-    r=Math.min(25.5,Math.round(r*10)/10);
-    const impact={x,y,r,t};
-    impacts.push(impact);if(remember)fresh.push(impact);
-    const reach=Math.min(craterReach*r*1.08,127*centreStep);
+  function packFlags(c){
+    const low=flags[c]&STRUCTURE?Math.max(0,Math.min(65535,Math.round((ground.get(c)+200)*10))):floorBlast[c]+256*floorScorch[c];
+    texels[4*c+3]=low+65536*flags[c];
+    touch(c);
+  }
+  // Crater slot k (0, 1) of a cell as the shader decodes it.
+  function slot(c,k){
+    const b=texels[4*c+1+k];
+    if(!b)return null;
+    const i=c%nx,j=(c-i)/nx;
+    return {b,x:x0+(i+.5)*cell+(b%256-128)*centreStep,y:y0+(j+.5)*cell+(Math.floor(b/256)%256-128)*centreStep,r:Math.floor(b/65536)/10};
+  }
+  // Writes one crater whose shock is over into the cells around it.
+  function settleCrater({x,y,r}){
+    const reach=Math.min(craterReach*r*1.08,127*centreStep),corner=cell*Math.SQRT1_2;
     const i0=Math.max(0,Math.floor((x-reach-x0)/cell)),i1=Math.min(nx-1,Math.floor((x+reach-x0)/cell));
     const j0=Math.max(0,Math.floor((y-reach-y0)/cell)),j1=Math.min(ny-1,Math.floor((y+reach-y0)/cell));
     for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
@@ -81,58 +105,139 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
       if(s.u>craterReach+.15)continue;
       const c=index(i,j);
       h[c]=Math.max(-127,Math.min(127,h[c]+Math.round(s.height*r/.05)));
-      // The cell keeps the crater it lies nearest to, in radii.
-      const near=Math.round(s.u*80);
-      if(near<=nearest[c]){
-        nearest[c]=near;
-        const dx=Math.round((x-px)/centreStep),dy=Math.round((y-py)/centreStep);
-        texels[2*c+1]=(dx+128)+256*(dy+128)+65536*Math.round(r*10);
+      // The two craters nearest in radii stay exact; any further one leaves its floors.
+      const older=flags[c]&OLDER,list=[];
+      for(const k of [0,1]){
+        const o=slot(c,k);
+        if(o)list.push({b:o.b,r:o.r,u:craterAt(px,py,o.x,o.y,o.r).u,age:k===1===!!older?0:1});
       }
+      const dx=Math.round((x-px)/centreStep),dy=Math.round((y-py)/centreStep);
+      list.push({b:(dx+128)+256*(dy+128)+65536*Math.round(r*10),r,u:s.u,age:2});
+      list.sort((a,b)=>a.u-b.u);
+      for(const k of list.slice(2)){
+        const near=craterShape(Math.max(0,k.u-corner/(k.r*.92)));
+        floorBlast[c]=Math.max(floorBlast[c],Math.ceil(255*near.blast));
+        floorScorch[c]=Math.max(floorScorch[c],Math.ceil(255*near.scorch));
+      }
+      texels[4*c+1]=list[0].b;texels[4*c+2]=list[1]?.b??0;
+      flags[c]=flags[c]&~OLDER|(list[1]&&list[1].age<list[0].age?OLDER:0);
+      packFlags(c);
     }
-    for(let j=Math.max(0,j0-1);j<=Math.min(ny-1,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(nx-1,i1+1);i++)pack(i,j);
+    for(let j=Math.max(0,j0-1);j<=Math.min(ny-1,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(nx-1,i1+1);i++)packHeight(i,j);
+  }
+  // The buildings, with the cells under them.
+  let shelters=null,shelterCount=0;
+  function footprint(box,visit){
+    const i0=Math.max(0,Math.floor((box[0]-1-x0)/cell)),i1=Math.min(nx-1,Math.floor((box[2]+1-x0)/cell));
+    const j0=Math.max(0,Math.floor((box[1]-1-y0)/cell)),j1=Math.min(ny-1,Math.floor((box[3]+1-y0)/cell));
+    for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)visit(index(i,j),i,j);
+  }
+  const falls=(box,impact)=>craterAt((box[0]+box[2])/2,(box[1]+box[3])/2,impact.x,impact.y,impact.r).blast>=.5;
+  function strike(impact,set,clear=0){
+    for(const box of shelters??[])if(falls(box,impact))footprint(box,c=>{flags[c]=flags[c]&~clear|set;packFlags(c)});
+  }
+  // Marks the cells under the buildings once they are there (and again when
+  // more are built), with the lowest ground under each cell for the rubble.
+  function syncStructures(){
+    const list=route.rainShelters;
+    if(!list||(list===shelters&&list.length===shelterCount))return;
+    shelters=list;shelterCount=list.length;
+    for(const box of list)footprint(box,(c,i,j)=>{
+      const ax=Math.max(box[0]-1,x0+i*cell),bx=Math.min(box[2]+1,x0+(i+1)*cell);
+      const ay=Math.max(box[1]-1,y0+j*cell),by=Math.min(box[3]+1,y0+(j+1)*cell);
+      let low=route.surface?Math.min(...[[ax,ay],[bx,ay],[ax,by],[bx,by],[(ax+bx)/2,(ay+by)/2]].map(([x,y])=>route.surface(x,y))):0;
+      if(flags[c]&STRUCTURE)low=Math.min(low,ground.get(c));
+      ground.set(c,low);flags[c]|=STRUCTURE;packFlags(c);
+    });
+    for(const impact of impacts)if(impact.settled)strike(impact,COLLAPSED);
+    for(const p of pending)strike(p.impact,PENDING<<p.slot);
+  }
+  // Records one impact. t: its time in seconds on the renderer's clock, before
+  // which nothing changes. An impact older than settleAge goes straight into the
+  // map, a newer one waits in a free slot of four until its shock is over.
+  function stamp(x,y,r=craterRadius,t=-1e9,remember=true){
+    r=Math.min(25.5,Math.round(r*10)/10);
+    const snap=(v,o)=>o+.5*cell+Math.round((v-o-.5*cell)/centreStep)*centreStep;
+    const impact={x:snap(x,x0),y:snap(y,y0),r,t,settled:false};
+    impacts.push(impact);if(remember)fresh.push(impact);
+    syncStructures();
+    const free=[0,1,2,3].find(n=>!pending.some(p=>p.slot===n));
+    if(map.time-t>=settleAge||free===undefined)settleOne(impact);
+    else{pending.push({impact,slot:free});strike(impact,PENDING<<free)}
     return impact;
   }
-  // How far the change at (x,y) has happened at time `now` (0 before the shock
-  // front arrives, 1 after `lag` seconds); the same as impactShock in the shader.
-  function progress(x,y,now=map.time,lag=.35){
-    let k=1;
-    for(const r of recent(now)){
-      const d=Math.hypot(x-r.x,y-r.y)/r.r;
-      if(d>craterReach+.1)continue;
-      k=Math.min(k,smoothstep(0,lag,now-r.t-.12*d));
-    }
-    return k;
+  function settleOne(impact){
+    impact.settled=true;settleCrater(impact);strike(impact,COLLAPSED);
   }
-  // The few newest impacts that still change: in flight or less than four seconds old.
-  function recent(now=map.time){
-    const list=[];
-    for(let n=impacts.length-1;n>=0&&list.length<recentLimit;n--)if(now-impacts[n].t<4)list.push(impacts[n]);
-    return list;
+  // Writes the impacts whose shock is over into the map.
+  function settle(now=map.time){
+    for(let n=pending.length-1;n>=0;n--){
+      const {impact,slot:k}=pending[n];
+      if(now-impact.t<settleAge)continue;
+      pending.splice(n,1);
+      settleOne(impact);strike(impact,0,PENDING<<k);
+    }
   }
   const at=(x,y)=>{
     const i=Math.floor((x-x0)/cell),j=Math.floor((y-y0)/cell);
     return i<0||j<0||i>=nx||j>=ny?-1:index(i,j);
   };
-  // Height change of the ground [m], interpolated between cell centres.
+  // How far the shock of an impact still in its shock has got at (x,y).
+  const shock=(p,x,y,now,lag)=>smoothstep(0,lag,now-p.t-.12*Math.hypot(x-p.x,y-p.y)/p.r);
+  // Height change of the ground [m]: the map between cell centres, and the
+  // craters still growing on top of it (as in the shader).
   function height(x,y,now=map.time){
     if(!impacts.length)return 0;
+    let v=0;
     const gx=(x-x0)/cell-.5,gy=(y-y0)/cell-.5,i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j;
-    if(i<0||j<0||i+1>=nx||j+1>=ny)return 0;
-    const c=index(i,j);
-    const v=(h[c]*(1-fx)+h[c+1]*fx)*(1-fy)+(h[c+nx]*(1-fx)+h[c+nx+1]*fx)*fy;
-    return v?v*.05*progress(x,y,now)||0:0;
+    if(i>=0&&j>=0&&i+1<nx&&j+1<ny){
+      const c=index(i,j);
+      v=.05*((h[c]*(1-fx)+h[c+1]*fx)*(1-fy)+(h[c+nx]*(1-fx)+h[c+nx+1]*fx)*fy);
+    }
+    for(const {impact:p} of pending){
+      const k=shock(p,x,y,now,.35);
+      if(k>0)v+=k*craterAt(x,y,p.x,p.y,p.r).height*p.r;
+    }
+    return v||0;
   }
-  // The crater a cell remembers, as the shader decodes it: centre and radius.
-  function craterOf(x,y){
-    const c=at(x,y),b=c<0?0:texels[2*c+1];
-    if(!b)return null;
-    const i=c%nx,j=(c-i)/nx;
-    return {x:x0+(i+.5)*cell+((b%256)-128)*centreStep,y:y0+(j+.5)*cell+((Math.floor(b/256)%256)-128)*centreStep,r:Math.floor(b/65536)/10};
+  // The crater slot k of the cell under (x,y), as the shader decodes it.
+  const craterOf=(x,y,k=0)=>{const c=at(x,y);return c<0?null:slot(c,k)};
+  // Blast 0..1 at a place from the craters in the map (as the shader works it out).
+  function blastAt(x,y){
+    const c=at(x,y);
+    if(c<0)return 0;
+    let b=flags[c]&STRUCTURE?0:floorBlast[c]/255;
+    for(const k of [0,1]){const o=slot(c,k);if(o)b=Math.max(b,craterAt(x,y,o.x,o.y,o.r).blast)}
+    return b;
   }
-  // Blast strength 0..1 at a place.
-  const blastAt=(x,y)=>{const k=craterOf(x,y);return k?craterAt(x,y,k.x,k.y,k.r).blast:0};
-  // Whether an obstacle at (x,y) has been knocked down (trees felled, walls collapsed).
-  const clears=(x,y,now=map.time)=>impacts.length>0&&blastAt(x,y)>=.5&&progress(x,y,now,1)>.3;
+  // Blast and how far a collapse has got at (x,y) at time `now`, with the
+  // impacts in their shock, as the shader works them out for a building.
+  function damage(x,y,now=map.time){
+    const c=at(x,y),structure=c>=0&&flags[c]&STRUCTURE,settled=blastAt(x,y);
+    let blast=settled,fall=(structure?flags[c]&COLLAPSED:settled>=.5)?1:0;
+    for(const {impact:p,slot:k} of pending){
+      const e=craterAt(x,y,p.x,p.y,p.r);
+      blast=Math.max(blast,settled+shock(p,x,y,now,1.7)*Math.max(0,e.blast-settled));
+      if(structure?flags[c]&(PENDING<<k):e.blast>=.5)fall=Math.max(fall,shock(p,x,y,now,1.7));
+    }
+    return {blast,fall};
+  }
+  // Whether the cell under (x,y) holds a building that has collapsed.
+  const collapsed=(x,y)=>{const c=at(x,y);return c>=0&&!!(flags[c]&COLLAPSED)};
+  // Whether an obstacle at (x,y) has been knocked down: the walls of a collapsed
+  // building, trees and posts in a blast of one half or more.
+  function clears(x,y,now=map.time){
+    if(!impacts.length)return false;
+    const c=at(x,y);
+    if(c<0)return false;
+    const structure=flags[c]&STRUCTURE;
+    if(structure?flags[c]&COLLAPSED:blastAt(x,y)>=.5)return true;
+    for(const {impact:p,slot:k} of pending){
+      const down=structure?flags[c]&(PENDING<<k):craterAt(x,y,p.x,p.y,p.r).blast>=.5;
+      if(down&&shock(p,x,y,now,1)>.3)return true;
+    }
+    return false;
+  }
   // Writes the rows that changed into the splat store, from row `offset` (in texels).
   function upload(store,offset){
     if(!dirty.size)return;
@@ -144,22 +249,26 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
       n=m+1;
     }
   }
-  // Uniform values: the map rectangle and the newest impacts (x, y, radius, age).
+  // Uniform values: the map rectangle and, by slot, the impacts in their shock
+  // (x, y, radius, age); an empty slot lies far away. Call before upload():
+  // impacts whose shock is over are written into the map here.
   const recentData=new Float32Array(4*recentLimit);
   function uniforms(now){
-    recentData.fill(0);
-    for(let n=0;n<recentLimit;n++)recentData.set([1e7,1e7,1,1e3],4*n);
-    recent(now).forEach((r,n)=>recentData.set([r.x,r.y,r.r,now-r.t],4*n));
+    syncStructures();settle(now);
+    for(let n=0;n<recentLimit;n++)recentData.set([1e7,1e7,1,-1e3],4*n);
+    for(const {impact:r,slot:k} of pending)recentData.set([r.x,r.y,r.r,now-r.t],4*k);
     return {box:[x0,y0,1/cell,nx],rows:ny,recent:recentData};
   }
+  // The impacts still falling or in their shock.
+  const recent=()=>pending.map(p=>p.impact);
   function clear(){
-    h.fill(0);nearest.fill(255);texels.fill(0);
-    impacts.length=0;fresh.length=0;
+    h.fill(0);floorBlast.fill(0);floorScorch.fill(0);flags.fill(0);texels.fill(0);ground.clear();
+    impacts.length=0;fresh.length=0;pending.length=0;shelters=null;shelterCount=0;
     for(let r=0;r<rows;r++)dirty.add(r);
   }
   // Impacts since the last call, for storing.
   const takeNew=()=>fresh.splice(0);
-  return Object.assign(map,{stamp,progress,recent,height,blastAt,craterOf,clears,upload,uniforms,clear,takeNew});
+  return Object.assign(map,{stamp,settle,syncStructures,recent,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew});
 }
 
 // The falling meteors and their blast, drawn with the particles of the wheel dust.
@@ -168,7 +277,7 @@ export function makeMeteors(route,dust,map=route.impacts){
   let flash=0,shake=0,seed=7,flashAt=[0,0,0];
   const rand=(a=0,b=1)=>{seed=(seed*1103515245+12345)>>>0;return a+(b-a)*seed/4294967296};
   // Drops a meteor about 50 m ahead of the car. Returns true, or why not: 'water'
-  // (none falls into the sea) or 'busy' (as many in the air as can be animated).
+  // (none falls into the sea) or 'busy' (four impacts are still in their shock).
   function drop(vehicle,now,distance=50){
     const fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
     const x=vehicle.x+fx*distance,y=vehicle.y+fy*distance;
@@ -176,7 +285,8 @@ export function makeMeteors(route,dust,map=route.impacts){
   }
   function dropAt(x,y,now,fx=0,fy=1,r=craterRadius*(.9+.2*rand())){
     if(shoreline(y)-x<r+6)return 'water';
-    if(map.recent(now).filter(m=>m.t>now).length>=recentLimit)return 'busy';
+    map.settle(now);
+    if(map.pending.length>=recentLimit)return 'busy';
     const z=route.surface(x,y);
     // It comes in from far ahead and a little to the right, low enough that the
     // chase camera sees it streak down.
@@ -234,93 +344,143 @@ export function makeMeteors(route,dust,map=route.impacts){
   return {drop,dropAt,step,shakeAt,get flash(){return flash},clear(){flying.length=0;flash=0;shake=0}};
 }
 
-// GLSL: reading the impact map. impactAt() decodes the cell under a place;
-// impactShock() says how far the newest impacts have got there.
+
+// GLSL: reading the impact map. impactAt() decodes the cell under a place and
+// adds the impacts still in their shock on top of it.
 export const impactShader=`
 uniform vec4 impactBox;
 uniform int impactOffset, impactRows;
 uniform vec4 impactRecent[${recentLimit}];
 uniform vec4 impactFlash;
-float impactHeight=0.,impactBlast=0.,impactDir=0.,impactScorch=0.,impactEjecta=0.,impactGlow=0.,impactRuin=0.;
+// At the place read: the change of the ground and its slope; blast, scorch,
+// ejecta and the inner crater (bowl and rim), each the strongest of all craters;
+// the direction things are thrown; how far a collapse has got; the ground under
+// a building (-1e4 where none stands); how broken a road is.
+float impactHeight=0.,impactBlast=0.,impactDir=0.,impactScorch=0.,impactEjecta=0.,impactCore=0.,impactDust=0.,
+  impactGlow=0.,impactRuin=0.,impactFall=0.,impactFloor=-1e4,impactWreck=0.;
 vec2 impactSlope=vec2(0);
 // Height change and slope at the centre of a ground splat, for the ground-depth test.
 flat out vec3 impactPlane;
-bool impactAt(vec2 xy){
+float impactProfile(float u){return u<1.?-.2+.275*u*u:.075/(u*u*u)*(1.-smoothstep(1.7,2.7,u));}
+// One crater of radius r at centre, seen from xy (craterAt in meteor.js): its
+// height [m], blast, scorch and ejecta; u is the distance in radii.
+vec4 impactCrater(vec2 xy,vec2 centre,float r,inout float u,inout float dir){
+  float seed=fract(dot(centre,vec2(.0131,.0173))),p1=seed*6.2832,p2=fract(seed*7.)*6.2832;
+  vec2 d=xy-centre;
+  dir=atan(d.y,d.x);
+  u=length(d)/(r*(1.+.05*sin(5.*dir+p1)+.025*sin(11.*dir+p2)));
+  float ejecta=u<.9?0.:(1.-smoothstep(1.,2.7,u))*(.45+.55*(.5+.5*sin(13.*dir+p2)*sin(7.*dir+p1)));
+  return vec4(impactProfile(u)*r,1.-smoothstep(1.7,2.9,u),1.-smoothstep(.45,1.05,u),ejecta);
+}
+// lag: seconds a change takes once the shock front has passed.
+bool impactAt(vec2 xy,float lag){
   if(impactOffset<0)return false;
+  bool found=false;
+  int flags=0;
+  // The blast of the crater the direction comes from: once something has been
+  // thrown down (one third), a later crater does not turn it round.
+  float thrown=0.;
   vec2 g=(xy-impactBox.xy)*impactBox.z;
   ivec2 c=ivec2(floor(g));
   int nx=int(impactBox.w);
-  if(c.x<0||c.y<0||c.x>=nx||c.y>=impactRows)return false;
-  int texel=impactOffset+c.y*(nx/2)+c.x/2;
-  vec4 v=texelFetch(cloud,ivec3(texel%2048,(texel/2048)%cloudRows,texel/2048/cloudRows),0);
-  vec2 pair=c.x%2==0?v.xy:v.zw;
-  if(pair.x==0.&&pair.y==0.)return false;
-  float a=pair.x,b=pair.y;
-  impactSlope=a>0.?vec2(mod(floor(a/256.),256.),floor(a/65536.))/64.-2.:vec2(0);
-  vec2 centre=(vec2(c)+.5)/impactBox.z+impactBox.xy;
-  impactHeight=a>0.?(mod(a,256.)-128.)*.05+dot(impactSlope,xy-centre):0.;
-  if(b>0.){
-    // The crater this cell remembers, worked out exactly at this place.
-    vec2 crater=centre+(vec2(mod(b,256.),mod(floor(b/256.),256.))-128.)*${centreStep};
-    float r=floor(b/65536.)*.1,seed=fract(dot(crater,vec2(.0131,.0173)));
-    float p1=seed*6.2832,p2=fract(seed*7.)*6.2832;
-    vec2 d=xy-crater;
-    impactDir=atan(d.y,d.x);
-    float u=length(d)/(r*(1.+.05*sin(5.*impactDir+p1)+.025*sin(11.*impactDir+p2)));
-    impactBlast=1.-smoothstep(1.7,2.9,u);
-    impactScorch=1.-smoothstep(.45,1.05,u);
-    impactEjecta=u<.9?0.:(1.-smoothstep(1.,2.7,u))*(.45+.55*(.5+.5*sin(13.*impactDir+p2)*sin(7.*impactDir+p1)));
+  if(c.x>=0&&c.y>=0&&c.x<nx&&c.y<impactRows){
+    int texel=impactOffset+c.y*nx+c.x;
+    vec4 v=texelFetch(cloud,ivec3(texel%2048,(texel/2048)%cloudRows,texel/2048/cloudRows),0);
+    if(v!=vec4(0)){
+      found=true;
+      vec2 centre=(vec2(c)+.5)/impactBox.z+impactBox.xy;
+      if(v.x>0.){
+        impactSlope=vec2(mod(floor(v.x/256.),256.),floor(v.x/65536.))/64.-2.;
+        impactHeight=(mod(v.x,256.)-128.)*.05+dot(impactSlope,xy-centre);
+      }
+      flags=int(v.w/65536.);
+      float low=mod(v.w,65536.);
+      if((flags&4)!=0)impactFloor=low*.1-200.;
+      else{impactBlast=mod(low,256.)/255.;impactScorch=floor(low/256.)/255.;}
+      // The two craters the cell keeps, the older first.
+      for(int k=0;k<2;k++){
+        float b=(k==0)==((flags&1)!=0)?v.z:v.y;
+        if(b<=0.)continue;
+        vec2 crater=centre+(vec2(mod(b,256.),mod(floor(b/256.),256.))-128.)*${centreStep};
+        float u=0.,dir=0.;
+        vec4 e=impactCrater(xy,crater,floor(b/65536.)*.1,u,dir);
+        impactBlast=max(impactBlast,e.y);impactScorch=max(impactScorch,e.z);impactEjecta=max(impactEjecta,e.w);
+        impactCore=max(impactCore,1.-smoothstep(1.,1.4,u));impactDust=max(impactDust,1.-smoothstep(1.,2.6,u));
+        if(thrown<.3&&e.y>thrown){impactDir=dir;thrown=e.y;}
+      }
+    }
   }
-  return true;
-}
-float impactShock(vec2 xy,float lag){
-  float k=1.;
+  bool structure=(flags&4)!=0;
+  // A building falls as a whole (its cells say so), anything else where the blast reaches one half.
+  impactFall=(structure?(flags&2)!=0:impactBlast>=.5)?1.:0.;
+  // The impacts in their shock: the ground sinks with them, and every kind of
+  // damage only grows from what the map already holds.
+  float blast=impactBlast,scorch=impactScorch,ejecta=impactEjecta,core=impactCore,dust=impactDust;
   for(int i=0;i<${recentLimit};i++){
     vec4 r=impactRecent[i];
     float d=distance(xy,r.xy)/r.z;
-    if(d>${(craterReach+.1).toFixed(1)})continue;
-    k=min(k,smoothstep(0.,lag,r.w-.12*d));
-    if(r.w>0.&&d<1.1)impactGlow=max(impactGlow,exp(-.55*r.w));
+    if(d>${(craterReach+.15).toFixed(2)})continue;
+    if(r.w>0.&&d<1.1)impactGlow=max(impactGlow,exp(-.55*r.w)*(1.-smoothstep(1.6,2.6,r.w)));
+    float k=smoothstep(0.,lag,r.w-.12*d);
+    if(k<=0.)continue;
+    found=true;
+    float u=0.,dir=0.;
+    vec4 e=impactCrater(xy,r.xy,r.z,u,dir);
+    float rise=(impactProfile(u+.01)*r.z-e.x)*100.*u/max(distance(xy,r.xy),.01);
+    impactHeight+=k*e.x;
+    impactSlope+=k*rise*vec2(cos(dir),sin(dir));
+    impactBlast=max(impactBlast,blast+k*max(0.,e.y-blast));
+    impactScorch=max(impactScorch,scorch+k*max(0.,e.z-scorch));
+    impactEjecta=max(impactEjecta,ejecta+k*max(0.,e.w-ejecta));
+    impactCore=max(impactCore,core+k*max(0.,1.-smoothstep(1.,1.4,u)-core));
+    impactDust=max(impactDust,dust+k*max(0.,1.-smoothstep(1.,2.6,u)-dust));
+    if(thrown<.3&&k*e.y>thrown){impactDir=dir;thrown=k*e.y;}
+    if(structure?(flags&(8<<i))!=0:e.y>=.5)impactFall=max(impactFall,smoothstep(0.,1.7,r.w-.12*d));
   }
-  return k;
+  return found;
 }
 vec4 impactTurn(float angle,vec3 axis,vec4 q){
   vec4 turn=vec4(cos(angle*.5),sin(angle*.5)*axis);
   return vec4(turn.x*q.x-dot(turn.yzw,q.yzw),turn.x*q.yzw+q.x*turn.yzw+cross(turn.yzw,q.yzw));
 }
 float impactHash(vec3 v){return fract(sin(dot(v,vec3(12.9898,78.233,37.719)))*43758.5453);}
-// The ground under a place, from the terrain samples of the ground cover near the eye.
-float impactGround(vec2 xy,float fallback){
+// The ground under a place, from the terrain samples of the ground cover near
+// the eye; -1e4 further out.
+float impactGround(vec2 xy){
   vec3 profile;
   float d=distance(xy,eye.xy);
   if(d<119.&&coverProfile(xy,0,profile))return profile.x;
   if(d<204.&&coverProfile(xy,1,profile))return profile.x;
-  return fallback;
+  return -1e4;
 }
 // Brings a standing splat down onto a rubble heap on the ground at floorZ: each
-// splat drops a little after the last and faster as it falls, spread outward
-// and away from the blast, tumbled, darkened and dusty. Returns how far it fell.
-float impactCollapse(inout vec4 p,inout vec4 q,inout vec4 s,inout vec3 color,float floorZ,vec2 away,float k){
-  float fall=smoothstep(.42,.58,impactBlast);
+// splat drops a little after the last and faster as it falls; pieces from high
+// up are thrown further out and lie lower, so a cone of rubble forms at the foot.
+// Tumbled, broken into chunks, darkened and dusty. Returns how far it fell.
+float impactCollapse(inout vec4 p,inout vec4 q,inout vec4 s,inout vec3 color,float floorZ,vec2 away,float fall){
   float h=p.z-floorZ;
-  if(fall<=0.||h<.3)return 0.;
+  if(fall<=0.)return 0.;
+  // The foot of a wall stays, dusty and dark.
+  if(h<.3){color=mix(color*(1.-.35*fall),vec3(.50,.46,.41),.45*fall);return 0.;}
   vec4 r=vec4(impactHash(p.xyz),impactHash(p.zxy),impactHash(p.yzx),impactHash(p.xzy));
-  float t=clamp(k*1.35-.35*r.x,0.,1.),e=t*t*fall;
-  float heap=(.2+2.3*r.y*r.y)*min(1.,h/5.);
-  vec2 spread=p.xy+away*h*.35*r.z+(r.wz-.5)*h*.25;
+  float t=clamp(fall*1.35-.35*r.x,0.,1.),e=t*t;
+  float tall=min(h,24.),far=r.z*r.z;
+  vec2 spread=p.xy+away*tall*.4*far+(r.wy-.5)*min(tall,10.)*.3;
+  float heap=(.15+2.1*r.y)*min(1.,tall/5.)*(1.-.8*far);
   p.xyz=mix(p.xyz,vec3(spread,floorZ+heap),e);
   float spin=6.2831853*r.w;
   q=impactTurn(e*(.6+1.4*r.x),vec3(cos(spin),sin(spin),0.),q);
   // Thin wall and roof splats break into chunks.
-  s.xyz=mix(s.xyz,vec3(min(.5,.27*(s.x+s.y+s.z))*(.6+.6*r.z)),e);
+  s.xyz=mix(s.xyz,min(.5,.27*(s.x+s.y+s.z))*(.6+.6*r.z)*vec3(.75+.5*r.x,.55+.4*r.w,.3+.3*r.y),e);
   color=mix(color*(1.-.35*e),vec3(.50,.46,.41)*(.8+.4*r.y),.45*e);
   impactRuin=max(impactRuin,e);
   return e;
 }
 // Moves, turns and tints one splat by the impact map. Ground and loose splats
-// follow the new ground; trees and plants fall away from the blast; houses
-// (batch kind 5) collapse into a heap, the whole house read at its origin.
-void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 color,inout vec3 origin){
+// follow the new ground; roads break up; trees and plants fall away from the
+// blast; buildings collapse into rubble on the ground, a whole building at once.
+// grain: a gravel grain on the road.
+void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 color,inout vec3 origin,bool grain){
   impactPlane=vec3(0);
   if(impactOffset<0||s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==-3)return;
   int m=int(surface.a);
@@ -328,67 +488,101 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   bool placed=batchKind==3||batchKind==5||batchKind==8;
   vec3 foot=batchKind==8?vec3(p.xy,0.):vec3(0);
   vec2 at=placed?origin.xy+(orientation*foot).xy:p.xy;
-  if(!impactAt(at))return;
+  if(!impactAt(at,batchKind==5?1.7:batchKind==3?1.1:batchKind==8?.5:.35))return;
+  vec3 scorched=vec3(.09,.07,.06),away=vec3(cos(impactDir),sin(impactDir),0.);
   if(!placed){
-    // Roofs, cornices, balconies and other built splats above the ground come
-    // down with the houses; rock and terrain stay.
-    bool built=batchKind==0&&s.w!=3.&&(m==M_plain||m==M_streetlampBulb||m==M_streetlampGlow||m==M_windowGlass||m==M_windowGlassFar);
-    float ground=built&&impactBlast>.42?impactGround(p.xy,p.z):p.z;
-    if(p.z-ground>.3){
-      float k=impactShock(at,1.7);
-      impactCollapse(p,q,s,color,ground,vec2(cos(impactDir),sin(impactDir)),k);
-      p.z+=impactHeight*min(1.,k*3.);
-      color=mix(color,vec3(.09,.07,.06),.8*impactScorch*k);
-      return;
+    // Walls, roofs, cornices, balconies, lamps and the other built splats come
+    // down onto the ground under them; rock and terrain stay.
+    if(batchKind==0&&(m==M_plain||m>=M_streetlampBulb&&m<=M_aviationLight)){
+      float ground=impactFloor>-1e3?impactFloor:impactGround(p.xy);
+      if(ground<-1e3){
+        // Far out with no ground known: what falls is gone from sight.
+        p.w*=1.-impactFall;p.z+=impactHeight;
+        return;
+      }
+      if(p.z-ground>.3){
+        float e=impactCollapse(p,q,s,color,ground,away.xy,impactFall);
+        p.z+=impactHeight;
+        // Lamps and their glow go out.
+        if(m==M_streetlampGlow||m>=M_beaconLamp&&m<=M_beaconHalo||m==M_aviationLight)p.w*=1.-e;
+        color=mix(color,scorched,.8*impactScorch);
+        return;
+      }
     }
-    float k=impactShock(at,.35);
-    vec2 g=impactSlope*k;float lean=length(g);
-    p.z+=impactHeight*k;
+    float h1=impactHash(p.xyz),h2=impactHash(p.yzx);
+    vec2 g=impactSlope;float lean=length(g);
+    p.z+=impactHeight;
     if(lean>.002){
       q=impactTurn(atan(lean),vec3(g.y,-g.x,0.)/lean,q);
       s.xy*=sqrt(1.+lean*lean);
     }
-    if(s.w==3.)impactPlane=vec3(impactHeight*k,g);
-    float burn=impactScorch*k,dusty=impactEjecta*k;
-    color=mix(color,vec3(.76,.68,.57)*(.86+.28*impactHash(p.xyz)),.62*dusty);
-    color=mix(color,vec3(.12,.10,.09)*(.8+.4*impactHash(p.yzx)),.88*burn);
+    if(s.w==3.)impactPlane=vec3(impactHeight,g);
+    float burn=impactScorch,dusty=impactEjecta;
+    // Roads, paint, kerbs and paving (and other low built splats).
+    bool paved=grain||batchKind==0&&(m==M_asphalt||m==M_mountainRoadPaint||m==M_ground||m==M_roadVerge||m==M_plain);
+    if(paved){
+      // They shatter in the bowl and on the rim: most pieces are thrown out, the
+      // rest lie tilted and sunk at random. Further out the ejecta covers the road
+      // as a whole, thicker in the rays, and cracks run through it; paint goes first.
+      float shatter=impactCore;
+      dusty=max(min(1.,1.6*dusty),.9*impactDust);
+      impactWreck=max(shatter,smoothstep(.2,.6,dusty));
+      float spin=6.2831853*h2;
+      q=impactTurn(shatter*(.25+.75*h1),vec3(cos(spin),sin(spin),0.),q);
+      p.z+=shatter*(h2-.4)*.35;
+      s.xy*=1.-.4*shatter;
+      p.w*=1.-shatter*(.6+.4*h1);
+      // Under thick ejecta only scattered pieces of the surface still show.
+      p.w*=1.-smoothstep(.3,.85,dusty)*(.6+.4*h2);
+      if(h1<.3*smoothstep(.1,.6,dusty)+.4*shatter){
+        color*=.5;
+        q=impactTurn(.15,vec3(sin(spin),-cos(spin),0.),q);
+      }
+      if(m==M_mountainRoadPaint||(m==M_ground||m==M_plain)&&dot(color,vec3(.3,.59,.11))>.5)p.w*=1.-smoothstep(.15,.55,dusty+shatter);
+      dusty=min(1.,dusty+shatter);
+    }
+    // The ground lattice under a road carries the road's grey: it is dusted over
+    // like the road, and in the bowl everything is burnt alike.
+    float grey=paved?1.:1.-smoothstep(.2,.4,dot(color,vec3(.3,.59,.11)));
+    dusty=max(dusty,(.7+.2*grey)*impactDust);
+    color=mix(color,vec3(.76,.68,.57)*(.86+.28*h1),mix(.62,.92,grey)*dusty);
+    color=mix(color,vec3(.12,.10,.09)*(.8+.4*h2),min(1.,.88+.07*grey+.12*impactCore)*burn);
     impactGlow*=burn*burn;
-    // Broad splats laid over the ground (field strips, road surface) would move
-    // as rigid terraces down the bowl: they are blasted away and the fine ground shows.
-    if(batchKind==0&&max(s.x,s.y)>1.3)p.w*=1.-smoothstep(.15,.45,max(abs(impactHeight),impactScorch))*k;
+    // Broad splats laid over the ground (field strips) would move as rigid
+    // terraces down the bowl: they are blasted away and the fine ground shows.
+    if(batchKind==0&&max(s.x,s.y)>1.3)p.w*=1.-smoothstep(.15,.45,max(abs(impactHeight),impactScorch));
     // Grass and moss are blown away near the bowl and burnt in it.
-    if(batchKind==4||m==M_grass)p.w*=1.-smoothstep(.25,.65,max(impactScorch,.75*impactBlast))*k;
+    if(batchKind==4||m==M_grass)p.w*=1.-smoothstep(.25,.65,max(impactScorch,.75*impactBlast));
     return;
   }
-  float k=impactShock(at,batchKind==5?1.7:batchKind==3?1.1:.5),dz=impactHeight*min(1.,k*3.);
-  origin.z+=dz;
+  origin.z+=impactHeight;
   float hash=impactHash(p.xyz),blast=impactBlast;
-  vec3 away=vec3(cos(impactDir),sin(impactDir),0.);
   impactGlow=0.;
   if(batchKind==5){
-    // A storey of wall: down to the ground under it (its origin is the storey's floor).
-    float ground=impactGround(origin.xy,origin.z-dz)+dz;
-    impactCollapse(p,q,s,color,ground-origin.z,(inverse(orientation)*away).xy,k);
-    color=mix(color,vec3(.09,.07,.06),.8*impactScorch*k);
+    // A storey of wall comes down to the ground under it (its origin is the
+    // storey's floor, its own ground the building's).
+    float ground=impactFloor>-1e3?impactFloor:impactGround(origin.xy);
+    if(ground<-1e3){p.w*=1.-impactFall;return;}
+    impactCollapse(p,q,s,color,ground+impactHeight-origin.z,(inverse(orientation)*away).xy,impactFall);
+    color=mix(color,scorched,.8*impactScorch);
     return;
   }
   // Trees fall as a whole about the root; soft plants each about their own stalk.
   float angle=batchKind==3?1.48*smoothstep(.30,.65,blast)+.22*smoothstep(.12,.30,blast)*(1.-smoothstep(.30,.65,blast))
     :1.35*smoothstep(.08,.45,blast)*smoothstep(.04,.22,p.z);
-  angle*=batchKind==3?k*k:k;
   if(angle>.001){
     mat3 lay=inverse(orientation)*bendOver(angle,impactDir)*orientation;
     p.xyz=foot+lay*(p.xyz-foot);
     q=impactTurn(angle,normalize(inverse(orientation)*vec3(-sin(impactDir),cos(impactDir),0.)),q);
   }
   // Burnt close to the bowl, powdered with light ejecta further out.
-  float burn=(batchKind==3?max(impactScorch,.75*smoothstep(.8,1.,blast)):min(1.,1.6*impactScorch))*k;
+  float burn=batchKind==3?max(impactScorch,.75*smoothstep(.8,1.,blast)):min(1.,1.6*impactScorch);
   bool leaves=m==M_foliageMass||m==M_nearFoliage||m==M_leafSpray||m==M_coniferMass||(m>=M_pineCrown&&m<=M_oliveCrown);
   if(leaves)p.w*=1.-.85*burn;
-  color=mix(color,vec3(.72,.65,.55)*(.85+.3*hash),.55*impactEjecta*k);
-  color=mix(color,vec3(.09,.07,.06),.85*burn);
+  color=mix(color,vec3(.72,.65,.55)*(.85+.3*hash),.55*impactEjecta);
+  color=mix(color,scorched,.85*burn);
   // In the bowl itself nothing stands any more.
-  p.w*=1.-smoothstep(.55,.85,impactScorch)*k;
+  p.w*=1.-smoothstep(.55,.85,impactScorch);
 }
 // Light of the impact: the flash, and the glowing floor of a fresh crater.
 vec3 impactLight(vec3 pigment,vec3 world,bool sky){
