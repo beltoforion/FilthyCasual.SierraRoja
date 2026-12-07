@@ -165,6 +165,9 @@ uniform vec4 hazeGloom,hazeGloomTone;
 // what lies behind it in grey.
 uniform highp sampler2D hazeShowerMap;
 uniform vec4 hazeShowers;
+// The view from the air (far-land.js): x 0 on the ground .. 1 in the air, where the land reaches
+// the horizon and has to fade into the sky there.
+uniform vec2 hazeAir;
 ${skyDomeShader}
 void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter){
   // The first 12 metres stay clear.
@@ -174,9 +177,13 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
   // Integral of density*exp(-k t) over the path; the haze is never denser than at the valley floor.
   float path=min(d,density*d*(abs(k)>.001?(1.-exp(-k))/k:1.-.5*k));
   // At most about 60 % veil: the open sea and the farthest ridges keep some of their own colour.
-  transmittance=max(exp(-hazeLevel.rgb*path),vec3(.38));
+  // From the air the veil closes with the distance: the farthest land is the sky at the horizon.
+  transmittance=max(exp(-hazeLevel.rgb*path),vec3(.38*(1.-hazeAir.x*smoothstep(900.,3600.,distance))));
   // Less of the sun's halo than in the sky itself, or towards a low sun the land would vanish.
-  vec3 tone=skyDome(normalize(vec3(ray.xy,.02+.3*max(ray.z,0.))),hazeSun,.55);
+  float rise=.02+.3*max(ray.z,0.);
+  // Seen from above, far land lies below the horizon: there the haze is the sky drawn behind it.
+  rise=mix(rise,min(rise,ray.z),hazeAir.x*smoothstep(1500.,4500.,distance));
+  vec3 tone=skyDome(normalize(vec3(ray.xy,rise)),hazeSun,.55);
   if(hazeGloom.z>0.){
     // Under the storm the air is in its shade: the haze there is dark and greenish grey, as the
     // land the storm darkens, not the bright horizon. Four samples along the sight line.

@@ -16,6 +16,9 @@ import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
 import {addBoatForm} from './boat-form.js';
 import {makeBoatControl,knots} from './boat.js';
+import {addPlaneForm} from './plane-form.js';
+import {makePlaneControl,roofedAt} from './plane.js';
+import {makeFlightPanel} from './flight-hud.js';
 import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
@@ -94,7 +97,7 @@ const numbers=new Intl.NumberFormat('en-US');
 let mode=spawn.mode??0,radius=5.8,follow=spawn.angle,noticeTimer;
 const modes=['Chase','Orbit','Hood'];
 el('camera-label').textContent=modes[mode];
-const controls=['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'];
+const controls=['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyE','KeyQ','ShiftLeft','ShiftRight'];
 const down=(...keys)=>keys.some(key=>pressed.has(key));
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 const km=m=>(m/1000).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' km';
@@ -112,7 +115,7 @@ function reset(){
   travel.finish();
   mouseLook.reset();
   resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
-  follow=spawn.angle;pressed.clear();tell('Vehicle reset');
+  follow=spawn.angle;pressed.clear();tell('Vehicle reset');showModel();
 }
 window.addEventListener('hashchange',()=>{
   const place=photoLocations.get(window.location.hash);
@@ -141,21 +144,46 @@ vehicle.morph=carShape.weight(sportsForm);
 // In the sea the car becomes a boat and on a beach a car again (boat.js). Afloat, the
 // button and key T choose the car it turns back into.
 const boat=makeBoatControl(carShape,{sports:sportsForm});
+// The car becomes an aeroplane where it stands or rolls and flies (plane.js, key F); landed
+// and stopped it becomes the car again. As the plane, the button and key T choose that car.
+const plane=makePlaneControl(carShape,{sports:sportsForm});
+const flightPanel=makeFlightPanel(el('flight'));
+// The pilot's choices, kept: the assist that levels the plane when no key is held, and the pitch keys the other way round.
+const pilot={autoLevel:true,invertPitch:false};
+try{Object.assign(pilot,JSON.parse(localStorage.getItem('splatdrive-pilot')??'{}'))}catch{}
+function pilotChoice(key,on,off){
+  pilot[key]=!pilot[key];tell(pilot[key]?on:off);
+  try{localStorage.setItem('splatdrive-pilot',JSON.stringify(pilot))}catch{}
+}
+function fly(){
+  if(travel.active){tell('No flying during a fast travel');return}
+  const why=plane.toggle(vehicle,route,{afloat:vehicle.afloat||boat.boating,roofed:!vehicle.flying&&roofedAt(route,vehicle.x,vehicle.y,vehicle.z)});
+  tell(why===null?(vehicle.flying?'Transforming into the aeroplane · hold W for take-off':plane.land===sportsForm?'Transforming into the sports car':'Transforming into the rally car')
+    :why==='afloat'?'No take-off from the water: drive ashore first'
+    :why==='airborne'?'Land first: on the ground and stopped the plane becomes the car again'
+    :why==='rolling'?'Stop first: S or SPACE brake'
+    :why==='roof'?'No room for the wings here':'Not now');
+  showModel();
+}
 function showModel(){
-  const sports=(travel.active?travel.home:boat.boating?boat.land:carShape.goal)===sportsForm;
+  el('fly').setAttribute('aria-pressed',String(!!vehicle.flying));
+  el('fly-label').textContent=vehicle.flying?'Car':'Fly';
+  const sports=(travel.active?travel.home:plane.involved?plane.land:boat.boating?boat.land:carShape.goal)===sportsForm;
   el('transform').setAttribute('aria-pressed',String(sports));
   el('transform-label').textContent=sports?'Rally car':'Sports car';
 }
 function transform(){
   // During a fast travel the car arrives in the other form; afloat the boat lands as it.
-  const afloat=!travel.active&&boat.boating;
-  const sports=(travel.active?travel.home:afloat?boat.land:carShape.goal)!==sportsForm;
+  const afloat=!travel.active&&boat.boating,aloft=!travel.active&&plane.involved;
+  const sports=(travel.active?travel.home:aloft?plane.land:afloat?boat.land:carShape.goal)!==sportsForm;
   if(travel.active)travel.home=sports?sportsForm:0;
+  else if(aloft)plane.choose(sports?sportsForm:0);
   else if(afloat)boat.choose(sports?sportsForm:0);
   else carShape.goTo(sports?sportsForm:0);
   showModel();
   try{localStorage.setItem('splatdrive-vehicle',sports?'sports':'rally')}catch{}
-  tell(afloat?(sports?'Ashore the boat becomes the sports car':'Ashore the boat becomes the rally car')
+  tell(aloft?(sports?'Landed the plane becomes the sports car':'Landed the plane becomes the rally car')
+    :afloat?(sports?'Ashore the boat becomes the sports car':'Ashore the boat becomes the rally car')
     :sports?'Transforming into the sports car':'Transforming into the rally car');
 }
 // Fast travel (fast-travel.js): the car comes apart into its swarm, which runs off towards
@@ -170,14 +198,14 @@ function arriveAt(p){
   if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
   if(p.supercell)showSupercell(true);
   spawn=atStorm(p);resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
-  vehicle.distance=distance;follow=spawn.angle;accumulator=0;
+  vehicle.distance=distance;follow=spawn.angle;accumulator=0;showModel();
   return spawn;
 }
 const travel=makeFastTravel({shape:carShape,place:arriveAt});
 const nobody={x:1e9,y:1e9,angle:0,speed:0};
 let accumulator=0;
 showModel();
-el('transform').onclick=transform;
+el('transform').onclick=transform;el('fly').onclick=fly;
 function dropMeteor(){
   if(travel.active)return;
   const done=meteors.drop(vehicle,performance.now()/1000);
@@ -205,6 +233,9 @@ window.addEventListener('keydown',e=>{
   if(!e.repeat&&e.code==='KeyC')changeCamera();
   if(!e.repeat&&e.code==='KeyL')toggleLights();
   if(!e.repeat&&e.code==='KeyT')transform();
+  if(!e.repeat&&e.code==='KeyF')fly();
+  if(!e.repeat&&e.code==='KeyH')pilotChoice('autoLevel','Auto-level on: the plane levels itself when no key is held','Auto-level off: the plane keeps its bank and its path');
+  if(!e.repeat&&e.code==='KeyI')pilotChoice('invertPitch','Pitch keys inverted: W pulls up, S pushes down','Pitch keys: S pulls up, W pushes down');
   if(!e.repeat&&e.code==='KeyR')reset();
   if(!e.repeat&&e.code==='KeyX')dropMeteor();
 });
@@ -228,7 +259,8 @@ const map=setupAtlas(route,locations,p=>{
   mouseLook.reset();pressed.clear();atlas.close();tell(p.name);
   // A boat that travels arrives as the car it was (boat.js): the destination decides, and
   // a car set down in water floats up there by itself.
-  const land=boat.boating?boat.land:-1;
+  // A plane that travels arrives as the car it was, too.
+  const land=plane.flying?plane.land:boat.boating?boat.land:-1;
   travel.go(atStorm(p),vehicle);
   if(land>=0&&travel.active)travel.home=land;
 });
@@ -287,14 +319,14 @@ function bindRenderControls(settings){
   apply();
 }
 function camera(now){
-  const {eye,target,fov}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
+  const {eye,target,fov,roll}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
   travelView(eye,target,travel.flight);
   const shake=meteors.shakeAt(eye[0],eye[1],now/1000);
   for(let i=0;i<3;i++){eye[i]+=shake[i];target[i]+=.4*shake[i]}
   if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
-  return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight);
+  return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight,roll);
 }
-let gaugeAfloat=false;
+let gaugeAfloat=false,gaugeAloft=false;
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
 const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -309,12 +341,16 @@ function locationText(cam){
 }
 function telemetry(){
   // Afloat the gauge reads knots and ahead (F), neutral or astern (R).
-  const afloat=vehicle.afloat,speed=Math.round(vehicle.groundSpeed*(afloat?knots:3.6));
+  // As the plane it reads the airspeed, and the flight instruments show (flight-hud.js).
+  const aloft=!!vehicle.flying;
+  if(aloft!==gaugeAloft){gaugeAloft=aloft;el('flight').hidden=!aloft;document.body.classList.toggle('aloft',aloft)}
+  if(aloft)flightPanel.update(vehicle);
+  const afloat=vehicle.afloat,speed=Math.round(aloft?(vehicle.airborne?vehicle.airspeed:Math.abs(vehicle.speed))*3.6:vehicle.groundSpeed*(afloat?knots:3.6));
   const gear=afloat?(vehicle.throttle>.05?'F':vehicle.throttle<-.05?'R':'N'):speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
   if(afloat!==gaugeAfloat){gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H'}
   el('speed').textContent=String(speed).padStart(3,'0');el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
-  const n=speed>0?Math.round(vehicle.rpm/6550*22):3;
+  const n=aloft?Math.round(vehicle.rpm/2600*22):speed>0?Math.round(vehicle.rpm/6550*22):3;
   revs.forEach((v,i)=>v.classList.toggle('on',i<n));
   const [x,y]=map(vehicle.x,vehicle.y);
   for(const id of ['map-dot','map-halo','atlas-dot']){el(id).setAttribute('cx',x);el(id).setAttribute('cy',y)}
@@ -360,6 +396,7 @@ async function start(){
   const sky=makeSky();await breathe();
   const car=makePlayerCar();await breathe();
   boat.attach(addBoatForm(car));await breathe();
+  plane.attach(addPlaneForm(car));await breathe();
   const waterAt=boat.level(route);
   travel.swarm=car.morph.index(swarmName);
   const fleet=makeTrafficFleet();
@@ -395,8 +432,14 @@ async function start(){
     const dt=Math.min(.10,(now-prev)/1000);prev=now;
     if(!dialog.open&&!atlas.open){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
-        steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))};
-      traffic.step(dt,travel.claims?vehicle:nobody);
+        steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),
+        // The plane's throttle (plane-physics.js).
+        power:Number(down('KeyE','ShiftLeft','ShiftRight'))-Number(down('KeyQ'))};
+      vehicle.autoLevel=pilot.autoLevel;vehicle.invertPitch=pilot.invertPitch;
+      // Other cars heed the plane on the ground and ignore it in the air.
+      const wasAloft=vehicle.flying&&vehicle.airborne,wasFlying=vehicle.flying;
+      if(wasAloft)traffic.step(dt,nobody);
+      else traffic.step(dt,travel.claims?vehicle:nobody);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
       boat.sea(route,now*.001,weatherMode);
@@ -411,11 +454,16 @@ async function start(){
       // fast travel it belongs to the journey.
       if(driving){
         if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat: the car becomes a boat':'Ashore: the boat becomes the car again');showModel()}
+        // The shape follows the flight (plane.js); a plane that was set down as the car again changes without a blend.
+        const aloft=vehicle.flying&&vehicle.airborne;
+        if(aloft!==wasAloft&&vehicle.flying&&wasFlying&&!vehicle.crash&&(aloft||vehicle.throttle<.6))tell(aloft?'Airborne':vehicle.touchdown?.hard?'Hard landing':'Touchdown');
+        plane.step(vehicle);
+        if(vehicle.flying!==wasFlying)showModel();
         boat.step(vehicle);
       }
       carShape.step(dt);travel.step(dt);
       vehicle.morphLeg=travel.leg(carShape.leg());vehicle.swarm=travel.flight;
-      vehicle.morph=boat.sportsShare();vehicle.boat=boat.share();
+      vehicle.morph=plane.involved?plane.sportsShare():boat.sportsShare();vehicle.boat=boat.share();vehicle.planeShare=plane.share();
       if(driving)wheelDust.emit(vehicle,dt,snowCover);
       if(driving)wheelDust.emitWake(vehicle,dt,waterAt);
       meteors.step(dt,now/1000);
@@ -449,7 +497,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(vehicle.afloat?'Afloat · ':'')+zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(vehicle.flying?(vehicle.airborne?'Airborne · ':'Aeroplane · '):vehicle.afloat?'Afloat · ':'')+zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
     if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);

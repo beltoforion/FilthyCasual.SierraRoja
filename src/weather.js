@@ -75,6 +75,8 @@ export const showerRainWind=[5.7,1.76];
 
 export const rainShader=`
 uniform vec2 boreRoof;
+// The eye's own speed through the air (m/s) when it flies (plane.js): rain and snow streak past.
+uniform vec3 planeAir;
 uniform vec3 lightningAnchor;
 uniform bool night;
 // x: how much snow lies (0 bare, 1 fully covered), y: how hard it is snowing now.
@@ -119,14 +121,17 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
     vec4 box=rainRoofs[2*i];
     if(at.z<rainRoofs[2*i+1].x&&all(greaterThan(at.xy,box.xy))&&all(lessThan(at.xy,box.zw)))opacity=0.;
   }
+  vec3 past=velocity-planeAir;past.z=min(past.z,-6.);
+  float rush=length(planeAir);
   float spread=far?.070:.029,length=far?.48:.16+.12*jitter.y;
   if(flakes){
     // Round flakes of varying size; a few clumped ones are larger.
     spread=(far?.075:.026+.028*jitter.y)*(noise(seed,7u)>.9?1.3:1.);length=spread*.8;
     opacity=min(1.,opacity*1.55)*snow.y;
-  }
+    length*=1.+min(rush*.12,6.);
+  }else length*=1.+min(rush*.022,1.5);
   p=vec4(at,opacity);s=vec4(spread,spread*.82,length,0.);
-  q=tilt(-velocity.xy/velocity.z,0.);
+  q=tilt(-past.xy/past.z,0.);
   material=vec4(flakes?mix(vec3(.86,.89,.93),vec3(.97,.98,1.),jitter.z):mix(vec3(.59,.68,.72),vec3(.83,.88,.90),jitter.z),float(M_rainDrop));
 }
 `;

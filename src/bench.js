@@ -5,6 +5,9 @@ import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {makePlayerCar,morphSpec} from './sports-car.js';
 import {addBoatForm} from './boat-form.js';
+import {addPlaneForm,planeLines} from './plane-form.js';
+import {makePlaneControl} from './plane.js';
+import {placePlane} from './plane-physics.js';
 import {makeBoatControl} from './boat.js';
 import {makeMorphDemo} from './morph-demo.js';
 import {morphWave,makeMorphState} from './engine/morph.js';
@@ -73,6 +76,8 @@ function benchCar(){
   const car=makePlayerCar();
   // The boat the car becomes in the sea (boat-form.js), for sail().
   addBoatForm(car);
+  // The plane it becomes to fly (plane-form.js), for fly().
+  addPlaneForm(car);
   return car;
 }
 // The blend look() shows instead of ?morph=: a leg {a,b,t,wave} of the car's forms (see morph()).
@@ -220,6 +225,29 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
     return m.map(v=>Math.round(v*4/d.length));
   });
   return {z:vehicle.z,eye:target.eye,submitted:renderer.meta.submitted,size:[canvas.width,canvas.height],means,cam};
+}
+
+// The world from the air: as look(), but the vehicle itself hangs `agl` metres above the
+// surface at (x,y), level, so that everything that follows the vehicle or the eye is judged
+// from up there. The camera sits 12 m behind and 3 m above it and looks ahead and a little
+// down; view:{eye,target} (world coordinates) replaces it, view:'down' looks straight down
+// from just below the vehicle. supercell: true or false switches the supercell.
+async function aerial({x,y,agl=100,angle=0,weather='day',seconds=12,frames=30,view=null,supercell}={}){
+  await ready;
+  vehicle={headlights:false,tracks:benchTracks,morph:Number(params.get('morph')??0)};
+  resetVehicle(vehicle,route,{x,y,angle});
+  const ground=route.surface(x,y),s=Math.sin(angle),c=Math.cos(angle);
+  Object.assign(vehicle,{z:ground+agl,agl,airborne:agl>0,pitch:0,roll:0,frame:[c,-s,0,s,c,0,0,0,1]});
+  renderer.settings.weather=weather;
+  if(supercell!==undefined)showSupercell(!!supercell);
+  const z=vehicle.z;
+  const eye=view==='down'?[x,y,z-3]:view?view.eye:[x-s*12,y-c*12,z+3];
+  const target=view==='down'?[x+s*.02,y+c*.02,z-13]:view?view.target:[x+s*40,y+c*40,z-4];
+  const cam=cameraFrame(eye,target,.86,false);
+  for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
+  renderer.draw(cam,vehicle,false,{seconds});
+  // kinds: submitted splats by splat kind (index kind+3, see batchKind in render.js).
+  return {x,y,z,ground,submitted:renderer.meta.submitted,total:renderer.meta.total,eye,kinds:[...(renderer.meta.kinds??[])]};
 }
 
 // Drives the car from a place for `seconds` with the given input (or input(t)), with
@@ -393,8 +421,83 @@ async function travel(from,to,time,{form='rally',weather='day',frames=12,mode=0,
     leg:{a:vehicle.morphLeg.a,b:vehicle.morphLeg.b,t:vehicle.morphLeg.t},flight:trip.flight&&{...trip.flight,aim:[...trip.flight.aim],motion:[...trip.flight.motion]}};
 }
 
+// Flying by the clock (plane.js, plane-physics.js; page with ?morph). The car of form `form`
+// stands at (x,y) heading `angle` with `speed` (m/s); with aloft ({agl, bank, path, speed,
+// throttle, flaps}) the plane hangs in the air there instead. press: the times (s) at which
+// key F is pressed; input: {gas,brake,hand,steer,power} or a list of phases {until, ...};
+// time: the seconds flown. The canvas then shows the picture under the game's camera
+// (mode: 0 chase, 1 orbit, 2 cockpit) or from view: {from,to} in metres right of, ahead of
+// and above the plane's centre of gravity along its heading, or {eye,target} in the world
+// (+fov, roll). state: fields of the vehicle to overwrite for the picture (propSpeed, ...).
+// assist:false flies without the auto-level. Returns the state of the flight.
+async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={},time=0,weather='day',clock=12,
+    mode=0,view=null,lights=true,frames=20,supercell,state=null,assist=true}={}){
+  await ready;
+  const planeAt=model.morph?.index('plane')??-1,sports=model.morph?.index('sports')??-1;
+  if(planeAt<1)throw Error('fly() braucht ?morph');
+  const shape=makeMorphState({form:formNumber(form),seconds:1.2}),control=makePlaneControl(shape,{sports});
+  control.attach(planeAt);
+  vehicle={headlights:lights,tracks:benchTracks};
+  const spawn={x,y,angle};
+  resetVehicle(vehicle,route,spawn);
+  vehicle.vx=Math.sin(angle)*speed;vehicle.vy=Math.cos(angle)*speed;vehicle.speed=speed;
+  if(supercell!==undefined)showSupercell(!!supercell);
+  route.weather=weather;
+  if(aloft){placePlane(vehicle,route,{x,y,angle,...aloft});vehicle.placed=true;vehicle.propSpeed=60+185*(aloft.throttle??.6)}
+  benchTracks.clearPath();
+  renderer.settings.weather=weather;
+  const dust=makeWheelDust((x,y)=>groundTint(x,y,route));
+  const phase=t=>Array.isArray(input)?input.find(p=>t<p.until)??input.at(-1):input;
+  const events=[],keys=[...press];
+  let follow=angle,liftOff=null,touchDown=null,ended=null,runStart=null,run=null,crashed=null;
+  const frame=dt=>{
+    vehicle.morphLeg=control.step(vehicle).shape.step(dt).leg();
+    vehicle.morph=control.involved?control.sportsShare():shape.weight(sports);vehicle.planeShare=control.share();
+    vehicle.spec=morphSpec(vehicle.morph);
+  };
+  frame(0);vehicle.placed=false;
+  for(let i=0;i<Math.round(time*60);i++){
+    const t=i/60;
+    vehicle.autoLevel=assist;
+    while(keys.length&&t>=keys[0]){keys.shift();events.push([t,control.toggle(vehicle,route)])}
+    const was=vehicle.flying&&vehicle.airborne,flew=vehicle.flying;
+    for(let k=0;k<2;k++)stepVehicle(vehicle,phase(t+k/120),route,1/120);
+    if(vehicle.crash>0)crashed??=[t,vehicle.crashWhy,Math.round(vehicle.cgx),Math.round(vehicle.cgy),Math.round(vehicle.agl*10)/10];
+    if(flew&&!vehicle.flying&&vehicle.recovered)ended??=[t,vehicle.recovered];
+    const now=vehicle.flying&&vehicle.airborne;
+    if(vehicle.flying&&!now&&runStart===null&&vehicle.throttle>.5)runStart=[vehicle.cgx,vehicle.cgy];
+    if(now&&!was&&liftOff===null){liftOff=[t,vehicle.airspeed*3.6];if(runStart)run=Math.hypot(vehicle.cgx-runStart[0],vehicle.cgy-runStart[1])}
+    if(!now&&was&&vehicle.flying)touchDown=[t,{...vehicle.touchdown}];
+    frame(1/60);
+    dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);
+    benchTracks.roll(vehicle,renderer.settings.snowCover);
+    follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60));
+  }
+  vehicle.dust=dust.pack();
+  if(state)Object.assign(vehicle,state);
+  const target=cameraTarget({vehicle,mode,follow,radius:5.8,spawn,route});
+  if(view){
+    const s=Math.sin(vehicle.angle),c=Math.cos(vehicle.angle),f=vehicle.frame,g=planeLines.cg,fl=vehicle.flying;
+    const centre=fl?[vehicle.cgx,vehicle.cgy,vehicle.cgz]:[vehicle.x,vehicle.y,vehicle.z+1];
+    const at=([r,a,u])=>[centre[0]+c*r+s*a,centre[1]-s*r+c*a,centre[2]+u];
+    if(view.from){target.eye=at(view.from);target.target=at(view.to)}
+    else{target.eye=view.eye;target.target=view.target}
+    if(view.fov)target.fov=view.fov;
+    target.roll=view.roll??0;
+  }
+  const cam=cameraFrame(target.eye,target.target,target.fov,false,target.roll);
+  const seconds=clock+time;
+  for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
+  renderer.draw(cam,vehicle,false,{seconds});
+  const leg=vehicle.morphLeg,v=vehicle,r=n=>Math.round(n*100)/100;
+  return {x:r(v.x),y:r(v.y),z:r(v.z),angle:r(v.angle),flying:!!v.flying,airborne:!!v.airborne,agl:r(v.agl??0),airspeed:r((v.airspeed??0)*3.6),
+    groundSpeed:r(v.groundSpeed*3.6),climb:r(v.climb??0),bank:r((v.bank??0)*180/Math.PI),attitude:r((v.attitude??0)*180/Math.PI),throttle:r(v.throttle??0),
+    stall:r(v.stall??0),warn:v.warn,crashed,dirt:r(v.dirt??0),liftOff,run,touchDown,ended,events,leg:{a:leg.a,b:leg.b,t:r(leg.t)},land:model.morph.forms[control.land].name,
+    particles:v.dust.count,submitted:renderer.meta.submitted,kinds:[...(renderer.meta.kinds??[])],eye:target.eye};
+}
+
 window.splatBench={
-  filmStart,filmFrame,travel,sail,
+  filmStart,filmFrame,travel,sail,fly,
   // The forms of the player's car (?morph: rally, sports, swarm) or of the
   // test clouds (?morphdemo: sphere, cube, tree, swarm), in the order of their numbers.
   forms:()=>model.morph?.forms.map(f=>f.name)??[],
@@ -422,6 +525,7 @@ window.splatBench={
     return {a,b,t,from:shape.from,to:shape.to,goal:shape.goal};
   },
   drive,
+  aerial,
   ready,census,look,cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).

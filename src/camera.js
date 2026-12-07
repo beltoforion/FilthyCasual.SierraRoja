@@ -1,3 +1,5 @@
+import {planeLines} from './plane-form.js';
+
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
 
 // Eye, look target and field of view for the chase (0), orbit (1) and hood (2) cameras.
@@ -32,17 +34,56 @@ export function cameraTarget({vehicle,mode,follow,radius,spawn,route}){
     eye[2]+=along(eye[0],eye[1])*pitch;
     target[2]+=along(target[0],target[1])*pitch;
   }
+  // plane: the plane's share in the vehicle's shape (plane.js). The chase camera flies
+  // behind and above the plane, further back the faster it goes, below its path in a climb
+  // and banking a little with it; the hood camera is the pilot's eye and banks with the
+  // plane; the orbit camera circles its centre of gravity from further out.
+  const plane=v.planeShare??0;
+  let roll=0;
+  if(plane>0){
+    const k=plane*plane*(3-2*plane),f=v.frame,P=planeLines;
+    const at=p=>[v.x+f[0]*p[0]+f[3]*p[1]+f[6]*p[2],v.y+f[1]*p[0]+f[4]*p[1]+f[7]*p[2],v.z+f[2]*p[0]+f[5]*p[1]+f[8]*p[2]];
+    const centre=at(P.cg),bank=v.bank??0;
+    let pe,pt,pf=.86,pr=0;
+    if(mode===1){
+      const a=.87+v.angle,r=Math.cos(.26)*radius*1.9;
+      pe=[centre[0]+Math.sin(a)*r,centre[1]-Math.cos(a)*r,centre[2]+.2+Math.sin(.26)*radius*1.9];
+      pt=centre;
+    }else if(mode===2){
+      // The nose's direction, a little below it so the panel and the cowling stay in the picture.
+      const n=[0,1,2].map(i=>f[3+i]*P.forward[1]+f[6+i]*P.forward[2]-.02*(f[3+i]*P.up[1]+f[6+i]*P.up[2]));
+      pe=at(P.eye);pt=pe.map((e,i)=>e+20*n[i]);pf=1.0;
+      // The plane's own roll about its nose, so the horizon tilts in the windscreen.
+      const h=Math.hypot(n[0],n[1])||1,rx=n[1]/h,ry=-n[0]/h;
+      const ux=-ry*n[2],uy=rx*n[2],uz=rx*n[1]-ry*n[0];
+      pr=Math.atan2(-(f[0]*ux+f[1]*uy+f[2]*uz),f[0]*rx+f[1]*ry);
+    }else{
+      const c=Math.cos(follow),s=Math.sin(follow),motion=Math.min((v.airspeed??0)/55,1);
+      const climb=v.airborne?Math.atan2(v.vz??0,Math.max(10,v.groundSpeed??0)):0;
+      const back=10.5+3.5*motion,high=3.0+.9*motion-Math.sin(climb)*back*.55;
+      pe=[centre[0]-s*back,centre[1]-c*back,centre[2]+high];
+      pt=[centre[0]+s*3,centre[1]+c*3,centre[2]+.45+Math.sin(climb)*1.6];
+      pr=.32*bank;
+    }
+    for(let i=0;i<3;i++){eye[i]+=(pe[i]-eye[i])*k;target[i]+=(pt[i]-target[i])*k}
+    fov+=(pf-fov)*k;roll=pr*k;
+  }
   eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+.25);
   // Never under the water the boat floats on.
   if(boat>0&&mode!==2)eye[2]=Math.max(eye[2],v.z+.95);
-  return {eye,target,fov};
+  return {eye,target,fov,roll};
 }
 
-export function cameraFrame(eye,target,fov,portrait){
+// roll: the camera banked about its line of sight (rad, to the right), for the plane.
+export function cameraFrame(eye,target,fov,portrait,roll=0){
   if(portrait)fov+=.28;
   const dir=target.map((n,i)=>n-eye[i]),len=Math.hypot(...dir),forward=dir.map(n=>n/len);
   const horiz=Math.hypot(forward[0],forward[1]);
   const right=[forward[1]/horiz,-forward[0]/horiz,0];
   const up=[-forward[0]*forward[2]/horiz,-forward[1]*forward[2]/horiz,horiz];
+  if(roll){
+    const c=Math.cos(roll),s=Math.sin(roll);
+    for(let i=0;i<3;i++){const r=right[i],u=up[i];right[i]=r*c-u*s;up[i]=u*c+r*s}
+  }
   return {eye,forward,right,up,fov};
 }

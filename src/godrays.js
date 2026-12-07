@@ -81,7 +81,9 @@ uniform vec4 godrayClouds;
 uniform highp sampler2D godrayShowerMap;
 uniform vec4 godrayShowers;
 uniform float godrayShowerDeck;
-float cloudHeight(float built){return godrayClouds.w+(built-godrayClouds.w)*godrayClouds.z;}
+// Metres by which the clouds keep above an eye that climbs (far-land.js).
+uniform float godrayCloudRise;
+float cloudHeight(float built){return godrayClouds.w+(built-godrayClouds.w)*godrayClouds.z+godrayCloudRise;}
 uniform int godrayRockCount;
 uniform vec4 godrayRockBounds[${rockLimit}], godrayRockScale[${rockLimit}];
 // Only the dense middle of a cloud casts a full shadow: the gaps stay open.
@@ -212,7 +214,7 @@ export function makeGodrayFeed(sky,route){
   // ({settings,cam,sun,seconds,vehicle,now,showers}) -> frame.godrays for the renderer, or null when off.
   // showers: {unit, place:[x,y,1/period,strength], deck} of the rain showers (showers.js), whose map
   // the renderer keeps bound to its unit; without it no shower shades the air.
-  function frame({settings,cam,sun,seconds,vehicle,now,showers=null}){
+  function frame({settings,cam,sun,seconds,vehicle,now,showers=null,cloudRise=0}){
     const mode=settings.godrays===true?1:Number(settings.godrays)||0;
     if(!mode)return null;
     const weather=settings.weather,elevation=sun[2];
@@ -240,7 +242,7 @@ export function makeGodrayFeed(sky,route){
     if(strength<.002)return null;
 
     dustBlobs(vehicle?.dust,[vehicle?.x??eye[0],vehicle?.y??eye[1]],blobs,blobDensity);
-    const ceiling=Math.max(cloudBands[0]+30,eye[2]+40);
+    const ceiling=Math.max(cloudBands[0]+cloudRise+30,eye[2]+40);
     return {
       sun,tint:[...tint,mode],
       medium:[baseDensity*density,height,eye[2]-3,1.2],
@@ -249,12 +251,13 @@ export function makeGodrayFeed(sky,route){
       blobs,blobDensity,
       bind(gl,program,unit){
         if(!textures){gl.activeTexture(gl.TEXTURE0+unit);upload(gl)}
-        if(!uniforms)uniforms=Object.fromEntries('godrayCumulus godrayStorm godrayDrift godrayClouds godrayShowerMap godrayShowers godrayShowerDeck godrayRockCount godrayRockBounds[0] godrayRockScale[0]'
+        if(!uniforms)uniforms=Object.fromEntries('godrayCumulus godrayStorm godrayDrift godrayClouds godrayShowerMap godrayShowers godrayShowerDeck godrayCloudRise godrayRockCount godrayRockBounds[0] godrayRockScale[0]'
           .split(' ').map(n=>[n,gl.getUniformLocation(program,n)]));
         gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.cumulus);gl.uniform1i(uniforms.godrayCumulus,unit);
         gl.activeTexture(gl.TEXTURE0+unit+1);gl.bindTexture(gl.TEXTURE_2D,textures.storm);gl.uniform1i(uniforms.godrayStorm,unit+1);
         gl.uniform4f(uniforms.godrayDrift,cumulusWind[0]*seconds,cumulusWind[1]*seconds,stormWind[0]*seconds,stormWind[1]*seconds);
         gl.uniform4f(uniforms.godrayClouds,...clouds,settings.cloudHeight??1,route?route.surface(eye[0],eye[1]):0);
+        gl.uniform1f(uniforms.godrayCloudRise,cloudRise);
         // Without showers the sampler reads the cumulus map, which is never sampled then.
         gl.uniform1i(uniforms.godrayShowerMap,showers?showers.unit:unit);
         gl.uniform4fv(uniforms.godrayShowers,showers?showers.place:[0,0,0,0]);gl.uniform1f(uniforms.godrayShowerDeck,showers?.deck??0);

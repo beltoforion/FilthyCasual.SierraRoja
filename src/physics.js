@@ -5,6 +5,7 @@ import {wheelRadius} from './wheels.js';
 import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
 import {tornadoWind} from './supercell.js';
 import {boatHull,waterDepth,waterLevel,launchBoat,placeBoat,stepBoat,boatLost} from './boat-physics.js';
+import {newPlaneState,stepPlane,nearestRoad,planeSpec} from './plane-physics.js';
 
 // The game side of driving: it tells the car model (vehicle-model.js) what
 // ground it stands on, and adds obstacles, traffic, the shore and the gearbox.
@@ -20,7 +21,9 @@ export function resetVehicle(v,route,spawn={x:1.75,y:0,angle:0}){
     dryX:spawn.x,dryY:spawn.y,recovered:false,
     // Afloat (boat-physics.js): whether the boat's model moves it, how deep the car wades,
     // the pause before it may float up again, and that it was just set down somewhere.
-    afloat:false,wade:0,throttle:0,aground:0,slam:0,bowDip:0,plane:0,boatPause:0,placed:true});
+    afloat:false,wade:0,throttle:0,aground:0,slam:0,bowDip:0,plane:0,boatPause:0,placed:true},
+    // Flying (plane-physics.js): whether the plane's model moves it (flying) and all it keeps.
+    newPlaneState());
   route.castle?.settle(spawn);
   placeCar(v,spawn,terrainOf(route));
 }
@@ -88,7 +91,36 @@ function collideWithTrunks(v,route){
 }
 
 // Advances the player's car by dt seconds on the given road network.
+// The plane's step of the game: the flight (plane-physics.js) and what ends it. A crash
+// puts the car back on the nearest road; a plane that comes down in water or leaves the
+// world is put on the road nearest the shore abreast of it. (The hook for the boat: a
+// ditched plane could float there instead, placeBoat(v,road,{x:v.x,y:v.y,angle:v.angle}).)
+let seaRoad=null,seaAt=null;
+function stepAloft(v,input,road,dt){
+  const oldX=v.x,oldY=v.y,oldZ=v.z;
+  if(seaRoad!==road){seaRoad=road;seaAt=(x,y)=>waterDepth(road,x,y)>.35?waterLevel(road,x,y):null}
+  if(v.airborne){v.surface='Air';v.dirt=0}
+  else{
+    // On its wheels the plane rolls on the ground the car would drive on.
+    const near=road.nearest(v.x,v.y),lane=near.road?.lane;
+    const shoulder=clamp(Math.max((near.d+(near.pad||0)-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
+    v.dirt=Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
+    v.surface=v.dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';
+  }
+  const end=stepPlane(v,input,road,dt,seaAt);
+  v.gear=1;v.wade=0;
+  v.distance+=Math.hypot(v.x-oldX,v.y-oldY,v.z-oldZ);
+  if(!end)return;
+  const distance=v.distance,S=planeSpec;
+  const y=clamp(v.y,S.south[0],S.north[0]);
+  const spot=end==='crash'?nearestRoad(road,v.x,v.y):nearestRoad(road,Math.min(v.x,shoreline(y)-8),y);
+  resetVehicle(v,road,spot);
+  v.distance=distance;
+  v.recovered=end==='crash'?'Crashed: the car is back on the nearest road':end==='ditch'?'Ditched: the car is back on the road by the shore':'Too far out: the car is back on the road';
+}
+
 export function stepVehicle(v,input,road,dt){
+  if(v.flying)return stepAloft(v,input,road,dt);
   if(v.afloat)return stepAfloat(v,input,road,dt);
   // A narrow road counts from its own edge (pad); gravel and tracks are loose ground.
   const near=road.nearest(v.x,v.y),lane=near.road?.lane;

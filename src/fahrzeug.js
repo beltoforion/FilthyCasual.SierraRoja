@@ -2,6 +2,7 @@ import {clamp} from './cloud.js';
 import {makePlayerCar,sportsWheelbase,sportsForm} from './sports-car.js';
 import {makeMorphState,reverseWave} from './engine/morph.js';
 import {addBoatForm,boatWave} from './boat-form.js';
+import {addPlaneForm,planeWave,planeSeconds} from './plane-form.js';
 import {newWheelState,advanceWheels,wheelRadius,wheelbase} from './wheels.js';
 import {exportRallyPly} from './rally-ply.js';
 import {makeVehicleRenderer} from './render.js';
@@ -14,6 +15,8 @@ const model=makePlayerCar(),wheels=newWheelState();
 // The boat the car becomes in the sea (boat-form.js): a further form, by its own button
 // or with ?form=boat in the address.
 const boatForm=addBoatForm(model);
+// The aeroplane it becomes to fly (plane-form.js): by its own button or with ?form=plane.
+const planeForm=addPlaneForm(model);
 let landForm=0;
 const vehicle={x:0,y:0,z:0,frame:[1,0,0,0,1,0,0,0,1],wheels,headlights:false,brakeLights:false,morph:0};
 // The rally car flows into the sports car and back (sports-car.js).
@@ -28,6 +31,9 @@ function showMorphGoal(){
   const boat=shape.goal===boatForm;
   el('boat').setAttribute('aria-pressed',String(boat));
   el('boat').textContent=boat?'Car':'Boat';
+  const plane=shape.goal===planeForm;
+  el('plane').setAttribute('aria-pressed',String(plane));
+  el('plane').textContent=plane?'Car':'Plane';
 }
 el('transform').onclick=()=>{
   const sports=held?shape.t>=.5:shape.goal===sportsForm;
@@ -41,6 +47,15 @@ el('boat').onclick=()=>{
   else{landForm=shape.goal;shape.goTo(boatForm,{seconds:1.4,wave:boatWave})}
   showMorphGoal();
 };
+// Into the plane from whichever car is shown, and back into that car: the wave runs from the
+// nose to the tail and out along the wings, and back the same way.
+el('plane').onclick=()=>{
+  const plane=shape.goal===planeForm;
+  held=false;
+  if(plane)shape.goTo(landForm,{seconds:planeSeconds.back,wave:planeWave});
+  else{if(shape.goal===boatForm)shape.set(landForm);landForm=shape.goal;shape.goTo(planeForm,{seconds:planeSeconds.out,wave:planeWave});distance=Math.max(distance,13)}
+  showMorphGoal();
+};
 {
   const wanted=model.morph.index(new URLSearchParams(location.search).get('form')??'');
   if(wanted>0){shape.set(wanted);showMorphGoal()}
@@ -49,7 +64,7 @@ let azimuth=.98,elevation=.24,distance=5.5,drag=null;
 function orbit(dx,dy){
   azimuth+=dx;elevation=clamp(elevation+dy,-1.15,1.43);
 }
-function zoom(factor){distance=clamp(distance*factor,3.30,13)}
+function zoom(factor){distance=clamp(distance*factor,3.30,24)}
 canvas.onpointerdown=e=>{
   if(drag||e.button!==0)return;
   canvas.focus();canvas.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY};
@@ -98,7 +113,7 @@ try{
     // The same between any two forms by name ('rally', 'sports', 'boat'), with the boat's wave where it takes part.
     setForm(from,to=from,t=0){
       const a=model.morph.index(from),b=model.morph.index(to);
-      held=true;shape.set(a,b,t);formWave=a===boatForm||b===boatForm?(a===boatForm?reverseWave(boatWave):boatWave):null;
+      held=true;shape.set(a,b,t);formWave=a===planeForm||b===planeForm?planeWave:a===boatForm||b===boatForm?(a===boatForm?reverseWave(boatWave):boatWave):null;
       showMorphGoal();spin.value=0;readouts();
     },
     forms:()=>model.morph.forms.map(f=>f.name),

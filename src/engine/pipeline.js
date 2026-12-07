@@ -155,6 +155,8 @@ uniform sampler2D base, accumulation, opticalDepth, stageDepth, volumeDepth, occ
 // post: y screen-space ambient occlusion, z focal length, w aerial perspective (the grade follows in post.js).
 uniform vec4 post;
 uniform vec2 screen;
+// Above 0 the aerial perspective also lies over stages beyond the 2400 m of the volume's depth.
+uniform float farHaze;
 // The camera in the world (eye, right, up, forward).
 uniform vec3 cameraEye,cameraRight,cameraUp,cameraForward;
 // Sun shadows of the stages: x strength (0 off), y 1 when a light model lights the stages
@@ -171,12 +173,15 @@ ${atmosphere}
 ${sunMapGLSL}
 ${sceneDepthGLSL}
 ${shafts?godrayComposite:''}
-// Linear depth along the view axis to the nearest surface, for the aerial perspective; 2400 the sky.
+// Linear depth along the view axis to the nearest surface, for the aerial perspective; 2400 the
+// sky, or 1e9 while farHaze is on (land seen from the air lies beyond 2400 m too).
 float viewDepth(ivec2 p){
   float volume=texelFetch(volumeDepth,p,0).r*2400.;
   vec2 stage=texelFetch(stageDepth,p,0).rg;
-  float ground=stage.g>.5?stage.r/stage.g:2400.;
-  return min(volume<2399.?volume:2400.,ground);
+  // The thin rim of land that fades into the far haze is hazed as land, not left as sky.
+  float open=farHaze>0.?1e9:2400.;
+  float ground=stage.g>(farHaze>0.?.03:.5)?stage.r/stage.g:open;
+  return min(volume<2399.?volume:open,ground);
 }
 // The sight line through this pixel, one metre deep along the view axis.
 vec3 sightRay(){
@@ -214,7 +219,7 @@ vec3 stageShadow(ivec2 p){
   vec4 surface=texelFetch(stageDepth,p,0);
   if(surface.g<=.02)return vec3(1);
   float depth=surface.r/surface.g,own=surface.b/surface.g;
-  float thrown=depth<549.?stageShadowing.x*(1.-sunMapVisibility(cameraEye+depth*sightRay(),.03,1.3))
+  float thrown=depth<(farHaze>0.?1500.:549.)?stageShadowing.x*(1.-sunMapVisibility(cameraEye+depth*sightRay(),.03,1.3))
     *exp(-stageShadowing.z*max(0.,depth-stageShadowing.w)):0.;
   if(stageShadowing.y>.5){
     // The light model: own is the direct sun the surface still receives (1 on a face turned
@@ -256,7 +261,7 @@ void main(){
   }
   // 3. Aerial perspective over all of it.
   float depth=viewDepth(p);
-  bool hazed=post.w>.5&&post.y<1.5&&depth<2399.;
+  bool open=depth>(farHaze>0.?1e8:2399.),hazed=post.w>.5&&post.y<1.5&&!open;
   ${shafts?`bool shafted=godrayTint.w>0.;
   vec4 shaft=shafted?godraySample(p):vec4(0);`:''}
   if(hazed){
@@ -275,7 +280,7 @@ void main(){
     c=c*transmittance+inscatter*sunlitSight;
   }
   // 4. The light shafts: over the haze only their forward-scattered light beyond the haze's own.
-  ${shafts?'if(shafted)c=godrayTint.w>1.5?godrayApply(vec3(0),shaft,depth>2399.,false):godrayApply(c,shaft,depth>2399.,hazed);':''}
+  ${shafts?'if(shafted)c=godrayTint.w>1.5?godrayApply(vec3(0),shaft,open,false):godrayApply(c,shaft,open,hazed);':''}
   // The frame is written in half-float when post.js finishes it: further light may be added
   // there before the tone curve.
   result=vec4(c,1.);
@@ -299,7 +304,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
   const compositeProgram=floating?compileProgram(gl,screenVertex,composite({atmosphere,shafts:!!shafts})):null;
   const samplers=floating?uniformLocations(gl,compositeProgram,
     'base accumulation opticalDepth stageDepth volumeDepth occlusionMap post screen cameraEye cameraRight cameraUp cameraForward '+
-    'stageShadowing shadowTint shadowSky shadowSun sunMap0 sunMap1 sunMapAxes[0] sunMapScale[0]'+
+    'stageShadowing shadowTint shadowSky shadowSun sunMap0 sunMap1 sunMapAxes[0] sunMapScale[0] farHaze'+
     (shafts?' godrayLight godrayDepth godrayTint godrayShade godraySky godrayReach':'')):null;
   // Locations of the atmosphere's own uniforms, looked up on first use.
   const airUniforms=new Map();
@@ -562,6 +567,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
         gl.uniform3fv(samplers.cameraUp,cam.up);gl.uniform3fv(samplers.cameraForward,cam.forward);
       }
       if(air)setAir(air);
+      gl.uniform1f(samplers.farHaze,air?look.farHaze??0:0);
       if(stageShadow>0){
         // The aerial perspective hazes a shadow by itself; without it the haze in front is faded here.
         const lit=look.shadowLight,fade=air?[0,0]:look.shadowFade??[0,0];
