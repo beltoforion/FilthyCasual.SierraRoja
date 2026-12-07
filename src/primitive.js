@@ -36,6 +36,7 @@
 //   volume, so that the nearest shape wins everywhere; markings and grains lie 12 mm
 //   above their plane. These shapes take the sun shadows of the light maps per pixel,
 //   as the stages do in the composite; all others per splat, as Gaussians of the volume do.
+import {houseFragment} from './buildings/house-shader.js';
 export const primitiveModes=['gauss','box','hard','hybrid','allbox'];
 // Size factor k each mode starts with: half extents in half axes (one sigma). Measured at
 // four places: with these the shapes cover as much of the picture as the Gaussians do (the
@@ -166,7 +167,8 @@ mat3 shapeFaces(vec3 ax,vec3 ay,vec3 az,vec3 toEye,vec3 reference,float wrap,boo
     mat3 n=boxNormals(ax,ay,az,-delta);
     faceTone=boxTones(n,boxFacing,night);
     shapeFrame.xyz=litSwitch.x>.5&&!night?vec3(sunReach(n[0],0.),sunReach(n[1],0.),sunReach(n[2],0.))*(1.-mist):vec3(stageShade);
-    shapeExtent.w=realism.x>.5&&!liquid?1.:0.;
+    // 1: the grain; 2: inside a house; from 10: a surface of a house (buildings/house-shader.js).
+    shapeExtent.w=surfaceType==M_houseRoom?2.:realism.x>.5&&!liquid?(surfaceType==M_plain&&fract(surface.a)>.03?10.+floor(fract(surface.a)*16.+.5):1.):0.;
   }else if(shape>0&&!sky&&!glows){
     // Faces are lit by their normals where the game lights a splat by its normal. Leaves,
     // grass and vehicles it lights as facing up, whatever their splats' directions: their
@@ -192,6 +194,7 @@ float boxGrain(vec3 at,float pixel){
   if(fine>0.)g+=.09*fine*(boxNoise(at*11.)-.5);
   return g;
 }
+${houseFragment}
 uniform vec3 shadowing,shadowTint,litSun,litSky;
 uniform vec4 litSwitch;
 uniform bool night;
@@ -208,5 +211,9 @@ vec3 shapeSunShadow(float depth,float own,bool caster){
   return mix(vec3(1),shadowTint,max(clamp(own,0.,1.),thrown));
 }`,
   shapeTint:`      if(shapeFrame.w>.5)tint*=shapeSunShadow(depth,exact==3?faceValue:stageShade,shapeFrame.w>1.5);
-      if(shapeExtent.w>.5)tint*=boxGrain(shapeHit+7.3*shapeExtent.xyz,depth/focal);`,
+      if(shapeExtent.w>.5)tint*=boxGrain(shapeHit+7.3*shapeExtent.xyz,depth/focal);
+      if(shapeExtent.w>9.5){
+        vec3 sight=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
+        tint*=houseSurface(int(shapeExtent.w-9.5),shapeHit,shapeExtent.xyz,eye+depth*sight,depth/focal);
+      }else if(shapeExtent.w>1.5)tint*=roomVignette(shapeHit,shapeExtent.xyz);`,
 };

@@ -43,6 +43,7 @@ set(80,'stormCloud','rainShaft','lightningBolt','lightningBolt1','lightningBolt2
   'officeGlassFar','officeGlass');   // reflective curtain walls; the fraction picks the tint
 set(93,'beaconLamp','beaconBeam','beaconHalo',                 // one range; beaconBeam carries its range as a fraction
   'trafficHeadlamp','aviationLight');   // red obstruction lamps on the towers
+set(98,'houseRoom');          // everything inside a house; the fraction says how its room is lit (buildings/house-shader.js)
 set(100,'foliageMass','barkGrain','nearFoliage');
 set(104,'duneSand',          // also given to every third bark furrow in foliage.js
   'cornCrown','cornPlant','cornDetail');

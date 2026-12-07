@@ -24,6 +24,7 @@ import {showerShader,makeShowerFeed,addShowerSky,showersOn,showerUnit,showerDeck
 import {Cloud} from './cloud.js';
 import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
+import {houseShader,houseLightHook} from './buildings/house-shader.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {carMorphShader,sportsPopupLamp,morphPivots} from './sports-car.js';
@@ -200,7 +201,7 @@ float snowNoise(vec2 x){
 bool snowable(int m){
   return m!=M_seaWater&&m!=M_harbour&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
     &&m!=M_mistBank&&!(m>=M_tailLampLens&&m<=M_brakeGlow)&&m!=M_trafficTailLamp&&m!=M_trafficHeadlamp
-    &&!(m>=M_streetlampBulb&&m<=M_officeGlass)&&!(m>=M_beaconLamp&&m<=M_aviationLight)&&m!=M_rainDrop&&m!=M_wheelDust;
+    &&!(m>=M_streetlampBulb&&m<=M_officeGlass)&&!(m>=M_beaconLamp&&m<=M_aviationLight)&&m!=M_rainDrop&&m!=M_wheelDust&&m!=M_houseRoom;
 }
 uniform int roofCount;
 uniform vec4 rainRoofs[24];
@@ -445,6 +446,7 @@ ${masonryBedShader}
 ${masonryStoneVertex}
 ${harbourShader}
 ${harbourLighting}
+${houseShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -1584,7 +1586,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       if((pass==0||primitivePhase>=2||box)&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
     }
   }
-  vec3 viewDir=normalize(delta);
+${houseLightHook.shade}  vec3 viewDir=normalize(delta);
   if(sky&&!night&&litSwitch.x>.5){
     // The sky by the time of day: its colour, the glow of a low sun, clouds and the sun in its light.
     if(surfaceType==M_plain)color=skyColourAt(viewDir);
@@ -1785,7 +1787,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       else pigment.rgb+=color*harbourIllumination(world)*dark*mix(.3,.55,storm.x)*(surfaceType==M_harbour?harbourLit(surface.a):1.);
     }
   }
-  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_valleyTerrain||surfaceType==M_mountainRoadPaint||batchKind==7)
+${houseLightHook.glow}  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_valleyTerrain||surfaceType==M_mountainRoadPaint||batchKind==7)
       &&(pass==0||pass==2||pass==3)){
     vec3 bounced=roadVehicleLight(world);
     float exposure=night?1.:mix(.047,.37,storm.x);
@@ -2107,7 +2109,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const trackOffset=dustOffset+dustRows*2048;
   // Then the light of lit windows on the pavement, baked once, whole rows.
   yield;
-  const windowLight=bakeWindowLight(facades.instances);
+  const windowLight=bakeWindowLight(facades.instances,facades.lamps);
   yield;
   const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
   // Last, the further forms of the player's car (its morph set, engine/morph.js): per form
@@ -2466,7 +2468,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const push=(first,count,kind,length=1,firstTree=0,coarse=0)=>out.push({first,count,kind,length,firstTree,fade:null,coarse});
     const larger=Math.max(1,settings.size);
     for(const g of spans){
-      if(g.layer<8||g.layer===10||g.layer===waterLayer||g.layer===landmarkLayer||(g.layer===12&&!near))continue;
+      if(g.layer<8||g.layer===10||g.layer===waterLayer||g.layer===landmarkLayer||((g.layer===12||g.layer===15)&&!near))continue;
       if(Math.hypot(g.x-ex,g.y-ey)-g.r>550||!inside(g.x,g.y,g.z,g.r))continue;
       push(g.first,g.count,0);
     }
@@ -2675,9 +2677,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         }
       });
     }
-    // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m.
+    // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m;
+    // layer 15 the smallest things and what stands inside the houses, within 60 m (13 is the water's).
     // The far copy of a landmark (layer landmarkLayer) is sent up to its own reach.
-    for(const g of spans)if((g.layer!==10||beaconLit)&&(g.layer!==12||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1],lift)<g.r+150)&&(g.layer===landmarkLayer?sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,landmarkReach):seen(g))){
+    for(const g of spans)if((g.layer!==10||beaconLit)&&((g.layer!==12&&g.layer!==15)||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1],lift)<g.r+(g.layer===15?60:150))&&(g.layer===landmarkLayer?sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,landmarkReach):seen(g))){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else if(g.layer===waterLayer)waterBatches.push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else add(g.first,g.count);

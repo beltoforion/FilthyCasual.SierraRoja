@@ -751,10 +751,10 @@ float impactCollapse(inout vec4 p,inout vec4 q,inout vec4 s,inout vec3 color,flo
     vec3 axis=cross(thin,vec3(0,0,1));
     float lean=length(axis);
     if(lean>.0001)q=impactTurn(e*atan(lean,thin.z),axis/lean,q);
-    q=impactTurn(e*.5*(r.x-.5),vec3(cos(spin),sin(spin),0.),q);
+    q=impactTurn(e*.9*(r.x-.5),vec3(cos(spin),sin(spin),0.),q);
     s.xyz=mix(s.xyz,size,e);
     float reach=abs(rotateQ(vec3(s.x,0,0),q).z)+abs(rotateQ(vec3(0,s.y,0),q).z)+abs(rotateQ(vec3(0,0,s.z),q).z);
-    p.z=mix(floorZ+h,floorZ+.15*heap+reach,e);
+    p.z=mix(floorZ+h,floorZ+.55*heap+reach,e);
     p.z=max(p.z,mix(p.z,floorZ+reach,smoothstep(0.,.4,e)));
   }else{
     q=impactTurn(e*(.6+1.4*r.x),vec3(cos(spin),sin(spin),0.),q);
@@ -847,7 +847,7 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
     // down onto the ground under them; rock and terrain stay.
     // On a structure its plates, its far copy and a roadway carried high above the ground fall as well (suspension-bridge.js).
     bool carried=impactFloor>-1e3&&(m==M_masonryStone||m==M_landmarkFar||m==M_asphalt&&p.z-impactFloor>3.);
-    if(batchKind==0&&(m==M_plain||m>=M_streetlampBulb&&m<=M_aviationLight||carried)){
+    if(batchKind==0&&(m==M_plain||m>=M_streetlampBulb&&m<=M_aviationLight||m==M_houseRoom||carried)){
       float ground=impactFloor>-1e3?impactFloor:impactGround(p.xy);
       if(ground<-1e3){
         // Far out with no ground known: what falls is gone from sight.

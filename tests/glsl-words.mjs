@@ -10,7 +10,7 @@ const reserved=['patch','flat','smooth','sample','input','output','filter','acti
   'double','half','fixed','unsigned','sizeof','cast','asm','packed','dvec2','dvec3','dvec4','hvec2','hvec3','hvec4'];
 const declaration=new RegExp(`\\b(?:float|int|uint|bool|[iu]?vec[234]|mat[234])\\s+(${reserved.join('|')})\\b`,'g');
 const found=[];
-for(const dir of ['src','src/engine'])for(const name of readdirSync(dir).filter(n=>n.endsWith('.js'))){
+for(const dir of ['src','src/engine','src/buildings'])for(const name of readdirSync(dir).filter(n=>n.endsWith('.js'))){
   const text=readFileSync(`${dir}/${name}`,'utf8');
   for(const m of text.matchAll(declaration))found.push(`${dir}/${name}: ${m[0]}`);
 }
