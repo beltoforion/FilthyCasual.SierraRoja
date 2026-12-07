@@ -181,16 +181,17 @@ function updateMetrics(m,ms){
 }
 function bindRenderControls(settings){
   const opacity=el('transparency'),size=el('splat-size');
-  const azimuth=el('sun-azimuth'),altitude=el('sun-elevation');
+  const azimuth=el('sun-azimuth'),altitude=el('sun-elevation'),clouds=el('cloud-height');
   azimuth.value=azimuth.defaultValue=settings.sunAzimuth.toFixed(1);
   altitude.value=altitude.defaultValue=settings.sunElevation.toFixed(1);
   function apply(){
     settings.opacity=1-opacity.valueAsNumber/100;settings.size=size.valueAsNumber/100;
     settings.sunAzimuth=azimuth.valueAsNumber;settings.sunElevation=altitude.valueAsNumber;
+    settings.cloudHeight=clouds.valueAsNumber/100;el('cloud-height-value').value=clouds.value+'%';
     el('transparency-value').value=opacity.value+'%';el('size-value').value=size.value+'%';
     el('sun-azimuth-value').value=pos(settings.sunAzimuth)+'°';el('sun-elevation-value').value=pos(settings.sunElevation)+'°';
   }
-  const controls=[opacity,size,azimuth,altitude];
+  const controls=[opacity,size,azimuth,altitude,clouds];
   for(const control of controls)control.oninput=apply;
   el('reset-render').onclick=()=>{for(const control of controls)control.value=control.defaultValue;apply()};
   apply();

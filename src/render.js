@@ -117,6 +117,8 @@ uniform vec3 sunDirection;
 uniform vec3 storm;
 // Realism prototypes: x per-splat variation, y aerial perspective, z sky and sun light.
 uniform vec4 realism;
+// Cloud height: x scales every cloud's height above the ground under the eye (1 = as built, 0 = on the ground), y is that ground height.
+uniform vec2 cloudLift;
 float snowHash(vec2 p){vec3 h=fract(p.xyx*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 float snowNoise(vec2 x){
   vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -736,7 +738,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       p.w*=storm.x;
       if(surface.a==float(M_stormCloud)||surface.a==float(M_rainShaft)){
         p.xy=mod(p.xy+vec2(.80,.31)*seconds-eye.xy+cloudPeriod*.5,cloudPeriod)-cloudPeriod*.5;
-        p.z-=eye.z;
+        p.z=mix(cloudLift.y,p.z,cloudLift.x)-eye.z;
         p.w*=1.-smoothstep(cloudPeriod*.40,cloudPeriod*.50,max(abs(p.x),abs(p.y)));
         color*=1.+.65*storm.y;
       }else{
@@ -750,12 +752,12 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     }else{
       vec2 wind=surface.a==float(M_cirrus)?vec2(4.3,1.52):vec2(2.85,.88);
       p.xy=mod(p.xy+wind*seconds-eye.xy+1320.,2640.)-1320.;
-      p.z-=eye.z;
+      p.z=mix(cloudLift.y,p.z,cloudLift.x)-eye.z;
       // Fade distant banks into haze before they cross the repeating boundary.
       float edge=max(abs(p.x),abs(p.y));
       p.w*=1.-smoothstep(1020.,1310.,edge);
       if(int(surface.a)==M_sunShaft){
-        float drop=fract(surface.a)*512.;
+        float drop=fract(surface.a)*512.*cloudLift.x;
         p.xyz-=sun*drop/max(.24,sun.z);q=toSun;s.z/=max(.24,sun.z);
         float forwardScatter=.43+.91*pow(max(0.,dot(normalize(p.xyz),sun)),3.);
         p.w*=forwardScatter*(night?0.:(1.-storm.x)*(1.-snow.y));
@@ -1469,7 +1471,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Realism prototypes, each 0 (off) or 1 (on): grade (filmic tone curve and colour grading),
     // occlusion (screen-space ambient occlusion), variation (per-splat colour jitter),
     // aerial (sun-dependent aerial perspective), skylight (hemispheric sky light).
-    realism:{grade:0,occlusion:0,variation:0,aerial:0,skylight:0}};
+    realism:{grade:0,occlusion:0,variation:0,aerial:0,skylight:0},
+    // Cloud height as a share of the built height above the ground under the eye (debug slider).
+    cloudHeight:1};
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
     ...(route?.archShadows??[]).map(f=>({...f,arch:true}))];
   const rockBounds=new Float32Array(shadowLimit*4),rockScale=new Float32Array(shadowLimit*4);
@@ -1724,6 +1728,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     const realism=settings.realism;
     splats.uniform4f('realism',realism.variation,realism.aerial,realism.skylight,0);
+    splats.uniform2f('cloudLift',settings.cloudHeight??1,route?route.surface(cam.eye[0],cam.eye[1]):0);
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));

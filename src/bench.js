@@ -231,6 +231,8 @@ window.splatBench={
   place:name=>{const p=places.get(name);return p&&{x:p.x,y:p.y,angle:p.angle,weather:p.weather??'day'}},
   // Switches of the realism prototypes (render.js, settings.realism).
   realism:switches=>Object.assign(renderer.settings.realism,switches),
+  // Cloud height as a share of the built height above the ground (1 = as built, 0 = on the ground).
+  clouds:share=>{renderer.settings.cloudHeight=share??1},
   // Sun azimuth and elevation in degrees for the next pictures; no arguments restore the default sun.
   sun:(azimuth,elevation)=>{
     const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];
