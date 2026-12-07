@@ -1,0 +1,135 @@
+// Rain showers in the fair weather (showers.js): where they are is a pure function of the
+// shader time, they drift with the cumulus wind and repeat with the cloud field, the ground
+// is wet under them and along a drying trail behind them, and a thunderstorm or snowfall
+// knows no showers.
+import assert from 'node:assert/strict';
+import {showers,showerCells,showersOn,makeShowerMap,makeShowerFeed,addShowerSky,showerShader,
+  showerPeriod,showerMapSize,dryingTime,trailWetness,showerDeck,rainbowAngle} from '../src/showers.js';
+import {cumulusWind,godrayVisibility} from '../src/godrays.js';
+import {rainShader,showerRainWind} from '../src/weather.js';
+import {lightingShader,hazeShader} from '../src/lighting.js';
+import {M} from '../src/materials.js';
+import {places} from '../src/regions.js';
+
+const near=(a,b,eps)=>Math.abs(a-b)<=eps;
+const wrap=v=>((v+showerPeriod/2)%showerPeriod+showerPeriod)%showerPeriod-showerPeriod/2;
+const speed=Math.hypot(...cumulusWind),along=cumulusWind.map(v=>v/speed);
+
+{ // A handful of showers, each a few hundred metres across, spread over the cloud field.
+  assert.ok(showers.length>=5&&showers.length<=9,`${showers.length} Schauer`);
+  for(const c of showers)assert.ok(2*c.radius>=250&&2*c.radius<=600,`Schauer ${Math.round(2*c.radius)} m breit`);
+  for(const [i,a] of showers.entries())for(const b of showers.slice(i+1))
+    assert.ok(Math.hypot(wrap(a.x-b.x),wrap(a.y-b.y))>a.radius+b.radius+300,'Schauer liegen auseinander');
+  // The first one starts upwind of Puerto Sol and reaches it a few minutes into a new game.
+  const town=places[0],first=showers[0],dx=town.x-first.x,dy=town.y-first.y;
+  assert.ok(near(dx*along[1]-dy*along[0],0,1),'der erste Schauer zieht genau auf Puerto Sol zu');
+  const arrives=(dx*along[0]+dy*along[1]-first.radius)/speed;
+  assert.ok(arrives>120&&arrives<300,`Regen in Puerto Sol nach ${arrives.toFixed(0)} s`);
+}
+{ // Positions: the same for the same time, moving with the wind of the clouds, wrapped with the field.
+  assert.deepEqual(showerCells(137.5),showerCells(137.5));
+  const a=showerCells(100),b=showerCells(160);
+  a.forEach((c,i)=>{
+    assert.ok(near(wrap(b[i].x-c.x),cumulusWind[0]*60,1e-6)&&near(wrap(b[i].y-c.y),cumulusWind[1]*60,1e-6),'zieht mit dem Wolkenwind');
+    assert.equal(b[i].radius,c.radius);
+  });
+  for(const c of showerCells(98765,[400,-70]))
+    assert.ok(Math.abs(c.x-400)<=showerPeriod/2&&Math.abs(c.y+70)<=showerPeriod/2,'in der Kopie des Feldes um den Ort');
+  // After one period of the field along the wind the picture repeats.
+  const lap=showerCells(showerPeriod/cumulusWind[0]);
+  assert.ok(near(wrap(lap[0].x-showers[0].x),0,1e-6));
+}
+{ // No showers where it rains or snows everywhere, nor when switched off.
+  assert.equal(showersOn('day'),1);assert.equal(showersOn('night'),1);
+  assert.equal(showersOn('storm'),0,'im Gewitter keine Schauer');
+  assert.equal(showersOn('snow'),0,'bei Schnee keine Schauer');
+  assert.equal(showersOn('day',false),0,'abgeschaltet');
+}
+
+const map=makeShowerMap();
+{ // The map: rain in every shower's middle at any time, dry land between them, a deck wider than the rain.
+  assert.equal(map.size,showerMapSize);assert.equal(map.bytes.length,showerMapSize*showerMapSize*4);
+  for(const t of [0,333.3,4000])for(const c of showerCells(t)){
+    assert.ok(map.rain(c.x,c.y,t)>.95,'Regen in der Mitte des Schauers');
+    assert.ok(map.wetness(c.x,c.y,t)>.97&&map.deck(c.x,c.y,t)>.99);
+  }
+  let rainy=0,dry=0,gleaming=0,decked=0;const n=map.size;
+  for(let k=0;k<n*n;k++){
+    const [r,g,b]=map.bytes.subarray(4*k,4*k+3);
+    if(r>127)rainy++;if(g<3)dry++;if(g>90)gleaming++;if(b>127)decked++;
+    assert.ok(b>=r-1,'die Wolkendecke reicht über den Regen hinaus');
+    if(r>64)assert.ok(g>200,'wo es regnet, ist der Boden nass');
+  }
+  assert.ok(rainy/n/n>.03&&rainy/n/n<.15,`es regnet auf ${(100*rainy/n/n).toFixed(1)} % der Fläche`);
+  assert.ok(dry/n/n>.4,`trocken sind ${(100*dry/n/n).toFixed(0)} %`);
+  assert.ok(gleaming/n/n>.1&&gleaming/n/n<.3,`deutlich nass sind ${(100*gleaming/n/n).toFixed(0)} %`);
+  assert.ok(decked>rainy*1.3);
+  // The same bake every time (reloads, the bench and the tests agree).
+  assert.deepEqual(makeShowerMap().bytes,map.bytes);
+}
+{ // The wet trail at a fixed place: no rain before the shower, soaked in it, then drying like a
+  // road after rain (time constant dryingTime), dry again after some minutes.
+  const [x,y]=[places[0].x,places[0].y],pass=map.passage(x,y);
+  assert.ok(pass&&pass.leave-pass.enter>60,'der erste Schauer überquert Puerto Sol');
+  assert.ok(map.rain(x,y,pass.enter-40)<.02&&map.wetness(x,y,pass.enter-40)<.1,'vor dem Schauer kein Regen, höchstens der Rest einer alten Spur');
+  assert.ok(map.wetness(x,y,pass.middle)>.98,'im Schauer nass');
+  // The ground stops being soaked a few seconds after the rain thins out: within 15 s of `leave`.
+  assert.ok(Math.abs(trailWetness(dryingTime)-Math.exp(-1))<.08,'trocknet mit der Zeitkonstante der Straßen nach einem Gewitter');
+  const left=trailWetness;
+  let last=1;
+  for(const after of [30,60,120,180,300]){
+    const w=map.wetness(x,y,pass.leave+after);
+    assert.ok(w<=left(after-15)+.03&&w>=left(after+5)-.03,`${after} s nach dem Schauer: Nässe ${w.toFixed(2)}, erwartet etwa ${left(after).toFixed(2)}`);
+    assert.ok(w<last,'trocknet stetig');last=w;
+  }
+  assert.ok(map.wetness(x,y,pass.leave+60)>.55,'eine Minute danach glänzt die Straße noch');
+  assert.ok(map.wetness(x,y,pass.leave+425)<.01,'nach sieben Minuten trocken');
+  assert.equal(map.rain(x,y,pass.leave+60)<.02,true,'der Regen ist weitergezogen');
+}
+{ // The trail in space: behind the shower along its track, not ahead of it and not beside it.
+  const c=showers[0],at=(s,d)=>[c.x+along[0]*s-along[1]*d,c.y+along[1]*s+along[0]*d];
+  const behind=map.wetness(...at(-c.radius-150,0)),further=map.wetness(...at(-c.radius-450,0));
+  assert.ok(behind>.45&&behind<.75,`150 m hinter dem Schauer ${behind.toFixed(2)}`);
+  assert.ok(further>.1&&further<behind-.25,`450 m dahinter ${further.toFixed(2)}`);
+  assert.ok(map.wetness(...at(c.radius+150,0))<.02,'vor dem Schauer trocken');
+  assert.ok(map.wetness(...at(-c.radius-150,c.radius+140))<.02,'neben der Spur trocken');
+  // Whether the near drops have to be drawn: only within reach of some rain.
+  assert.ok(map.near(...at(0,0))>.9&&map.near(...at(c.radius+150,0))===0);
+}
+{ // The feed for the shaders: where the map lies, and nothing at the eye without showers.
+  const feed=makeShowerFeed(),place=feed.place(1234.5,1);
+  assert.ok(place[0]>=-.5&&place[0]<.5&&place[1]>=-.5&&place[1]<.5&&near(place[2],1/showerPeriod,1e-12)&&place[3]===1);
+  // A shader reads the map at xy*z - offset: the shower's middle lands on its texel of time 0.
+  const c=showerCells(1234.5)[0],u=c.x*place[2]-place[0],u0=showers[0].x/showerPeriod+.5;
+  assert.ok(near(u-Math.floor(u),u0-Math.floor(u0),1e-6));
+  assert.deepEqual(feed.at([c.x,c.y,2],[0,0,1],1234.5,0),[0,0,0,0]);
+  const here=feed.at([c.x,c.y,2],[0,0,1],1234.5,1);
+  assert.ok(here[0]>.95&&here[1]>.99&&here[2]>.99&&here[3]>.95);
+}
+{ // The fixed sky splats: rain shafts where it rains, and the rainbow's arc. Built once, the same each time.
+  const collect=()=>{const list=[];return {list,add(...v){list.push(v)}}};
+  const a=collect(),b=collect(),made=addShowerSky(a,map);
+  addShowerSky(b,map);
+  assert.deepEqual(a.list,b.list);
+  assert.equal(a.list.length,made.shafts+made.rainbow);
+  assert.ok(made.shafts>800&&made.shafts<4000,`${made.shafts} Regenschleier`);
+  const shafts=a.list.filter(v=>v[12]===M.showerShaft),bow=a.list.filter(v=>v[12]===M.rainbow);
+  assert.equal(shafts.length,made.shafts);assert.equal(bow.length,made.rainbow);
+  for(const v of shafts)assert.ok(map.rain(v[0],v[1])>.18&&v[2]<showerDeck,'Schleier hängen unter der Wolke im Regen');
+  // Every splat of the bow stands rainbowAngle (and a little) off the +z axis it is built round.
+  for(const v of bow){
+    const angle=Math.acos(v[2]/Math.hypot(v[0],v[1],v[2]))*180/Math.PI;
+    assert.ok(angle>rainbowAngle-2&&angle<rainbowAngle+.5);
+  }
+}
+{ // The shaders: one map for rain, wetness and deck; the near rain is gated per drop; the wet
+  // ground, the haze and the light shafts read the showers.
+  assert.match(showerShader,/vec4 showerAt\(vec2 xy\)/);
+  assert.match(rainShader,/if\(shower\)opacity\*=showers\.w\*showerAt\(at\.xy\)\.r;/);
+  assert.ok(near(showerRainWind[0]*cumulusWind[1]-showerRainWind[1]*cumulusWind[0],0,.01),'der Schauerregen fällt mit dem Wolkenwind');
+  assert.match(lightingShader,/float groundWet=0\.;/);
+  assert.match(lightingShader,/float wet=groundWet\*paved;/);
+  assert.match(hazeShader,/uniform vec4 hazeShowers;/);
+  assert.match(godrayVisibility,/uniform vec4 godrayShowers;/);
+}
+console.log(`showers ok (${showers.length} Schauer, Durchmesser ${showers.map(c=>Math.round(2*c.radius)).join(', ')} m)`);

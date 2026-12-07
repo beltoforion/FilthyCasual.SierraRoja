@@ -1,9 +1,11 @@
-// A stationary supercell with a tornado over the Sabana Dorada, north of the end
-// of the Camino de la Sabana. Everything is Gaussian splats laid once when the
-// renderer is built: anvil, updraft tower, the striated, rotating base of the
-// mesocyclone, a lowered wall cloud, scud, the rain core with its shafts,
-// lightning bolts, the funnel and the debris it whirls up. Nothing is added
-// later; the shader turns, sways and lifts the same splats with the time.
+// A supercell with a tornado, born over the Sabana Dorada north of the end of the
+// Camino de la Sabana, that travels through the world (storm-track.js). Everything
+// is Gaussian splats laid once at its birthplace when the renderer is built: anvil,
+// updraft tower, the striated, rotating base of the mesocyclone, a lowered wall
+// cloud, scud, the rain core with its shafts, lightning bolts, the funnel and the
+// debris it whirls up. Nothing is added later; the shader turns, sways and lifts the
+// same splats with the time, and moves all of them with the tornado (cellShift,
+// cellFoot): the cloud rides at the smoothed height of the land under it.
 //
 // Far from the eye the splats are drawn as sky (painted behind the land like
 // the clouds), near it as part of the world, depth-tested and blended with the
@@ -15,9 +17,9 @@
 // with a greenish grey light, the dark fades out over two kilometres, and
 // further away the weather is as the buttons say (cellGloom in the shader).
 // Within 60 m of the tornado the wind pushes the car (tornadoWind, physics.js),
-// and the tornado lays plants flat and scours the ground in a ring around its
-// foot in the track map, which the world remembers (scarGround, tracks.js).
-// All of it only while the Supercell button is on (renderer.settings.supercell, route.supercell).
+// and along its way it leaves a trail of devastation in the impact map, which the
+// world remembers (storm-track.js, meteor.js). All of it only while the Supercell
+// button is on (renderer.settings.supercell, route.supercell); its track stays.
 import {random} from './cloud.js';
 
 // The tornado's foot, and the storm's frame: forward is where the storm moves
@@ -43,17 +45,12 @@ export const windReach=60,windCore=12,windPush=4.5;
 // Drawn as sky beyond this distance from the eye, as world within it (± 50 m).
 export const cellSplit=450;
 
-// The zone of the storm (zones.js): the savanna within 520 m of the tornado's foot.
+// The zone of the storm (zones.js): the savanna within 520 m of the tornado's birthplace.
 export const stormZone={key:'tornado',name:'Llano del Tornado',type:'Supercell',color:'#55666a',
   test:(x,y)=>Math.hypot(x-tornadoSite.x,y-tornadoSite.y)<520};
-// The view from the road (locations.js): on the Camino de la Sabana 25 m before
-// its end, the car turned towards the tornado.
-export function stormView(route){
-  const lane=route.roads.find(r=>r.lane?.name==='Camino de la Sabana'),p=lane.at(lane.length-25);
-  return {x:p.x,y:p.y,angle:Math.atan2(tornadoSite.x-p.x,tornadoSite.y-p.y)};
-}
-export function gloomAt(x,y){
-  const d=Math.max(0,Math.hypot(x-gloomCentre[0],y-gloomCentre[1])-gloomInner);
+// The dark under the storm at (x,y), for a storm moved by shift from its birthplace.
+export function gloomAt(x,y,shift=[0,0]){
+  const d=Math.max(0,Math.hypot(x-gloomCentre[0]-shift[0],y-gloomCentre[1]-shift[1])-gloomInner);
   return Math.exp(-d*d/(gloomFade*gloomFade));
 }
 // The axis of the funnel at height fraction h (0 ground, 1 wall cloud) and time t,
@@ -68,13 +65,14 @@ export function tornadoAxis(h,t,groundZ=0){
 }
 // Acceleration [m/s²] the tornado's wind gives a car at (x,y): it turns
 // anticlockwise about the foot (a Rankine vortex: rising to the core, falling
-// off outside) and draws a little inwards. Zero beyond windReach.
-export function tornadoWind(x,y){
-  const dx=x-tornadoSite.x,dy=y-tornadoSite.y,r=Math.hypot(dx,dy);
-  if(r>=windReach||r<1e-3)return [0,0];
+// off outside) and draws a little inwards. Zero beyond windReach. foot: where the
+// tornado stands now ({x,y,life}, storm-track.js); a lifted tornado blows less.
+export function tornadoWind(x,y,foot=tornadoSite){
+  const dx=x-foot.x,dy=y-foot.y,r=Math.hypot(dx,dy),life=foot.life??1;
+  if(r>=windReach||r<1e-3||life<=0)return [0,0];
   const swirl=r<windCore?r/windCore:windCore/r;
   const t=Math.min(1,Math.max(0,(r-35)/(windReach-35))),fade=1-t*t*(3-2*t);
-  const a=windPush*swirl*fade/Math.hypot(1,.4),inward=.4*a;
+  const a=windPush*swirl*fade*Math.min(1,1.6*life)/Math.hypot(1,.4),inward=.4*a;
   return [(-dy*a-dx*inward)/r,(dx*a-dy*inward)/r];
 }
 
@@ -149,15 +147,19 @@ export function makeSupercell(surface){
     }
   }
   // The sky pass paints the storm in the order of its splats, so the still parts are
-  // laid far to near as seen from the world, which lies to the south of the storm.
-  function backToFront(){
-    const s=segment,view=[tornadoSite.x+300,tornadoSite.y-2600,groundZ];
+  // laid far to near as seen from the south of the storm. The storm travels, so the eye
+  // may be on any side: a second copy (laid after the first) is sorted as seen from the
+  // west, and the renderer paints either copy forwards or backwards (render.js), which
+  // gives the order seen from the south, north, west or east.
+  const southView=[tornadoSite.x+300,tornadoSite.y-2600,groundZ],westView=[tornadoSite.x-2600,tornadoSite.y-300,groundZ];
+  function sortFrom(records,s,view){
     const list=[];
-    for(let i=0;i<s.count;i++)list.push(data.slice(16*(s.first+i),16*(s.first+i+1)));
+    for(let i=0;i<s.count;i++)list.push(records.slice(16*(s.first+i),16*(s.first+i+1)));
     const far=r=>Math.hypot(r[0]-view[0],r[1]-view[1],r[2]-view[2]);
     list.sort((a,b)=>far(b)-far(a));
-    list.forEach((r,i)=>data.set(r,16*(s.first+i)));
+    list.forEach((r,i)=>records.set(r,16*(s.first+i)));
   }
+  function backToFront(){segment.sorted=true;sortFrom(data,segment,southView)}
   const grey=(v,tint=[1,1,1])=>tint.map(c=>Math.min(.99,c*v)),scaled=(c,k)=>c.map(v=>v*k);
   const z0=groundZ,H=cellHeights;
   const cyan=[.94,1.02,1.0],storm=[.95,1.03,1.03],green=[.90,1.04,.98];
@@ -385,39 +387,28 @@ export function makeSupercell(surface){
   segment.radius=200;
   // Every splat lies within reach of its segment's anchor, whatever the shader does with it.
   for(const s of segments)s.radius+=40;
-  return {records:data.subarray(0,16*count),count,segments,pieces,groundZ};
-}
-
-// Lays plants flat and scours the ground in a ring around the tornado's foot,
-// in the track map (tracks.js): plants inside 26 m lie fully over, turned with
-// the wind (anticlockwise and a little inwards), and fade out to 36 m; the
-// ground carries swirling scour marks. Only adds, like the wheels, so laying it
-// again changes nothing. Returns the number of cells it touched.
-export function scarGround(tracks){
-  const {x,y}=tornadoSite;
-  return tracks.scour(x,y,36,(dx,dy)=>{
-    const r=Math.hypot(dx,dy),a=Math.atan2(dy,dx);
-    const t=Math.min(1,Math.max(0,(r-26)/10)),flat=1-t*t*(3-2*t);
-    const heading=a+Math.PI/2+.35,dir=Math.round(heading/(2*Math.PI)*256)&255;
-    const marks=Math.pow(.5+.5*Math.sin(5*a+r*.33),3);
-    const u=Math.min(1,Math.max(0,(r-18)/18)),scour=(1-u*u*(3-2*u))*(.3+.7*marks);
-    return {bend:Math.round(255*flat),dir,press:Math.round(80*scour)};
-  });
+  const across=data.slice(0,16*count);
+  for(const s of segments)if(s.sorted)sortFrom(across,s,westView);
+  const records=new Float32Array(32*count);
+  records.set(data.subarray(0,16*count));records.set(across,16*count);
+  return {records,count,stored:2*count,segments,pieces,groundZ};
 }
 
 // The rise of the land between the eye and the storm, for eyes more than 1400 m from
 // the tornado: at 16 bearings across the storm's foot and its rain, the tangent of the
 // steepest sightline over the land from 20 m out to 150 m short of the tornado. Measured again
-// only when the eye has moved 15 m. surface(x,y): height of the ground.
+// only when the eye or the storm has moved 15 m. surface(x,y): height of the ground;
+// shift: how far the storm has moved from its birthplace.
 export function makeHorizon(surface){
   const values=new Float32Array(16),span=[0,0,0];
   let last=null;
-  return eye=>{
-    const d=Math.hypot(eye[0]-tornadoSite.x,eye[1]-tornadoSite.y);
+  return (eye,shift=[0,0])=>{
+    const tx=tornadoSite.x+shift[0],ty=tornadoSite.y+shift[1];
+    const d=Math.hypot(eye[0]-tx,eye[1]-ty);
     if(d<1400){span[2]=0;last=null;return {values,span}}
-    if(last&&Math.hypot(eye[0]-last[0],eye[1]-last[1],eye[2]-last[2])<15)return {values,span};
-    last=[...eye];
-    const mx=(tornadoSite.x+rainCentre[0])/2,my=(tornadoSite.y+rainCentre[1])/2,dm=Math.hypot(mx-eye[0],my-eye[1]);
+    if(last&&Math.hypot(eye[0]-last[0],eye[1]-last[1],eye[2]-last[2])+Math.hypot(tx-last[3],ty-last[4])<15)return {values,span};
+    last=[...eye,tx,ty];
+    const mx=(tx+rainCentre[0]+shift[0])/2,my=(ty+rainCentre[1]+shift[1])/2,dm=Math.hypot(mx-eye[0],my-eye[1]);
     const half=Math.asin(Math.min(1,1300/dm)),centre=Math.atan2(my-eye[1],mx-eye[0]),reach=d-150;
     for(let k=0;k<16;k++){
       const a=centre-half+2*half*k/15,cx=Math.cos(a),cy=Math.sin(a);
@@ -434,16 +425,18 @@ export function makeHorizon(surface){
 }
 
 // Uniform values for a frame: the weather sets how bright the storm is, how
-// strongly it darkens its surroundings and the colour of the air.
-export function supercellUniforms(seconds,eye,weather,groundZ){
-  const g=gloomAt(eye[0],eye[1]),flash=stormFlash(seconds,groundZ);
+// strongly it darkens its surroundings and the colour of the air. shift: how far
+// the storm has moved from its birthplace, and its cloud has risen with the land.
+export function supercellUniforms(seconds,eye,weather,groundZ,shift=[0,0,0]){
+  const g=gloomAt(eye[0],eye[1],shift),flash=stormFlash(seconds,groundZ+shift[2]);
+  flash.x+=shift[0];flash.y+=shift[1];
   const night=weather==='night',storm=weather==='storm',snow=weather==='snow';
   const light=night?1:storm?.62:snow?.95:1,strength=night?.55:storm?.75:snow?.9:1;
   const day=[.70,.75,.78],dark=[.24,.29,.28];
   const haze=night?[.025,.035,.05]:storm?[.22,.25,.27]:snow?[.66,.69,.72]:day.map((c,i)=>c+(dark[i]-c)*.75*g);
   const sky=night?[.012,.016,.022]:storm?[.09,.11,.115]:snow?[.30,.34,.34]:[.13,.165,.16];
   return {light:[light,strength,g,flash.pulse>.01?flash.pulse:0],flash:[flash.x,flash.y,flash.z,flash.pulse>.01?flash.bolt:-1],haze,sky,
-    on:Math.hypot(eye[0]-gloomCentre[0],eye[1]-gloomCentre[1])<9000};
+    on:Math.hypot(eye[0]-gloomCentre[0]-shift[0],eye[1]-gloomCentre[1]-shift[1])<9000};
 }
 
 const f=v=>v.toFixed(3);
@@ -457,6 +450,11 @@ uniform bool cellOn;
 const vec2 cellT=vec2(${f(tornadoSite.x)},${f(tornadoSite.y)}),cellM=vec2(${mesoCentre.map(f)}),cellW=vec2(${wallCentre.map(f)});
 const vec2 cellC=vec2(${rainCentre.map(f)}),cellG=vec2(${gloomCentre.map(f)}),cellF=vec2(${F.map(f)});
 uniform float cellZ;
+// The storm on its way (storm-track.js): cellShift xy how far it has moved from its
+// birthplace, z how far its cloud has risen with the land; cellFoot the tornado's
+// foot now (xy) and the ground there (z); cellLife how strong it is (0 lifted, 1 full).
+uniform vec3 cellShift,cellFoot;
+uniform float cellLife;
 // The rise of the land between a distant eye and the storm: the tangent of the highest
 // sightline over it at 16 bearings, xy: centre and half width of the fan, z: on.
 uniform float cellRidge[16];
@@ -464,7 +462,7 @@ uniform vec3 cellRidgeSpan;
 vec3 cellWorld,cellNormal=vec3(0,0,1);
 float cellSunlit=.3;
 int cellPart=0;
-float cellGloomAt(vec2 xy){float d=max(0.,distance(xy,cellG)-${gloomInner}.);return exp(-d*d/${gloomFade*gloomFade}.);}
+float cellGloomAt(vec2 xy){float d=max(0.,distance(xy,cellG+cellShift.xy)-${gloomInner}.);return exp(-d*d/${gloomFade*gloomFade}.);}
 // Turned by a about the vertical, after pitching the local x axis up by tilt.
 vec4 cellYaw(float a,float tilt){
   float cy=cos(.5*a),sy=sin(.5*a),cb=cos(-.5*tilt),sb=sin(-.5*tilt);
@@ -478,15 +476,17 @@ vec2 cellSpin(vec2 xy,vec2 centre,float a){
   vec2 d=xy-centre;float c=cos(a),s=sin(a);
   return centre+vec2(c*d.x-s*d.y,s*d.x+c*d.y);
 }
-// The funnel's axis at height fraction h, as tornadoAxis() in supercell.js.
+// The funnel's axis at height fraction h, as tornadoAxis() in supercell.js, from the
+// tornado's foot now up to the wall cloud riding over the land.
 vec3 cellAxis(float h,float t){
-  vec2 base=cellT+6.*vec2(sin(.05*t),cos(.037*t+1.));
-  vec2 top=cellT+vec2(${topOffset.map(f)})+10.*vec2(sin(.031*t+2.),cos(.043*t));
+  vec2 base=cellFoot.xy+6.*vec2(sin(.05*t),cos(.037*t+1.));
+  vec2 top=cellFoot.xy+vec2(${topOffset.map(f)})+10.*vec2(sin(.031*t+2.),cos(.043*t));
   vec2 b=vec2(${bow.map(f)})+14.*vec2(cos(.07*t),sin(.05*t+.6));
   float kink=14.*h*(1.-h);
-  return vec3(mix(base,top,h)+sin(3.14159*h)*b+kink*vec2(sin(7.*h-1.1*t),cos(6.*h-.9*t)),cellZ+h*${f(funnel.height)});
+  return vec3(mix(base,top,h)+sin(3.14159*h)*b+kink*vec2(sin(7.*h-1.1*t),cos(6.*h-.9*t)),mix(cellFoot.z,cellZ+cellShift.z+${f(funnel.height)},h));
 }
-float cellRadius(float h,float t){return ${f(funnel.foot)}*exp(${f(Math.log(funnel.crown/funnel.foot))}*h)*(1.+.06*sin(.4*t+5.*h));}
+// A weakening tornado thins as well.
+float cellRadius(float h,float t){return ${f(funnel.foot)}*exp(${f(Math.log(funnel.crown/funnel.foot))}*h)*(1.+.06*sin(.4*t+5.*h))*(.55+.45*cellLife);}
 // Puts one splat of the storm in place for this frame: where the part moves it,
 // as sky (eye-centred, painted behind the land) in the sky pass and as world
 // in the volume passes, each with its share by the distance from the eye.
@@ -526,6 +526,8 @@ void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
     surface.rgb*=(.80+.30*(.5+.5*sin(40.*h-2.4*t+seed*2.+3.*rr)))
       *(.84+.32*(.5+.5*sin(3.*th+17.*h+seed*9.))*(.5+.5*sin(5.*th-23.*h+1.7*t)));
     p.w*=smoothstep(0.,.04,h)*(1.-smoothstep(.9,1.,h));
+    // A weakening tornado ropes out and draws its funnel up into the cloud.
+    p.w*=smoothstep(-.15,0.,h-1.15*(1.-min(1.,1.6*cellLife)));
     axis=c.xy;up=0.;
   }else if(part==6){
     // The debris cloud: soil whirled round the foot, faster near the core, rising and
@@ -535,9 +537,9 @@ void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
     float r=p.z*28.*(.6+.9*ph)*(.8+.5*fract(seed*13.)),z=pow(ph,1.6)*(8.+30.*fract(seed*7.));
     vec2 c=cellAxis(min(.2,z/${f(funnel.height)}),t).xy;
     float th=p.y+22./(r+5.)*t+2.*ph;
-    at=vec3(c+vec2(cos(th),sin(th))*r,cellZ+z+1.5);
+    at=vec3(c+vec2(cos(th),sin(th))*r,cellFoot.z+z+1.5);
     s.xyz*=.6+1.5*ph;
-    p.w*=smoothstep(0.,.1,ph)*(1.-smoothstep(.55,1.,ph));
+    p.w*=smoothstep(0.,.1,ph)*(1.-smoothstep(.55,1.,ph))*smoothstep(.2,.6,cellLife);
     q=cellYaw(th+1.5708,0.);axis=c;up=.2;
   }else if(part==7){
     // Debris: carried up in a spiral, flung out at the top and falling back.
@@ -546,13 +548,16 @@ void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
     float H=40.+110.*fract(seed*29.),r=p.z*(1.+1.4*rise)+30.*fling;
     float th=p.y+20./(p.z+3.)*t+5.*ph;
     vec2 c=cellAxis(min(.5,H*rise/${f(funnel.height)}),t).xy;
-    at=vec3(c+vec2(cos(th),sin(th))*r,cellZ+.5+H*rise*rise*(3.-2.*rise)*(1.-fling*fling));
-    p.w*=smoothstep(0.,.04,ph)*(1.-smoothstep(.94,1.,ph));
+    at=vec3(c+vec2(cos(th),sin(th))*r,cellFoot.z+.5+H*rise*rise*(3.-2.*rise)*(1.-fling*fling));
+    p.w*=smoothstep(0.,.04,ph)*(1.-smoothstep(.94,1.,ph))*smoothstep(.3,.7,cellLife);
     q=cellYaw(th*3.+seed*20.,th*2.+seed*9.);axis=c;up=0.;
   }else{
     // A lightning bolt shows only while it strikes.
     p.w*=float(part-8)==cellFlash.w?min(1.,cellLight.w*1.6):0.;
   }
+  // Everything laid at the storm's birthplace travels with it; the funnel and the
+  // debris already stand at the tornado's foot.
+  if(part<5||part>=8){at+=cellShift;axis+=cellShift.xy;}
   if(pass==0&&part>=4&&cellRidgeSpan.z>.5){
     // Seen from afar, painted over the distant land: hidden below the land in between.
     vec3 v=at-eye;

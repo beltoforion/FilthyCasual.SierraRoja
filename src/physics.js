@@ -69,8 +69,9 @@ export function stepVehicle(v,input,road,dt){
   const terrain=terrainOf(road,dirt,v);
   const oldX=v.x,oldY=v.y,oldZ=v.z;
   stepCar(v,input,terrain,dt);
-  // Near the tornado its wind pushes the car round its foot (supercell.js), while the supercell is on.
-  const [windX,windY]=road.supercell?tornadoWind(v.x,v.y):[0,0];
+  // Near the tornado its wind pushes the car round its foot (supercell.js), while the supercell is on;
+  // the foot moves with the storm (road.stormFoot, storm-track.js).
+  const [windX,windY]=road.supercell?tornadoWind(v.x,v.y,road.stormFoot??undefined):[0,0];
   v.vx+=windX*dt;v.vy+=windY*dt;
   collideWithTrunks(v,road);
   const forwardX=Math.sin(v.angle),forwardY=Math.cos(v.angle);

@@ -47,125 +47,231 @@ export function autumnCover(x,y){
 }
 
 const leafy=15,mass=100;
+// Far shapes of the small plants: shown only at a distance (M_farStandIn), so that near the
+// eye a bush is its twigs and leaves and not the round mass that stands for them from afar.
+const standIn=9;
 const colours=list=>list.map(rgb);
 const polar=(p,a,r,h=0)=>[p[0]+Math.cos(a)*r,p[1]+Math.sin(a)*r,p[2]+h];
 const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const along=(p,d,l)=>p.map((v,i)=>v+d[i]*l);
-
-// Palettes run from the shaded inside of a crown to its sunlit outside.
-const leaves={
-  sugarFlame:colours(['f2b33a','f0952a','e9711f','dc4f1c','c8341a']),
-  sugarGold:colours(['b8b048','eab838','f0a02c','e67a24','d2561e']),
-  sugarScarlet:colours(['f08a2c','e45a22','d23a1c','b82418','9c1c1c']),
-  redCrimson:colours(['e0602a','d23c22','c0241e','a41a22','86152a']),
-  redWine:colours(['d8502a','c8302a','ac1f2c','8e1a34','6e1a34']),
-  oakRust:colours(['8f8a3c','b0722e','9a5426','86401f','6a321c']),
-  oakRusset:colours(['8c7a3a','a0562a','8a3d22','74301f','5e2a1c']),
-  birchGold:colours(['c9b240','e8c24a','f0d060','e0a82a','d49422']),
-  aspenLemon:colours(['d8cf5a','f0dc5a','f6e872','e8c43a','dcb030'])
+const heading=(a,rise)=>[Math.cos(a)*Math.cos(rise),Math.sin(a)*Math.cos(rise),Math.sin(rise)];
+const apart=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+// A colour on a ramp of stops, t from 0 to 1.
+const ramp=(stops,t)=>{
+  const f=clamp(t,0,.9999)*(stops.length-1),i=Math.floor(f);
+  return lerp(stops[i],stops[i+1],f-i);
 };
-const litterColours=colours(['c8341a','e9711f','f0a02c','a0562a','74301f','d2a23a','8e1a34','5e4430']);
 
-// A broadleaf modelled 10 m tall. spec: bark colours, palette, crown base (share
-// of the height), crown radius, limb count and rise, trunk girth, and whether
-// the trunk runs up through the crown (leader) or forks into limbs (split).
+// Leaf colours as ramps: from the leaves that have turned least (inside and low in
+// the crown, still olive) to those that have turned most (outside and at the top).
+// Muted, as leaves are: russet, rust, burnt orange, ochre, gold and wine red. Only
+// the two accent ramps (sugarFlame, redScarlet) are strong, and few trees wear them.
+const leaves={
+  sugarGold:colours(['737636','9c8c3c','bd983c','c4863a','b86d33']),
+  sugarAmber:colours(['7f7a3a','ad8a3b','bd7a36','b06330','9c4c2c']),
+  sugarTurning:colours(['56622f','6c7435','8a853b','ab9640','bb8d3b']),
+  sugarFlame:colours(['b8923a','c98636','c96c2e','b8522b','9e3c29']),
+  redRusset:colours(['767038','96683a','9a5130','8b3e2d','78312b']),
+  redWine:colours(['7a6539','8f5231','83382d','702c2c','5c2529']),
+  redScarlet:colours(['ae7c39','b85f2f','b0432b','9c3229','842a28']),
+  oakRusset:colours(['666634','806232','875030','7a4129','673524']),
+  oakLeather:colours(['6a6037','7d5d31','774b2a','683e26','573323']),
+  oakGreen:colours(['4b582d','5b6631','727036','866a35','87592f']),
+  birchGold:colours(['8a9042','ae9f42','c4a53f','c0973a','b28635']),
+  birchOchre:colours(['94904a','b29a42','b48a3a','a47a35','8e6730']),
+  aspenGold:colours(['9ea149','bdae48','cbb046','c8a540','bd973b']),
+  aspenLime:colours(['78873e','94983f','b0a444','c2a943','c4a240']),
+  // The red birches of the open country: amber running into rust and copper.
+  birchRust:colours(['8f8a40','b08f3c','b8763a','a85c31','90452c']),
+  birchCopper:colours(['9a8e42','b9933c','c4823a','b86a33','a3532d'])
+};
+const dryLeaf=rgb('6b4c30');
+const litterColours=colours(['8a4029','a8622f','b4873b','8a5a31','6a3b25','a48d45','6e2e2b','5a4633']);
+
+// A broadleaf modelled 10 m tall. Its crown is built of boughs: loose, flattened
+// clumps of leaf sprays at the ends of its branches, with gaps between them where
+// the sky and the branches show. From afar one soft mass stands for each bough.
+// spec: bark, palette (a ramp), crown base (share of the height), crown radius,
+// limbs with their rise and curl, trunk girth, whether the trunk runs up through
+// the crown (leader) or divides into limbs at `split`, and the boughs: their
+// number, size, spacing, flatness and droop, and the sprays and leaves on each.
 function broadleaf(seed,s){
   const rand=random(seed),cloud=new Cloud(2600),H=10;
-  const lean=rand(0,TAU),bow=rand(.1,.4),phase=[rand(0,TAU),rand(0,TAU)];
-  const centre=z=>[Math.cos(lean)*bow*(z/H)**2,Math.sin(lean)*bow*(z/H)**2,z];
+  const lean=rand(0,TAU),bow=rand(.1,.4),phase=[rand(0,TAU),rand(0,TAU),rand(0,TAU)];
+  const centre=z=>{
+    const sway=.06*Math.min(1,Math.max(0,z)/3);
+    return [Math.cos(lean)*bow*(z/H)**2+sway*Math.sin(z*.9+phase[2]),Math.sin(lean)*bow*(z/H)**2+sway*Math.cos(z*.75+phase[2]),z];
+  };
   const base=s.base*H,top=H*rand(.95,1),zc=(base+top)/2,rz=(top-base)/2,R=s.radius*rand(.9,1.1),axis=centre(zc);
+  // Crown radius in a direction and at a height (t from -1 at the base to 1 at the top).
+  const girthAt=(a,t)=>R*(1+.13*Math.sin(3*a+phase[0]+t)+.08*Math.sin(5*a+phase[1]-2*t))*(1-s.point*Math.max(0,t));
   // 1 on the lobed crown surface, 0 on its axis.
   function metric(p){
-    const dx=p[0]-axis[0],dy=p[1]-axis[1],t=(p[2]-zc)/rz,a=Math.atan2(dy,dx);
-    const r=R*(1+.13*Math.sin(3*a+phase[0]+t)+.08*Math.sin(5*a+phase[1]-2*t))*(1-s.point*Math.max(0,t));
-    return Math.hypot(Math.hypot(dx,dy)/r,t);
+    const dx=p[0]-axis[0],dy=p[1]-axis[1],t=(p[2]-zc)/rz;
+    return Math.hypot(Math.hypot(dx,dy)/girthAt(Math.atan2(dy,dx),t),t);
   }
-  function hue(p,jitter){
-    const m=Math.min(1,metric(p)),t=clamp((p[2]-zc)/rz,-1,1);
-    const e=clamp(.55*m+.3*(t*.5+.5)+jitter,0,.999);
-    return shade(s.palette[Math.floor(e*s.palette.length)],.74+.30*m+.07*t);
-  }
-  const split=s.split*H,r0=s.girth;
-  const radius=z=>r0*(1-.62*Math.min(1,z/split))+r0*.55*Math.exp(-z*z/.25);
-  const wood=[],tips=[];
-  // Trunk and root flares.
-  const trunkTop=s.leader?top*.93:split;
-  const pieces=Math.ceil(trunkTop/.9);
+  // How far the leaves at a place have turned: most on the outside and at the top.
+  const turned=(p,offset)=>.14+.46*Math.min(1,metric(p))+.11*(clamp((p[2]-zc)/rz,-1,1)+1)+offset;
+  const leafColour=(p,offset)=>{
+    let c=ramp(s.palette,turned(p,offset+rand(-.07,.07)));
+    if(rand(0,1)<.05)c=lerp(c,dryLeaf,.6);
+    return shade(c,rand(.86,1.13));
+  };
+  const split=s.split*H,r0=s.girth,leader=!!s.leader,trunkTop=leader?top*.95:split;
+  const radius=z=>(leader?r0*Math.max(.14,1-.84*z/top):r0*(1-.26*Math.min(1,z/split)))+r0*.55*Math.exp(-z*z/.3);
+  const barkAt=z=>shade(s.barkAt?s.barkAt(z):s.bark,rand(.9,1.06));
+  // Wood by detail level: [from, to, width, colour].
+  const far=[],mid=[],fine=[],grain=[];
+  // The trunk: long strokes that overlap, so that it stands as one tapering column
+  // (and is lit as a wall, not as a row of round stones).
+  const pieces=leader?6:3;
   for(let i=0;i<pieces;i++){
-    const z0=i*trunkTop/pieces-(i?0:.15),z1=(i+1)*trunkTop/pieces,w=radius((z0+z1)/2)*(s.leader?Math.max(.25,1-.7*z1/H):1);
-    cloud.stroke(centre(z0),centre(z1),w*.82,shade(s.bark,rand(.9,1.06)),.99);
+    const zm=(i+.5)*trunkTop/pieces,w=radius(zm)*.8,half=Math.max(.85*trunkTop/pieces,5.8*w);
+    far.push([centre(Math.max(-.3,zm-half)),centre(Math.min(trunkTop+.25,zm+half)),w,barkAt(zm)]);
   }
-  // Bark grain runs in long furrows over the lower and upper trunk.
-  const grainRadius=z=>radius(z)*(s.leader?Math.max(.25,1-.7*z/H):1)*.82;
-  wood.push([centre(0),centre(trunkTop*.45),grainRadius(trunkTop*.2)],[centre(trunkTop*.45),centre(trunkTop*.9),grainRadius(trunkTop*.65)]);
+  grain.push([centre(0),centre(trunkTop*.45),radius(trunkTop*.2)*.8],[centre(trunkTop*.45),centre(trunkTop*.9),radius(trunkTop*.65)*.8]);
   for(let i=0;i<5;i++){
     const a=lean+i*TAU/5+rand(-.3,.3);
-    cloud.stroke(polar([0,0,-.06],a,r0*rand(1.8,2.6)),polar(centre(.7),a,r0*.3),r0*.36,shade(s.bark,rand(.8,.95)),.99,0,r0*.26);
+    mid.push([polar([0,0,-.06],a,r0*rand(1.3,1.8)),polar(centre(.5),a,r0*.35),r0*.28,shade(s.barkAt?s.barkAt(0):s.bark,rand(.82,.95)),r0*.22]);
   }
-  // Limbs reach out to the crown surface; forks spread from them.
-  const forks=[];
+  // Limbs rise from the trunk and bend on their way to the crown surface; side
+  // branches leave them alternately. Their ends and elbows carry the boughs.
+  const nodes=[],anchors=[],limbBark=s.limbBark??s.bark;
   for(let i=0;i<s.limbs;i++){
-    const f=(i+rand(.2,.8))/s.limbs;
-    const z=s.leader?base*.92+(top*.82-base*.92)*f:split*(.80+.2*f);
-    const a=lean+i*2.39996+rand(-.3,.3),rise=s.rise+rand(-.18,.18)-(s.leader?.3*(1-f):0);
-    const start=centre(z),dir=[Math.cos(a)*Math.cos(rise),Math.sin(a)*Math.cos(rise),Math.sin(rise)];
-    let L=.5;
-    while(L<9&&metric(along(start,dir,L))<.8)L+=.25;
-    const end=along(start,dir,L),mid=lerp(start,end,.5);mid[2]+=.08*L*Math.cos(rise);
-    const w=radius(z)*(s.leader?.42:.64)*(1-.25*f);
-    cloud.stroke(start,mid,w,shade(s.bark,rand(.88,1.02)),.99);
-    wood.push([start,mid,w]);
-    forks.push([mid,end,w*.7]);
-    tips.push(end);
-    for(let k=0;k<s.forks;k++){
-      const t=.3+.65*(k+rand(0,1))/s.forks,from=t<.5?lerp(start,mid,t*2):lerp(mid,end,t*2-1);
-      const b=a+(k%2?1:-1)*rand(.5,1.15),e=rise+rand(-.4,.3);
-      const d=[Math.cos(b)*Math.cos(e),Math.sin(b)*Math.cos(e),Math.sin(e)];
-      let l=.4;
-      while(l<5&&metric(along(from,d,l))<.94)l+=.2;
-      const tip=along(from,d,l);
-      forks.push([from,tip,w*.36]);
-      tips.push(tip);
+    const f=(i+rand(.2,.8))/s.limbs,z=leader?base*.9+(top*.86-base*.9)*f:split*(.84+.2*f);
+    let a=lean+(leader?i*2.39996:i*TAU/s.limbs)+rand(-.3,.3),rise=s.rise+rand(-.14,.14)+(leader?.5*(f-.5):0);
+    const w=radius(z)*(leader?.34:.56)*(1-.2*f),step=leader?.6:.75,path=[[centre(z),a]];
+    let p=centre(z),before=metric(p);
+    for(let k=0;k<12;k++){
+      p=along(p,heading(a,rise),step);
+      path.push([p,a]);
+      const m=metric(p);
+      if(m>(leader?.86:.78)&&m>before)break;
+      before=m;
+      rise=clamp(rise+s.curl+rand(-.1,.1),-.4,1.45);a+=rand(-.16,.16);
+    }
+    const n=path.length-1,width=k=>w*(1-.62*k/n);
+    for(let k=0;k<n;k++){
+      const piece=[path[k][0],path[k+1][0],width(k+.5),shade(k<2?limbBark:s.twig,rand(.86,1.02))];
+      (k||leader&&i%2?mid:far).push(piece);
+      if(!k&&!leader)grain.push([piece[0],piece[1],piece[2]]);
+      if(k)nodes.push([path[k][0],width(k)]);
+    }
+    // The limb's end runs on as a shoot to the crown surface.
+    const end=path[n][0],shoot=along(end,heading(a,rise),.6);
+    mid.push([end,shoot,width(n)*.8,shade(s.twig,rand(.86,1.02))]);
+    nodes.push([end,width(n)]);
+    anchors.push({p:shoot,from:end});
+    for(let k=1;k<n;k++){
+      const side=(k+i)%2?1:-1,b=path[k][1]+side*rand(.6,1.2),e=s.sideRise+rand(-.25,.25),d=heading(b,e),from=path[k][0];
+      let len=0;
+      while(len<3.6&&metric(along(from,d,len+.3))<.93)len+=.3;
+      if(len<.6)continue;
+      const elbow=along(from,d,len*.45),tip=along(from,d,len);
+      elbow[2]+=.07*len;tip[2]-=s.droop*len*.4;
+      const knee=lerp(elbow,tip,.5);knee[2]+=.03*len;
+      for(const [a,b,share] of [[from,elbow,.44],[elbow,knee,.3],[knee,tip,.19]])
+        mid.push([a,lerp(a,b,1.12),Math.max(.012,width(k)*share),shade(s.twig,rand(.9,1.08))]);
+      nodes.push([elbow,width(k)*.4]);
+      anchors.push({p:tip,from:elbow});
+      if(len>1.5&&rand(0,1)<.7)anchors.push({p:polar(elbow,b-side*rand(.6,1.2),rand(.4,.8),rand(.1,.5)),from:elbow});
     }
   }
-  // Far silhouette: broad crown masses, hidden near the eye.
-  for(let i=0;i<s.masses;i++){
-    const a=rand(0,TAU),t=rand(-.85,.9),r=.62*Math.sqrt(1-t*t);
-    const p=[axis[0]+Math.cos(a)*R*r,axis[1]+Math.sin(a)*R*r,zc+t*rz*.8];
-    cloud.add(...p,R*.42,R*.36,rz*.34,hue(p,rand(-.1,.1)),a,.88,8,0,0,mass);
+  if(leader)anchors.push({p:centre(top*.985),from:centre(top*.9)});
+  // Fill what the branches left open: twigs to free places on and inside the crown surface.
+  for(let tries=0;tries<260&&anchors.length<s.boughs;tries++){
+    const a=rand(0,TAU),t=rand(-.82,.93),m=rand(0,1)<.22?rand(.35,.68):rand(.76,.99),r=girthAt(a,t)*m*Math.sqrt(1-t*t);
+    const p=[axis[0]+Math.cos(a)*r,axis[1]+Math.sin(a)*r,zc+t*rz];
+    if(anchors.some(o=>apart(o.p,p)<s.spacing))continue;
+    let best=null,gap=4.2;
+    for(const node of nodes){const d=apart(node[0],p);if(d<gap){gap=d;best=node}}
+    if(!best)continue;
+    const elbow=lerp(best[0],p,.55);elbow[2]+=.08*gap;
+    mid.push([best[0],elbow,Math.min(best[1]*.6,.02+.009*gap),shade(s.twig,rand(.86,1.02))],[elbow,p,.017,shade(s.twig,rand(.86,1.02))]);
+    nodes.push([elbow,.02]);
+    anchors.push({p,from:elbow});
+  }
+  const boughs=anchors.map(({p,from})=>({c:p,from,r:s.bough*rand(.75,1.25),offset:rand(-.15,.15)}));
+  // Far silhouette: one soft mass per bough and a few darker ones inside, hidden near the eye.
+  for(const [a,b,w,c] of far)cloud.stroke(a,b,w,c,.99);
+  const most=s.masses??44,every=Math.max(1,boughs.length/most);
+  for(let n=0;n<boughs.length&&Math.floor(n/every)<most;n++){
+    if(Math.floor(n/every)===Math.floor((n-1)/every)&&n)continue;
+    // Lighter towards the top of the crown, darker below, as the sun leaves it.
+    const b=boughs[n],p=lerp(axis,b.c,.9),height=clamp((p[2]-zc)/rz,-1,1);
+    cloud.add(...p,b.r*1.08,b.r*.96,b.r*.66,shade(ramp(s.palette,turned(p,1.5*b.offset)),.92+.13*height+rand(-.06,.06)),rand(0,TAU),.55,8,0,0,mass);
+  }
+  // The inside of the crown, in the same tone, closes the gaps between them.
+  for(let n=0;n<3;n++){
+    const p=centre(zc+rz*(-.4+.38*n));
+    cloud.add(...p,R*.42,R*.4,rz*.26,shade(ramp(s.palette,.42+.06*n),.84),rand(0,TAU),.6,8,0,0,mass);
   }
   const coarse=cloud.count;
-  for(const [a,b,w] of forks)cloud.stroke(a,b,w,shade(s.bark,rand(.85,1)),.98);
-  // Leaf clusters at every tip and inside the crown, then single leaves around them.
-  const clusters=[];
-  for(const tip of tips){
-    const out=Math.atan2(tip[1]-axis[1],tip[0]-axis[0]);
-    for(let k=0;k<s.clusters;k++){
-      let p=polar(tip,out+rand(-1.6,1.6),rand(.1,.8),rand(-.35,.55));
-      if(metric(p)>1.08)p=lerp(axis,p,1.04/metric(p));
-      clusters.push([p,tip,k]);
+  for(const [a,b,w,c,thick] of mid)cloud.stroke(a,b,w,c,.98,0,thick??w);
+  if(s.marks)for(let i=0;i<12;i++){
+    // Dark bands and branch scars that read from afar.
+    const z=rand(1.1,trunkTop*.8),a=rand(0,TAU),rr=radius(z)*.8;
+    cloud.add(...polar(centre(z),a,rr*.8),rr*rand(.5,.9),.05,rand(.03,.05),shade(s.marks,rand(.8,1.2)),a+Math.PI/2,.93);
+  }
+  // A place in a bough: denser towards its top, drooping at its outer edge.
+  const place=(b,spread)=>{
+    const out=Math.atan2(b.c[1]-axis[1],b.c[0]-axis[0]),u=rand(0,TAU),r=Math.pow(rand(0,1),.6)*spread;
+    let h=rand(-1,1)*Math.sqrt(Math.max(0,1-.8*r*r));
+    if(h<0&&rand(0,1)<.5)h=-h;
+    return [b.c[0]+Math.cos(u)*r*b.r,b.c[1]+Math.sin(u)*r*b.r,b.c[2]+(h*s.flat-s.droop*r*Math.max(0,Math.cos(u-out)))*b.r];
+  };
+  // A bough is a handful of sprigs: thin twigs from its branch to its outside, each
+  // with leaves along its outer half. From middle distances a sprig is one or two
+  // flat sprays that lie along it; near the eye its twig and single leaves join them.
+  const sprigs=[];
+  for(const b of boughs)for(let n=0;n<s.sprigs;n++){
+    // No sprig leaves the crown: one that would is drawn back towards its bough.
+    let tip=place(b,.92);
+    for(let k=0;k<4&&metric(tip)>1.02;k++)tip=lerp(tip,b.c,.35);
+    const root=lerp(lerp(b.from,b.c,rand(.5,1)),tip,.15);
+    const dx=tip[0]-root[0],dy=tip[1]-root[1],span=Math.max(.08,Math.hypot(dx,dy)),slope=clamp((tip[2]-root[2])/span,-1.6,1.6);
+    sprigs.push({b,root,tip,yaw:Math.atan2(dy,dx),gx:slope*dx/span,gy:slope*dy/span});
+  }
+  const tilt=k=>rand(-s.tilt,s.tilt)*k;
+  // The sprays are soft: they let the sky through at their edges and merge into leaf masses.
+  // Two on most sprigs, one at the tip of every third (the veils below take their place).
+  for(const [j,{b,root,tip,yaw,gx,gy}] of sprigs.entries())for(let n=j%3?0:1;n<2;n++){
+    const p=n?tip:lerp(root,tip,rand(.45,.7)),size=s.spray*rand(.85,1.12)*(n?.9:1);
+    cloud.add(...p,size,size*rand(.5,.68),size*.2,leafColour(p,b.offset),yaw+rand(-.5,.5),.85,8,gx*.7+tilt(.6),gy*.7+tilt(.6),leafy);
+  }
+  // Behind the leaves of a bough lie the many leaves that are not drawn one by one: soft
+  // veils in the bough's tone close the crown, so that the sky shows only between boughs.
+  for(const b of boughs)for(let n=0;n<(s.veils??3);n++){
+    // They lie inside the leaves, so that the crown's outline is leaves and not haze.
+    const p=lerp(place(b,.6),axis,.22+.08*n),size=b.r*rand(.47,.6);
+    // Round and thin enough never to show an outline of their own: they only close the view.
+    cloud.add(...p,size,size,size,shade(ramp(s.palette,turned(p,b.offset-.04)),rand(.84,.96)),rand(0,TAU),.25,8,0,0,leafy);
+  }
+  const nearFrom=cloud.count;
+  for(const [n,{b,root,tip,yaw,gx,gy}] of sprigs.entries()){
+    // Every other sprig shows its twig; the leaves hide the rest.
+    const bare=n%2;
+    if(!bare)cloud.stroke(root,lerp(root,tip,.75),.009,shade(s.twig,rand(1.05,1.3)),.85);
+    for(let k=0;k<s.leaves+bare;k++){
+      const side=k%2?1:-1,off=rand(.03,.13),p=lerp(root,tip,rand(.35,1.06)),size=s.leaf*rand(.75,1.3);
+      p[0]-=Math.sin(yaw)*side*off;p[1]+=Math.cos(yaw)*side*off;p[2]+=rand(-.06,.05);
+      cloud.add(...p,size,size*rand(s.round??.6,.82),size*.22,leafColour(p,b.offset),yaw+side*rand(.4,1.3),.95,8,gx*.6+tilt(1.2),gy*.6+tilt(1.2),leafy);
     }
   }
-  for(let i=0;i<s.inner;i++){
-    const a=rand(0,TAU),t=rand(-.8,.85),r=rand(.45,.85)*Math.sqrt(1-t*t);
-    clusters.push([[axis[0]+Math.cos(a)*R*r,axis[1]+Math.sin(a)*R*r,zc+t*rz],null,9]);
-  }
-  for(const [p,tip,k] of clusters){
-    const size=s.leaf*rand(.75,1.25),c=hue(p,rand(-.22,.22)),a=rand(0,TAU);
-    cloud.add(...p,size,size*.82,size*.62,c,a,.93,8,rand(-.4,.4),rand(-.4,.4),leafy);
-    if(tip&&k<3)cloud.stroke(tip,p,.022,s.twig,.95);
-    for(let n=0;n<s.leaves;n++){
-      const q=polar(p,rand(0,TAU),size*rand(.6,1.7),size*rand(-.7,.8));
-      cloud.add(...q,.068,.042,.013,shade(c,rand(.82,1.22)),rand(0,TAU),.95,8,rand(-1.3,1.3),rand(-1.3,1.3),leafy);
+  for(const [a,b,w] of grain)
+    if(!s.marks)barkGrain(cloud,a,b,w*.8,rand,shade(s.bark,1.12),s.furrow,w>.15?9:4);
+  if(s.marks){
+    // Lenticels in fine dark dashes round the trunk, and the black scars of fallen branches.
+    for(let i=0;i<44;i++){
+      const z=rand(.5,trunkTop*.9),a=rand(0,TAU),rr=radius(z)*.8;
+      cloud.add(...polar(centre(z),a,rr*.9),rr*rand(.18,.5),.016,rand(.008,.018),shade(s.marks,rand(.8,1.3)),a+Math.PI/2,.95,8,0,0,101);
+    }
+    for(let i=0;i<8;i++){
+      const z=rand(1.2,trunkTop*.75),a=rand(0,TAU),rr=radius(z)*.8;
+      cloud.add(...polar(centre(z),a,rr*.86),rr*.34,.03,rr*.3,shade(s.marks,rand(.7,1)),a+Math.PI/2,.95,8,0,0,101);
     }
   }
-  for(const [a,b,w] of [...wood,...forks.slice(0,s.limbs*2)])
-    if(w>.05)barkGrain(cloud,a,b,w,rand,shade(s.bark,1.16),s.furrow,w>.15?9:4);
-  if(s.marks)for(let i=0;i<26;i++){
-    const z=rand(.4,trunkTop*.9),p=centre(z),a=rand(0,TAU),r=radius(z)*.8;
-    cloud.add(...polar(p,a,r*.92),rand(.03,.07),.02,.012,s.marks,a+Math.PI/2,.95,8,0,0,101);
-  }
-  return treeLods(cloud,coarse);
+  return treeLods(cloud,coarse,nearFrom);
 }
 
 // Eastern hemlock, 10 m: a dark cone of drooping, flat sprays on a leaning leader.
@@ -224,7 +330,7 @@ function youngMaple(seed,palette){
       const tip=polar(from,a,rand(.5,.85)*(1.15-.12*i),rand(.15,.45));
       cloud.stroke(from,tip,.018,stemCol,.97);
       cloud.tips.push(tip);
-      cloud.add(...tip,.36,.30,.22,shade(palette[(i+2)%palette.length],rand(.85,1.05)),a,.85,8,0,0,leafy);
+      cloud.add(...tip,.36,.30,.22,shade(palette[(i+2)%palette.length],rand(.85,1.05)),a,.85,8,0,0,standIn);
     }
   },(cloud,rand)=>{
     for(const tip of [...cloud.tips,cloud.top])for(let k=0;k<6;k++){
@@ -236,11 +342,11 @@ function youngMaple(seed,palette){
 }
 // Highbush blueberry: a low, twiggy dome that turns deep crimson.
 function blueberry(seed){
-  const crimson=colours(['9e1a24','b8222a','c83a2a','7e1626','d0502e']),twig=rgb('5a2e26');
+  const crimson=colours(['7a2c2b','8e3a2f','9a4c33','652629','8a6238']),twig=rgb('5a2e26');
   return specimen(seed,(cloud,rand)=>{
     for(let i=0;i<4;i++){
       const a=i*TAU/4+rand(-.4,.4);
-      cloud.add(Math.cos(a)*.3,Math.sin(a)*.3,.42+rand(0,.15),.38,.32,.26,shade(crimson[i],rand(.82,.98)),a,.82);
+      cloud.add(Math.cos(a)*.3,Math.sin(a)*.3,.42+rand(0,.15),.38,.32,.26,shade(crimson[i],rand(.82,.98)),a,.82,8,0,0,standIn);
     }
   },(cloud,rand)=>{
     for(let i=0;i<16;i++){
@@ -256,14 +362,14 @@ function blueberry(seed){
 // Staghorn sumac: leaning stems under fans of long scarlet compound leaves
 // and velvety dark red fruit cones.
 function sumac(seed){
-  const fire=colours(['e0401c','f06a20','c82a1a','f39a2a','b01e1c']),stemCol=rgb('7a6450'),cone=rgb('6e1a1a');
+  const fire=colours(['a2422b','b25c2e','93362a','b27633','84302a']),stemCol=rgb('7a6450'),cone=rgb('5e2222');
   return specimen(seed,(cloud,rand)=>{
     cloud.crowns=[];
     for(let i=0;i<4;i++){
       const a=i*TAU/4+rand(-.5,.5),top=[Math.cos(a)*rand(.2,.55),Math.sin(a)*rand(.2,.55),rand(1.3,2.1)];
       cloud.stroke([Math.cos(a)*.08,Math.sin(a)*.08,-.05],top,.03,stemCol,.98);
       cloud.crowns.push([top,a]);
-      cloud.add(top[0],top[1],top[2]-.1,.62,.55,.2,shade(fire[i%5],rand(.85,1)),a,.82,8,0,0,leafy);
+      cloud.add(top[0],top[1],top[2]-.1,.62,.55,.2,shade(fire[i%5],rand(.85,1)),a,.82,8,0,0,standIn);
     }
   },(cloud,rand)=>{
     for(const [top,a] of cloud.crowns){
@@ -281,11 +387,11 @@ function sumac(seed){
 }
 // Bracken and cinnamon ferns, gone bronze and gold.
 function bronzeFern(seed){
-  const bronze=colours(['a0662c','c08a3a','8a5226','d4a84a','6e5a2e']);
+  const bronze=colours(['8f6532','a8843f','7a522b','b8974c','6a5a32']);
   return specimen(seed,(cloud,rand)=>{
     for(let i=0;i<4;i++){
       const a=i*TAU/4+rand(-.4,.4);
-      cloud.add(Math.cos(a)*.32,Math.sin(a)*.32,.32,.34,.15,.08,shade(bronze[i],rand(.85,1)),a,.84,8,-.5*Math.cos(a),-.5*Math.sin(a));
+      cloud.add(Math.cos(a)*.32,Math.sin(a)*.32,.32,.34,.15,.08,shade(bronze[i],rand(.85,1)),a,.84,8,-.5*Math.cos(a),-.5*Math.sin(a),standIn);
     }
   },(cloud,rand)=>{
     for(let i=0;i<11;i++){
@@ -301,17 +407,18 @@ function bronzeFern(seed){
     }
   });
 }
-// A drift of fallen leaves in every colour of the wood.
-function leafDrift(seed){
+// A drift of fallen leaves in the colours of the wood. `long` stretches it into a
+// strip, as the wind lays leaves along the edge of a road.
+function leafDrift(seed,long=1){
   return specimen(seed,(cloud,rand)=>{
     for(let i=0;i<5;i++){
-      const a=rand(0,TAU),r=rand(0,.8);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,.03,rand(.45,.7),rand(.3,.5),.035,shade(litterColours[i],rand(.7,.85)),a,.8);
+      const a=rand(0,TAU),r=rand(0,1.2);
+      cloud.add(Math.cos(a)*r*long,Math.sin(a)*r/long,.03,rand(.6,.95)*long,rand(.4,.65)/long,.035,shade(litterColours[i],rand(.7,.85)),0,.8,8,0,0,standIn);
     }
   },(cloud,rand)=>{
-    for(let i=0;i<48;i++){
-      const a=rand(0,TAU),r=1.25*Math.sqrt(rand(0,1));
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,rand(.03,.09),rand(.06,.09),rand(.04,.06),.012,
+    for(let i=0;i<58;i++){
+      const a=rand(0,TAU),r=1.9*Math.sqrt(rand(0,1));
+      cloud.add(Math.cos(a)*r*long,Math.sin(a)*r/long,rand(.03,.09),rand(.055,.09),rand(.036,.058),.012,
         shade(litterColours[Math.floor(rand(0,litterColours.length))],rand(.75,1.1)),rand(0,TAU),.95,8,rand(-.5,.5),rand(-.5,.5));
     }
   });
@@ -365,10 +472,10 @@ function mossyStone(seed){
 }
 // Goldenrod and purple New England asters along the sunny edges and the track.
 function asters(seed){
-  const gold=colours(['e8c02a','f2d040','d4a420']),aster=colours(['7a4fb8','8e66cc','6a3ea0']),stalk=rgb('5e6e36');
+  const gold=colours(['c9aa38','d6ba48','b8942c']),aster=colours(['7462a4','8878b4','655490']),stalk=rgb('5e6e36');
   return specimen(seed,(cloud,rand)=>{
-    cloud.add(-.2,0,.45,.25,.2,.25,gold[0],0,.82);
-    cloud.add(.25,.1,.32,.24,.2,.16,aster[0],0,.82);
+    cloud.add(-.2,0,.45,.25,.2,.25,gold[0],0,.82,8,0,0,standIn);
+    cloud.add(.25,.1,.32,.24,.2,.16,aster[0],0,.82,8,0,0,standIn);
   },(cloud,rand)=>{
     for(let i=0;i<7;i++){
       const a=rand(0,TAU),foot=[-.2+Math.cos(a)*rand(0,.25),Math.sin(a)*rand(0,.25),0],tip=polar(foot,a,rand(.05,.15),rand(.6,.95));
@@ -384,28 +491,47 @@ function asters(seed){
   });
 }
 
-// Tree species and their templates.
+// Tree species and their templates: [share among the trees of its species, spec].
+const maple={twig:rgb('5e5044'),point:.12,split:.40,limbs:4,rise:1.0,curl:.06,sideRise:.45,droop:.12,
+  boughs:46,bough:.95,spacing:1.5,flat:.55,sprigs:9,leaves:4,spray:.17,leaf:.062,tilt:.6};
+const sugarMaple={...maple,bark:rgb('5f5347'),furrow:rgb('4a4038'),base:.30,radius:3.2,girth:.26};
+const redMaple={...maple,bark:rgb('70675d'),furrow:rgb('584f47'),twig:rgb('64483e'),base:.34,radius:2.6,point:.28,split:.46,girth:.21,
+  rise:1.1,curl:.05,sideRise:.55,boughs:44,bough:.85,spacing:1.25,sprigs:9,leaves:4,spray:.152,leaf:.056};
+const redOak={bark:rgb('4f4439'),furrow:rgb('3d342c'),twig:rgb('574a3e'),base:.28,radius:3.9,point:0,split:.34,girth:.33,
+  limbs:5,rise:.62,curl:-.03,sideRise:.25,droop:.08,boughs:46,bough:1.05,spacing:1.7,flat:.5,sprigs:9,leaves:4,spray:.185,leaf:.072,tilt:.6};
+// Paper birch: chalk white above a dark, fissured foot, with black bands and scars.
+const whiteBark=rgb('e6e1d4'),darkFoot=rgb('3a342e');
+const paperBirch={bark:whiteBark,barkAt:z=>lerp(darkFoot,whiteBark,smooth((z-.25)/1.1)),limbBark:rgb('8a7d70'),twig:rgb('5a463a'),marks:rgb('2c2825'),
+  leader:true,base:.40,radius:2.2,point:.25,split:.55,girth:.16,limbs:13,rise:.75,curl:-.06,sideRise:.2,droop:.5,
+  boughs:46,bough:.62,spacing:1.05,flat:.9,sprigs:8,leaves:4,spray:.128,leaf:.048,tilt:1.3};
+// Quaking aspen: a slender greenish-cream stem with black knots under a small round-leaved crown.
+const aspenBark=rgb('cfcfb6');
+const aspen={bark:aspenBark,barkAt:z=>lerp(rgb('6a6456'),aspenBark,smooth((z+.2)/.9)),limbBark:rgb('9a9682'),twig:rgb('5a5244'),marks:rgb('2e2c28'),
+  leader:true,base:.48,radius:1.8,point:.25,split:.6,girth:.14,limbs:13,rise:.9,curl:0,sideRise:.4,droop:.15,
+  boughs:44,bough:.55,spacing:.95,flat:.7,sprigs:8,leaves:4,spray:.118,leaf:.045,round:.8,tilt:.9};
+// The golden and red birches of the open country (wild-flora.js) are this wood's paper
+// birch with fewer boughs and larger leaves, since they stand there by the thousand.
+const wildBirch={...paperBirch,base:.44,radius:1.85,limbs:10,boughs:32,bough:.68,spacing:1.15,sprigs:8,leaves:4,spray:.19,leaf:.062,masses:20,veils:1};
+export const autumnBirch=(seed,tone)=>broadleaf(seed,{...wildBirch,palette:leaves[tone]});
 const species={
-  sugar:{n:3,make:i=>broadleaf(7101+i*13,{bark:rgb('6e665c'),furrow:rgb('4c453e'),twig:rgb('5c4e42'),
-    palette:[leaves.sugarFlame,leaves.sugarGold,leaves.sugarScarlet][i],base:.34,radius:3.3,point:.1,split:.42,girth:.27,
-    limbs:8,rise:.95,forks:3,clusters:7,inner:60,leaves:5,leaf:.34,masses:26})},
-  red:{n:2,make:i=>broadleaf(7201+i*13,{bark:rgb('8a857a'),furrow:rgb('5f5a52'),twig:rgb('6a3a30'),
-    palette:[leaves.redCrimson,leaves.redWine][i],base:.38,radius:2.7,point:.3,split:.5,girth:.22,
-    limbs:8,rise:1.05,forks:3,clusters:6,inner:50,leaves:5,leaf:.3,masses:22})},
-  oak:{n:2,make:i=>broadleaf(7301+i*13,{bark:rgb('5a4e42'),furrow:rgb('3a322a'),twig:rgb('4e4034'),
-    palette:[leaves.oakRust,leaves.oakRusset][i],base:.32,radius:3.9,point:0,split:.38,girth:.33,
-    limbs:7,rise:.6,forks:4,clusters:6,inner:60,leaves:5,leaf:.36,masses:28})},
-  birch:{n:2,make:i=>broadleaf(7401+i*13,i===0
-    ?{bark:rgb('b8a47e'),furrow:rgb('6d5a44'),twig:rgb('5a4a3a'),palette:leaves.birchGold,base:.42,radius:2.4,point:.2,
-      split:.55,girth:.17,leader:true,limbs:11,rise:.85,forks:2,clusters:6,inner:35,leaves:5,leaf:.27,masses:18,marks:rgb('7a6a52')}
-    :{bark:rgb('d4d2be'),furrow:rgb('9a9886'),twig:rgb('4a443a'),palette:leaves.aspenLemon,base:.5,radius:1.9,point:.25,
-      split:.6,girth:.14,leader:true,limbs:12,rise:.95,forks:2,clusters:6,inner:30,leaves:4,leaf:.24,masses:16,marks:rgb('2e2c28')})},
-  hemlock:{n:2,make:i=>hemlock(7501+i*13)}
+  sugar:{seed:7101,variants:[[.42,{...sugarMaple,palette:leaves.sugarGold}],[.34,{...sugarMaple,palette:leaves.sugarAmber}],
+    [.17,{...sugarMaple,palette:leaves.sugarTurning}],[.07,{...sugarMaple,palette:leaves.sugarFlame}]]},
+  red:{seed:7201,variants:[[.48,{...redMaple,palette:leaves.redRusset}],[.42,{...redMaple,palette:leaves.redWine}],[.10,{...redMaple,palette:leaves.redScarlet}]]},
+  oak:{seed:7301,variants:[[.42,{...redOak,palette:leaves.oakRusset}],[.33,{...redOak,palette:leaves.oakLeather}],[.25,{...redOak,palette:leaves.oakGreen}]]},
+  birch:{seed:7401,variants:[[.30,{...paperBirch,palette:leaves.birchGold}],[.25,{...paperBirch,palette:leaves.birchOchre}],
+    [.25,{...aspen,palette:leaves.aspenGold}],[.20,{...aspen,palette:leaves.aspenLime}]]},
+  hemlock:{seed:7501,variants:[[.5,null],[.5,null]]}
 };
+for(const [name,sp] of Object.entries(species)){
+  sp.n=sp.variants.length;
+  sp.make=i=>name==='hemlock'?hemlock(sp.seed+i*13):broadleaf(sp.seed+i*13,sp.variants[i][1]);
+  // The variant for a draw v in 0..1, by the shares.
+  sp.pick=v=>{let i=0;while(i<sp.n-1&&(v-=sp.variants[i][0])>=0)i++;return i};
+}
 const plants={
-  youngScarlet:{yielding:true,make:()=>youngMaple(7601,leaves.sugarScarlet)},
-  youngFlame:{yielding:true,make:()=>youngMaple(7602,leaves.sugarFlame)},
-  youngCrimson:{yielding:true,make:()=>youngMaple(7603,leaves.redCrimson)},
+  youngScarlet:{yielding:true,make:()=>youngMaple(7601,leaves.sugarAmber)},
+  youngFlame:{yielding:true,make:()=>youngMaple(7602,leaves.sugarGold)},
+  youngCrimson:{yielding:true,make:()=>youngMaple(7603,leaves.redRusset)},
   blueberry:{yielding:true,make:()=>blueberry(7611)},
   blueberry2:{yielding:true,make:()=>blueberry(7612)},
   sumac:{yielding:true,make:()=>sumac(7621)},
@@ -413,6 +539,7 @@ const plants={
   fern2:{yielding:true,make:()=>bronzeFern(7632)},
   drift:{yielding:false,make:()=>leafDrift(7641)},
   drift2:{yielding:false,make:()=>leafDrift(7642)},
+  verge:{yielding:false,make:()=>leafDrift(7643,1.7)},
   log:{yielding:false,make:()=>mossyLog(7651)},
   stone:{yielding:false,make:()=>mossyStone(7661)},
   asters:{yielding:true,make:()=>asters(7671)}
@@ -464,7 +591,7 @@ export function addIndianSummer(land,route,slopes,obstacle){
     if(trackDistance(x,y)<3.7+.12*h)continue;
     const gap=1.6+.24*h;
     if(crowded(x,y,gap))continue;
-    const kind=speciesAt(x,y,pick),ids=index[kind],model=ids[Math.floor(v*ids.length)];
+    const kind=speciesAt(x,y,pick),model=index[kind][species[kind].pick(v)];
     const young=h<5.6,t={model,x,y,z:surface(x,y),scale:h/10,c:Math.cos(turn),s:Math.sin(turn),tint:tone*(young?-1:1)};
     forest.trees.push(t);trees.push(t);
     const k=key(Math.floor(x/cell),Math.floor(y/cell));
@@ -490,7 +617,7 @@ export function addIndianSummer(land,route,slopes,obstacle){
       grade:Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)});
   }
   const pickOf=(list,r)=>{let left=r;for(const [name,w] of list)if((left-=w)<0)return name;return list[0][0]};
-  const deep=[['fern',.17],['fern2',.17],['blueberry',.13],['blueberry2',.1],['drift',.14],['drift2',.12],
+  const deep=[['fern',.14],['fern2',.14],['blueberry',.11],['blueberry2',.09],['drift',.20],['drift2',.18],
     ['youngScarlet',.05],['youngFlame',.04],['youngCrimson',.04],['log',.02],['stone',.02]];
   const edge=[['asters',.24],['sumac',.2],['youngFlame',.1],['youngScarlet',.1],['blueberry',.1],['fern',.1],['drift',.1],['youngCrimson',.06]];
   for(const t of trees){
@@ -508,6 +635,20 @@ export function addIndianSummer(land,route,slopes,obstacle){
     // Sunlit margins: the outer rim of the wood and both sides of the track.
     const sunny=Math.max(1-smooth(cover*1.6),1-smooth((track-2.4)/4));
     put(pickOf(choice<sunny?edge:deep,rand(0,1)),x,y,size);
+  }
+  // Leaves blown out of the wood lie in strips along the edges of the roads beside it:
+  // thickest where the asphalt ends, a few on the carriageway.
+  for(let i=0;i<30000;i++){
+    const x=rand(480,700),y=rand(96,330),dice=rand(0,1),size=rand(.8,1.3);
+    const near=route.nearest(x,y),edge=near.d-(near.half??4.42);
+    if(edge<-1.4||edge>2.6||dice>.2+.8*Math.exp(-edge*edge/.5))continue;
+    // Within some twenty metres of the wood.
+    let wood=0;
+    for(let k=0;k<8;k++)wood=Math.max(wood,autumnCover(x+22*Math.cos(k*TAU/8),y+22*Math.sin(k*TAU/8)),autumnCover(x+11*Math.cos(k*TAU/8),y+11*Math.sin(k*TAU/8)));
+    if(wood<.08)continue;
+    const s=near.segment,a=Math.atan2(s.dy,s.dx),[gx,gy]=slopes(x,y);
+    under.push({model:index.verge,x,y,z:route.surface(x,y,near),scale:size,c:Math.cos(a),s:Math.sin(a),tint:rand(.85,1.1),
+      grade:Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)});
   }
   // The track: two bare ruts of packed earth, leaves between and beside them.
   const earth=rgb('5a4330');
@@ -530,7 +671,7 @@ export function litterTint(x,y,colour,light){
   const c=autumnCover(x,y);
   if(!c)return colour;
   const p=.5+.5*Math.sin(x*.093+1.7*Math.sin(y*.061))*Math.cos(y*.078-x*.024);
-  const leaf=[.50+.12*p,.27+.06*p,.12],track=1-smooth((trackDistance(x,y)-2)/5);
+  const leaf=[.43+.08*p,.30+.05*p,.17+.02*p],track=1-smooth((trackDistance(x,y)-2)/5);
   const target=leaf.map((v,k)=>(v+([.38,.29,.20][k]-v)*track*.6)*light);
   const w=c*.9;
   return colour.map((v,k)=>v+(target[k]-v)*w);

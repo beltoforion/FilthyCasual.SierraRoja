@@ -3,7 +3,8 @@ import {places} from './regions.js';
 import {autumnView,autumnWood} from './indian-summer.js';
 import {cliffView,cliffZone} from './cliffs.js';
 import {birchView,birchWood,pondView} from './birch-swamp.js';
-import {stormZone,stormView} from './supercell.js';
+import {stormZone} from './supercell.js';
+import {makeStormTrack,stormView} from './storm-track.js';
 import {harbourZone,harbourView,molePath,lighthouseAt} from './harbour.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
@@ -20,10 +21,11 @@ export function makeLocations(route){
   const lane=route.roads.find(r=>r.lane?.name==='Camino del Castillo'),gate=lane.at(lane.length-40);
   const castle={name:'Castillo del Espliego',type:'Castle',x:gate.x,y:gate.y,angle:Math.atan2(-gate.ny,gate.nx),color:'#8c7b9e'};
   const birches={...birchWood,...birchView,color:'#d6b84a'};
-  // The tornado: from the end of the Camino de la Sabana the car looks across the
-  // savanna at the funnel, about 400 m away, with the rain core behind it.
+  // The tornado: the car stands on a road about 600 m in front of it and looks at the
+  // funnel, with the rain core behind it. The tornado travels (storm-track.js): these
+  // places give where it is born, and the game puts the car where it is now (storm:true).
   // Travelling there switches the supercell on (supercell:true), as do its photo places.
-  const tornado={name:stormZone.name,type:stormZone.type,...stormView(route),color:stormZone.color,supercell:true};
+  const tornado={name:stormZone.name,type:stormZone.type,...stormView(route,route.storm??makeStormTrack(route),0),color:stormZone.color,supercell:true,storm:true};
   // The harbour: the car stands on the quay and looks along it, past the boats, with the
   // mole and the lighthouse on its head across the basin.
   const harbour={name:harbourZone.name,type:harbourZone.type,...harbourView,color:harbourZone.color};
@@ -84,8 +86,8 @@ export function makeLocations(route){
   ['#cabo-leitplanke',{x:664.6,y:900,angle:11.5*Math.PI/180}],
   ['#castillo',{x:castle.x,y:castle.y,angle:castle.angle}],
   ['#castillo-noche',{x:castle.x,y:castle.y,angle:castle.angle,weather:'night'}],
-  ['#tornado',{x:tornado.x,y:tornado.y,angle:tornado.angle,supercell:true}],
-  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night',supercell:true}]
+  ['#tornado',{x:tornado.x,y:tornado.y,angle:tornado.angle,supercell:true,storm:true}],
+  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night',supercell:true,storm:true}]
 ]);
   return {locations,photoLocations};
 }

@@ -21,7 +21,8 @@
 // options.atmosphere: GLSL with its uniforms that defines
 //   void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter)
 // The composite applies it per pixel from the frame's depth when frame.post.atmosphere
-// holds its uniform values ({name:[numbers]}); null leaves the frame clear.
+// holds its uniform values ({name:[numbers]}, an Int32Array for the texture unit of a
+// sampler the game has bound itself); null leaves the frame clear.
 //
 // Optional passes, each only while it is switched on (frame.post, frame.sunMap):
 //   sunView     the light maps of the sun shadows (shadow-map.js), before the stages
@@ -306,7 +307,9 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     for(const [name,value] of Object.entries(values)){
       if(!airUniforms.has(name))airUniforms.set(name,gl.getUniformLocation(compositeProgram,name));
       const at=airUniforms.get(name);if(!at)continue;
-      [,gl.uniform1fv,gl.uniform2fv,gl.uniform3fv,gl.uniform4fv][value.length].call(gl,at,value);
+      // An Int32Array names the texture unit of a sampler.
+      if(value instanceof Int32Array)gl.uniform1iv(at,value);
+      else [,gl.uniform1fv,gl.uniform2fv,gl.uniform3fv,gl.uniform4fv][value.length].call(gl,at,value);
     }
   }
   // Bloom, tone curve and grade after the composite (post.js), when frame.post asks for them.

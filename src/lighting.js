@@ -8,7 +8,9 @@
 //   litColour   sun and sky light by the splat's normal, relative to level ground
 //   skyColourAt the clear sky in a direction, with the glow of a low sun
 //   cloudColour clouds lit by the sun's and the sky's colour
-//   groundSheen wet and glossy roads: darker, mirrored sky, sun and lamp reflections
+//   groundSheen wet and glossy roads: darker, mirrored sky, sun and lamp reflections; how wet
+//               the ground is at the splat comes in as groundWet (the weather's wetness, or
+//               under and behind a rain shower the shower's own, showers.js)
 //   nightLight  moon and night sky by the splat's normal
 //   aerialPerspective (hazeShader) haze in front of distant things, coloured like the horizon
 // Generator colours carry the light of a fixed sun from the north-west (world.js
@@ -158,6 +160,11 @@ uniform vec4 hazeLevel;
 // it darkens the haze (0 none), w the radius of its full dark; hazeGloomTone: rgb the share of
 // the light left in the air there, w the distance over which the dark fades out.
 uniform vec4 hazeGloom,hazeGloomTone;
+// Rain showers (showers.js): their map (r the rain) and where it lies: xy its offset, z one
+// over its period, w the strength of the showers (0 none). Rain on the sight line veils
+// what lies behind it in grey.
+uniform highp sampler2D hazeShowerMap;
+uniform vec4 hazeShowers;
 ${skyDomeShader}
 void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter){
   // The first 12 metres stay clear.
@@ -182,6 +189,20 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
     tone=mix(tone,mix(tone,vec3(dot(tone,vec3(.27,.58,.15))),.4)*hazeGloomTone.rgb,clamp(g*hazeGloom.z,0.,1.));
   }
   inscatter=tone*(1.-transmittance);
+  if(hazeShowers.w>0.){
+    // Four places along the sight line, as far as the land is drawn; rain falls below the cloud
+    // base (about 120 m).
+    float rain=0.,reach=min(d,560.);
+    for(int i=0;i<4;i++){
+      vec3 at=start+ray*reach*(float(i)+.5)*.25;
+      rain+=.25*textureLod(hazeShowerMap,at.xy*hazeShowers.z-hazeShowers.xy,0.).r*step(at.z,130.);
+    }
+    float veil=.85*(1.-exp(-rain*reach*.0075));
+    // The veil has the grey of the rain in the shower's dim light, a little of the horizon in it.
+    vec3 grey=dot(tone,vec3(.27,.58,.15))*vec3(.54,.58,.64);
+    transmittance*=1.-veil;
+    inscatter=inscatter*(1.-veil)+grey*veil;
+  }
 }
 `;
 export const lightingShader=`
@@ -208,6 +229,12 @@ float foliageBacklight=1.;
 //   (render.js sets it from leafTranslucency and leafGlow of realism-detail.js). It joins the
 //   sun's term, so sunShadow takes it away as well.
 vec3 leafLight=vec3(0);
+// groundWet: how wet the ground is at the splat, 0 dry .. 1 soaked. The light hook sets it from
+//   litSwitch.z (the weather) and the rain showers (showers.js) before it calls groundSheen.
+float groundWet=0.;
+// rainSky: how much of the sky over the splat is the grey deck of a rain shower (0 clear .. 1);
+//   a wet floor mirrors that grey instead of the clear sky.
+float rainSky=0.;
 // The splat's normal: its shortest axis, turned up for level discs and towards the eye for
 // walls. Round splats (flatness 0) count as facing up.
 vec3 splatNormal(vec3 ax,vec3 ay,vec3 az,vec3 toEye,out float flatness){
@@ -274,11 +301,11 @@ float lampGlint(vec3 at,vec3 toEye,vec3 lamp,float sharpness){
 // mirror is the share of the surface's own colour it replaces.
 vec3 groundSheen(inout vec3 color,vec3 world,vec3 toEye,float paved,bool lampsOn,out float mirror){
   mirror=0.;
-  float wet=litSwitch.z*paved;
+  float wet=groundWet*paved;
   float bright=dot(color,vec3(.3,.59,.11));
   // Snow and white slush hold no mirror; grey slush does.
   float dull=smoothstep(.50,.78,bright);
-  float pond=paved>.5?smoothstep(.56,.66,.65*snowNoise(world.xy*.13)+.35*snowNoise(world.xy*.61+9.))*smoothstep(.35,1.,litSwitch.z):0.;
+  float pond=paved>.5?smoothstep(.56,.66,.65*snowNoise(world.xy*.13)+.35*snowNoise(world.xy*.61+9.))*smoothstep(.35,1.,groundWet):0.;
   float film=clamp(wet+pond,0.,1.)*(1.-dull);
   color*=1.-(.50+.25*pond)*film;
   vec3 sun=normalize(sunDirection);
@@ -290,7 +317,10 @@ vec3 groundSheen(inout vec3 color,vec3 world,vec3 toEye,float paved,bool lampsOn
   // A dark wet floor mirrors more than its Fresnel term alone: the diffuse light is gone.
   mirror=film*mix(.08+.75*fresnel,.25+.75*fresnel,pond);
   // A film on rough asphalt blurs the mirror image towards the bright horizon; puddles keep it sharp.
-  vec3 light=skyColourAt(normalize(vec3(r.xy,max(r.z*mix(.45,.9,pond),.015))))*mirror;
+  vec3 above=skyColourAt(normalize(vec3(r.xy,max(r.z*mix(.45,.9,pond),.015))));
+  // Under a shower the floor mirrors its grey deck, brighter towards the open horizon.
+  if(rainSky>0.)above=mix(above,dot(above,vec3(.27,.58,.15))*vec3(.62,.66,.72)*mix(1.,.55,clamp(r.z*2.,0.,1.)),rainSky);
+  vec3 light=above*mirror;
   // The sun: a broad sheen on dry asphalt against a low sun, a sharp glint on water.
   float sharp=mix(14.,700.,film),across=max(dot(r,sun),0.);
   // Only real asphalt (paved 1) has the dry sheen; for soil it would pick out single grains.

@@ -15,7 +15,8 @@ import {makeRenderer} from './render.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
-import {scarGround} from './supercell.js';
+import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
+import {showerCells} from './showers.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');
@@ -23,6 +24,9 @@ const route=makeCourse();
 const traffic=createTraffic(route);
 route.traffic=traffic.cars;
 route.impacts=makeImpactMap(route);
+// The tornado's way and its damage (storm-track.js); the bench sets the storm's clock itself.
+route.storm=makeStormTrack(route);
+const stormDamage=makeStormDamage(route.impacts,route.storm);
 // Particles of the last meteor() call, shown by the next look() only.
 let meteorDust=null,meteorFlash=null;
 const {locations,photoLocations}=makeLocations(route);
@@ -44,8 +48,13 @@ for(const name of ['gewitter','waldkurve'])
 const stations=[...new Map(list.map(s=>[s.id,s])).values()];
 
 // The supercell as the game's Supercell button: stations at the tornado switch it on, as
-// travelling there does; switched on, the tornado scours the ground round its foot.
-function showSupercell(on){renderer.settings.supercell=on;route.supercell=on;if(on)scarGround(benchTracks)}
+// travelling there does; switched on, the tornado has laid its damage up to the storm's clock.
+function showSupercell(on){
+  renderer.settings.supercell=on;route.supercell=on;
+  const t=renderer.settings.stormTime??0;
+  route.stormFoot=on?route.storm.at(t):null;
+  if(on)stormDamage.advance(t);
+}
 const frameReady=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));
 let renderer,vehicle;
 function view(s){
@@ -107,6 +116,8 @@ const ready=(async()=>{
   await frameReady();
   renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),params.has('morph')?makePlayerCar():makeRallyCar(),traffic,makeTrafficFleet(),route,
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
+  // The fixed stations keep their fair weather without rain showers; showers(true) brings them in.
+  renderer.settings.showers=false;
   // Bring the GPU to its working clock before the first measured station.
   const first=view(stations[0]),started=performance.now();
   while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
@@ -280,6 +291,16 @@ window.splatBench={
   },
   // How wet the roads are in the next pictures (0 to 1), or null to follow the weather.
   wet:value=>{renderer.settings.wetness=value},
+  // Rain showers in the weather 'day' and at night (showers.js): off on this page until switched on.
+  showers:on=>{renderer.settings.showers=!!on},
+  // The showers at shader time `seconds`, each in the copy of the cloud field nearest to (x,y).
+  showerCells:(seconds=0,x=0,y=0)=>showerCells(seconds,[x,y]),
+  // When the next shower crosses (x,y) after shader time `from`: {enter,leave,middle} in seconds,
+  // to hand to look(...,seconds): middle is in the rain, leave+30 on the wet road just behind it,
+  // enter-60 with the shower close ahead (it comes with the wind, from the west-south-west).
+  showerTime:(x,y,from=0)=>renderer.showers.passage(x,y,from),
+  // Rain (0..1), wetness of the ground (0..1) and the shower's deck at a place and shader time.
+  showerAt:(x,y,seconds=0)=>({rain:renderer.showers.rain(x,y,seconds),wetness:renderer.showers.wetness(x,y,seconds),deck:renderer.showers.deck(x,y,seconds)}),
   // Quality setting: 'hoch' (default) or 'mittel' (render.js, qualityLevels).
   quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
@@ -301,7 +322,20 @@ window.splatBench={
     meteorDust=dust.pack();
     return {impact:route.impacts.impacts.at(-1),height:route.impacts.height(x,y,after),particles:meteorDust.count};
   },
-  clearImpacts:()=>{route.impacts.clear();route.impacts.flash=null},
+  clearImpacts:()=>{route.impacts.clear();route.impacts.flash=null;stormDamage.reset()},
+  // The storm's clock for the next pictures (storm-track.js): where the tornado is then and,
+  // with damage (default), the trail it has laid up to then. Returns its place and the
+  // place to watch it from.
+  storm(t,{damage=true}={}){
+    renderer.settings.stormTime=t;
+    const p=route.storm.at(t);
+    if(route.supercell)route.stormFoot=p;
+    const cells=damage?stormDamage.advance(t):0;
+    return {...p,cells,view:stormView(route,route.storm,t),written:stormDamage.written};
+  },
+  // The storm's damage at a place: wind 0..1, direction, scour, and whether a building there collapsed.
+  stormState:(x,y)=>({...route.impacts.gustAt(x,y),collapsed:route.impacts.collapsed(x,y)}),
+  stormPoints:(t0,t1,step=20)=>route.storm.points(t0,t1,step),
   impactHeight:(x,y,at=1e3)=>route.impacts.height(x,y,at),
   // Blast and collapse at a place, and the buildings (rain shelters) near it.
   impactState:(x,y)=>({blast:route.impacts.blastAt(x,y),collapsed:route.impacts.collapsed(x,y),

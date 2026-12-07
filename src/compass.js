@@ -15,8 +15,9 @@ export const bearing=(x,y)=>(Math.atan2(x,y)*180/Math.PI+360)%360;
 // The wind the player sees: near the tornado foot its swirl (while the supercell is on),
 // in a thunderstorm the slant of the rain, in snow the drift of the flakes, otherwise
 // the wind that moves the clouds. Returns the direction it blows to, in world x/y.
-export function windAt(weather,supercell,x,y){
-  if(supercell){const w=tornadoWind(x,y);if(Math.hypot(w[0],w[1])>.3)return {to:w,source:'tornado'}}
+// foot: where the tornado stands now (storm-track.js; its birthplace when not given).
+export function windAt(weather,supercell,x,y,foot){
+  if(supercell){const w=tornadoWind(x,y,foot);if(Math.hypot(w[0],w[1])>.3)return {to:w,source:'tornado'}}
   if(weather==='storm')return {to:rainWind,source:'rain'};
   if(weather==='snow')return {to:snowWind,source:'snow'};
   return {to:cumulusWind,source:'clouds'};

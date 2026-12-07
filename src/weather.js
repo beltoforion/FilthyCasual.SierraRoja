@@ -69,6 +69,9 @@ export function addWeatherSky(sky){
 // Horizontal drift of the near rain and snow in m/s (world x east, y north); the
 // compass rose in the HUD shows the same wind (compass.js).
 export const rainWind=[8.7,-3.1],snowWind=[1.3,-.6];
+// The rain of a shower in fair weather (showers.js) slants with the wind that moves the
+// clouds, and falls only where the shower's map says it rains (showerAt, per drop).
+export const showerRainWind=[5.7,1.76];
 
 export const rainShader=`
 uniform vec2 boreRoof;
@@ -93,7 +96,10 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float spacing=far?(flakes?3.4:4.7):(flakes?1.25:1.75),vertical=far?(flakes?3.2:5.0):(flakes?1.5:2.5);
   vec3 lattice=vec3(spacing,spacing,vertical);
   // Snow sinks slowly and drifts with the wind; rain falls fast and slanted.
-  vec3 velocity=flakes?(far?vec3(1.1,-.5,-1.35):vec3(${snowWind},-1.55)):far?vec3(7.5,-2.4,-22.):vec3(${rainWind},-28.);
+  // A thunderstorm rains everywhere; otherwise the drops belong to a shower.
+  bool shower=!flakes&&storm.x<.5;
+  vec3 velocity=flakes?(far?vec3(1.1,-.5,-1.35):vec3(${snowWind},-1.55)):
+    shower?(far?vec3(${showerRainWind.map(v=>(v*.86).toFixed(2))},-22.):vec3(${showerRainWind},-28.)):far?vec3(7.5,-2.4,-22.):vec3(${rainWind},-28.);
   vec3 travel=velocity*seconds;
   ivec3 cell=ivec3(floor((eye-travel)/lattice))+ivec3(slot%25-12,slot/25%25-12,slot/625-(far?3:5));
   uint seed=scramble(uint(cell.x)*73856093u ^ uint(cell.y)*19349663u ^ uint(cell.z)*83492791u);
@@ -105,6 +111,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float veil=far?smoothstep(12.,20.,d)*(1.-smoothstep(42.,53.,d)):1.-smoothstep(12.5,17.5,d);
   float gust=.73+.27*sin(.030*at.x-.061*at.y+seconds*.78);
   float opacity=veil*(.30+.48*jitter.z)*gust*smoothstep(1.7,3.8,d);
+  if(shower)opacity*=showers.w*showerAt(at.xy).r;
   vec3 cabin=transpose(bodyFrame)*(at-carPos);
   if(underBore(at)||(abs(cabin.x)<1.02&&abs(cabin.y)<1.58&&cabin.z<1.58&&cabin.z>0.))opacity=0.;
   for(int i=0;i<12;i++){

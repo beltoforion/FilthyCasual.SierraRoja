@@ -5,6 +5,7 @@
 // that is only drawn nearby.
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
+import {autumnBirch} from './indian-summer.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
 const leafy=15;   // crown material: lit by the sun as one rounded mass
@@ -280,35 +281,6 @@ function acacia(seed){
     for(const pad of cloud.pads)for(let k=0;k<9;k++){
       const p=polar(pad,rand(0,TAU),rand(.4,2.3),rand(-.25,.45));
       cloud.add(...p,rand(.34,.62),rand(.3,.5),.11,shade(leaf[k%4],rand(.84,1.16)),rand(0,TAU),.88,8,0,0,leafy);
-    }
-  });
-}
-// Slender white trunk under an airy crown of single leaves.
-function birch(seed,foliage){
-  const white=rgb('e6e1d3'),mark=rgb('3c3832');
-  return template(seed,(cloud,rand)=>{
-    cloud.trunk=stem(cloud,rand,7.6,.19,white,.7,6);
-    const top=cloud.trunk.at(-1);cloud.top=top;
-    for(let i=0;i<11;i++){
-      const a=rand(0,TAU),up=rand(-2.6,2.0),r=rand(.3,1.9)*(1-.22*Math.abs(up));
-      cloud.add(top[0]+Math.cos(a)*r,top[1]+Math.sin(a)*r,top[2]-.6+up,rand(.75,1.15),rand(.7,1.0),rand(.7,1.05),
-        shade(foliage[i%foliage.length],rand(.88,1.1)),a,.66,8,0,0,leafy);
-    }
-  },(cloud,rand)=>{
-    const top=cloud.top;
-    for(let i=0;i<84;i++){
-      const a=rand(0,TAU),up=rand(-3.3,2.6),r=rand(.2,2.5)*(1-.2*Math.abs(up));
-      cloud.add(top[0]+Math.cos(a)*r,top[1]+Math.sin(a)*r,top[2]-.6+up,rand(.17,.33),rand(.13,.26),rand(.10,.20),
-        shade(foliage[i%foliage.length],rand(.82,1.2)),a,.93,8,0,0,leafy);
-    }
-    for(let i=1;i<cloud.trunk.length;i++){
-      const p=cloud.trunk[i],a=rand(0,TAU);
-      cloud.add(p[0]+Math.cos(a)*.13,p[1]+Math.sin(a)*.13,p[2]-rand(.2,.9),.10,.03,.035,mark,a+1.57,.95);
-      cloud.stroke(p,polar(p,rand(0,TAU),rand(.8,1.6),rand(.5,1.2)),.035,shade(mark,1.5));
-    }
-    for(let i=0;i<10;i++){
-      const a=rand(0,TAU),r=rand(.5,3.4);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,.04,.17,.13,.02,shade(foliage[i%foliage.length],rand(.8,1.05)),a,.9);
     }
   });
 }
@@ -659,7 +631,6 @@ function mushrooms(seed){
 // indices they got there.
 export function addWildFlora(models){
   const index={},put=(name,...made)=>{index[name]=made.map(m=>models.push(m)-1)};
-  const autumnGold=colours(['d9a82f','e8c04a','c98a22','f0d066']),autumnFlame=colours(['c8502a','dd7a2c','a83c26','e89a3a']);
   const sage=colours(['777650','8a8862','b49d68']),straw=colours(['d6b45a','c79d42','e3c877']),dune=colours(['9aa26a','b7b47c','c9c08a']);
   put('boulderRed',boulder(8101,rock.red),boulder(8102,rock.red),boulder(8103,rock.red));
   put('boulderGranite',boulder(8111,rock.granite),boulder(8112,rock.granite),boulder(8113,rock.granite));
@@ -675,8 +646,10 @@ export function addWildFlora(models){
   put('ocotillo',ocotillo(8341),ocotillo(8342));
   put('deadTree',deadTree(8401),deadTree(8402));
   put('acacia',acacia(8501),acacia(8502));
-  put('birchGold',birch(8601,autumnGold),birch(8602,autumnGold));
-  put('birchFlame',birch(8611,autumnFlame),birch(8612,autumnFlame));
+  // Paper birches in autumn leaf, built like those of the Bosque de Arces Rojos: muted gold
+  // and ochre, and amber running into rust and copper.
+  put('birchGold',autumnBirch(8601,'birchGold'),autumnBirch(8602,'birchOchre'));
+  put('birchFlame',autumnBirch(8611,'birchRust'),autumnBirch(8612,'birchCopper'));
   // Somei-Yoshino (almost white), Kanzan (deep pink) and a weeping cherry.
   const yoshino=colours(['fbe4ea','f7d2dc','ffffff','f1c4d1']),kanzan=colours(['f0a6bf','f6c1d2','e488a8','fbd6e1']);
   put('cherry',cherry(8701,yoshino),cherry(8702,yoshino),cherry(8703,kanzan),cherry(8704,colours(['f5bccd','fad9e3','efa9c0']),true));
