@@ -1,5 +1,6 @@
 import {Cloud,rgb} from './cloud.js';
 import {facadeData} from './assets/facade-splats.js';
+import {boxDemoOn} from './box-demo.js';
 
 export const stucco=['cc8765','e4c59c','b9c9b8','d3a462','d2b79e','76a9a4'].map(rgb);
 
@@ -10,11 +11,17 @@ const backDepth=.5,backColour=[.085,.075,.068],backing=[];
 for(let j=0;j<7;j++)for(let i=0;i<6;i++)backing.push([-1.2+.48*i,.24+.47*j]);
 
 export function makeFacades(){
-  const models=[];
+  // With ?boxdemo every storey gets a ledge and two brackets of boxes (box-demo.js): boxes in
+  // an instanced model, in its far level too (they come first, with the coarse samples).
+  const models=[],demo=boxDemoOn()?3:0;
   for(const [type,[coarse,data]] of facadeData.entries()){
     const bytes=atob(data),count=bytes.length/8;
     for(const paint of stucco){
-      const cloud=new Cloud(count+2*backing.length);
+      const cloud=new Cloud(count+2*backing.length+demo);
+      if(demo){
+        cloud.box([0,-.2,3.22],[1.65,.2,.06],0,[.62,.6,.56]);
+        for(const x of [-1.1,1.1])cloud.box([x,-.14,3.06],[.07,.14,.1],0,[.5,.48,.45]);
+      }
       // The far level's share of the back wall comes first, with the coarse samples.
       for(const [x,z] of backing)cloud.add(x,backDepth,z,.42,.05,.42,backColour,0,.98,8,0,0,9);
       for(let i=0;i<bytes.length;i+=8){
@@ -34,7 +41,7 @@ export function makeFacades(){
         cloud.add(x,-relief,z,spacing*.85,Math.min(.095,spacing*.42),spacing*.85,c,0,.98,8,0,0,material);
       }
       for(const [x,z] of backing)cloud.add(x,backDepth,z,.42,.05,.42,backColour,0,.98,8,0,0,0);
-      models.push({cloud,coarse:coarse+backing.length});
+      models.push({cloud,coarse:coarse+backing.length+demo});
     }
   }
   return {models,instances:[]};

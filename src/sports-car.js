@@ -1132,13 +1132,19 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
     // frame as it stands (steered, turned, sprung), so nothing jumps where the seam
     // changes its kind. wheelHubs: the hubs of form A (0 to 3) and of form B (4 to 7).
     bool wheelA=s.w>=5.,wheelB=typeB>=5.;
+    // Towards the boat a wheel stays a wheel for as long as it belongs to the car (the seam
+    // has not reached it): render.js turns it about its hub as on the road, so it is whole
+    // and round up to the cut. Only where it stands in the body is needed here (carAt).
+    bool boatLeg=morphFormB==boatForm&&morphFormA!=swarmForm;
+    vec3 carAt=p.xyz;
     if(wheelA!=wheelB){
       int w=int(wheelA?s.w:typeB)-5;
       mat4 pose=wheelPose[w];
       float steer=atan(-pose[0][1],pose[0][0]),roll=atan(-pose[1][2],pose[2][2]);
       vec4 turn=morphTurn(vec4(cos(steer*.5),0,0,-sin(steer*.5)),vec4(cos(roll*.5),-sin(roll*.5),0,0));
       vec3 hub=wheelHubs[wheelA?w:4+w],spring=vec3(0,0,pose[3].w);
-      if(wheelA){p.xyz=hub+spring+mat3(pose)*(p.xyz-hub);q=morphTurn(turn,q);s.w=1.;}
+      if(wheelA&&boatLeg)carAt=hub+spring+mat3(pose)*(p.xyz-hub);
+      else if(wheelA){p.xyz=hub+spring+mat3(pose)*(p.xyz-hub);q=morphTurn(turn,q);s.w=1.;}
       else{p2.xyz=hub+spring+mat3(pose)*(p2.xyz-hub);q2=morphTurn(turn,q2);typeB=1.;}
     }
     if(morphFormA==boatForm||morphFormB==boatForm){
@@ -1153,14 +1159,17 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
       // So there is one connected vehicle in every frame, and no splat is wanted by car and
       // boat at once (boat-form.js pairs them slab by slab along the length).
       // The cut is closed by a glowing membrane (a share of the splats lies flat in the
-      // seam's plane while it is near them), and both bodies glow next to it.
+      // seam's plane while it is near them), and both bodies glow next to it. Landing, the
+      // last hand's breadth of the stern (the transom with its name) does not slide into the
+      // hull: it stops at the car's tail and stays there as the end face of the hull until
+      // the seam arrives.
       bool cone=surface.a==float(M_headlampBeam)||surface.a==float(M_brakeGlow);
       if(morphFormB==boatForm&&morphFormA!=swarmForm&&!cone){
-        const float nose=${boatSeam.nose.toFixed(3)},tail=${boatSeam.tail.toFixed(3)},bowEnd=${boatSeam.bow.toFixed(3)},sternEnd=${boatSeam.stern.toFixed(3)};
+        const float nose=${boatSeam.nose.toFixed(3)},tail=${boatSeam.tail.toFixed(3)},bowEnd=${boatSeam.bow.toFixed(3)},sternEnd=${boatSeam.stern.toFixed(3)},capEnd=${boatSeam.cap.toFixed(3)};
         bool landing=morphWaveAxis.y>0.;
         float ys=landing?mix(tail-.04,bowEnd,ease):mix(bowEnd,sternEnd,ease),cut=clamp(ys,tail,nose);
         vec3 pb=p2.xyz;
-        float shown=-1.,carShown=p.w>0.?(landing?p.y-ys:ys-p.y):-1.;
+        float shown=-1.,carShown=p.w>0.?(landing?carAt.y-ys:ys-carAt.y):-1.;
         if(p2.w>0.){
           if(!landing){
             if(ys>nose){shown=pb.y-ys;pb.y-=ys-nose;}
@@ -1169,20 +1178,21 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
           }else{
             float ends=clamp((bowEnd-ys)/(bowEnd-nose),0.,1.);
             if(pb.y>=nose){pb.y-=(bowEnd-nose)*ends;shown=pb.y-nose;}
+            else if(pb.y<capEnd){pb.y+=min((tail-sternEnd)*ends,tail-capEnd);shown=min(tail+.02-pb.y,(ys-tail+.04)*.6);}
             else if(pb.y<tail){pb.y+=(tail-sternEnd)*ends;shown=tail-pb.y;}
             else shown=cut-pb.y;
           }
         }
         // Where the membrane stands for this splat: at the seam, or (landing, while the ends
         // slide in) at the end of the hull it is nearer to.
-        float gate=landing&&ys>nose&&(p2.w>0.?p2.y:p.y)<0.?tail:cut;
-        float nearBoat=p2.w>0.?abs(pb.y-gate):9.,nearCar=p.w>0.?abs(p.y-gate):9.,near;
+        float gate=landing&&ys>nose&&(p2.w>0.?p2.y:carAt.y)<0.?tail:cut;
+        float nearBoat=p2.w>0.?abs(pb.y-gate):9.,nearCar=p.w>0.?abs(carAt.y-gate):9.,near;
         bool sliding=!landing&&(ys>nose||ys<tail);
       if(float(h&1023u)<morphSpark.a&&min(nearBoat,nearCar)<.36&&!sliding&&ease>.002&&ease<.998){
           // The membrane: the splat lies flat in the seam's plane, somewhere between the
           // middle of the section and where it belongs on the skin.
           float d=min(nearBoat,nearCar),f=sqrt(float((h>>10)&1023u)/1023.);
-          vec2 at=nearBoat<nearCar?pb.xz:p.xz;
+          vec2 at=nearBoat<nearCar?pb.xz:carAt.xz;
           float fade=(1.-smoothstep(.2,.36,d))*smoothstep(0.,.04,ease)*(1.-smoothstep(.96,1.,ease));
           p=vec4(at.x*f,gate,mix(.66,clamp(at.y,.24,1.14),f),.30);
           s=vec4(vec3(.12,.004,.12)*fade,1.);q=vec4(1.,0.,0.,0.);

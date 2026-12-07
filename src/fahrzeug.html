@@ -24,8 +24,8 @@ output{color:var(--accent);font-variant-numeric:tabular-nums}input{grid-column:s
 <header><h1>Rallye 07 · Vehicle viewer</h1><strong id="program-version" title="Program version" data-program-version>…</strong><a href="../index.html">Back to game</a></header>
 <main><canvas id="model" tabindex="0" aria-label="Orbit the rally car" aria-describedby="hint"></canvas><div id="status" role="status">Loading vehicle…</div></main>
 <section class="controls" aria-label="Vehicle controls">
-  <label for="steering">Steering angle <output id="angle" for="steering">0°</output><input id="steering" type="range" min="-30" max="30" step="1" value="0"></label>
-  <label for="spin">Wheel speed <output id="rpm" for="spin">12 rpm</output><input id="spin" type="range" min="-60" max="60" step="1" value="12"></label>
+  <label for="steering"><span id="steering-label">Steering angle</span> <output id="angle" for="steering">0°</output><input id="steering" type="range" min="-30" max="30" step="1" value="0"></label>
+  <label for="spin"><span id="spin-label">Wheel speed</span> <output id="rpm" for="spin">12 rpm</output><input id="spin" type="range" min="-60" max="60" step="1" value="12"></label>
   <p class="hint" id="hint">Drag or use the arrow keys to orbit. Scroll or press +/− to zoom.</p>
   <div class="actions"><button id="transform" type="button" aria-pressed="false" title="Transform into the other car">Sports car</button><button id="boat" type="button" aria-pressed="false" title="Transform into the boat the car becomes in the sea">Boat</button><button id="headlights" type="button" aria-pressed="false">Headlights off</button><button id="still" type="button">Stop wheels</button><button type="button" id="export" title="Download the Gaussian splat model in its neutral pose">Download PLY</button></div>
 </section>

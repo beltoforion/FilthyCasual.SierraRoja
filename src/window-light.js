@@ -38,6 +38,8 @@ export function bakeWindowLight(instances){
   const nx=Math.ceil((x1+reach-x0)/windowCell),ny=Math.ceil((y1+reach-y0)/windowCell);
   const light=new Float32Array(nx*ny),cool=new Float32Array(nx*ny),ground=new Float32Array(nx*ny).fill(-1e9);
   for(const i of instances){
+    // Bays without a window and things that stand in a yard (unlit) shed no light.
+    if(i.unlit)continue;
     const base=floor.get(at(i)),level=Math.round((i.z-base)/3.3);
     if(level>1)continue;
     const lamp=windowLamp(i.x,i.y,i.z);

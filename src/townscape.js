@@ -3,12 +3,13 @@
 // towards the farmland, and a water tower at the western entrance.
 //
 // Walls are facade templates (town-templates.js), placed storey by storey;
-// roofs, parapets, chimneys, the water tower and the yard furniture are
-// ordinary land splats. Every building is a set of contact points for the
+// roofs, parapets, chimneys and the water tower are ordinary land splats; the
+// yard of the industrial quarter with its vehicles is built in industry-yard.js. Every building is a set of contact points for the
 // car and a rain shelter.
 import {random,rgb,shade,TAU} from './cloud.js';
 import {M} from './materials.js';
 import {addTownTemplates,officeStorey,hallStorey,exposure,stones} from './town-templates.js';
+import {addIndustryYard} from './industry-yard.js';
 
 // Street blocks [i,j] of the old grid that the new quarters take over.
 export const takenBlocks=[[3,0],[3,1],[3,2],[3,3],[0,0]];
@@ -33,6 +34,11 @@ export function townscapePaving(x,y){
   const s=Math.min(1,Math.max(0,(d+2)/2.5));
   return s*s*(3-2*s);
 }
+// The industrial quarter is swept: no gravel lies on its concrete and tar (ground-cover.js).
+export function sweptPaving(x,y){
+  const g=industrialGround;
+  return x>g.x0&&x<g.x1&&y>g.y0&&y<g.y1;
+}
 export function townscapeAt(x,y){
   const g=industrialGround;
   if(x>g.x0&&x<g.x1&&y>g.y0&&y<g.y1)return true;
@@ -45,7 +51,7 @@ const brickRed=rgb('9c4e37'),roofSheet=rgb('9fa19c'),bitumen=rgb('5d5b58');
 
 export function addTownscape(cloud,route,height,facades,obstacle){
   const kit=addTownTemplates(facades.models),inst=facades.instances,rand=random(80431);
-  const record=route.townscape={buildings:[],waterTower:null};
+  const record=route.townscape={buildings:[],waterTower:null,vehicles:[],contacts:[],stacks:[],ground:industrialGround};
   const lowest=(x,y,w,d)=>Math.min(...[[-1,-1],[-1,1],[1,-1],[1,1],[0,0]].map(([a,b])=>height(x+a*w/2,y+b*d/2)));
 
   // ---- shared pieces -------------------------------------------------
@@ -91,6 +97,8 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     record.buildings.push({x0:cx-w/2,y0:cy-d/2,x1:cx+w/2,y1:cy+d/2,top,kind});
   }
   // Wall modules round a rectangle: pick(side,bay,level,bays) gives a model or null.
+  // Sheet metal bays and roller doors have no window: no light falls from them at night.
+  const blind=new Set([...kit.metal,kit.door]);
   function walls(cx,cy,w,d,z0,from,to,storey,pick,tint=1){
     [[0,-1,w,d],[0,1,w,d],[-1,0,d,w],[1,0,d,w]].forEach(([nx,ny,len,depth],side)=>{
       const tx=-ny,ty=nx,bays=Math.max(1,Math.round(len/3.3)),bay=len/bays;
@@ -99,7 +107,7 @@ export function addTownscape(cloud,route,height,facades,obstacle){
         if(model==null)continue;
         const u=(k+.5)*bay-len/2;
         inst.push({x:cx+tx*u+nx*depth/2,y:cy+ty*u+ny*depth/2,z:z0+level*storey,c:tx,s:ty,scale:1,
-          width:bay/3.3,tint:exposure(nx,ny)*tint,model});
+          width:bay/3.3,tint:exposure(nx,ny)*tint,model,unlit:blind.has(model)});
       }
     });
   }
@@ -267,6 +275,7 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     record.buildings.push({x0:x-1.8,y0:y-1.8,x1:x+1.8,y1:y+1.8,top:z0+h,kind:'chimney'});
   }
   // W1: steel-clad distribution warehouse with loading docks to the yard.
+  const docks=[];
   {
     const cx=389,cy=-127,w=30,d=38,dock=1.2,z0=lowest(cx,cy,w,d)-.05,base=z0+dock,eave=base+2*hallStorey;
     plinth(cx,cy,w,d,z0,dock);
@@ -277,30 +286,14 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     });
     pitchedRoof(cx,cy,w,d,eave,false,.1,roofSheet,metalsGable(1));
     for(const side of [-1,1])beam([cx-w/2,cy+side*(d/2+.15),eave-.05],[cx+w/2,cy+side*(d/2+.15),eave-.05],.09,rgb('8e9496'));
-    // Dock levellers, bumpers and the apron.
-    sheet(cx-w/2-1,cy-d/2-9,cx+w/2+1,cy-d/2-.2,(x,y)=>height(x,y)+.1,1.5,tarmac,
-      {layer:5,thick:.03,follow:true,tone:(i,j)=>rand(.9,1.06)});
+    // Dock levellers; the apron, its bays and the trailer at the open dock are
+    // the yard's (industry-yard.js).
     for(let k=1;k<9;k+=2){
       const x=cx-w/2+(k+.5)*w/9;
-      for(let i=-2;i<=2;i++)add(x+i*.55,cy-d/2-.9,z0+dock-.05,.36,.7,.05,rgb('6b6d6a'));
-      for(let i=-3;i<=3;i++)add(x+i*.6,cy-d/2-3,height(x,cy-d/2-3)+.11,.08,1.5,.01,rgb(i%3?'d7c34a':'e9e7dc'),0,.9,5);
+      docks.push(x);
+      if(k!==3)for(let i=-2;i<=2;i++)add(x+i*.55,cy-d/2-.9,z0+dock-.05,.36,.7,.05,rgb('6b6d6a'));
     }
     solid(cx,cy,w,d,eave+1.6,'warehouse');
-    // A semi-trailer backed up to the open dock.
-    const tx=cx-w/2+3.5*w/9,ty=cy-d/2-.6,tz=z0+1.25;
-    for(const [x0,x1,c] of [[-1.25,1.25,rgb('e3e3de')]]){
-      for(let v=.4;v<13.4;v+=.6){
-        for(const side of [x0,x1])for(let z=.25;z<2.7;z+=.5)add(tx+side,ty-v,tz+z,.04,.38,.31,shade(c,exposure(Math.sign(side),0)*(Math.round(v/.6)%2?.97:1.02)));
-        for(let u=-.84;u<=.84;u+=.56)add(tx+u,ty-v,tz+2.72,.35,.38,.04,shade(c,1.05));
-      }
-      for(let u=-1;u<=1;u+=.5)for(let z=.25;z<2.7;z+=.5)add(tx+u,ty-13.5,tz+z,.31,.04,.31,shade(c,exposure(0,-1)*.95));
-      for(const side of [-1,1])for(const v of [10.2,11.4,12.6]){
-        for(let i=0;i<10;i++){const a=TAU*i/10;add(tx+side*1.05,ty-v+.5*Math.cos(a),tz-.75+.5*Math.sin(a),.1,.17,.17,rgb('1d1d1c'))}
-      }
-      for(let v=.6;v<13.4;v+=1.4)add(tx,ty-v,tz-.15,1.1,.75,.1,rgb('3a3a38'));
-      for(const side of [x0,x1])for(const z of [.12,2.72])beam([tx+side,ty-.1,tz+z],[tx+side,ty-13.5,tz+z],.06,shade(c,.8));
-      for(let v=1;v<13;v+=.8){obstacle(tx-1.1,ty-v,.3);obstacle(tx+1.1,ty-v,.3)}
-    }
   }
   function metalsGable(i){return [rgb('a9b2b4'),rgb('7d95a3'),rgb('bcb29a'),rgb('99573f')][i]}
   // W2: a beige workshop hall south of the silos, its doors towards the yard.
@@ -309,7 +302,7 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     plinth(cx,cy,w,d,z0,.35);
     walls(cx,cy,w,d,z0+.35,0,2,hallStorey,(side,k,level)=>{
       if(level===0&&side===3&&(k===2||k===5))return k===2?kit.doorOpen:kit.door;
-      if(level===0&&side===1&&k===4)return kit.door;
+      // (No door in the north wall: the ground there lies 60 cm above the floor.)
       return kit.metal[2];
     });
     pitchedRoof(cx,cy,w,d,eave+.35,true,.14,rgb('8c4f3d'),metalsGable(2));
@@ -337,8 +330,10 @@ export function addTownscape(cloud,route,height,facades,obstacle){
   }
   // Grain silos beside the weaving shed.
   for(const [x,y] of [[318,-153],[326.5,-153],[318,-161.5],[326.5,-161.5]]){
-    const z=height(x,y)-.05;
-    inst.push({x,y,z,c:1,s:0,scale:1,width:1,tint:rand(.95,1.03),model:kit.silo,centre:8.8,reach:11});
+    // The ground falls to the south: the silo stands on the lowest point under its ring.
+    let z=Infinity;
+    for(let a=0;a<TAU;a+=TAU/12)z=Math.min(z,height(x+3.1*Math.cos(a),y+3.1*Math.sin(a))-.04);
+    inst.push({x,y,z,c:1,s:0,scale:1,width:1,tint:rand(.95,1.03),model:kit.silo,centre:8.8,reach:11,unlit:true});
     for(let a=0;a<TAU;a+=.25)obstacle(x+3.2*Math.cos(a),y+3.2*Math.sin(a),.3);
     route.rainShelters.push([x-3.3,y-3.3,x+3.3,y+3.3,z+17.4]);
     record.buildings.push({x0:x-3.2,y0:y-3.2,x1:x+3.2,y1:y+3.2,top:z+17.4,kind:'silo'});
@@ -358,56 +353,25 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     }
   }
 
-  // ---- the yard: paving, fence, containers, pallets, lights -----------
+  // ---- the yard: containers and lights; the rest in industry-yard.js ----
   {
-    const g=industrialGround;
-    sheet(g.x0,g.y0,g.x1,g.y1,(x,y)=>height(x,y)+.095,1.9,paving,{layer:5,thick:.032,follow:true,
-      tone:(i,j,x,y)=>(.93+.05*Math.sin(x*.31+y*.17)+.03*((i*7+j*3)%4)/3)*(Math.abs(y+163)<4?.86:1)});
-    // The fence closes on the warehouse; the gate opens to the south road.
-    const fence=[[372.5,-146],[348,-146],[348,-199],[408,-199],[408,-176],null,[408,-163],[408,-146],[405.5,-146]];
-    for(let i=0;i<fence.length-1;i++){
-      const a=fence[i],b=fence[i+1];
-      if(!a||!b)continue;
-      const len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.ceil(len/3),angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
-      for(let k=0;k<=n;k++){
-        const x=a[0]+(b[0]-a[0])*k/n,y=a[1]+(b[1]-a[1])*k/n,z=height(x,y);
-        beam([x,y,z],[x,y,z+2.2],.045,rgb('6d7270'));
-        obstacle(x,y,.2);
-        if(k<n){
-          const mx=x+(b[0]-a[0])/n/2,my=y+(b[1]-a[1])/n/2;
-          // The wire mesh: a faint even veil of small splats.
-          for(let q=0;q<4;q++)for(const h of [.3,.8,1.3,1.8])
-            add(x+(b[0]-a[0])/n*(q+.5)/4,y+(b[1]-a[1])/n*(q+.5)/4,z+h,len/n/4*.66,.02,.3,rgb('9da3a0'),angle,.2);
-          add(mx,my,z+2.15,len/n*.45,.03,.03,rgb('7b807e'),angle);
-          for(const o of [-.5,0,.5])obstacle(mx+o*(b[0]-a[0])/n,my+o*(b[1]-a[1])/n,.2);
-        }
-      }
-    }
     // Containers: [x, y, along x?, colours of the stack from the bottom].
     const stacks=[[355,-195.6,1,[1,0]],[362,-195.6,1,[3,2,0]],[369,-195.6,1,[4]],[376,-195.6,1,[0,1]],[383,-195.6,1,[2,2]],
       [355,-193.1,1,[0]],[362,-193.1,1,[1,4]],[376,-193.1,1,[3]],[352,-166,0,[2,0,3]],[352,-173,0,[4,1]],[352,-180,0,[0]],
       [397,-195.6,1,[1]],[401.5,-186,0,[3,0]]];
     for(const [x,y,along,stack] of stacks){
-      const z=height(x,y)+.05;
-      stack.forEach((col,level)=>inst.push({x,y,z:z+level*2.6,c:along?1:0,s:along?0:1,scale:1,width:1,
-        tint:rand(.9,1.04),model:kit.container[col],centre:1.3,reach:4.2}));
+      // A container stands level; on the falling ground it rests on the highest
+      // point under its corners, and sleepers carry the other end (industry-yard.js).
       const lx=along?3.03:1.22,ly=along?1.22:3.03;
+      const z=Math.max(...[[-1,-1],[-1,1],[1,-1],[1,1]].map(([a,b])=>height(x+a*lx,y+b*ly)))+.02;
+      stack.forEach((col,level)=>inst.push({x,y,z:z+level*2.6,c:along?1:0,s:along?0:1,scale:1,width:1,
+        tint:rand(.9,1.04),model:kit.container[col],centre:1.3,reach:4.2,unlit:true}));
+      record.stacks.push({x,y,z,along:!!along});
       for(let u=-lx;u<=lx;u+=.8){obstacle(x+u,y-ly,.25);obstacle(x+u,y+ly,.25)}
       for(let v=-ly;v<=ly;v+=.8){obstacle(x-lx,y+v,.25);obstacle(x+lx,y+v,.25)}
       route.rainShelters.push([x-lx,y-ly,x+lx,y+ly,z+2.6*stack.length]);
     }
-    // Pallet stacks along the dock, some loaded with wrapped goods.
-    const wood=rgb('b08a5d'),wrap=[rgb('c9d3d6'),rgb('4f6e8c'),rgb('b3754a')];
-    for(let k=0;k<9;k++){
-      if(k===4)continue;   // the trailer stands there
-      const x=372+k*3.4+rand(-.4,.4),y=-157.5+rand(-.6,.6),z=height(x,y)+.05,n=1+Math.floor(rand(0,5)),a=rand(-.15,.15);
-      for(let l=0;l<n;l++)for(const v of [-.45,0,.45])add(x,y+v,z+.07+l*.15,.62,.12,.05,shade(wood,rand(.85,1.08)),a);
-      if(k%3===1){
-        const c=wrap[k%3+Math.floor(rand(0,2))%3];
-        for(const u of [-.3,.3])for(const h of [.35,.85])add(x+u,y,z+n*.15+h,.33,.5,.3,shade(c,rand(.92,1.05)),a);
-      }
-      obstacle(x,y,.75);
-    }
+    addIndustryYard({cloud,route,height,facades,obstacle,record,docks});
     floodlight(358,-152,height(358,-152),9);
     floodlight(404,-197,height(404,-197),9);
     floodlight(370,-176,height(370,-176),9);

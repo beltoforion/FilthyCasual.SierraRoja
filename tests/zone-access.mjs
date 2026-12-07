@@ -5,19 +5,20 @@ import {makeCourse,makeLandscape} from '../src/world.js';
 import {zones,zoneRaster} from '../src/zones.js';
 import {trackPoints,branchPoints} from '../src/indian-summer.js';
 import {laneKinds} from '../src/side-roads.js';
+import {atlasFrame} from '../src/atlas.js';
+import {decks} from '../src/bridges.js';
 
 const route=makeCourse();makeLandscape(route);
 // The rectangle of the world map, as setupAtlas() frames it (atlas.js).
-const main=route.roads.filter(r=>!r.lane).flatMap(r=>r.points),xs=main.map(p=>p[0]),ys=main.map(p=>p[1]);
-const xmin=Math.min(...xs)-150,xmax=930,ymin=Math.min(...ys)-155,ymax=Math.max(...ys)+170;
-const scale=Math.min(186/(xmax-xmin),100/(ymax-ymin)),mx=(xmin+xmax)/2,my=(ymin+ymax)/2;
+const {scale,cx:mx,cy:my}=atlasFrame(route);
 const cell=16,raster=zoneRaster({x0:mx-95/scale,x1:mx+95/scale,y0:my-52/scale,y1:my+52/scale,cell},route.wilds);
 raster.fill();
 const {nx,ny,ids}=raster,reach=20;
 // Cells whose centre lies within reach of a road or a track. The forest tracks of
 // the Indian Summer wood are drawn by indian-summer.js and count as well.
 const near=new Uint8Array(nx*ny);
-const lines=[...route.roads.map(r=>r.points),trackPoints,branchPoints];
+// A car drives on the bridges and the landings of the waters as well (bridges.js).
+const lines=[...route.roads.map(r=>r.points),trackPoints,branchPoints,...decks.map(d=>[d.a,d.b])];
 for(const pts of lines)for(let i=0;i+1<pts.length;i++){
   const [ax,ay]=pts[i],[bx,by]=pts[i+1],n=Math.ceil(Math.hypot(bx-ax,by-ay)/4);
   for(let k=0;k<=n;k++){

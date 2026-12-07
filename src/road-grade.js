@@ -4,18 +4,19 @@ import {smooth} from './regions.js';
 // The two envelopes are the lowest cuts and smallest fills compatible with a
 // 12% grade on every connected alignment. Shared vertices bind the elevation
 // at a junction before smoothing the vertical curves on either side.
-// pinned(x,y): true where a node must keep the terrain's height, as where a side road meets a graded road.
+// pinned(x,y): true where a node must keep the terrain's height, as where a side road meets a graded road;
+// a number where it must have that height instead, as on a bridge and its approaches (bridges.js).
 export function makeRoadGrade(paths,terrain,{pinned=()=>false}={}){
   const step=4,limit=.12,nodes=[],vertices=new Map(),edges=[],walks=[];
   const id=(x,y)=>Math.round(x*1000)+','+Math.round(y*1000);
   function node(x,y){
     const key=id(x,y);let p=vertices.get(key);if(p)return p;
-    const z=terrain(x,y),urban=x>=312&&x<=520,exit=Math.abs(y)-96,fixed=urban&&exit<=0||pinned(x,y);
+    const z=terrain(x,y),urban=x>=312&&x<=520,exit=Math.abs(y)-96,pin=pinned(x,y),held=typeof pin==='number'?pin:z,fixed=urban&&exit<=0||!!pin||pin===0;
     // Leave the surveyed flat city grid at its original 0.8% grade. The
     // allowable cut or fill opens quadratically outside its last cross street.
     const transition=urban&&exit>0&&exit<68,city=7+.008*y,rise=.00145*exit*exit;
-    p={x,y,z,lo:z,hi:z,floor:fixed?z:transition?city-rise:-Infinity,
-      ceiling:fixed?z:transition?city+rise:Infinity,fixed,links:[]};vertices.set(key,p);nodes.push(p);return p;
+    p={x,y,z,lo:held,hi:held,floor:fixed?held:transition?city-rise:-Infinity,
+      ceiling:fixed?held:transition?city+rise:Infinity,fixed,links:[]};vertices.set(key,p);nodes.push(p);return p;
   }
   const joins=new Set(paths.flatMap(path=>[id(...path.points[0]),id(...path.points.at(-1))]));
   for(const path of paths){

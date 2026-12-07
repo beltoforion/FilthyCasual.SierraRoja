@@ -27,7 +27,10 @@ function showMorphGoal(){
   el('transform').textContent=sports?'Rally car':'Sports car';
   const boat=shape.goal===boatForm;
   el('boat').setAttribute('aria-pressed',String(boat));
-  el('boat').textContent=boat?'Car':'Boat';
+  el('boat').textContent=boat?'Back to the car':'Boat';
+  // The boat has no wheels to turn: the two sliders move the car's, which it becomes again.
+  el('steering-label').textContent=boat?'Steering angle (car)':'Steering angle';
+  el('spin-label').textContent=boat?'Wheel speed (car)':'Wheel speed';
 }
 el('transform').onclick=()=>{
   const sports=held?shape.t>=.5:shape.goal===sportsForm;

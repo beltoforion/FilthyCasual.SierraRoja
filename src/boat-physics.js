@@ -2,17 +2,22 @@
 //
 // Water is asked of the sea itself (sea.js: the surface the shader draws, swell and wind sea
 // at the frame's clock) and of the ground under it; nothing here knows a region by its
-// coordinates. A further water body (a harbour basin, say) joins by pushing a function
-// (x,y) => level or null onto route.waters.
-//   route.seaClock   shader time of the frame (seconds), set by the game every frame
-//   route.seaRough   0 calm, 1 thunderstorm
+// coordinates. A further water body joins by pushing a function (x,y) => level or null onto
+// route.waters: so the inland waters do (riverscape.js: the river with its falling level, the
+// estuary, the lakes). Such a water lies calm; where it runs out into the sea its level
+// goes over into the sea's across the shoreline.
+//   route.seaClock     shader time of the frame (seconds), set by the game every frame
+//   route.seaRough     0 calm, 1 thunderstorm
+//   route.inlandFlow   (x,y,out) => whether there is water; out = its current [m/s, m/s]
+//   route.waterSolids  what stands in the inland waters: circles {x,y,r} and {x,y,r,bottom,top}
 //
 // The boat is a rigid hull on that surface: it heaves, pitches and rolls after the water
 // under bow, stern and both sides, with the lag of a spring; out of the water it falls. It
 // is pushed by its propeller and steered by its rudder, so it has way to lose, drifts
 // sideways through a turn, turns wider the faster it goes, lifts its bow as it climbs onto
 // the plane and leans into a turn. Where the water is shallower than its draught the keel
-// drags on the ground; it never climbs dry land.
+// drags on the ground; it never climbs dry land. A current carries it: thrust, drag and
+// rudder act on its way through the water, not over the ground.
 import {seaHeight} from './sea.js';
 import {shoreline} from './regions.js';
 import {harbourShelter,partAt} from './harbour.js';
@@ -28,8 +33,12 @@ const smoothstep=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
 // its waterline lies, how deep keel, forefoot and stern reach, and where bow, stern and the
 // sides are probed. boat-form.js builds the hull to these numbers.
 export const boatHull=Object.freeze({waterline:.38,keel:.10,bowKeel:.20,sternKeel:.125,bow:2.1,stern:-2.2,half:.70,
+  // The highest thing aboard (the stern light on its staff): 1.35 m above the water.
+  height:1.73,
   // Deeper than this a car floats up and becomes the boat (about the height of its hubs).
   launchDepth:.38,
+  // An inland water must carry the hull all round: the mean depth on a ring of this radius.
+  room:3.6,
   // The open sea ends here: metres offshore and along the coast where a current sets in
   // that brings the boat back, and where it is fetched back at the latest.
   offshore:[1400,2400],south:[-2400,-2900],north:[3300,3800]});
@@ -65,23 +74,55 @@ export function waterLee(route,x,y){
   const gx=(x-leeBox[0])/leeStep,gy=(y-leeBox[1])/leeStep,i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j;
   return (leeAt(i,j)*(1-fx)+leeAt(i+1,j)*fx)*(1-fy)+(leeAt(i,j+1)*(1-fx)+leeAt(i+1,j+1)*fx)*fy;
 }
+// The level of a water body that is not the sea (a river, a lake), or null.
+function bodyLevel(route,x,y){
+  if(route.waters)for(const body of route.waters){const level=body(x,y);if(level!=null)return level}
+  return null;
+}
+// Where an inland water meets the sea (the mouth of the estuary), the sea is drawn from the
+// shoreline outward: over these metres about it the still level goes over into the sea's.
+const mouthBlend=[-3,5];
+const seaAt=(route,x,y,sigma)=>seaHeight(x,y,route.seaClock??0,route.seaRough??0,sigma,null,waterLee(route,x,y));
 // The height of the water's surface at a place, wherever that is (0 inland of the sea).
 // sigma: the width of what rides on it (short waves pass under a wide thing).
 export function waterLevel(route,x,y,sigma=2.25){
-  if(route.waters)for(const body of route.waters){const level=body(x,y);if(level!=null)return level}
-  return seaHeight(x,y,route.seaClock??0,route.seaRough??0,sigma,null,waterLee(route,x,y));
+  const still=bodyLevel(route,x,y);
+  if(still==null)return seaAt(route,x,y,sigma);
+  const out=x-shoreline(y);
+  if(out<=mouthBlend[0])return still;
+  return still+(seaAt(route,x,y,sigma)-still)*smoothstep(mouthBlend[0],mouthBlend[1],out);
+}
+// The level of the still inland water at a place, or null on land and in the sea: there the
+// water has no swell (the renderer cuts the hull by this plane instead of the sea's surface).
+export function stillWater(route,x,y){
+  const still=bodyLevel(route,x,y);
+  return still!=null&&x-shoreline(y)<.5*(mouthBlend[0]+mouthBlend[1])?still:null;
 }
 // Metres of water over the ground at a place; 0 or less on dry land.
 export function waterDepth(route,x,y){
-  let level=null;
-  if(route.waters)for(const body of route.waters){level=body(x,y);if(level!=null)break}
-  if(level==null){
-    // The sea reaches as far as its shoreline; a hollow further inland is no water.
-    // (The harbour's basin is dredged into the old shore: there the ground lies under water.)
-    if(x<shoreline(y)-2&&!(inHarbourBox(route,x,y)&&route.surface(x,y)<-.3))return 0;
-    level=seaHeight(x,y,route.seaClock??0,route.seaRough??0,2.25,null,waterLee(route,x,y));
-  }
-  return level-groundOf(route)(x,y);
+  // The sea reaches as far as its shoreline; a hollow further inland is no water.
+  // (The harbour's basin is dredged into the old shore: there the ground lies under water.)
+  if(x<shoreline(y)-2&&bodyLevel(route,x,y)==null&&!(inHarbourBox(route,x,y)&&route.surface(x,y)<-.3))return 0;
+  return waterLevel(route,x,y)-groundOf(route)(x,y);
+}
+// Whether a car floats up at a place where the water is `depth` deep. In the sea it does in
+// any water deeper than its hubs. An inland water must also have room for the hull: the pool
+// of a brook, deep enough but two strides wide, is waded through.
+export function floatsAt(route,x,y,depth=waterDepth(route,x,y)){
+  const H=boatHull;
+  if(!(depth>H.launchDepth))return false;
+  if(stillWater(route,x,y)==null)return true;
+  let sum=0;
+  for(let k=0;k<8;k++)sum+=Math.max(0,waterDepth(route,x+H.room*ring[k][0],y+H.room*ring[k][1]));
+  return sum>8*H.launchDepth;
+}
+// The current at a place (route.inlandFlow), none in the sea: into `flow`, which is returned.
+const flow=[0,0];
+function currentAt(route,x,y){
+  if(!route.inlandFlow||!route.inlandFlow(x,y,flow)){flow[0]=0;flow[1]=0;return flow}
+  const out=x-shoreline(y);
+  if(out>mouthBlend[0]){const k=1-smoothstep(mouthBlend[0],mouthBlend[1],out);flow[0]*=k;flow[1]*=k}
+  return flow;
 }
 
 // Sets the boat afloat at spawn = {x,y,angle}, at rest on the water as it is now.
@@ -126,11 +167,7 @@ export function collideHarbour(v,route,dt){
       const dx=cx-h.x0-ex*t,dy=cy-h.y0-ey*t,d=Math.hypot(dx,dy),over=h.r+r-d;
       if(over>deep){deep=over;slim=h.kind!=='hull';if(d>1e-6){nx=dx/d;ny=dy/d}else{nx=-s;ny=-c}}
     }
-    if(deep>0&&slim){
-      // A buoy or a pile met stem on: the bow glances off to one side of it.
-      const side=nx*c-ny*s,lean=.45-Math.abs(side);
-      if(lean>0){nx+=(side<0?-1:1)*lean*c;ny-=(side<0?-1:1)*lean*s;const l=Math.hypot(nx,ny);nx/=l;ny/=l}
-    }
+    if(deep>0&&slim){normal[0]=nx;normal[1]=ny;glance(normal,s,c);nx=normal[0];ny=normal[1]}
     if(deep<=0&&stone(harbour.solid(cx,cy,r))){
       // Stone, timber or rock: away from where it stands round the circle.
       let bx=0,by=0;
@@ -140,18 +177,75 @@ export function collideHarbour(v,route,dt){
       if(l>1e-6){nx=-bx/l;ny=-by/l}else if(speed>1e-6){nx=-v.vx/speed;ny=-v.vy/speed}else{nx=-s*Math.sign(o||1);ny=-c*Math.sign(o||1)}
       deep=.07;
     }
-    if(deep<=0)continue;
-    const out=Math.min(deep,.5);
-    v.x+=nx*out;v.y+=ny*out;
-    const into=v.vx*nx+v.vy*ny;
-    if(into<0){
-      // The blow: the way towards it is gone (a little is thrown back), and a part of the rest.
-      const keep=clamp(1+into/14,.45,1);
-      v.vx=(v.vx-1.15*into*nx)*keep;v.vy=(v.vy-1.15*into*ny)*keep;
-      v.slam=Math.max(v.slam??0,Math.min(.35,-into/20));
-      v.yawRate+=clamp((nx*c-ny*s)*o*-into*.35,-1.2,1.2);
-      v.yawRate=clamp(v.yawRate,-2.5,2.5);
+    if(deep>0)strike(v,nx,ny,deep,o,s,c);
+  }
+}
+// The hull has run `deep` metres into something that stands at normal (nx, ny) from the
+// circle `o` metres ahead of the middle: it is pushed out of it, loses the way it had towards
+// it (a little is thrown back) and a part of the rest, and is turned off by the push.
+function strike(v,nx,ny,deep,o,s,c){
+  const out=Math.min(deep,.5);
+  v.x+=nx*out;v.y+=ny*out;
+  const into=v.vx*nx+v.vy*ny;
+  if(into<0){
+    const keep=clamp(1+into/14,.45,1);
+    v.vx=(v.vx-1.15*into*nx)*keep;v.vy=(v.vy-1.15*into*ny)*keep;
+    v.slam=Math.max(v.slam??0,Math.min(.35,-into/20));
+    v.yawRate+=clamp((nx*c-ny*s)*o*-into*.35,-1.2,1.2);
+    v.yawRate=clamp(v.yawRate,-2.5,2.5);
+  }
+}
+// A slim thing (a buoy, a pile, a post) met stem on: the bow glances off to one side of it.
+function glance(n,s,c){
+  const side=n[0]*c-n[1]*s,lean=.45-Math.abs(side);
+  if(lean>0){n[0]+=(side<0?-1:1)*lean*c;n[1]-=(side<0?-1:1)*lean*s;const l=Math.hypot(n[0],n[1]);n[0]/=l;n[1]/=l}
+}
+const normal=[0,0];
+
+// What stands in the inland waters (route.waterSolids, riverscape.js): the piers of the
+// bridges, the piles and decks of the landings, boulders, moored skiffs, trunks on the
+// banks. Circles, some only between two heights (the boat passes under a bridge's railing,
+// not through its pier). They are sorted once into a grid, each into every cell its circle
+// can reach a hull circle from, so that a step looks into one cell per hull circle.
+const solidCell=6,solidReach=1.5;
+let solidList=null,solidCount=-1,solidGrid=null;
+const cellKey=(i,j)=>(i+8192)*16384+j+8192;
+function solidsNear(route,x,y){
+  const list=route.waterSolids;
+  if(list!==solidList||list.length!==solidCount){
+    solidList=list;solidCount=list.length;solidGrid=new Map();
+    for(const o of list){
+      const reach=o.r+solidReach;
+      for(let i=Math.floor((o.x-reach)/solidCell);i<=Math.floor((o.x+reach)/solidCell);i++)
+        for(let j=Math.floor((o.y-reach)/solidCell);j<=Math.floor((o.y+reach)/solidCell);j++){
+          let cell=solidGrid.get(cellKey(i,j));
+          if(!cell)solidGrid.set(cellKey(i,j),cell=[]);
+          cell.push(o);
+        }
     }
+  }
+  return solidGrid.get(cellKey(Math.floor(x/solidCell),Math.floor(y/solidCell)));
+}
+export function collideSolids(v,route){
+  if(!route.waterSolids?.length)return;
+  const H=boatHull,low=v.z+H.keel,high=v.z+H.height;
+  for(let pass=0;pass<2;pass++)for(let k=0;k<hullCircles.length;k++){
+    const s=Math.sin(v.angle),c=Math.cos(v.angle),o=hullCircles[k][0],r=hullCircles[k][1],cx=v.x+s*o,cy=v.y+c*o;
+    const near=solidsNear(route,cx,cy);
+    if(!near)continue;
+    let deep=0,slim=false;
+    for(let i=0;i<near.length;i++){
+      const t=near[i];
+      if(t.top!==undefined&&(low>t.top||high<t.bottom))continue;
+      const dx=cx-t.x,dy=cy-t.y,d=Math.hypot(dx,dy),over=t.r+r-d;
+      if(over>deep&&!route.impacts?.clears(t.x,t.y)){
+        deep=over;slim=t.r<.45;
+        if(d>1e-6){normal[0]=dx/d;normal[1]=dy/d}else{normal[0]=-s;normal[1]=-c}
+      }
+    }
+    if(deep<=0)continue;
+    if(slim)glance(normal,s,c);
+    strike(v,normal[0],normal[1],deep,o,s,c);
   }
 }
 
@@ -176,7 +270,10 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   const hb=waterLevel(route,v.x+s*H.bow,v.y+c*H.bow,wide),hs=waterLevel(route,v.x+s*H.stern,v.y+c*H.stern,wide);
   const hp=waterLevel(route,v.x-c*H.half,v.y+s*H.half,wide),hr=waterLevel(route,v.x+c*H.half,v.y-s*H.half,wide);
   const sea=(hb+hs+hp+hr+2*waterLevel(route,v.x,v.y,wide))/6;
-  let vf=v.vx*s+v.vy*c,vr=v.vx*c-v.vy*s;
+  // The boat's way through the water: an inland water runs, and carries it along.
+  const stream=currentAt(route,v.x,v.y),flowX=stream[0],flowY=stream[1];
+  v.flowX=flowX;v.flowY=flowY;v.still=stillWater(route,v.x,v.y);
+  const vf=(v.vx-flowX)*s+(v.vy-flowY)*c,vr=(v.vx-flowX)*c-(v.vy-flowY)*s;
   // While the car is still turning into the boat it stays as deep as it waded: lift and
   // trim come with the finished hull (v.boat: the boat's share in the shape, set by the game).
   const formed=smoothstep(.55,1,v.boat??1);
@@ -239,6 +336,7 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   v.pitch+=v.pitchRate*dt;v.roll+=v.rollRate*dt;
   v.x+=v.vx*dt;v.y+=v.vy*dt;v.angle+=v.yawRate*dt;
   collideHarbour(v,route,dt);
+  collideSolids(v,route);
   // How deep the bow digs into the water ahead: spray in waves.
   v.bowDip=clamp(hb-H.waterline-(v.z+H.bow*Math.sin(v.pitch))-.05,0,.5);
 
@@ -247,19 +345,22 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   let landed=false;
   if(aground>0){
     if(v.z<support){v.z=support;if(v.vz<0)v.vz=0}
+    const gx=(ground(v.x+.6,v.y)-ground(v.x-.6,v.y))/1.2,gy=(ground(v.x,v.y+.6)-ground(v.x,v.y-.6))/1.2,slope=Math.hypot(gx,gy);
     const speed=Math.hypot(v.vx,v.vy);
     if(speed>0){
-      const loss=Math.min(speed,(B.groundGrip*gravity*aground+1.5*aground*speed)*dt);
+      // The ground holds what runs up it; a hull that backs off towards deeper water slides
+      // down the bank and comes free (a steep river bank is no trap).
+      const off=slope>1e-4&&v.vx*gx+v.vy*gy<0?.25:1;
+      const loss=Math.min(speed,(B.groundGrip*gravity*aground+1.5*aground*speed)*dt*off);
       v.vx*=1-loss/speed;v.vy*=1-loss/speed;
     }
     v.yawRate*=Math.exp(-5*aground*dt);
-    const gx=(ground(v.x+.6,v.y)-ground(v.x-.6,v.y))/1.2,gy=(ground(v.x,v.y+.6)-ground(v.x,v.y-.6))/1.2,slope=Math.hypot(gx,gy);
     const uphill=slope>1e-4?(v.vx*gx+v.vy*gy)/slope:0;
     const beach=slope<.45&&canLand(v);
     // With way on, the hull runs up the beach and the wheels take over; so they do when
     // the throttle stays open aground.
     v.landHold=aground>.25&&want>0?(v.landHold??0)+dt:0;
-    if(beach&&((aground>.3&&vf>B.landSpeed&&uphill>0)||v.landHold>B.landHold))landed=true;
+    if(beach&&((aground>.3&&v.vx*s+v.vy*c>B.landSpeed&&uphill>0)||v.landHold>B.landHold))landed=true;
     else if(slope>1e-4){
       // No boat climbs dry land: what would lift it further stops it and sets it back.
       if(lifted>B.climb){

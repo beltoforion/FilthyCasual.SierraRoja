@@ -4,7 +4,7 @@ import {cliffRescue} from './cliffs.js';
 import {wheelRadius} from './wheels.js';
 import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
 import {tornadoWind} from './supercell.js';
-import {boatHull,waterDepth,waterLevel,launchBoat,placeBoat,stepBoat,boatLost,noLanding} from './boat-physics.js';
+import {boatHull,waterDepth,waterLevel,stillWater,floatsAt,launchBoat,placeBoat,stepBoat,boatLost,noLanding} from './boat-physics.js';
 
 // The game side of driving: it tells the car model (vehicle-model.js) what
 // ground it stands on, and adds obstacles, traffic, the shore and the gearbox.
@@ -13,7 +13,9 @@ const ratios=[3.20,2.13,1.58,1.23,.99];
 // the castle's lowered drawbridge carries a car that is up on its level (castle.js).
 const terrainOf=(route,dirt=0,car)=>{
   const ground=route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y);
-  return {height:route.castle?(x,y)=>route.castle.ground(x,y,ground(x,y),car?.z):ground,dirt};
+  const land=route.castle?(x,y)=>route.castle.ground(x,y,ground(x,y),car?.z):ground;
+  // Bridge decks and landings carry a car that is up on them (bridges.js).
+  return {height:route.decks?(x,y)=>route.decks.ground(x,y,land(x,y),car?.z):land,dirt};
 };
 export function resetVehicle(v,route,spawn={x:1.75,y:0,angle:0}){
   Object.assign(v,newCar(defaultCar),{distance:0,gear:1,rpm:900,surface:'Asphalt',
@@ -62,6 +64,8 @@ function collideWithTrunks(v,route){
     if(!trees)continue;
     for(const tree of trees){
       if(route.impacts?.clears(tree.x,tree.y))continue;
+      // Parts of a bridge stand only between two heights (riverscape.js): the car passes under or over.
+      if(tree.top!==undefined&&(v.z>tree.top||v.z+1.5<tree.bottom))continue;
       // Three overlapping contact circles approximate the footprint of the car.
       for(const longitudinal of [-reach,0,reach]){
         const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
@@ -121,11 +125,13 @@ export function stepVehicle(v,input,road,dt){
     }
   }
   const inland=shoreline(v.y)-v.x;
-  // In water deeper than its hubs the car floats up and becomes the boat (boat-physics.js);
-  // shallower water only drags at the wheels. A car that falls into the sea floats up too.
+  // In water deeper than its hubs the car floats up and becomes the boat (boat-physics.js):
+  // in the sea, the harbour, the river, the lakes; shallower water only drags at the wheels
+  // (and so does a brook too narrow for the hull). A car that falls into water floats up too.
   const depth=waterDepth(road,v.x,v.y);
   v.wade=Math.max(0,depth);v.boatPause=Math.max(0,(v.boatPause??0)-dt);
-  if(depth>boatHull.launchDepth&&v.boatPause<=0&&v.z<waterLevel(road,v.x,v.y)-boatHull.waterline+.7){
+  v.still=depth>0?stillWater(road,v.x,v.y):null;
+  if(v.boatPause<=0&&floatsAt(road,v.x,v.y,depth)&&v.z<waterLevel(road,v.x,v.y)-boatHull.waterline+.7){
     launchBoat(v,Math.min(1,(Math.hypot(v.vx,v.vy)+2*Math.abs(v.vz))/14));
     return;
   }
@@ -158,7 +164,11 @@ export function stepVehicle(v,input,road,dt){
     v.recovered='Vehicle recovered to the quay';
     return;
   }
-  if(inland>3&&!rescue){v.dryX=v.x;v.dryY=v.y}
+  // Inland waters (riverscape.js): drag and the current in the shallows. The car floats up
+  // as the boat in the deep (above), so nothing is fetched back from there.
+  const wet=road.wading?.(v,dt);
+  if(wet?.rescue){v.z=1e6;placeCar(v,wet.rescue,terrain);v.recovered=wet.message;return}
+  if(inland>3&&!rescue&&!wet){v.dryX=v.x;v.dryY=v.y}
   v.speed=v.vx*forwardX+v.vy*forwardY+0;
   v.groundSpeed=Math.hypot(v.vx,v.vy);
   const engineRPM=()=>Math.abs(v.speed)*60/(2*Math.PI*wheelRadius)*3.95*ratios[v.gear-1];

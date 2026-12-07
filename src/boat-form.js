@@ -164,7 +164,9 @@ vec3 boatWash(vec3 p){
 // While the seam is ahead of the car's nose the boat's bow slides out of the bumper (and
 // back into it on landing), behind its tail the stern with the flag slides out of the tail
 // (sports-car.js): so car and boat are one piece all the way.
-export const boatSeam=Object.freeze({bow:L.bow+.03,stern:L.stern-.36,nose:2.08,tail:-2.05});
+// (cap: what lies aft of it, the transom and a hand's breadth of the hull, is the end face
+// the hull keeps while the boat turns back into the car.)
+export const boatSeam=Object.freeze({bow:L.bow+.03,stern:L.stern-.36,nose:2.08,tail:-2.05,cap:L.stern+.20});
 
 // ---- colours -----------------------------------------------------------------------
 const orange=rgb('e85a1a'),white=rgb('f3ecde'),antifoul=rgb('1d2733'),black=rgb('1b1a1c');
@@ -253,12 +255,12 @@ function tube(out,points,r,c=chrome,spacing=.012){
 }
 // A surface of revolution about the axis from A to B, radius(t) along it. `arc` limits the
 // turn (0 to 1 of a full one), `turn` starts it elsewhere.
-function revolve(out,A,B,radius,step,colour,{arc=1,turn=0,crisp=false,face=null}={}){
+function revolve(out,A,B,radius,step,colour,{arc=1,turn=0,crisp=false,face=null,...more}={}){
   const axis=unit(sub(B,A)),side=Math.abs(axis[2])<.9?[0,0,1]:[1,0,0],e1=unit(cross(side,axis)),e2=cross(axis,e1);
   patch(out,(u,v)=>{
     const a=TAU*(turn+arc*u),r=radius(v),c=lerp3(A,B,v);
     return add(c,add(scale(e1,r*Math.cos(a)),scale(e2,r*Math.sin(a))));
-  },step,colour,{crisp,face:face??(p=>{const d=sub(p,A);return sub(d,scale(axis,dot(d,axis)))})});
+  },step,colour,{...more,crisp,face:face??(p=>{const d=sub(p,A);return sub(d,scale(axis,dot(d,axis)))})});
 }
 // A flat round face at `centre`, looking along `normal`.
 function roundFace(out,centre,normal,r,step,colour){
@@ -588,54 +590,81 @@ export function buildBoat(step=.021){
   // ---- crew: the helmsman with both hands on the wheel, and a passenger beside him.
   out.kind='crew';
   {
-    const skin=rgb('c79a7a'),jacket=rgb('26334a'),shirt=rgb('e8e2d4'),khaki=rgb('8f7d5d'),denim=rgb('3a4a62'),shoe=rgb('2b231e'),shades=rgb('141518');
+    const skin=rgb('c79a7a'),jacket=rgb('5a7696'),shirt=rgb('e8e2d4'),khaki=rgb('8f7d5d'),denim=rgb('3a4a62'),shoe=rgb('2b231e'),shades=rgb('141518');
     // Baked light: the sky from above, a little from ahead.
     const lit=(c,n,low=.60)=>scaleC(c,low+.32*Math.max(0,n[2])+.10*Math.max(0,n[1])+.05*n[0]);
     const g=.017*f;
-    // A limb from A to B, round at both ends.
-    const limb=(A,B,ra,rb,c)=>{
-      const l=len(sub(B,A)),axis=unit(sub(B,A)),tot=l+ra+rb;
-      revolve(out,sub(A,scale(axis,ra)),add(B,scale(axis,rb)),v=>{
-        const d=v*tot;
-        return d<ra?Math.sqrt(Math.max(1e-5,ra*ra-(ra-d)**2)):d>tot-rb?Math.sqrt(Math.max(1e-5,rb*rb-(d-tot+rb)**2)):mix(ra,rb,(d-ra)/l);
-      },g,(p,n)=>[lit(c,n),0]);
+    // A limb from A to B, round at both ends. Round the limb the splats are narrow (a flat
+    // splat reaches past the outline of a thin limb by the square of its width), along it long.
+    const limb=(A,B,ra,rb,c,open=false)=>{
+      // (open: no round end at A, which then lies inside another part.)
+      const axis=unit(sub(B,A)),paint=(p,n)=>[lit(c,n),0];
+      revolve(out,A,B,v=>mix(ra,rb,v),g*.7,paint,{size:.78,sizeV:1.3});
+      // The round ends are made of small splats: a flat splat on a small ball must be
+      // small, or it stands out of it as a tuft.
+      const end=(P,r,way)=>revolve(out,P,add(P,scale(axis,way*r)),v=>Math.sqrt(Math.max(1e-5,r*r*(1-v*v))),g*.6,paint,{size:.9,sizeV:.9,cap:.012});
+      if(!open)end(A,ra,-1);
+      end(B,rb,1);
     };
     const ball=(centre,r,c)=>patch(out,(u,v)=>{const a=TAU*u,b=Math.PI*(v-.5);
       return [centre[0]+r[0]*Math.cos(b)*Math.cos(a),centre[1]+r[1]*Math.cos(b)*Math.sin(a),centre[2]+r[2]*Math.sin(b)]},g*.8,
-      (p,n)=>[c(p,n),0],{crisp:false,face:p=>sub(p,centre)});
+      (p,n)=>{const got=c(p,n);return got&&[got,0]},{crisp:false,face:p=>sub(p,centre)});
+    // A figure sits upright in its seat, the back a little against the seat back; it is a
+    // part of the boat's form and does not move by itself. The helmsman wears a light blue
+    // jacket and a white cap, so that he reads as a man sitting upright from astern and from
+    // above too, where a dark jacket and cap made one dark shape with his arms and the dash.
+    // Every part is one skin: the renderer mixes what lies within a few centimetres of the
+    // surface in front, so nothing lies under anything (the neck ends where the collar and
+    // the skull begin, the face is left out under the glasses).
     const person=(x0,atHelm)=>{
-      const hip=[x0,-.27,.905],chest=[x0,-.385,1.345],head=[x0,-.352,1.512];
+      const hip=[x0,-.27,.905],chest=[x0,-.375,1.335],head=[x0,-.345,1.545];
       const top=atHelm?jacket:shirt,legs=atHelm?khaki:denim,hair=atHelm?rgb('35271d'):rgb('7a5c3c');
-      // Trunk: wider at the chest than at the hips, closed by the shoulders.
+      // Trunk and shoulders: one skin from the hips over the round of the shoulders to the neck.
       patch(out,(u,v)=>{
-        const c=lerp3(hip,chest,v),round=v>.88?Math.sqrt(Math.max(.05,1-((v-.88)/.12)**2)):1,a=TAU*u;
-        return [c[0]+mix(.165,.205,smooth(0,.7,v))*round*Math.cos(a),c[1]+mix(.118,.105,v)*round*Math.sin(a),c[2]];
-      },g,(p,n,u,v)=>{
-        // The shirt shows in the open collar of the jacket.
-        const vee=atHelm&&n[1]>.3&&v>.5&&Math.abs(p[0]-x0)<.085*(v-.5)/.5;
-        return [lit(vee?shirt:top,n),0];
-      },{face:p=>[p[0]-x0,p[1]-mix(hip[1],chest[1],clamp((p[2]-hip[2])/(chest[2]-hip[2]),0,1)),.2],crisp:false});
-      ball([x0,chest[1],chest[2]-.012],[.205,.105,.052],(p,n)=>lit(top,n));
-      limb([x0,chest[1],chest[2]+.02],[x0,chest[1]+.012,chest[2]+.085],.052,.05,skin);
-      // Head: the face looks ahead; hair over the crown and the back, dark glasses, and the
-      // helmsman wears a cap.
+        const a=TAU*u;
+        if(v<.8){
+          const t=v/.8,c=lerp3(hip,chest,t);
+          return [c[0]+mix(.165,.200,smooth(0,.7,t))*Math.cos(a),c[1]+mix(.118,.105,t)*Math.sin(a),c[2]];
+        }
+        const w=(v-.8)/.2,k=Math.cos(w*Math.PI/2);
+        return [x0+mix(.064,.200,k)*Math.cos(a),chest[1]+.008*w+mix(.062,.105,k)*Math.sin(a),chest[2]+.058*Math.sin(w*Math.PI/2)];
+      },g*.82,(p,n)=>[lit(top,n),0],
+      {face:p=>[p[0]-x0,p[1]-mix(hip[1],chest[1],clamp((p[2]-hip[2])/(chest[2]-hip[2]),0,1)),.25+5*Math.max(0,p[2]-chest[2])],crisp:false,size:.8,sizeV:1.3});
+      // The neck: its foot is the collar, standing up from the shoulders; above it skin
+      // (the passenger's hair falls over the nape), up to where the skull begins.
+      const neck0=[x0,chest[1]+.008,chest[2]+.052],neck1=[x0,chest[1]+.024,head[2]-.094];
+      revolve(out,neck0,neck1,v=>mix(.064,.045,smooth(0,.42,v)),g*.6,(p,n,u,v)=>
+        [lit(v<.36?scaleC(top,atHelm?.84:.93):!atHelm&&n[1]<-.1?hair:skin,n,.7),0],{size:.85,sizeV:1.2});
+      // Head: the face looks ahead; hair over the crown and all of the back; the helmsman
+      // wears a white cap with a dark band and peak. Under the glasses and inside the neck
+      // the skull is left out.
+      const capWhite=rgb('eeeae0'),eyes=head[2]+.022;
       ball(head,[.084,.100,.112],(p,n)=>{
-        const crown=n[2]>.40-.6*n[1]||n[1]<-.3;
-        if(atHelm&&n[2]>.22)return lit(jacket,n,.7);
-        if(n[1]>.5&&n[2]>-.02&&n[2]<.24)return scaleC(shades,1+.8*Math.max(0,n[2]));
-        return lit(crown?hair:skin,n,.72);
+        if(p[2]<head[2]-.094)return null;
+        if(n[1]>.42&&Math.abs(p[2]-eyes)<.017)return null;
+        if(atHelm&&n[2]>.24)return n[2]<.34?lit(navy,n,.7):lit(capWhite,n,.76);
+        return lit(n[2]>.38-.55*n[1]||n[1]<-.15?hair:skin,n,.72);
       });
       if(atHelm)patch(out,(u,v)=>{const w=.078*(1-.35*v*v);return [x0+w*(2*u-1),head[1]+.075+.105*v,head[2]+.045-.02*v]},g*.8,
-        (p,n,u,v)=>[scaleC(jacket,.9+.3*v),0],{face:[0,0,1],crisp:false});
+        (p,n,u,v)=>[scaleC(navy,.9+.3*v),0],{face:[0,0,1],crisp:false});
+      // Dark glasses: a band round the front of the face from temple to temple; the nose
+      // under their bridge, and its shadow on the lip.
+      const round=z=>Math.sqrt(Math.max(.2,1-((z-head[2])/.112)**2));
+      patch(out,(u,v)=>{const a=mix(-1.15,1.15,u),z=eyes+mix(-.021,.021,v),r=round(z);
+        return [x0+(.084*r+.003)*Math.sin(a),head[1]+(.100*r+.004)*Math.cos(a),z]},g*.5,
+        (p,n,u,v)=>[scaleC(shades,1+1.4*v*v),0],{face:p=>[p[0]-x0,p[1]-head[1],0],crisp:true,size:1.15});
+      limb([x0,head[1]+.100,head[2]+.006],[x0,head[1]+.119,head[2]-.024],.010,.0135,skin);
+      ball([x0,head[1]+.097,head[2]-.043],[.019,.006,.008],()=>scaleC(skin,.58));
       for(const side of sides){
-        const sh=[x0+side*.19,chest[1],chest[2]-.035];
+        const sh=[x0+side*.150,chest[1],chest[2]-.004];
         let elbow,hand;
         if(atHelm&&helm){
-          const a=side<0?Math.PI*.82:Math.PI*.18;
+          // Both hands on the rim, a little below its middle; the elbows hang by the body.
+          const a=side<0?Math.PI*1.07:-Math.PI*.07;
           hand=add(add(helm.hub,scale(helm.axis,.02)),add(scale(helm.e1,helm.R*Math.cos(a)),scale(helm.e2,helm.R*Math.sin(a))));
-          elbow=[x0+side*.275,-.11,1.07];
+          elbow=[x0+side*.262,-.170,1.045];
         }else{elbow=[x0+side*.245,-.20,1.02];hand=[x0+side*.115,.03,.985]}
-        limb(sh,elbow,.054,.046,top);limb(elbow,hand,.044,.034,top);
+        limb(sh,elbow,.054,.046,top,true);limb(elbow,hand,.044,.034,top,true);
         ball(hand,[.036,.046,.036],(p,n)=>lit(skin,n,.72));
         const knee=[x0+side*.115,.085,.94],ankle=[x0+side*.115,.31,.625];
         limb([x0+side*.085,hip[1],.918],knee,.088,.066,legs);
@@ -880,17 +909,19 @@ export function makeBoatTargets(car,base){
   const boat=fittedBoat(free.length);
   // Slab by slab along the length a car splat becomes the boat splat of the same slab,
   // high ones high and low ones low. The car has more in every slab: the ones left over
-  // (what is under water when the car wades first, then every few evenly) become the
-  // boat's bow and stern, which reach beyond the car.
+  // become the boat's bow and stern, which reach beyond the car, and what the boat has more
+  // of amidships. Left over are, first, the low parts of the body (under water when the car
+  // wades), then every few splats of the wheels, evenly: a wheel turns, so no half of it is
+  // "the low one", and it must stay whole and round until the seam cuts it.
   const slab=.04,low=-3.4,slabOf=y=>clamp(Math.floor((y-low)/slab),0,169);
   const carIn=Array.from({length:170},()=>[]),boatIn=Array.from({length:170},()=>[]);
-  const carY=i=>base[i*formFloats+1],carZ=i=>base[i*formFloats+2];
+  const carY=i=>base[i*formFloats+1],carZ=i=>base[i*formFloats+2],wheel=i=>base[i*formFloats+7]>=5;
   for(const i of free)carIn[slabOf(carY(i))].push(i);
   boat.forEach((s,j)=>boatIn[slabOf(s.p[1])].push(j));
   const spare=[],wanting=[];
   for(let k=0;k<170;k++){
     const c=carIn[k],b=boatIn[k],n=Math.min(c.length,b.length);
-    const keep=i=>carZ(i)<.34?carZ(i)-10:hash(i,7);
+    const keep=i=>wheel(i)?hash(i,7):carZ(i)<.34?carZ(i)-10:2+hash(i,7);
     c.sort((p,q)=>keep(q)-keep(p));
     const kept=c.slice(0,n).sort((p,q)=>carZ(q)-carZ(p));
     b.sort((p,q)=>boat[q].p[2]-boat[p].p[2]);
@@ -898,18 +929,51 @@ export function makeBoatTargets(car,base){
     for(let m=n;m<c.length;m++)spare.push(c[m]);
     for(let m=n;m<b.length;m++)wanting.push(b[m]);
   }
-  // The bow comes out of the wading car's nose: it takes what is under water there.
+  // The bow comes out of the wading car's nose before the seam enters the car: its splats
+  // leave the car at once. It takes what is under water there, the low parts of the body.
   wanting.sort((p,q)=>boat[q].p[1]-boat[p].p[1]);
   const ahead=wanting.filter(j=>boat[j].p[1]>boatSeam.nose).length;
-  spare.sort((p,q)=>carZ(p)-carZ(q));
-  const rest=spare.slice(ahead).sort((p,q)=>hash(p,13)-hash(q,13));
-  for(let m=0;m<wanting.length;m++)partner[m<ahead?spare[m]:rest[m-ahead]]=wanting[m];
+  const body=spare.filter(i=>!wheel(i)).sort((p,q)=>carZ(p)-carZ(q));
+  const wheels=spare.filter(wheel).sort((p,q)=>hash(p,13)-hash(q,13));
+  const pool=[...body,...wheels],taken=new Uint8Array(boat.length);
+  for(let m=0;m<ahead;m++){partner[pool[m]]=wanting[m];taken[wanting[m]]=1}
+  // A left-over splat of a wheel must not leave it before the seam is there, nor come late
+  // when the boat turns back. So it becomes a part of the boat that shows after the seam has
+  // passed the wheel and goes before it comes back: a place in its own stretch of the length,
+  // or one in the stern between the car's tail and the end face (which slides out last and
+  // in first, sports-car.js).
+  const places=wanting.slice(ahead),bySlab=Array.from({length:170},()=>[]),quiet=[];
+  for(const j of places){
+    const y=boat[j].p[1];
+    if(y<boatSeam.tail){if(y>=boatSeam.cap)quiet.push(j)}
+    else bySlab[slabOf(y)].push(j);
+  }
+  const late=[],idle=[];
+  for(const i of pool.slice(ahead)){
+    if(!wheel(i)){late.push(i);continue}
+    const at=slabOf(carY(i));
+    let j=-1;
+    for(let d=0;d<=6&&j<0;d++)for(const k of d?[at-d,at+d]:[at]){
+      const list=bySlab[k];
+      if(j<0&&list&&list.length)j=list.pop();
+    }
+    if(j<0&&quiet.length)j=quiet.pop();
+    if(j<0){idle.push(i);continue}
+    partner[i]=j;taken[j]=1;
+  }
+  // Everything else takes what is left of the body, every few splats evenly; the wheel
+  // splats that found no such place come last (the car has more splats than the boat
+  // shows: those without a part in the boat are gone behind the seam and that is all).
+  late.sort((p,q)=>hash(p,13)-hash(q,13));
+  late.push(...idle);
+  let m=0;
+  for(const j of places)if(!taken[j])partner[late[m++]]=j;
   for(let i=0;i<count;i++){
     const k=i*formFloats,b=partner[i];
     if(b>=0){
       const s=boat[b];
       records.set([...s.p,s.opacity,Math.max(s.s[0],.0015),Math.max(s.s[1],.0015),Math.max(s.s[2],.0015),1,
-        ...sided(rotationOf(s.a,s.b,s.n),s.kind==='glass'||s.kind==='flag'),...s.c,s.material],k);
+        ...sided(rotationOf(s.a,s.b,s.n),s.kind==='glass'||s.kind==='flag'||s.kind==='crew'),...s.c,s.material],k);
     }else if(!cone[i]){
       // No part of the boat: the splat stays where it is and is gone behind the seam.
       records.set(base.subarray(k,k+formFloats),k);

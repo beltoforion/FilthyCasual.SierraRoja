@@ -41,6 +41,8 @@ export function makeWheelDust(groundColour,seed=1){
   const records=new Float32Array(n*16);
   const carry=new Float32Array(16),last=new Float32Array(12),wake=new Float32Array(8);
   let next=0,state=seed>>>0||1,primed=false;
+  // The water the boat's wake is laid in moves (a river's current): what is spawned there moves with it.
+  let driftX=0,driftY=0;
   const rand=(a=0,b=1)=>{state^=state<<13;state^=state>>>17;state^=state<<5;return a+(b-a)*((state>>>0)/4294967296)};
 
   function spawn(type,x,y,z,vx,vy,vz,rgb,strength,scale=1,long=1,lie=NaN,lasting=1,cap=1){
@@ -48,7 +50,7 @@ export function makeWheelDust(groundColour,seed=1){
     const k=kinds[type];
     stretch[i]=long;turn[i]=lie;
     pos[3*i]=x;pos[3*i+1]=y;pos[3*i+2]=z;
-    vel[3*i]=vx;vel[3*i+1]=vy;vel[3*i+2]=vz;
+    vel[3*i]=vx+driftX;vel[3*i+1]=vy+driftY;vel[3*i+2]=vz;
     colour.set(rgb,3*i);
     age[i]=0;life[i]=rand(...k.life)*lasting;kind[i]=type;floor[i]=z-.12;
     const grow=type===DUST||type===SMOKE?.75+.5*strength:1;
@@ -61,11 +63,12 @@ export function makeWheelDust(groundColour,seed=1){
   // Emits for every wheel in contact with the ground, from its slip, its spin and the speed.
   function emit(car,dt,snowCover=0){
     if(!(dt>0))return;
-    const f=car.frame,{wheels}=car.spec,loose=car.dirt??0;
+    // In water (riverscape.js: car.wading is its depth) the wheels throw spray instead of dust.
+    const f=car.frame,{wheels}=car.spec,wade=Math.min(1,(car.wading??0)/.25),loose=(car.dirt??0)*(1-wade);
     const right=[f[0],f[1]],forward=[f[3],f[4]];
     for(let i=0;i<wheels.length;i++){
       const x=car.x+right[0]*wheels[i].x+forward[0]*wheels[i].y,y=car.y+right[1]*wheels[i].x+forward[1]*wheels[i].y;
-      const z=car.ground[i];
+      const z=car.ground[i]+(car.wading??0);
       // The contact point's own velocity, from its last position.
       const wx=primed?(x-last[3*i])/dt:car.vx,wy=primed?(y-last[3*i+1])/dt:car.vy;
       last[3*i]=x;last[3*i+1]=y;last[3*i+2]=z;
@@ -77,7 +80,7 @@ export function makeWheelDust(groundColour,seed=1){
         loose*(14*sp+22*sl+26*sn),
         loose*(30*sn+12*sl),
         (1-loose)*(9*Math.max(0,Math.min(2,(slip-2.6)/3))+24*Math.max(0,Math.min(2,(spin-1.0)/2.5))),
-        snowCover*((1+2*loose)*3*sp+8*sl+9*sn),
+        snowCover*((1+2*loose)*3*sp+8*sl+9*sn)+wade*(70*sp+10*sl+12*sn),
       ];
       const ground=rates[DUST]+rates[CLOD]>0?groundColour(x,y):null;
       for(let type=0;type<4;type++){
@@ -106,6 +109,8 @@ export function makeWheelDust(groundColour,seed=1){
   }
 
   const spot=[0,0];
+  // Half the width of the boat's hull at its waterline, y metres ahead of the middle.
+  const waterHalf=y=>y<.45?.87:y<1?.85-.145*(y-.45):y<1.6?.77-.317*(y-1):y<2.2?.58-.533*(y-1.6):Math.max(.05,.26-.4*(y-2.2));
   const place=(car,x,y)=>{const f=car.frame;spot[0]=car.x+f[0]*x+f[3]*y;spot[1]=car.y+f[1]*x+f[4]*y;return spot};
   // What the boat does to the water (car.afloat), and a car that wades (car.wade: metres of
   // water under it). level(x,y) is the height of the water's surface. Everything is laid
@@ -143,7 +148,10 @@ export function makeWheelDust(groundColour,seed=1){
       wake[7]=due;
       return;
     }
-    const vf=car.vx*fx+car.vy*fy,speed=Math.abs(vf),plane=car.plane??0,go=Math.min(1,speed/2.5),ahead=vf>=0?1:-1;
+    // The boat's way through the water, which may itself run (car.flowX, car.flowY: a river).
+    driftX=car.flowX??0;driftY=car.flowY??0;
+    const cvx=car.vx-driftX,cvy=car.vy-driftY;
+    const vf=cvx*fx+cvy*fy,speed=Math.abs(vf),plane=car.plane??0,go=Math.min(1,speed/2.5),ahead=vf>=0?1:-1;
     const strong=Math.min(1,.35+speed/14),lean=car.roll??0,aground=car.aground??0;
     // In a turn the outer side throws more water; the bow throws it as soon as it is there.
     const turning=Math.max(-1,Math.min(1,(car.yawRate||0)/.45)),formed=Math.min(1,(car.boat??1)/.35);
@@ -170,7 +178,7 @@ export function makeWheelDust(groundColour,seed=1){
         const pick=rand(),half=.66*(.45+.55*plane),hump=.5*plane*(plane>.3?1:0);
         const q=place(car,rand(-half,half),(ahead>0?-2.68:3.1)-rand(0,.4)),x=q[0]+car.vx*dt*rand(),y=q[1]+car.vy*dt*rand();
         if(pick<hump)
-          spawn(WASH,x,y,level(x,y)+.05,car.vx*rand(.45,.6)+rand(-.4,.4),car.vy*rand(.45,.6)+rand(-.4,.4),rand(1.9,2.9),white,strong,rand(1.3,2.0),1,NaN,1.2,.30);
+          spawn(WASH,x,y,level(x,y)+.05,cvx*rand(.45,.6)+rand(-.4,.4),cvy*rand(.45,.6)+rand(-.4,.4),rand(1.9,2.9),white,strong,rand(1.3,2.0),1,NaN,1.2,.30);
         else if(pick<hump+.28)
           spawn(FOAM,x,y,level(x,y)+.04,rx*rand(-.3,.3),ry*rand(-.3,.3),0,foamWhite,strong,(5+6*plane)*rand(.8,1.3),1.4,arm+rand(-.5,.5),.5+.25*plane,.62);
         else{
@@ -184,25 +192,27 @@ export function makeWheelDust(groundColour,seed=1){
     // The bow: the curled wave of slow speed, the spray sheets of the plane, which leave the
     // chine a third of the length behind the stem, rise half a metre and fall a boat's
     // width outboard.
-    const entry=2.35-1.9*plane,wide=.10+.66*plane;
+    // They start outboard of the hull where it meets the water there (its half width at the
+    // waterline, boat-form.js), never inside it: the topside flares out over them.
+    const entry=2.35-1.9*plane,wide=waterHalf(entry)+.05;
     for(let k=0;k<2;k++){
       const side=k?1:-1,up=1+1.8*side*Math.sin(lean),outer=1-.45*side*turning;
       let due=wake[3+k]+formed*(go*(1-.8*plane)*(18+9*speed)+plane*outer*(90+13*speed)+260*(car.bowDip??0)*go)*dt;
       while(due>=1){
         due-=1;
-        const sheet=rand()<plane,q=place(car,side*(wide+rand(-.03,.05)),entry+rand(-.25,.25)),x=q[0],y=q[1];
+        const along=entry+rand(-.25,.25),sheet=rand()<plane,q=place(car,side*(Math.min(wide,waterHalf(along)+.05)+rand(0,.08)),along),x=q[0],y=q[1];
         if(sheet){
           // Out at about 28 degrees, up at about 18, a little slower than the boat.
           const out=side*rand(.7,1.25)*(1.2+.085*speed),keep=rand(.70,.80);
           // The sheet: a body of half-clear water in long pieces along their flight, fine white
           // streaks in it, and mist.
           const pick=rand(),mist=pick<.2,fine=pick>.9;
-          spawn(mist?WASH:SPRAY,x,y,level(x,y)+.05,car.vx*keep+rx*out,car.vy*keep+ry*out,rand(.45,.95)*(1.1+.10*speed)*Math.max(.4,up),white,strong,
+          spawn(mist?WASH:SPRAY,x,y,level(x,y)+.05,cvx*keep+rx*out,cvy*keep+ry*out,rand(.45,.95)*(1.1+.10*speed)*Math.max(.4,up),white,strong,
             mist?rand(1.0,1.6):fine?rand(.8,1.2):rand(1.6,2.6),mist?1.6:fine?rand(5,9):rand(3,4.5),NaN,1,mist?1:fine?1.5:.62);
         }else{
           // The ridge of the bow wave: foam that runs outward at 20 degrees and rides a hand high.
           const out=side*rand(.8,1.15)*(.5+.36*speed);
-          spawn(FOAM,x,y,level(x,y)+.05+.09*go*rand(),car.vx*.55+rx*out,car.vy*.55+ry*out,0,foamWhite,strong*rand(.7,1),rand(1.3,2.2),2.6,heading+side*.35+rand(-.25,.25),.32);
+          spawn(FOAM,x,y,level(x,y)+.05+.09*go*rand(),cvx*.55+rx*out,cvy*.55+ry*out,0,foamWhite,strong*rand(.7,1),rand(1.3,2.2),2.6,heading+side*.35+rand(-.25,.25),.32);
         }
       }
       wake[3+k]=due;
@@ -214,7 +224,7 @@ export function makeWheelDust(groundColour,seed=1){
       for(let k=0;k<count;k++){
         const a=rand(-2.2,2.2),r=rand(.5,1.1),q=place(car,Math.sin(a)*r,.9+1.5*Math.cos(a)*r),x=q[0],y=q[1];
         const out=rand(1.5,4.5)*(.5+slam),drop=k%3!==2;
-        spawn(drop?SPRAY:WASH,x,y,level(x,y)+.06,car.vx*.6+(rx*Math.sin(a)+fx*Math.cos(a))*out,car.vy*.6+(ry*Math.sin(a)+fy*Math.cos(a))*out,
+        spawn(drop?SPRAY:WASH,x,y,level(x,y)+.06,cvx*.6+(rx*Math.sin(a)+fx*Math.cos(a))*out,cvy*.6+(ry*Math.sin(a)+fy*Math.cos(a))*out,
           rand(1.5,4.5)*(.5+slam),white,1,drop?rand(.9,1.6):1,drop?rand(3,5):1);
       }
       car.slam=0;
@@ -225,10 +235,11 @@ export function makeWheelDust(groundColour,seed=1){
       while(due>=1){
         due-=1;
         const side=rand()<.5?-1:1,q=place(car,side*rand(.1,.4),rand(1.2,2.2)),x=q[0],y=q[1],out=side*rand(1,2.4);
-        spawn(SPRAY,x,y,level(x,y)+.05,car.vx*.5+rx*out,car.vy*.5+ry*out,rand(.8,1.8),sandy,.8,rand(1,1.6),3);
+        spawn(SPRAY,x,y,level(x,y)+.05,cvx*.5+rx*out,cvy*.5+ry*out,rand(.8,1.8),sandy,.8,rand(1,1.6),3);
       }
       wake[6]=due;
     }
+    driftX=0;driftY=0;
   }
 
   // level(x,y): the water's surface, which foam rides on (omit it away from the sea).

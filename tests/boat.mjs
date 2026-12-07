@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 import {makePlayerCar,sportsForm,carMorphShader} from '../src/sports-car.js';
 import {makeMorphState,formFloats,canonicalLeg} from '../src/engine/morph.js';
 import {addBoatForm,buildBoat,boatLines,boatLamp,boatWave,boatSeam} from '../src/boat-form.js';
-import {boatHull,boatSpec,waterDepth,waterLevel,waterLee,noLanding,stepBoat,placeBoat} from '../src/boat-physics.js';
+import {boatHull,boatSpec,waterDepth,waterLevel,waterLee,noLanding,stepBoat,placeBoat,stillWater,floatsAt,collideSolids} from '../src/boat-physics.js';
+import {waterPlan,waterSpots,inlandWater} from '../src/waters.js';
+import {oldBridge,greatBridge,lakeJetty} from '../src/bridges.js';
 import {mouth,quayPoint,jetties,slip,partAt,facePath,molePath,harbourShelter} from '../src/harbour.js';
 import {makeLocations} from '../src/locations.js';
 import {makeBoatControl,boatSeconds} from '../src/boat.js';
 import {seaHeight} from '../src/sea.js';
 import {shoreline} from '../src/regions.js';
-import {makeCourse} from '../src/world.js';
+import {makeCourse,makeLandscape} from '../src/world.js';
 import {resetVehicle,resetBoat,stepVehicle} from '../src/physics.js';
 import {cliffRescue} from '../src/cliffs.js';
 import {makeWheelDust,dustLimit} from '../src/wheel-dust.js';
@@ -63,19 +65,33 @@ assert.ok(boat.shown>.97*count&&boat.shown<=count,`das Boot zeigt ${boat.shown} 
 // stands in one plane across the vehicle, the car before it and the boat behind it, so
 // between the car's ends a splat changes where it is, and none is wanted by both bodies at
 // once. The boat's bow and stern reach out past the car: they are made of the car's splats
-// that are left over, the ones under water first (they are hidden while the car wades).
+// that are left over. A wheel turns, so it has no half that is "under water": its splats
+// stay with it until the seam cuts it. None goes into the bow (which leaves the car before
+// the seam is there); a wheel splat becomes a part of the boat in its own stretch of the
+// length, or of the stern between the car's tail and the end face, which slides out last.
 {
-  let mid=0,near=0,bow=0,bowLow=0,stern=0;
+  let mid=0,near=0,bow=0,stern=0,wheels=0,wheelBow=0,wheelWhole=0,wheelFace=0,bowHeight=0;
   for(let i=0;i<count;i++){
-    if(boat.partner[i]<0)continue;
-    const cy=base[i*formFloats+1],cz=base[i*formFloats+2],by=boat.records[i*formFloats+1];
-    if(by>boatSeam.nose){bow++;if(cz<.34)bowLow++}
-    else if(by<boatSeam.tail)stern++;
-    else{mid++;if(Math.abs(cy-by)<=.0401)near++}
+    const k=i*formFloats,cy=base[k+1],cz=base[k+2],by=boat.records[k+1],wheel=base[k+7]>=5;
+    if(wheel)wheels++;
+    // (A wheel splat without a part in the boat is gone behind the seam, and back before it.)
+    if(boat.partner[i]<0){if(wheel&&boat.partner[i]===-1)wheelWhole++;continue}
+    if(by>boatSeam.nose){bow++;bowHeight+=cz;if(wheel)wheelBow++}
+    else if(by<boatSeam.tail){
+      stern++;
+      if(wheel){if(by>=boatSeam.cap)wheelWhole++;else wheelFace++}
+    }else{
+      mid++;if(Math.abs(cy-by)<=.0401)near++;
+      if(wheel&&Math.abs(cy-by)<=.2001)wheelWhole++;
+    }
   }
   assert.ok(near>.72*mid,`zwischen den Wagenenden bleiben ${near} von ${mid} Splats in ihrer Scheibe`);
   assert.ok(bow>5000&&stern>6000,`Bug (${bow}) und Heck (${stern}) wachsen aus dem Wagen heraus`);
-  assert.ok(bowLow>2000,`der Bug nimmt die Splats, die im Wasser stehen (${bowLow})`);
+  assert.equal(wheelBow,0,'kein Splat eines Rades geht in den Bug');
+  assert.ok(wheels>9000&&wheelWhole>.88*wheels,`die Räder bleiben ganz, bis die Naht sie schneidet (${wheelWhole} von ${wheels})`);
+  assert.ok(wheelFace<.12*wheels,`nur wenige Radsplats werden zur Heckfläche (${wheelFace})`);
+  assert.ok(bowHeight/bow<.62,`der Bug nimmt die unteren Teile der Karosserie (im Mittel ${(bowHeight/bow).toFixed(2)} m hoch)`);
+  assert.ok(boatSeam.cap>boatLines.stern&&boatSeam.cap<boatSeam.tail-.2,'die Heckfläche liegt hinter dem Wagenheck');
   assert.ok(boatSeam.bow>boatLines.bow&&boatSeam.stern<boatLines.stern-.3&&boatSeam.nose<2.2&&boatSeam.tail>-2.2,'die Naht läuft von vor dem Bug bis hinter die Flagge');
   // The windscreen is glass, seen from both sides; the shell is seen from outside only
   // (the sign of the rotation says which, render.js).
@@ -87,11 +103,13 @@ assert.ok(boat.shown>.97*count&&boat.shown<=count,`das Boot zeigt ${boat.shown} 
     if(boat.records[k+8]<0)both++;
   }
   assert.ok(glass>800,`die Windschutzscheibe hat ${glass} Splats`);
-  assert.ok(both<.08*boat.shown,'nur Glas und Flagge sind zweiseitig');
+  assert.ok(both<.34*boat.shown,'nur Glas, Flagge und die Besatzung sind zweiseitig');
 }
 // The shader: boat uniforms, and wheels that are none in the other form leave their hubs.
 for(const text of ['uniform int boatForm;','uniform vec2 boatLook;','float boatLocal=0.;','uniform vec3 wheelHubs[8];',
-  'bool wheelA=s.w>=5.,wheelB=typeB>=5.;','if(morphFormB==boatForm&&morphFormA!=swarmForm&&!cone){','boatStow(p.xyz,q,s.xyz,p2.w,boatStowed);','void boatStow('])
+  'bool wheelA=s.w>=5.,wheelB=typeB>=5.;','if(morphFormB==boatForm&&morphFormA!=swarmForm&&!cone){','boatStow(p.xyz,q,s.xyz,p2.w,boatStowed);','void boatStow(',
+  // A wheel stays a wheel on the car's side of the seam, and the stern keeps its end face while the boat lands.
+  'if(wheelA&&boatLeg)carAt=hub+spring+mat3(pose)*(p.xyz-hub);','carShown=p.w>0.?(landing?carAt.y-ys:ys-carAt.y):-1.;','else if(pb.y<capEnd){'])
   assert.ok(carMorphShader.includes(text),`im Shader fehlt: ${text}`);
 assert.ok(boatLamp[1]>1&&boatLamp[2]>1,'der Suchscheinwerfer steht auf dem Vordeck');
 assert.ok(boatWave.direction[1]<0,'die Welle läuft vom Bug zum Heck');
@@ -136,6 +154,7 @@ assert.ok(waterDepth(route,shore+200,Y)>2.5,'draußen ist es tief');
 
 // ---- driving: into the sea, on it, and back onto the beach --------------------------------
 const hz=120;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function drive(v,seconds,input,each=null){
   for(let k=0;k<Math.round(seconds*hz);k++){
     route.seaClock+=1/hz;
@@ -529,5 +548,211 @@ for(const land of [0,sportsForm]){
     run(b,{},2);
     assert.ok(!b.afloat&&partAt(b.x,b.y)==='apron'&&b.z>1.5&&!b.recovered,'Schnellreise nach Puerto del Faro: ein Auto auf dem Kai');
   }
+}
+// ---- rivers and lakes (waters.js, riverscape.js, bridges.js) ---------------------------------
+// The boat sails every water of the island: the Ría, the Río Bermejo with its fall and its
+// current, Lago Espejo and the tarn. The built landscape holds the waters and what stands
+// in them (piers, piles, jetties, boulders, skiffs).
+{
+  const land=makeCourse();makeLandscape(land);
+  land.seaClock=12;land.seaRough=0;
+  const H=boatHull,river=waterPlan.river,last=river.X.length-1;
+  const go=(b,seconds,input,each=null)=>{
+    for(let k=0;k<Math.round(seconds*hz);k++){
+      land.seaClock+=1/hz;
+      stepVehicle(b,typeof input==='function'?input(b,k/hz):input,land,1/hz);
+      assert.ok(!b.recovered,`keine Rettung auf dem Wasser (${b.recovered})`);
+      each?.(b,k/hz);
+    }
+    return b;
+  };
+  const rides=b=>{
+    const s=Math.sin(b.angle),c=Math.cos(b.angle);
+    return (waterLevel(land,b.x+s*H.bow,b.y+c*H.bow)+waterLevel(land,b.x+s*H.stern,b.y+c*H.stern)+2*waterLevel(land,b.x,b.y))/4-H.waterline;
+  };
+  // Still water: a level, no swell, whatever the weather at sea; the sea has none.
+  const lake=[-600,-1200];
+  assert.ok(Math.abs(stillWater(land,...lake)-5)<.05&&waterDepth(land,...lake)>2,'Lago Espejo steht auf 5 m');
+  assert.equal(stillWater(land,shoreline(170)+150,170),null,'das Meer hat keinen festen Spiegel');
+  {
+    const calm=waterLevel(land,...lake);
+    land.seaRough=1;land.seaClock+=3.7;
+    assert.equal(waterLevel(land,...lake),calm,'kein Seegang auf dem See, auch im Gewitter nicht');
+    assert.equal(waterLevel(land,river.X[300],river.Y[300]),stillWater(land,river.X[300],river.Y[300]));
+    land.seaRough=0;
+  }
+  // The river falls from the lake to the Ría, never the other way.
+  {
+    let before=waterLevel(land,river.X[0],river.Y[0]);
+    assert.ok(Math.abs(before-5)<.1,`der Fluss beginnt auf dem Spiegel des Sees (${before})`);
+    for(let i=4;i<=last;i+=4){
+      const level=waterLevel(land,river.X[i],river.Y[i]);
+      // (In the mouth the still water runs out into the swell of the sea.)
+      if(river.X[i]>shoreline(river.Y[i])-4){assert.ok(Math.abs(level)<.2,`in der Mündung geht der Spiegel in die See über (${level})`);continue}
+      assert.ok(level<=before+.02,`der Fluss fällt (${before} → ${level} bei ${i})`);
+      // (At the head of the Isla del Sauce the line of the river runs over the shoal; the
+      // channel passes beside it.)
+      const nx=river.Y[i]-river.Y[i-4],ny=river.X[i-4]-river.X[i],nl=Math.hypot(nx,ny);
+      assert.ok([0,-8,8,-14,14].some(d=>{
+        const x=river.X[i]+d*nx/nl,y=river.Y[i]+d*ny/nl;
+        return floatsAt(land,x,y,waterDepth(land,x,y));
+      }),`die Fahrrinne trägt bei ${i}`);
+      before=level;
+    }
+    assert.ok(before<.1,`und endet auf Meereshöhe (${before})`);
+  }
+  // The slips and the beaches: the car drives in and floats up as in the sea.
+  for(const spot of waterSpots){
+    if(spot.kind==='ford')continue;
+    let best=0,deep=-1;
+    for(let a=0;a<64;a++){
+      const t=a*Math.PI/32,d=inlandWater(spot.x+14*Math.sin(t),spot.y+14*Math.cos(t))?.depth??0;
+      if(d>deep){deep=d;best=t}
+    }
+    const b={};
+    resetVehicle(b,land,{x:spot.x-9*Math.sin(best),y:spot.y-9*Math.cos(best),angle:best});
+    assert.ok(!b.afloat,`${spot.name}: der Wagen steht an Land`);
+    let launched=null;
+    for(let t=0;t<6&&launched==null;t+=.25)go(b,.25,{gas:true,power:.5},(b,u)=>{if(b.afloat&&launched==null)launched=t+u});
+    assert.ok(launched!=null,`${spot.name}: der Wagen schwimmt auf`);
+    go(b,1,{gas:true,power:.3});
+    go(b,3,{});
+    assert.ok(b.afloat&&Math.abs(b.z-rides(b))<.1,`${spot.name}: das Boot liegt auf dem Spiegel (${b.z} gegen ${rides(b)})`);
+    assert.ok(Math.abs(b.pitch)<.12&&Math.abs(b.roll)<.02,`${spot.name}: ruhig auf glattem Wasser (${b.pitch}, ${b.roll}, aground ${b.aground}, speed ${b.speed}, ${b.x}, ${b.y})`);
+  }
+  // From the sea up the Ría and the river into the lake in one run, and back: a pilot steers
+  // along the river's line. The boat rides the level all the way, never aground, never fetched.
+  {
+    const b={};
+    resetBoat(b,land,{x:790,y:-1226,angle:-Math.PI/2});
+    assert.ok(b.afloat&&stillWater(land,b.x,b.y)==null,'Start auf dem Meer');
+    let i=last,way=-1,off=0,aground=0,top=0;
+    const pilot=b=>{
+      while(i>0&&i<last&&Math.hypot(river.X[i]-b.x,river.Y[i]-b.y)<14)i+=way;
+      let d=Math.atan2(river.X[i]-b.x,river.Y[i]-b.y)-b.angle;
+      while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
+      return {gas:true,steer:clamp(d*2.5,-1,1),power:Math.abs(d)>.6?.35:.8};
+    };
+    const watch=b=>{
+      assert.ok(b.afloat,`das Boot bleibt ein Boot (${b.x.toFixed(0)}, ${b.y.toFixed(0)})`);
+      if(b.still!=null)off=Math.max(off,Math.abs(b.z-rides(b)));
+      aground=Math.max(aground,b.aground??0);top=Math.max(top,b.z);
+    };
+    i--;
+    let t=0;
+    for(;t<300&&!(i===0&&Math.hypot(river.X[0]-b.x,river.Y[0]-b.y)<20);t+=1)go(b,1,pilot,watch);
+    assert.ok(t<200,`vom Meer in den See in ${t} s`);
+    assert.ok(Math.abs(b.still-5)<.1&&Math.abs(b.z-(5-H.waterline))<.15,`oben auf dem See (${b.still}, z ${b.z})`);
+    assert.ok(off<.3,`das Boot folgt dem Spiegel des Flusses (größte Abweichung ${off})`);
+    assert.ok(aground<.5,`ohne festzukommen (${aground})`);
+    // And down again with the current.
+    i=1;way=1;
+    for(t=0;t<300&&!(i===last&&Math.hypot(river.X[last]-b.x,river.Y[last]-b.y)<20);t+=1)go(b,1,pilot,watch);
+    assert.ok(t<200&&waterLevel(land,b.x,b.y)<.3,`und zurück in die Ría in ${t} s`);
+    go(b,14,b=>({gas:true,steer:clamp((Math.atan2(800-b.x,-1226-b.y)-b.angle)*2,-1,1)}),watch);
+    assert.ok(b.x>shoreline(b.y)+5&&b.still==null,`durch die Mündung aufs Meer (${b.x}, ${b.y})`);
+    assert.ok(off<.3&&aground<.5);
+  }
+  // The current carries a boat with its engine off, and a boat under power makes its way
+  // through the water, not over the ground.
+  {
+    const k=Math.round(last*.55),x=river.X[k],y=river.Y[k],water=inlandWater(x,y);
+    const flow=Math.hypot(...water.flow);
+    assert.ok(flow>.5&&flow<2.5,`der Fluss strömt mit ${flow} m/s`);
+    const b={};
+    resetBoat(b,land,{x,y,angle:Math.atan2(water.flow[0],water.flow[1])});
+    go(b,12,{});
+    const dx=b.x-x,dy=b.y-y,made=Math.hypot(dx,dy);
+    assert.ok(made>.5*flow*12&&made<1.3*flow*12,`die Strömung trägt das Boot ${made} m in 12 s (${flow} m/s)`);
+    assert.ok((dx*water.flow[0]+dy*water.flow[1])/(made*flow)>.9,'flussab');
+    assert.ok(Math.hypot(b.flowX,b.flowY)>.4&&Math.hypot(b.vx-b.flowX,b.vy-b.flowY)<.35,'im Wasser liegt es still');
+    assert.ok(b.afloat&&Math.abs(b.z-rides(b))<.08);
+    // On the lake nothing carries it.
+    resetBoat(b,land,{x:lake[0],y:lake[1],angle:1});
+    go(b,5,{});
+    assert.ok(Math.hypot(b.x-lake[0],b.y-lake[1])<.3,'auf dem See treibt es nicht');
+  }
+  // Under the bridges: the Puente Viejo stands clear of the boat with crew, screen and flag
+  // (1.35 m above the water), the Puente de la Ría far above; its piers stop the hull.
+  {
+    const air=H.height-H.waterline,[px,py]=oldBridge.world(27);
+    assert.ok(air>1.2&&air<1.5,`Durchfahrtshöhe des Boots ${air} m`);
+    assert.ok(oldBridge.z(27)-waterLevel(land,px,py)>air+2,'der Bogen der alten Brücke steht frei über dem Boot');
+    const b={};
+    resetBoat(b,land,{x:px+25,y:py,angle:-Math.PI/2});
+    let least=99;
+    go(b,6,{gas:true},b=>{if(Math.abs(b.x-px)<4)least=Math.min(least,b.speed)});
+    assert.ok(b.afloat&&b.x<px-15&&least>5,`unter dem Puente Viejo hindurch (x ${b.x}, langsamste Fahrt ${least})`);
+    // Into a pier: the hull does not pass through it and loses its way.
+    const [qx,qy]=oldBridge.world(oldBridge.piers[0]);
+    resetBoat(b,land,{x:qx+25,y:qy,angle:-Math.PI/2});
+    let slowest=99;
+    go(b,6,{gas:true},b=>{
+      if(Math.abs(b.x-qx)<6)slowest=Math.min(slowest,b.speed);
+      assert.ok(!land.waterSolids.some(o=>o.top===undefined&&Math.hypot(o.x-b.x,o.y-b.y)<o.r-.05),'der Rumpf dringt in kein Hindernis');
+    });
+    assert.ok(b.afloat&&slowest<.6*least,`am Pfeiler verliert das Boot Fahrt (${slowest} gegen ${least})`);
+    const [gx,gy]=greatBridge.world(greatBridge.length/2);
+    assert.ok(greatBridge.z(greatBridge.length/2)-waterLevel(land,gx,gy)>10);
+    resetBoat(b,land,{x:gx+40,y:gy,angle:-Math.PI/2});
+    go(b,8,{gas:true});
+    assert.ok(b.afloat&&b.x<gx-20&&b.speed>10,'unter dem Puente de la Ría hindurch in voller Fahrt');
+    // The jetty of the lake stops the boat; it does not go through between the piles.
+    const [jx,jy]=lakeJetty.world(lakeJetty.length*.7);
+    resetBoat(b,land,{x:jx+18,y:jy,angle:-Math.PI/2});
+    go(b,6,{gas:true});
+    assert.ok(b.afloat&&b.x>jx+1&&b.speed<2,`am Steg ist Schluss (x ${b.x} gegen ${jx})`);
+  }
+  // Aground. The steep bank of an island holds the boat: it does not climb it and no car
+  // stands up there. A flat bar takes the keel, and with the throttle open the car drives on.
+  {
+    const b={};
+    resetBoat(b,land,{x:-120,y:-1106,angle:Math.PI});
+    let worst=0;
+    go(b,8,{gas:true,power:.5},b=>{worst=Math.max(worst,b.aground)});
+    assert.ok(b.afloat&&worst>.5&&Math.abs(b.speed)<.5&&b.y>-1124,`am Steilufer der Isla del Sauce liegt das Boot fest (${b.y}, ${worst})`);
+    go(b,4,{brake:true});
+    assert.ok(b.afloat&&b.aground<.05,'zurück kommt es frei');
+    // The sand bar inside the inlet.
+    resetBoat(b,land,{x:612,y:-1184,angle:0});
+    let touched=null,landed=null;
+    go(b,12,{gas:true,power:.3},(b,t)=>{if(b.aground>.3&&touched==null)touched=t;if(!b.afloat&&landed==null)landed=t});
+    assert.ok(touched!=null&&landed!=null&&landed>=touched,`auf der Sandbank kommt der Kiel fest (${touched}) und der Wagen fährt weiter (${landed})`);
+    // The brook above the lake is not navigable: it carries a boat at its mouth only.
+    const brook=waterPlan.stream,n=brook.X.length;
+    let floats=0;
+    for(let i=0;i<n-60;i++)if(floatsAt(land,brook.X[i],brook.Y[i],waterDepth(land,brook.X[i],brook.Y[i])))floats++;
+    assert.ok(floats<.05*n,`der Arroyo trägt kein Boot (${floats} von ${n} Punkten)`);
+    let j=n-28,k=j,ashore=null;
+    resetBoat(b,land,{x:brook.X[j],y:brook.Y[j],angle:Math.atan2(brook.X[j-10]-brook.X[j],brook.Y[j-10]-brook.Y[j])});
+    assert.ok(b.afloat,'in der Mündung des Arroyo schwimmt das Boot');
+    go(b,25,b=>{
+      while(k>0&&Math.hypot(brook.X[k]-b.x,brook.Y[k]-b.y)<8)k--;
+      let d=Math.atan2(brook.X[k]-b.x,brook.Y[k]-b.y)-b.angle;
+      while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
+      return {gas:true,steer:clamp(d*2.5,-1,1),power:.6};
+    },(b,t)=>{if(!b.afloat&&ashore==null)ashore=k});
+    assert.ok(ashore!=null&&ashore>n-110,`den Arroyo hinauf wird das Boot bald wieder zum Wagen (bei ${ashore} von ${n})`);
+  }
+}
+// Things in the water are met through a grid built once; what hangs above the boat or lies
+// under its keel is passed.
+{
+  const pond={surface:()=>-3,waters:[()=>0],waterSolids:[{x:0,y:12,r:.8}],seaClock:0,seaRough:0};
+  const sail=()=>{
+    const b={};
+    placeBoat(b,pond,{x:0,y:0,angle:0});
+    b.vx=0;b.vy=6;
+    for(let k=0;k<3*hz;k++){stepBoat(b,{gas:true},pond,1/hz);collideSolids(b,pond)}
+    return b;
+  };
+  let b=sail();
+  assert.ok(b.y<12-.8&&Math.hypot(b.vx,b.vy)<3,`ein Pfahl im Weg hält das Boot auf (${b.y})`);
+  pond.waterSolids=[{x:0,y:12,r:.8,bottom:2.5,top:4}];
+  b=sail();
+  assert.ok(b.y>16,'was über dem Boot hängt, wird unterfahren');
+  pond.waterSolids=[{x:0,y:12,r:.8,bottom:-3,top:-1.2}];
+  b=sail();
+  assert.ok(b.y>16,'was unter dem Kiel liegt, wird überfahren');
 }
 console.log('boat ok');

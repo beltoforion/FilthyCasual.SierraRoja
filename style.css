@@ -33,11 +33,6 @@ dialog{max-width:min(420px,92vw);width:420px;padding:24px;border:1px solid #6468
 .model-link:hover{color:#ffb68c}
 @media(max-width:950px){header{display:grid;grid-template-columns:1fr auto;height:auto;padding-block:5px;gap:2px 8px}header nav{grid-column:span 2;justify-self:end}.model-link{font-size:12px}}
 
-.weather-switch{position:absolute;top:18px;right:18px;display:flex;align-items:center;padding:3px;gap:2px;background:#1a201df2;border:1px solid #57605a;border-radius:6px}
-.weather-switch button{min-height:32px;padding:4px 10px;color:#d4d8cf;font:600 11px var(--mono);border-radius:3px}
-.weather-switch button[aria-pressed=true]{background:#eeb591;color:#221c18}
-@media(max-width:600px){.weather-switch{top:auto;bottom:128px;right:10px}.weather-switch button{padding:5px 7px;min-height:35px;font-size:10px}}
-@media(max-height:500px) and (min-width:601px){.weather-switch{top:8px;right:8px}}
 
 /* Zones: tinted areas on both maps, names and a legend on the world map (src/zones.js). */
 #map-zones path,#atlas-zones path{fill-rule:evenodd;stroke-linejoin:round}
@@ -53,15 +48,6 @@ dialog{max-width:min(420px,92vw);width:420px;padding:24px;border:1px solid #6468
 /* The world map is a fast-travel target: click anywhere to go to the nearest road. */
 #atlas{cursor:crosshair}
 
-/* Start-up progress while the world's splats are generated. */
-#loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,84vw);background:#222724f2;border:1px solid #ffffff38;border-radius:6px;padding:18px 20px 14px;display:grid;grid-template-columns:1fr auto;gap:10px 12px;z-index:5;box-shadow:0 10px 40px #0007}
-#loading[hidden]{display:none}
-#loading strong{grid-column:1/-1;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
-#loading .loading-bar{grid-column:1/-1;height:8px;border-radius:4px;background:#ffffff1c;overflow:hidden}
-#loading-fill{display:block;height:100%;width:0;background:var(--orange);border-radius:4px;transition:width .25s ease}
-#loading-step{font-size:12px;color:#d9d6cc}
-#loading-percent{font:12px var(--mono);color:#b2b6af;font-variant-numeric:tabular-nums}
-#transform{padding:0 10px;font-size:12px;border:1px solid #4d504b;background:#ffffff06;margin-right:6px}#transform kbd{color:#b6b8b1;border-color:#565a54;margin-left:4px}#transform[aria-pressed="true"]{color:#ff9d6c}@media(max-width:600px){#transform{padding:0 7px;margin:0}#transform kbd{display:none}}@media(max-width:420px){#transform span{display:none}}
 
 /* Compass rose (src/compass.js): below the weather switch, turns with the camera (--yaw). */
 .compass{position:absolute;top:70px;right:18px;width:104px;height:104px;pointer-events:none;--yaw:0deg;filter:drop-shadow(0 3px 10px #0006)}
@@ -88,3 +74,69 @@ dialog{max-width:min(420px,92vw);width:420px;padding:24px;border:1px solid #6468
 .compass .rose-wind[data-source=tornado] .wind-head{fill:#ffcf7a}.compass .rose-wind[data-source=tornado] .wind-tail{stroke:#ffcf7a}
 @media(max-width:600px){.compass{top:12px;right:10px;width:84px;height:84px}}
 @media(max-height:500px) and (min-width:601px){.compass{top:50px;right:8px;width:78px;height:78px}}
+
+/* The start as a showpiece (src/intro.js): while the world is generated the car gathers out
+   of its splats on a canvas over the scene (#intro-scene, made by the script); the progress
+   is a hairline with the step's name under it. The title stays where it will be in the game. */
+main{background:#0b0c0d}
+#loading{position:absolute;left:50%;top:auto;bottom:clamp(26px,8.5vh,78px);transform:translateX(-50%);width:min(330px,76vw);display:grid;grid-template-columns:1fr auto;gap:9px 12px;z-index:5;text-shadow:0 1px 8px #000c}
+#loading[hidden]{display:none}
+#loading strong{grid-column:1/-1;font:600 10px var(--mono);letter-spacing:.32em;text-transform:uppercase;color:#b4b1a6;text-align:center;padding-left:.32em}
+#loading .loading-bar{grid-column:1/-1;height:1px;background:#ffffff26}
+#loading-fill{display:block;height:1px;width:0;background:#f4e6cc;box-shadow:0 0 7px #ffdcae99;transition:width .6s ease-out}
+#loading-step{font-size:12px;color:#cdc9be}
+#loading-percent{font:11px var(--mono);color:#8e9089;font-variant-numeric:tabular-nums}
+main:has(#intro-scene) .title-block{z-index:5}
+.title-block :is(p,.view-readout){transition:opacity .7s ease-out}
+main:has(#intro-scene) .title-block :is(p,.view-readout){opacity:0;transition:none}
+#notice{top:calc(var(--play-bottom,56px) + 14px);z-index:6}
+
+/* The playground bar (src/playground.js): the weather and the forces, top right. The groups
+   wrap where the window is narrower than the two side by side, and fold into a menu below
+   760 px. The wind rose lies under the bar (--play-bottom: its lower edge, set by the script). */
+.playground{position:absolute;top:18px;right:18px;z-index:2;display:flex;flex-direction:column;align-items:flex-end;gap:7px;max-width:calc(100% - 36px - max(290px,29vw));pointer-events:none}
+.playground>*{pointer-events:auto}
+.play-panel{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.play-group{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;padding:3px;gap:2px;background:#1a201df2;border:1px solid #57605a;border-radius:6px}
+.play-name{font:600 9px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:#9fa49b;padding:0 8px 0 9px;display:flex;align-items:center;gap:7px}
+.play-forces .play-name::before{content:"";width:12px;height:3px;background:var(--orange)}
+.play-group button,.play-toggle{min-height:32px;padding:4px 10px;color:#d4d8cf;font:600 11px var(--mono);border-radius:3px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.play-toggle{display:none}
+.play-group button[aria-pressed=true]{background:#eeb591;color:#221c18}
+.play-group kbd{font-size:9px;padding:2px 4px;color:#a9ada3;border-color:#5d625b}
+.play-group button[aria-pressed=true] kbd{color:#4a3a30;border-color:#8a6a55}
+.play-forces #transform-label{color:#ffb38a}.play-forces #transform-label::before{content:"\2192\00a0";color:#8f948b}
+.play-forces #transform[aria-pressed=true] #transform-label{color:#5a3523}.play-forces #transform[aria-pressed=true] #transform-label::before{color:#7d5a47}
+/* Undo everything: apart from the forces, outlined in the green of things alive. */
+.play-group .undo{margin-left:7px;border:1px solid #a5c69d73;color:#cfe3c8;position:relative}
+.play-group .undo::before{content:"";position:absolute;left:-6px;top:5px;bottom:5px;width:1px;background:#4b524c}
+.play-group .undo:hover{background:#a5c69d24}
+.play-group .undo svg{width:13px!important;height:13px!important;stroke-width:2}
+.play-tip{position:absolute;z-index:3;max-width:min(300px,calc(100% - 20px));padding:8px 11px;background:#141917f7;border:1px solid #6c776a;border-radius:5px;font-size:12px;line-height:1.45;color:#ece9df;pointer-events:none;box-shadow:0 6px 22px #0008}
+.play-tip[hidden]{display:none}
+.play-tip::before{content:"";position:absolute;top:-5px;left:calc(var(--arrow,50%) - 4px);width:8px;height:8px;background:#141917;border-left:1px solid #6c776a;border-top:1px solid #6c776a;transform:rotate(45deg)}
+.play-tip kbd{font-size:9px;padding:2px 4px;margin-left:4px;color:#c9ccc2;border-color:#737a70;vertical-align:1px}
+.play-hint{margin:0;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;background:#1a201df2;border:1px solid #57605a;border-radius:6px;font-size:12px;color:#dcdad0;animation:play-hint .8s ease-out}
+.play-hint[hidden]{display:none}
+.play-hint b{font-weight:650;color:#ffb38a}
+.play-hint span{color:var(--orange);font-weight:700}
+.play-hint button{width:24px;height:24px;border-radius:3px;color:#a9ada3;font-size:15px;line-height:1}
+@keyframes play-hint{from{opacity:0;transform:translateY(-4px)}}
+#compass.compass{top:calc(var(--play-bottom,56px) + 12px)}
+@media(max-width:760px){
+  .playground{top:12px;right:10px;max-width:calc(100% - 20px)}
+  .play-toggle{display:inline-flex;background:#1a201df2;border:1px solid #57605a;border-radius:6px;min-height:34px}
+  .play-toggle::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+  .playground.open .play-toggle::after{transform:translateY(1px) rotate(225deg)}
+  .play-panel{display:none;flex-direction:column;align-items:stretch;gap:4px;width:min(330px,100%);padding:5px;background:#1a201df2;border:1px solid #57605a;border-radius:6px}
+  .playground.open .play-panel{display:flex}
+  .play-group{background:none;border:0;justify-content:flex-start;padding:2px}
+  .play-name{width:100%;padding:5px 6px 3px}
+  .play-group button{min-height:35px}
+  .play-group .undo{margin-left:0}.play-group .undo::before{display:none}
+  /* Beside the title, not over it: the hint breaks into lines to the right of it. */
+  .play-hint{display:block;max-width:max(210px,calc(100vw - 390px));padding:8px 10px;font-size:11px;line-height:1.5}
+  .play-hint button{float:right;margin:-5px -5px 0 6px}
+}
+@media(max-height:500px) and (min-width:761px){.playground{top:8px;right:8px}}
+@media(prefers-reduced-motion:reduce){.play-hint{animation:none}.title-block :is(p,.view-readout),#loading-fill{transition:none}}
