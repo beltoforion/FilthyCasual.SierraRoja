@@ -32,10 +32,19 @@
 // the stages, the aerial perspective (c*transmittance+inscatter*sunlitSight); post.js
 // then adds bloom and applies the tone curve. A shadow is darkened before the haze lies
 // over it, so distant shadows fade into the haze by themselves.
+//
+// With options.godrays ({visibility}, see godrays.js) the light shafts are made
+// between the volume and the composite whenever frame.godrays is given; without
+// it no pass of theirs runs. With the aerial perspective on, the shafts' lit share
+// of the air along each sight line (r/g of their light) is the haze's sunlitSight,
+// so haze in shadowed air is darker, and godrays.js adds only the forward-scattered
+// light beyond the haze's own (no light counted twice). All of it lies before post.js,
+// so bloom and the tone curve see the shafts.
 import {compileProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
 import {countBins} from './splat-shader.js';
 import {makePost} from './post.js';
 import {sunMapGLSL} from './shadow-map.js';
+import {makeGodrays,godrayComposite} from './godrays.js';
 
 // Shader pass numbers of the volume; a game picks its own numbers for stages.
 export const passes={referenceDepth:1,accumulation:2,opaque:3};
@@ -134,7 +143,8 @@ void main(){
   }
   result=vec4(sum/total,c.g,0.,1.);
 }`;
-const composite=atmosphere=>`#version 300 es
+// The composite; shafts adds the light shafts of godrays.js (exported for the shader tests).
+export const composite=({atmosphere=clearAir,shafts=false}={})=>`#version 300 es
 precision highp float;
 uniform sampler2D base, accumulation, opticalDepth, stageDepth, volumeDepth, occlusionMap;
 // post: y screen-space ambient occlusion, z focal length, w aerial perspective (the grade follows in post.js).
@@ -155,6 +165,7 @@ out vec4 result;
 ${atmosphere}
 ${sunMapGLSL}
 ${sceneDepthGLSL}
+${shafts?godrayComposite:''}
 // Linear depth along the view axis to the nearest surface, for the aerial perspective; 2400 the sky.
 float viewDepth(ivec2 p){
   float volume=texelFetch(volumeDepth,p,0).r*2400.;
@@ -240,17 +251,26 @@ void main(){
   }
   // 3. Aerial perspective over all of it.
   float depth=viewDepth(p);
-  if(post.w>.5&&post.y<1.5&&depth<2399.){
+  bool hazed=post.w>.5&&post.y<1.5&&depth<2399.;
+  ${shafts?`bool shafted=godrayTint.w>0.;
+  vec4 shaft=shafted?godraySample(p):vec4(0);`:''}
+  if(hazed){
     // The light lost on the way to the eye and the light scattered in, kept apart so that
     // light shafts can scale the second.
     vec3 sight=sightRay();
     vec3 transmittance,inscatter;
-    aerialPerspective(cameraEye,normalize(sight),depth*length(sight),transmittance,inscatter);
-    // Hook for light shafts: the share of the sight line the sun reaches (1 all of it).
-    // sunVisibility(world) of src/sun-shadow.js gives the sun's reach at any point of it.
+    float distance=depth*length(sight);
+    aerialPerspective(cameraEye,normalize(sight),distance,transmittance,inscatter);
+    // The share of the sight line the sun reaches (1 all of it): from the light shafts, which
+    // march the air within their reach through sunVisibility(world) of src/sun-shadow.js and
+    // the screen; the air beyond counts as lit. Shadowed air still scatters the sky's light,
+    // which is about half the haze's own: only the sun's half goes.
     float sunlitSight=1.;
+    ${shafts?'if(shafted)sunlitSight=1.-.55*(1.-godrayLitShare(shaft))*min(1.,godrayReach/max(distance,1.));':''}
     c=c*transmittance+inscatter*sunlitSight;
   }
+  // 4. The light shafts: over the haze only their forward-scattered light beyond the haze's own.
+  ${shafts?'if(shafted)c=godrayTint.w>1.5?godrayApply(vec3(0),shaft,depth>2399.,false):godrayApply(c,shaft,depth>2399.,hazed);':''}
   // The frame is written in half-float when post.js finishes it: further light may be added
   // there before the tone curve.
   result=vec4(c,1.);
@@ -260,12 +280,15 @@ const countInterval=850,timerInterval=700;
 // options.stages: [{name,mode}]; options.family: the splat shader family;
 // options.forceFallback renders as if float colour buffers were missing;
 // options.noTimer hides GPU timer queries.
-export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false,atmosphere=clearAir}){
+// options.godrays: {visibility} for the light shafts (godrays.js), or null.
+export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false,atmosphere=clearAir,godrays=null}){
   const floating=!forceFallback&&!!gl.getExtension('EXT_color_buffer_float');
-  const compositeProgram=floating?compileProgram(gl,screenVertex,composite(atmosphere)):null;
+  const shafts=floating&&godrays?makeGodrays(gl,godrays):null;
+  const compositeProgram=floating?compileProgram(gl,screenVertex,composite({atmosphere,shafts:!!shafts})):null;
   const samplers=floating?uniformLocations(gl,compositeProgram,
     'base accumulation opticalDepth stageDepth volumeDepth occlusionMap post screen cameraEye cameraRight cameraUp cameraForward '+
-    'stageShadowing shadowTint shadowSky shadowSun sunMap0 sunMap1 sunMapAxes[0] sunMapScale[0]'):null;
+    'stageShadowing shadowTint shadowSky shadowSun sunMap0 sunMap1 sunMapAxes[0] sunMapScale[0]'+
+    (shafts?' godrayLight godrayDepth godrayTint godrayShade godraySky godrayReach':'')):null;
   // Locations of the atmosphere's own uniforms, looked up on first use.
   const airUniforms=new Map();
   function setAir(values){
@@ -392,7 +415,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
   //     stageShadow (strength), shadowTint ([r,g,b] of full shade without a light model),
   //     shadowLight ({sky,sun}: a light model lights the stages, see the composite),
   //     shadowFade ([density,start] of the haze in front of a shadow without atmosphere)},
-  //   sunMap (shadow-map.js, or null)}
+  //   sunMap (shadow-map.js, or null),
+  //   godrays (see godrays.js render; tint [r,g,b,strength], strength 2 shows the shafts alone) or null}
   function render(frame){
     const {content,volume,draw,now}=frame;
     for(const name of Object.keys(content))if(!stageNames.has(name))throw Error(`Unbekannter Durchgang: ${name}`);
@@ -402,7 +426,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     const air=floating&&look.atmosphere&&look.camera?look.atmosphere:null;
     const occluding=floating&&(look.occlusion??0)>.5,stageShadow=floating&&frame.sunMap&&look.camera?(look.stageShadow??0):0;
     // The stages' depth target exists only while a pass reads it.
-    const deepFrame=occluding||stageShadow>0||!!air;
+    const shafted=!!(shafts&&frame.godrays);
+    const deepFrame=occluding||stageShadow>0||!!air||shafted;
     if(deepFrame)deepen();else release();
     passNames.length=0;
     const profiling=!!frame.profile;
@@ -472,6 +497,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
       family.release();
       if(occluding){phase('occlusion');passNames.push('occlusion');occlude()}
+      const light=shafted?(phase('godrays'),passNames.push('godrays'),shafts.render({stageDepth:deep.stage,volumeDepth:targets.nearest,
+        opticalDepth:targets.textures[2],width,height},frame.godrays)):null;
       phase('composite');passNames.push('composite');
       const finished=look.grade>0||look.bloom>0;
       gl.bindFramebuffer(gl.FRAMEBUFFER,finished?post.framebuffer:null);gl.useProgram(compositeProgram);
@@ -497,6 +524,13 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
         if(lit){gl.uniform3fv(samplers.shadowSky,lit.sky);gl.uniform3fv(samplers.shadowSun,lit.sun)}
         frame.sunMap.writeTo({axes:samplers['sunMapAxes[0]'],scales:samplers['sunMapScale[0]'],map0:samplers.sunMap0,map1:samplers.sunMap1});
       }else gl.uniform4f(samplers.stageShadowing,0,0,0,0);
+      if(shafts){
+        // Units 9 and 10: 5-7 hold the sun's light maps and the terrain horizon, 8 the occlusion.
+        gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,light?.light??null);gl.uniform1i(samplers.godrayLight,9);
+        gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,light?.depth??null);gl.uniform1i(samplers.godrayDepth,10);
+        gl.uniform4fv(samplers.godrayTint,light?frame.godrays.tint:[0,0,0,0]);gl.uniform1f(samplers.godrayShade,frame.godrays?.shade??0);
+        gl.uniform1f(samplers.godraySky,frame.godrays?.sky??1);gl.uniform1f(samplers.godrayReach,frame.godrays?.reach?.[0]??520);
+      }
       gl.drawArrays(gl.TRIANGLES,0,3);
       if(finished){phase('post');passNames.push('post');post.finish(look)}
     }else{
@@ -532,6 +566,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       counterFence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);lastCount=now;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(shafts){gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,null)}
     if(floating){
       gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,null);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,null);
@@ -539,5 +574,5 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     gl.activeTexture(gl.TEXTURE0);
   }
   // passNames: the passes of the last frame, in order (stages without content are left out).
-  return {floating,timer:!!timer,render,readProfile,stats,passNames,get deep(){return !!deep}};
+  return {floating,timer:!!timer,render,readProfile,stats,passNames,get deep(){return !!deep},godrays:shafts};
 }

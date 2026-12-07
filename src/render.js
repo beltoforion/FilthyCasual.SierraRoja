@@ -30,6 +30,7 @@ import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHo
 import {makeSunMap,sunMapGLSL,sunMapUnits,sunCascades} from './engine/shadow-map.js';
 import {makeTerrainShadow,terrainShadowGLSL} from './terrain-shadow.js';
 import {connectSunShadow} from './sun-shadow.js';
+import {makeGodrayFeed,godrayVisibility} from './godrays.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -125,6 +126,8 @@ uniform vec3 storm;
 uniform vec4 realism;
 // Cloud height: x scales every cloud's height above the ground under the eye (1 = as built, 0 = on the ground), y is that ground height.
 uniform vec2 cloudLift;
+// 1 while the light shafts (godrays.js) replace the old sunShaft splats.
+uniform float godrayShafts;
 float snowHash(vec2 p){vec3 h=fract(p.xyx*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 float snowNoise(vec2 x){
   vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -804,7 +807,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
         float drop=fract(surface.a)*512.*cloudLift.x;
         p.xyz-=sun*drop/max(.24,sun.z);q=toSun;s.z/=max(.24,sun.z);
         float forwardScatter=.43+.91*pow(max(0.,dot(normalize(p.xyz),sun)),3.);
-        p.w*=forwardScatter*(night?0.:(1.-storm.x)*(1.-snow.y));
+        p.w*=forwardScatter*(night?0.:(1.-storm.x)*(1.-snow.y))*(1.-godrayShafts);
       }else if(surface.a==float(M_cumulus)){
         vec3 normal=rotateQ(vec3(0,0,1),q);
         float direct=smoothstep(-.40,.86,dot(normal,sun));
@@ -1418,7 +1421,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         {name:'lowClouds',mode:'blend',occluding:false}],
       context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
       // Aerial perspective per pixel in the composite (lighting.js).
-      atmosphere:hazeShader});
+      atmosphere:hazeShader,
+      // Light shafts (godrays.js); their sunVisibility includes the sun's light maps.
+      godrays:{visibility:godrayVisibility}});
   }catch(error){
     if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
     throw error;
@@ -1622,7 +1627,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // How wet the roads are, 0 to 1; null follows the weather (lighting.js).
     wetness:null,
     // Cloud height as a share of the built height above the ground under the eye (debug slider).
-    cloudHeight:1};
+    cloudHeight:1,
+    // Light shafts (godrays.js): 0 off, 1 on, 2 the shafts alone.
+    godrays:1};
+  const godrayFeed=makeGodrayFeed(sky,route);
   const lighting=makeLighting();
   let lightClock=null;
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
@@ -1648,6 +1656,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       splats.uniform4fv(light['rockBounds[0]'],rockBounds);
       splats.uniform4fv(light['rockScale[0]'],rockScale);
     }
+    Object.assign(godrayFeed.rocks,{count,bounds:rockBounds,scale:rockScale});
+    return [sx,sy,sz];
   }
   let groundX=0,groundY=0,loadedCover=0;
   // One switch set per splat kind (kinds run from -3 to 10); the engine keeps the programs.
@@ -1994,7 +2004,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const ocean=route&&cam.eye[0]>180?{first:0,count:80*80,kind:-3,length:1,firstTree:0}:null;
     const all=[...(ocean?[ocean]:[]),terrain,...groundTiles,...survey,...pavement,...details,...batches];
     meta.total=baseCount+loadedCover+(supercell?.count??0);meta.submitted=sky.count+[...cellSky,...cellLate,...all].reduce((n,b)=>n+b.count,0);
-    sunlightAt(cam);
+    const sunAt=sunlightAt(cam);
+    const godrays=floating?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began}):null;
+    splats.uniform1f('godrayShafts',godrays?1:0);
     splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
     splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
     if(poseData.length){splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);splats.uniform4fv(u['trafficWheel[0]'],wheelGeometry)}
@@ -2057,7 +2069,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         // share in the colour of the hour, else it darkens by the fixed tint.
         stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12],
         shadowLight:lit.switches[0]>0&&!night?{sky:lit.skyLight,sun:lit.sunLight}:null},
-      sunMap:mapOn?sunMap:null,
+      sunMap:mapOn?sunMap:null,godrays,
       content:{
         sky:cloudsInWorld?[{pass:0,batches:cellSky}]:[{pass:0,batches:[background,...cellSky]}],
         background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles,...cellLate]}],

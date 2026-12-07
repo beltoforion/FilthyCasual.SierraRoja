@@ -238,6 +238,8 @@ window.splatBench={
   clouds:share=>{renderer.settings.cloudHeight=share??1},
   // Passes of the last frame and the splats each sun light map drew in its last refresh.
   frameInfo:()=>({passes:[...renderer.passNames],casters:[...renderer.meta.casters],kinds:renderer.meta.casterKinds,submitted:renderer.meta.submitted}),
+  // Light shafts: true or 1 on (default), false or 0 off, 2 the shafts alone.
+  godrays:on=>{renderer.settings.godrays=on===true?1:Number(on)||0},
   // Sun azimuth and elevation in degrees for the next pictures; no arguments restore the default sun.
   sun:(azimuth,elevation)=>{
     const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];
