@@ -159,9 +159,17 @@ float surveyShadow(vec3 point){
   vec3 ray=sunDirection/max(.05,length(sunDirection.xy));
   float shade=0.,travel=3.0;
   for(int j=0;j<8;j++){
-    ivec2 ij=ivec2(floor(cell+ray.xy*travel/surveyStep+.5));
-    if(any(lessThan(ij,ivec2(0)))||any(greaterThanEqual(ij,surveyShape)))break;
+    vec2 at=cell+ray.xy*travel/surveyStep;
+    ivec2 ij=ivec2(floor(at+.5));
+    if(any(lessThan(ij,ivec2(0)))||any(greaterThanEqual(ij,surveyShape-1)))break;
     float h=surveyHeightAt(ij);
+    // Near the splat a rounded cell is off by metres on a cliff, so that
+    // neighbouring splats fell in and out of shadow: interpolate there.
+    if(j<3){
+      ivec2 c0=clamp(ivec2(floor(at)),ivec2(0),surveyShape-2);vec2 f=clamp(at-vec2(c0),0.,1.);
+      h=mix(mix(surveyHeightAt(c0),surveyHeightAt(c0+ivec2(1,0)),f.x),
+        mix(surveyHeightAt(c0+ivec2(0,1)),surveyHeightAt(c0+ivec2(1,1)),f.x),f.y);
+    }
     float relief=h-(point.z+ray.z*travel);
     shade=max(shade,smoothstep(.70,1.9+.023*travel,relief));
     travel*=1.87;
@@ -228,10 +236,16 @@ void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotati
   float joint=abs(fract(.38*at.x-.49*at.y+.13*at.z+.08*sin(.47*at.z))-.5)*2.;
   bool granite=surface.a==float(M_graniteDetail);
   if(granite){
-    seam=abs(fract(.44*at.x+.31*at.y-.18*at.z+.17*sin(.74*at.y+.29*at.z))-.5)*2.;
-    joint=abs(fract(.16*at.x-.27*at.y+.55*at.z+.12*cos(.62*at.x))-.5)*2.;
+    // Granite has few, irregular joints: each joint plane opens only along
+    // some stretches. A regular grid of grooves read as a net over the cliffs.
+    float c1=.23*at.x+.16*at.y-.07*at.z+.32*sin(.21*at.y+.13*at.z)+.18*sin(.37*at.x);
+    float c2=.29*at.z+.05*at.x-.06*at.y+.28*sin(.19*at.x+.15*at.y);
+    vec2 k1=vec2(floor(c1),floor(.11*at.z-.06*at.x+.09*at.y+.4*sin(floor(c1)))),k2=vec2(floor(c2),floor(.09*at.x-.12*at.y+.4*sin(floor(c2))));
+    float o1=step(.55,fract(sin(dot(k1,vec2(12.99,78.23)))*43758.55)),o2=step(.62,fract(sin(dot(k2,vec2(39.35,11.13)))*43758.55));
+    seam=mix(1.,abs(fract(c1)-.5)*2.,o1);
+    joint=mix(1.,abs(fract(c2)-.5)*2.,o2);
   }
-  float recess=1.-smoothstep(.030,.18,min(seam,1.30*joint));
+  float recess=1.-(granite?smoothstep(.015,.075,min(seam,joint)):smoothstep(.030,.18,min(seam,1.30*joint)));
   float chip=noise(seed,3u);
   p.xyz=at+normal*((granite?.083:.036)*(chip-.5)-(granite?.16:.085)*recess+(flake?.038+.055*chip:0.));
   float a=length(u)/float(side),b=length(v)/float(side);
@@ -245,7 +259,8 @@ void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotati
   if(flake)light*=.70+.55*chip+.12*abs(dot(normal,sunDirection));
   if(granite){
     float ridge=.50+.50*sin(.43*at.x-.31*at.y+.74*at.z+.58*cos(.58*at.y));
-    light=(.77+.15*max(0.,dot(normal,sunDirection))+.11*ridge-.38*recess)*(.92+.11*chip);
+    float streak=pow(.5+.5*sin(.83*at.x-.57*at.y+.6*sin(.11*at.z)),8.)*(.55+.45*sin(.05*at.z+.3*at.x));
+    light=(.77+.15*max(0.,dot(normal,sunDirection))+.11*ridge-.38*recess)*(.92+.11*chip)*(1.-.17*streak);
     if(flake){light*=.87+.09*chip;p.w*=.68;}
   }
   surface.rgb*=light;

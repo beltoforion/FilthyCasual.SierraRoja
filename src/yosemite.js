@@ -46,6 +46,22 @@ export function valleyTerrain(x,y,original){
 }
 export function graniteHeight(x,y,base){return base(x,y)}
 
+// Smooth value noise in three dimensions. Neighbouring terrain splats share
+// their tone, so the dense survey reads as one surface instead of scales.
+function lattice(i,j,k){
+  let h=Math.imul(i,374761393)^Math.imul(j,668265263)^Math.imul(k,1103515245);
+  h=Math.imul(h^(h>>>13),1274126177);
+  return ((h^(h>>>16))>>>0)/4294967296;
+}
+function valueNoise(x,y,z){
+  const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z);
+  const f=x-i,g=y-j,e=z-k,u=f*f*(3-2*f),v=g*g*(3-2*g),w=e*e*(3-2*e);
+  const mix=(a,b,t)=>a+(b-a)*t,layer=c=>mix(mix(lattice(i,j,c),lattice(i+1,j,c),u),
+    mix(lattice(i,j+1,c),lattice(i+1,j+1,c),u),v);
+  return mix(layer(k),layer(k+1),w);
+}
+export const graniteTone=(x,y,z)=>.62*valueNoise(x*.21,y*.21,z*.21)+.38*valueNoise(x*.67+17.3,y*.67,z*.67);
+
 const pale=rgb('bcb6a6'),blue=rgb('687075'),lichen=rgb('9f986b'),floor=rgb('999267'),
   woods=rgb('515c44'),snow=rgb('dae2e3');
 
@@ -56,6 +72,15 @@ export function addGraniteValley(land,base,route,detail){
     const k=j*grid.width+i;hs[k]=base(grid.x+i*pitch,grid.y+j*pitch);
   }
   land.valleyHeights=hs;
+  // Gradients at the grid points from central differences. Interpolated across
+  // each cell they turn the splats smoothly; the per-cell planes alone left a
+  // facet with its own light on every cell, which read as scales on the cliffs.
+  const W=grid.width,GX=new Float32Array(n),GY=new Float32Array(n);
+  for(let j=0;j<grid.height;j++)for(let i=0;i<W;i++){
+    const k=j*W+i,l=Math.max(0,i-1),r=Math.min(W-1,i+1),d=Math.max(0,j-1),t=Math.min(grid.height-1,j+1);
+    GX[k]=(hs[j*W+r]-hs[j*W+l])/((r-l)*pitch);GY[k]=(hs[t*W+i]-hs[d*W+i])/((t-d)*pitch);
+  }
+  const corner=(A,k,u,v)=>(1-v)*(A[k]+(A[k+1]-A[k])*u)+v*(A[k+W]+(A[k+W+1]-A[k+W])*u);
   for(let j=1;j<grid.height-1;j++)for(let i=1;i<grid.width-1;i++){
     const k=j*grid.width+i,w=blend[k];
     if(w<.002)continue;
@@ -73,12 +98,14 @@ export function addGraniteValley(land,base,route,detail){
       const u=(a+.5+.32*portal*Math.sin(1.71*k+2.7*a+4.1*b))/nx;
       const v=(b+.5+.32*portal*Math.sin(2.53*k+4.2*a+2.3*b))/ny,px=x+u*pitch,py=y+v*pitch;
       const lo=za+(zb-za)*u,hi=zc+(zd-zc)*u,z=lo+(hi-lo)*v;
-      const gx=((1-v)*(zb-za)+v*(zd-zc))/pitch,gy=(hi-lo)/pitch;
+      const fx=((1-v)*(zb-za)+v*(zd-zc))/pitch,fy=(hi-lo)/pitch;
+      const gx=.35*fx+.65*corner(GX,k,u,v),gy=.35*fy+.65*corner(GY,k,u,v);
       const slope=Math.hypot(gx,gy),rock=smooth((slope-.25)/1.50)*(1-.28*canopy);
-      const plates=.50+.24*Math.cos(px*.17-py*.15+z*.051)+.17*Math.sin(z*.26+py*.19)+rnd(-.11,.11);
+      const tone=graniteTone(px,py,z);
+      const plates=.50+.24*Math.cos(px*.17-py*.15+z*.051)+.17*Math.sin(z*.26+py*.19)+.30*(tone-.5);
       const varnish=(.5+.5*Math.cos(px*.74+py*.35+.12*Math.sin(z*.4)))**7;
       const quartz=(.5+.5*Math.sin(z*.58-px*.32+.35*Math.cos(py*.55)))**14;
-      const grain=rnd(.86,1.10)*(1-.19*rock*varnish+.12*rock*quartz);
+      const grain=(.98+.16*(valueNoise(px*1.7,py*1.7,z*1.7)-.5)+rnd(-.012,.012))*(1-.19*rock*varnish+.12*rock*quartz);
       const cold=smooth((z-76)/24)*(1-.57*smooth((slope-.6)/1.2));
       const col=pale.map((p,c)=>{
         const mineral=blue[c]+(p-blue[c])*plates+.13*(lichen[c]-p)*Math.sin(.19*px+py*.12);
@@ -104,7 +131,7 @@ export function addGraniteValley(land,base,route,detail){
         pigment=pigment.map((p,i)=>p+rockFace*(c[i]-p));
         if(near.d>6.5&&rockFace>.22&&detail){
           const n=Math.hypot(gx,gy,1),lip=.055/n;
-          detail.patch([px-gx*lip,py-gy*lip,z+lip],[dx,0,gx*dx],[0,dy,gy*dy],c,0,48);
+          detail.patch([px-gx*lip,py-gy*lip,z+lip],[dx,0,fx*dx],[0,dy,fy*dy],c,0,48);
         }
       }
       land.add(px,py,z-.11-(1-verge)*.14,.96*Math.sqrt(long2),.96*Math.sqrt(short2),.075,pigment,

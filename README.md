@@ -131,6 +131,8 @@ Auf der Weltkarte führt **Tunnel View** zur Tunnelausfahrt im Yosemite Valley. 
 
 Vom Rundkurs führt eine rund 1,31 km lange Zufahrt zur vermessenen Wawona Road. Die Tunnelachse, die Kurven am Portal und beide Parkplatzzufahrten folgen NPS- und USGS-Daten. Die spielbare Straße endet rund 38 m hinter dem Ostportal. [Straßendaten](references/yosemite/strassen.md) · [Straßenende im Spiel](http://127.0.0.1:8173/#wawona-strassenende)
 
+Beide Portale haben eine Stirnmauer aus Granitquadern mit Bogensteinen und der Inschrift „WAWONA TUNNEL“. Der Parkplatz hat Asphalt mit Stellplätzen, Bordsteine, eine Bruchsteinmauer, eine Infotafel, ein Parkschild, bärensichere Abfalltonnen und zwei geparkte Autos. Im Wald stehen neben Tannen und Kiefern auch Flusszedern, tote Bäume, umgestürzte Stämme und Baumstümpfe.
+
 Die Zufahrt führt durch niedrige, frei modellierte Granitrücken. Im inneren Tal bestimmen USGS-LiDAR von 2019 die großen Geländeformen und ESA WorldCover und Sentinel-2 die Verteilung von Wald und Lichtungen. Die Entfernungen sind für die Fahrwelt komprimiert. [Geländedaten](references/yosemite/lidar.md) · [Vegetationsdaten](references/yosemite/vegetation.md)
 
 ## Wetter und Tageszeit

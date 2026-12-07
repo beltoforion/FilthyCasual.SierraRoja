@@ -1,7 +1,9 @@
 import {clamp,random,rgb,shade} from './cloud.js';
-import {makeTrafficCar} from './traffic.js';
+import {addPortalMasonry} from './yosemite-portal.js';
+import {graniteColour} from './wawona-granite.js';
+import {addTunnelViewTurnout} from './tunnel-view-turnout.js';
 import {boreXY as xy,boreLength as length,boreX as tx,boreY as ty,
-  terrace,northApron,southApron,tunnelHeading,wawonaMain,westPortal} from './yosemite-road.js';
+  wawonaMain,westPortal} from './yosemite-road.js';
 
 // s runs down the bore towards the valley. u is positive on the turnout side.
 const yaw=Math.atan2(ty,tx),wall=2.1,width=5.17,rise=3.85;
@@ -26,12 +28,12 @@ function flare(s){return 1+.22*ease((s-length+13)/13)}
 
 export function addYosemiteTunnel(land,route,height,detail){
   const rand=random(835178),angle=yaw;
-  const stone=rgb('79766d'),granite=rgb('a5a197'),dark=rgb('242429'),curb=rgb('605c52');
+  const granite=rgb('a5a197'),dark=rgb('242429'),curb=rgb('605c52');
   const base=(s,u=0)=>height(...xy(s,u));
   function put(s,u,z,sx,sy,sz,col,alpha=.99,layer=8,material=0,a=0){
     const [x,y]=xy(s,u);
-    const gx=layer===7?(height(x+.25,y)-height(x-.25,y))*2:0;
-    const gy=layer===7?(height(x,y+.25)-height(x,y-.25))*2:0;
+    const gx=layer<8?(height(x+.25,y)-height(x-.25,y))*2:0;
+    const gy=layer<8?(height(x,y+.25)-height(x,y-.25))*2:0;
     land.add(x,y,z,sx,sy,sz,col,angle+a,alpha,layer,gx,gy,material);
   }
   function obstacle(s,u,r){
@@ -105,43 +107,84 @@ export function addYosemiteTunnel(land,route,height,detail){
     return {step:(.24+.54*block)*ease(seam/.10)-.15,
       light:.81+.28*block-.35*(1-ease(seam/.068))+.10*(1-ease(f/.17))*ease(f/.035)};
   }
-  function outside(s,u,h){
-    const {light}=blockFace(u,h);
-    return shade(granite,light*(.99+.07*sin(u*1.63+h*1.21))*rand(.92,1.075));
+  // A plate of rock lying in the surface with normal n; r is its size in the plane.
+  function sheet(p,n,r,col,alpha=.995){
+    let [nx,ny,nz]=n;
+    if(nz<0){nx=-nx;ny=-ny;nz=-nz}
+    nz=Math.max(nz,.06);
+    land.add(p[0],p[1],p[2],r,r,.045,col,0,alpha,8,-nx/nz,-ny/nz,32);
   }
-  for(let s=.38;s<length;s+=.71)for(let u=-35;u<35;u+=.63){
-    const h=crown(s,u);if(h<.24)continue;
-    const ss=s+rand(-.15,.15),uu=u+rand(-.13,.13);
-    put(ss,uu,base(ss,uu)+h,.66,.64,.41,outside(ss,uu,h),.99,8,32,rand(-.65,.65));
+  const normal=(a,b)=>{
+    const n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len=Math.hypot(...n);
+    return {n:n.map(v=>v/len),area:len};
+  };
+  // The rounded rock over the bore rises from the floor of the bore and meets
+  // the mountain where that stands higher. Thin plates follow its slope.
+  const crownPoint=(s,u)=>[...xy(s,u),base(s)+crown(s,u)];
+  // Its tone is that of the surrounding granite, so that it joins the slope.
+  for(let s=.3,row=0;s<length;s+=.36,row++)for(let u=-35+.17*(row%2);u<35;u+=.34){
+    const ss=s+rand(-.08,.08),uu=u+rand(-.07,.07),h=crown(ss,uu);
+    if(h<.24||base(ss)+h<base(ss,uu)+.15)continue;
+    const A=crownPoint(ss,uu),S=crownPoint(ss+.36,uu),U=crownPoint(ss,uu+.34);
+    const ds=S.map((v,k)=>v-A[k]),du=U.map((v,k)=>v-A[k]),{n,area}=normal(ds,du);
+    const stone=graniteColour(...A),{light}=blockFace(uu,h+.4*ss);
+    const c=stone.map(v=>clamp(v*(.86+.22*light)*rand(.975,1.025),0,1));
+    sheet(A,n,Math.min(.34,.2*Math.sqrt(area/(.36*.34))),c);
+    if(Math.abs(uu)<24)detail.patch(A.map((v,k)=>v+n[k]*.03),ds,du,c,1,48);
   }
   for(const end of [0,length]){
-    const sign=end===0?-1:1;
+    const sign=end===0?-1:1,W=width*flare(end)-.12;
+    const masonry=addPortalMasonry(land,{xy,floor:base(end),yaw,end,sign,W,wall,rise,obstacle,
+      seed:end?7313:4127,name:'WAWONA TUNNEL'});
+    const setBack=masonry.front-sign*.3;
+    // The flared wings of the cut stop at the edge of the pavement.
+    const reach=new Map();
+    function freeAt(i){
+      if(!reach.has(i)){
+        const u=i*.5,clear=k=>{
+          const [x,y]=xy(end+sign*k,u);
+          return route.yosemitePaved(x,y)<.02&&(Math.abs(u)<=7||route.nearest(x,y).d>=5.8);
+        };
+        let free=0;
+        for(let k=.1;k<=6.6&&clear(k);k+=.1)free=k;
+        reach.set(i,free);
+      }
+      return reach.get(i);
+    }
+    // The free depth in front of the mouth, continuous across the face.
+    function wingReach(u){
+      const i=Math.floor(u/.5),f=u/.5-i,a=Math.min(freeAt(i-1),freeAt(i),freeAt(i+1)),b=Math.min(freeAt(i),freeAt(i+1),freeAt(i+2));
+      return a+(b-a)*ease(f);
+    }
     function face(u,h){
       const seams=.32*Math.abs(sin(.61*u+.84*h))+.24*Math.abs(sin(.32*u-.73*h));
       const cut=.33*sin(.54*u-.32*h)+.18*cos(.63*h+.47*u)+seams+blockFace(u,h).step;
       const wing=ease((Math.abs(u)-5.8)/10)*Math.max(0,1-h/13);
-      return end+sign*(cut+wing*(4.7+1.63*cos(.29*u)));
+      const s=end+sign*Math.min(cut+wing*(4.7+1.63*cos(.29*u)),Math.max(-.6,wingReach(u)-.35));
+      // Around the headwall the rock stands back behind the masonry and its coping.
+      const near=ease((masonry.half+1.6-Math.abs(u))/1.6)*ease((masonry.top+1.8-h)/1.8);
+      const over=sign*(s-setBack);
+      return over>0?s-sign*near*over:s;
     }
-    const facePoint=(u,h)=>{const s=face(u,h);return [...xy(s,u),base(end,u)+h]};
-    for(let u=-35;u<35;u+=.37)for(let h=.06;h<crown(end,u);h+=.34){
-      const arch=clamp((h-wall)/rise,0,1),lip=.16*sin(u*1.63+h*.83)+.09*cos(h*1.84-u*.52);
-      const limit=h<wall+rise?width*flare(end)*Math.sqrt(1-arch*arch)+lip:-1;
-      if(Math.abs(u)<limit+.22)continue;
+    const floor=base(end),facePoint=(u,h)=>{const s=face(u,h);return [...xy(s,u),floor+h]};
+    for(let u=-35;u<35;u+=.33)for(let h=-.4;h<crown(end,u);h+=.3){
+      if(masonry.clear(u,h))continue;
       const s=face(u,h),[x,y]=xy(s,u);
-      if(Math.abs(u)>7&&route.nearest(x,y).d<5.55)continue;
-      const daylight=limit===-1?ease((h-rise-wall)/.95):ease((Math.abs(u)-limit-.22)/.96);
-      const c=shade(outside(s,u,h),.42+.59*daylight);
-      put(s,u,base(end,u)+h,.37,.31,.26,c,.994,8,32,rand(-.3,.3));
-      const U=facePoint(u+.18,h),V=facePoint(u,h+.165),A=facePoint(u,h);
-      const shifted=A.map((v,k)=>v+(k===0?tx:k===1?ty:0)*sign*.19);
-      const tangent=U.map((v,k)=>clamp((v-A[k])*2,-.48,.48)*sign);
-      const vertical=V.map((v,k)=>clamp((v-A[k])*2,-.45,.45));
-      detail.patch(shifted,tangent,vertical,c,1,48);
-      if(rand(0,1)<.27){
-        const inset=rand(.202,.28),chip=rand(.025,.069);
-        const mica=rand(0,1)<.37?rgb('474b48'):rgb('cecabc');
-        put(s+sign*inset,u+rand(-.1,.1),A[2]+rand(-.11,.11),chip*.72,chip*1.43,chip,
-          shade(mica,.57+.40*daylight),.95,8,32,rand(-.8,.8));
+      if(floor+h<height(x,y)-.3)continue;
+      if(Math.abs(u)>7&&route.nearest(x,y).d<5.55||route.yosemitePaved(x,y)>.02&&h<1.5)continue;
+      const A=facePoint(u,h),U=facePoint(u+.18,h),V=facePoint(u,h+.165);
+      const du=U.map((v,k)=>v-A[k]),dv=V.map((v,k)=>v-A[k]);
+      const {n,area}=normal(du,dv);
+      // The normal points out of the rock, to the open side of the face.
+      const flipped=(n[0]*tx+n[1]*ty)*sign<0,out=flipped?n.map(v=>-v):n;
+      const {light}=blockFace(u,h),c=graniteColour(...A).map(v=>clamp(v*(.84+.26*light)*rand(.975,1.025),0,1));
+      sheet(A,out,Math.min(.34,.24*Math.sqrt(Math.max(1,area/(.18*.165)))),c);
+      if(Math.hypot(...du)<.45&&Math.hypot(...dv)<.45)
+        detail.patch(A.map((v,k)=>v+out[k]*.02),(flipped?dv:du).map(v=>2*v),(flipped?du:dv).map(v=>2*v),c,1,48);
+      if(rand(0,1)<.2){
+        const chip=rand(.025,.06),mica=rand(0,1)<.37?rgb('5b5e5a'):rgb('cecabc');
+        const at=A.map((v,k)=>v+out[k]*.03+rand(-.08,.08)*(k===2?dv[2]/.165:du[k]/.18));
+        sheet(at,out,chip,shade(mica,rand(.85,1.05)),.95);
       }
     }
   }
@@ -202,8 +245,8 @@ export function addYosemiteTunnel(land,route,height,detail){
     const sun=Math.exp(-Math.max(0,Math.min(s,length-s))/6.0),lamp=lampLight(s,4.2);
     for(let u=-4.89;u<=4.9;u+=.43){
       const depth=.42+.55*sun+.12*lamp,track=(Math.abs(u)-1.0)/.34;
-      const c=shade(asphalt,depth*rand(.88,1.07)*(1-.18*Math.exp(-track*track)));
-      put(s,u,base(s,u)+.054,.48,.42,.015,c,.99*interior,7);
+      const c=shade(asphalt,depth*rand(.975,1.025)*(1-.18*Math.exp(-track*track)));
+      put(s,u,base(s,u)+.054,.48,.42,.015,c,.99*interior,4,11);
     }
     if(s%9<3.8)put(s,0,floor+.073,.34,.058,.012,shade(yellow,.44+.43*sun),.88*interior,7);
   }
@@ -215,47 +258,14 @@ export function addYosemiteTunnel(land,route,height,detail){
     const glint=lamp>.25?rgb('bc935e'):silver;
     put(s,u,base(s,u)+.078,rand(.13,.70),rand(.035,.14),.008,shade(glint,.51+.42*edge),rand(.25,.68),7,0,rand(-.12,.12));
   }
-  for(let s=.1;s<length+.3;s+=.42)for(const sign of [-1,1]){
-    const u=sign*4.85;
-    put(s,u,base(s,u)+.15,.46,.32,.16,shade(curb,rand(.62,.95)));
+  // Granite kerbs of dressed blocks with narrow joints line both walls.
+  for(const sign of [-1,1])for(let s0=0;s0<length+.3;s0+=.92){
+    const tone=shade(curb,rand(.72,.95));
+    for(let s=s0+.06;s<Math.min(length+.3,s0+.92)-.04;s+=.11){
+      put(s,sign*4.73,base(s,sign*4.73)+.13,.07,.03,.065,shade(tone,rand(.95,1.04)));
+      put(s,sign*4.86,base(s,sign*4.86)+.2,.07,.12,.02,shade(tone,1.12*rand(.96,1.04)));
+    }
   }
   for(let s=.5;s<length+.2;s+=1.35)for(const side of [-1,1])obstacle(s,side*(width*flare(s)+.39),.52);
-  // The turnout lies left of the exit and clear of the right-hand road bend.
-  const paving=rgb('918d82');
-  for(let s=length+.1;s<length+14;s+=.36)for(let u=-8;u<terrace.edge+.6;u+=.36){
-    const north=northApron(s,u),south=southApron(...xy(s,u));
-    const edge=Math.max(north,south);if(edge<-.32)continue;
-    const wear=rand(.88,1.08)*(.91+.047*sin(s*.55-u*.21));
-    put(s,u,base(s,u)+.075,.44,.41,.026,shade(paving,wear),.985*ease((edge+.42)/.55),7);
-  }
-  const paint=rgb('d9cfb3');
-  for(let i=0;i<3;i++)for(let u=4.8;u<terrace.edge-1.0;u+=.23){
-    const s=terrace.start+1.5+i*3.05;
-    put(s,u,base(s,u)+.099,.048,.25,.012,paint,.89,7);
-  }
-  function parapet(s,u,ds,du,n){
-    const a=Math.atan2(du,ds);
-    for(let i=0;i<n;i++){
-      const ss=s+ds*i*.64,uu=u+du*i*.64;
-      for(let row=0;row<3;row++){
-        const d=row===1?.26:0,x=ss+ds*d,y=uu+du*d;
-        put(x,y,base(x,y)+.13+row*.239,.43,.33,.204,shade(stone,rand(.69,.98)),.995,8,0,a);
-      }
-      put(ss,uu,base(ss,uu)+.77,.45,.37,.13,shade(granite,rand(.81,1.06)),.99,8,0,a);
-      if(i%2===0)obstacle(ss,uu,.49);
-    }
-  }
-  parapet(terrace.start+.5,terrace.edge,1,0,Math.floor((terrace.end-terrace.start)/.64));
-  parapet(terrace.end,terrace.edge-.6,0,-1,7);
-  for(const [s,u,heading,col,kind] of [[terrace.start+3.0,terrace.edge-3.25,tunnelHeading-pi*.5+.10,'773b36','estate'],
-    [terrace.start+6.05,terrace.edge-3.15,tunnelHeading-pi*.5-.065,'d2d7d0','jeep']]){
-    const parked=makeTrafficCar(kind);
-    const [x,y]=xy(s,u),z=height(x,y)+.087,cc=cos(heading),ss=sin(heading),paintwork=rgb(col);
-    for(let i=0;i<parked.count;i++){
-      const d=parked.data,k=i*15,c=d[k+14]===5?paintwork.map(v=>v*d[k+6]*1.25):[d[k+6],d[k+7],d[k+8]];
-      land.add(x+cc*d[k]+ss*d[k+1],y-ss*d[k]+cc*d[k+1],z+d[k+2],d[k+3],d[k+4],d[k+5],c,
-        d[k+9]-heading,d[k+10],8,cc*d[k+12]+ss*d[k+13],-ss*d[k+12]+cc*d[k+13]);
-    }
-    for(const dy of [-1.1,0,1.1])obstacle(s,u+dy,.82);
-  }
+  addTunnelViewTurnout(land,route,height,(s,u,r)=>obstacle(s,u,r));
 }
