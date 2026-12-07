@@ -21,7 +21,8 @@ import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
-import {carMorphShader,sportsPopupLamp,morphPivots,morphTexels} from './sports-car.js';
+import {carMorphShader,sportsPopupLamp,morphPivots} from './sports-car.js';
+import {canonicalLeg} from './engine/morph.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
@@ -31,7 +32,7 @@ import {lightingShader,hazeShader,makeLighting} from './lighting.js';
 import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon,gloomCentre,gloomInner,gloomFade,tornadoSite} from './supercell.js';
 import {stormLand} from './storm-track.js';
 import {makeSunMap,sunMapGLSL,sunMapUnits,sunCascades} from './engine/shadow-map.js';
-import {makeTerrainShadow,terrainShadowGLSL} from './terrain-shadow.js';
+import {makeTerrainShadow,terrainShadowGLSL,terrainShadowUnit} from './terrain-shadow.js';
 import {connectSunShadow} from './sun-shadow.js';
 import {makeGodrayFeed,godrayVisibility} from './godrays.js';
 import {contentDetailShader} from './realism-detail.js';
@@ -612,8 +613,11 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   detailSeed=p.xyz;
   q=texelFetch(cloud,uv+ivec3(2,0,0),0);
   surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
-  // The player's car blends into its second shape (sports-car.js).
-  if(batchKind==1&&carMorph>0.&&modelIndex<morphCount)morphCar(modelIndex,p,s,q,surface);
+  // The player's car blends from one of its forms into another (engine/morph.js, sports-car.js).
+  if(batchKind==1){
+    if(morphOn(modelIndex))morphSplat(modelIndex,p,s,q,surface);
+    sportsLocal=sportsLook.x+sportsLook.y*morphLocal;
+  }
   // The supercell and its tornado (supercell.js): turned, swayed and lifted with the time.
   if(batchKind==11)placeStorm(p,s,q,surface);
   if(batchKind==-3){
@@ -716,7 +720,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(surface.a==float(M_tailLampLens)) color=mix(color*.67,vec3(1.,.165,.055),max(lamps.y,.82*lamps.x));
   if(surface.a==float(M_headlampReflector)) color=mix(color,vec3(.68,.75,.84)+color*.27,lamps.x);
   // The sports car's lamp units burn warm white.
-  if(batchKind==1&&surface.a==float(M_headlampReflector)) color=mix(color,vec3(1.,.965,.88)*1.4,lamps.x*morphLocal);
+  if(batchKind==1&&surface.a==float(M_headlampReflector)) color=mix(color,vec3(1.,.965,.88)*1.4,lamps.x*sportsLocal);
   if(surface.a==float(M_headlampBeam)) p.w*=lamps.x*.22;
   if(surface.a==float(M_brakeGlow)) p.w*=max(lamps.y,.38*lamps.x);
   if(batchKind==1&&(surface.a==float(M_headlampReflector)||surface.a==float(M_headlampBeam))){
@@ -729,7 +733,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     p.xyz-=wheel[3].xyz;
     // The sports car's gold dial face is brighter on its upper half (#b8913f
     // to #e2c47a), wherever the wheel has turned.
-    if(morphLocal>.5&&distance(color,vec3(.722,.569,.247))<.03)color=mix(color,vec3(.886,.769,.478),smoothstep(-.05,.2,(mat3(wheel)*p.xyz).z));
+    if(sportsLocal>.5&&distance(color,vec3(.722,.569,.247))<.03)color=mix(color,vec3(.886,.769,.478),smoothstep(-.05,.2,(mat3(wheel)*p.xyz).z));
     // The wheel turns about its hub; the spring moves the hub along the body's up axis.
     origin+=bodyFrame*(wheel[3].xyz+vec3(0.,0.,wheel[3].w));
     orientation=bodyFrame*mat3(wheel);
@@ -996,10 +1000,10 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         .18+top*(1.-side*.91)));
     }
     // The sports car's flat splats carry their surface normal as third axis.
-    if(morphLocal>0.){
+    if(sportsLocal>0.){
       vec3 flatNormal=rotateQ(vec3(0,0,1),q);
       if(dot(flatNormal,p.xyz-vec3(0,clamp(p.y,-1.3,1.5),.48))<0.)flatNormal=-flatNormal;
-      n=normalize(mix(n,flatNormal,morphLocal));
+      n=normalize(mix(n,flatNormal,sportsLocal));
     }
     vec3 own=color;
     vec3 refl=bodyFrame*reflect(-localView,n);
@@ -1014,9 +1018,9 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
       // The sports car's clear coat: a broad, soft highlight that never burns out.
       // Upright faces keep 60 % of it, so no haze rises on the buttresses.
       float upright=mix(.6,1.,smoothstep(.5,.9,n.z));
-      highlight=mix(highlight,vec3(.42,.26,.24)*pow(max(0.,dot(refl,sun)),9.)*upright,morphLocal);
+      highlight=mix(highlight,vec3(.42,.26,.24)*pow(max(0.,dot(refl,sun)),9.)*upright,sportsLocal);
       color=mix(color,environment,.05+.25*fresnel)+highlight;
-      color=min(color,mix(vec3(8.),mix(vec3(.56,.10,.12),vec3(.94,.72,.72),smoothstep(.5,.9,n.z)),morphLocal));
+      color=min(color,mix(vec3(8.),mix(vec3(.56,.10,.12),vec3(.94,.72,.72),smoothstep(.5,.9,n.z)),sportsLocal));
     }else{
       // Trace the two headrests, shoulder bolsters and their steel posts
       // through each pane so the cabin retains depth from any angle.
@@ -1049,7 +1053,7 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         color=mix(color,vec3(.34,.32,.28),.24*wire*(1.-carMorph));
       }
       // The sports car's glass carries its own tint and reflection streak.
-      color=mix(color,own+vec3(.40*gloss)+.12*fresnel*environment,morphLocal);
+      color=mix(color,own+vec3(.40*gloss)+.12*fresnel*environment,sportsLocal);
     }
   }
   // The seam of the morph glows like metal being re-formed.
@@ -1622,10 +1626,11 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const windowLight=bakeWindowLight(facades.instances);
   yield;
   const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
-  // Last, the second shape of the player's car: one record per car splat.
-  const morphOffset=windowOffset+windowRows*2048,morphCount=car.morph?car.count:0;
+  // Last, the further forms of the player's car (its morph set, engine/morph.js): per form
+  // one record for every car splat. sportsAt is the number of the sports car among them.
+  const morphOffset=windowOffset+windowRows*2048,morphSet=car.morph??null,sportsAt=morphSet?morphSet.index('sports'):-1;
   // Then the world-wide map of meteor impacts (meteor.js), whole rows.
-  const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+morphCount*morphTexels)/2048)*2048,impactRows=impacts?.rows??0;
+  const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+(morphSet?.texels??0))/2048)*2048,impactRows=impacts?.rows??0;
   // Then the copies of the trees and plants that still pools mirror (pond-water.js), whole rows.
   const ownExtent=new Map(),extentOf=model=>{let e=ownExtent.get(model);if(!e)ownExtent.set(model,e=templateExtent(models[model]));return e};
   const pondMirror=route?.ponds?.length?makePondMirror(route.ponds,{instances:[{list:forest.trees,kind:3},{list:understory,kind:8}],
@@ -1785,7 +1790,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     return bucketSpan[bucket];
   }
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
-  if(morphCount)texture.set(car.morph,morphOffset*4);
+  morphSet?.pack(texture,morphOffset);
   if(supercell){texture.set(supercell.records,cellAt*16);splats.uniform1f('cellZ',supercell.groundZ)}
   yield* store.commitParts();
   if(pondMirror){pondMirror.place(mirrorOffset,poseOffset);pondMirror.uniforms(splats)}
@@ -1795,7 +1800,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   if(sunMap)connectSunShadow(sunMap,terrainShadow);
   sunMapUnits.forEach((unit,i)=>splats.uniform1i('sunMap'+i,unit));
   splats.uniform3f('shadowing',0,0,0);splats.uniform3f('shadowTint',.50,.55,.63);
-  splats.uniform4f('terrainHorizonArea',0,0,1,0);
+  // The horizon sampler keeps its own unit even without a terrain shadow (vehicle viewer): two
+  // samplers of different types on one unit would stop every draw.
+  splats.uniform1i('terrainHorizon',terrainShadowUnit);splats.uniform4f('terrainHorizonArea',0,0,1,0);
   splats.uniform1i('carMirror',-1);
   splats.uniform1i('showerMap',showerUnit);
   texture=new Float32Array(ground.count*16);
@@ -1811,7 +1818,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform4f('windowLightBox',windowLight.x0,windowLight.y0,windowLight.nx,windowLight.ny);
     splats.uniform1i('windowLightOffset',windowOffset);
   }
-  splats.uniform1i('morphOffset',morphOffset);splats.uniform1i('morphCount',morphCount);
+  splats.uniform1i('morphCount',0);
   if(route?.streetlights){
     splats.uniform4fv(weather['streetlights[0]'],route.streetlights);
     let highest=-Infinity;
@@ -1824,7 +1831,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   if(route)prepareDrive(renderer);
   const poseData=new Float32Array(16*traffic.cars.length);
   const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
-  const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64),pivots=morphPivots(0);
+  const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64),pivots=morphPivots(0),rallyHubs=morphPivots(0);
+  // The car's shape of a frame: the blend the shader draws, and the plain one from vehicle.morph.
+  const carLeg={a:0,b:0,t:0},plainLeg={a:0,b:Math.max(1,sportsAt),t:0,wave:null};
   // The sports car's pop-up lids take 0.4 s to turn up or down.
   let lampLift=0,liftClock=null;
   const wheelGeometry=new Float32Array(32);
@@ -2303,12 +2312,24 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(poseData.length){splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);splats.uniform4fv(u['trafficWheel[0]'],wheelGeometry)}
     nearbyTrafficLights(traffic.cars,cam.eye,localLightCars,lightDistances);
     splats.uniform4fv(u.nearbyLightCars,localLightCars);
-    const morph=morphCount?Math.min(1,Math.max(0,vehicle.morph??0)):0;
+    // The car's shape: a leg of its forms (vehicle.morphLeg, {a,b,t,wave?} as makeMorphState in
+    // engine/morph.js gives it), or simply vehicle.morph, the share of the sports car. carMorph is
+    // that share for the shading, sportsLook turns a splat's progress into its share.
+    plainLeg.t=vehicle.morph??0;
+    const givenLeg=morphSet?vehicle.morphLeg??plainLeg:null;
+    canonicalLeg(givenLeg,carLeg);
+    // A leg into a form the car does not have shows the rally car.
+    if(morphSet&&carLeg.b>=morphSet.forms.length)canonicalLeg(null,carLeg);
+    const morph=sportsAt<1?0:carLeg.b===sportsAt?carLeg.t:carLeg.a===sportsAt?1-carLeg.t:0;
     splats.uniform1f('carMorph',morph);
+    splats.uniform2f('sportsLook',sportsAt>0&&carLeg.a===sportsAt?1:0,sportsAt<1?0:carLeg.b===sportsAt?1:carLeg.a===sportsAt?-1:0);
+    if(morphSet)morphSet.bind(splats,carLeg,givenLeg.wave??morphSet.wave);
     const clock=performance.now()/1000;
     lampLift=Math.min(1,Math.max(0,lampLift+(vehicle.headlights?1:-1)*Math.min(.1,clock-(liftClock??clock))/.4));liftClock=clock;
     splats.uniform1f('lampLift',lampLift);
-    writeWheelPoses(wheelData,vehicle.wheels,morph?morphPivots(morph,pivots):null);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
+    // The wheel hubs move with the shape; a form without hubs of its own keeps the rally car's.
+    writeWheelPoses(wheelData,vehicle.wheels,carLeg.b?morphPivots(carLeg.t,pivots,
+      morphSet.forms[carLeg.a].hubs??rallyHubs,morphSet.forms[carLeg.b].hubs??rallyHubs):null);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
     splats.uniform1f(u.seconds,seconds);
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     const realism=settings.realism;
