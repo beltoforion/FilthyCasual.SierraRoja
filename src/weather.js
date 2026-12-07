@@ -66,6 +66,10 @@ export function addWeatherSky(sky){
   }
 }
 
+// Horizontal drift of the near rain and snow in m/s (world x east, y north); the
+// compass rose in the HUD shows the same wind (compass.js).
+export const rainWind=[8.7,-3.1],snowWind=[1.3,-.6];
+
 export const rainShader=`
 uniform vec2 boreRoof;
 uniform vec3 lightningAnchor;
@@ -89,7 +93,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float spacing=far?(flakes?3.4:4.7):(flakes?1.25:1.75),vertical=far?(flakes?3.2:5.0):(flakes?1.5:2.5);
   vec3 lattice=vec3(spacing,spacing,vertical);
   // Snow sinks slowly and drifts with the wind; rain falls fast and slanted.
-  vec3 velocity=flakes?(far?vec3(1.1,-.5,-1.35):vec3(1.3,-.6,-1.55)):far?vec3(7.5,-2.4,-22.):vec3(8.7,-3.1,-28.);
+  vec3 velocity=flakes?(far?vec3(1.1,-.5,-1.35):vec3(${snowWind},-1.55)):far?vec3(7.5,-2.4,-22.):vec3(${rainWind},-28.);
   vec3 travel=velocity*seconds;
   ivec3 cell=ivec3(floor((eye-travel)/lattice))+ivec3(slot%25-12,slot/25%25-12,slot/625-(far?3:5));
   uint seed=scramble(uint(cell.x)*73856093u ^ uint(cell.y)*19349663u ^ uint(cell.z)*83492791u);

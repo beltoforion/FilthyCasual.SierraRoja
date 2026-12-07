@@ -17,6 +17,7 @@ import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
 import {tornadoSite,scarGround} from './supercell.js';
+import {makeCompass,windAt,bearing} from './compass.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -226,6 +227,8 @@ function camera(now){
   if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
   return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight);
 }
+// The compass rose turns with the camera every frame; its wind arrow follows the weather.
+const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
 const degrees=r=>r*180/Math.PI;
 const pos=n=>n.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:false});
@@ -317,6 +320,7 @@ async function start(){
     renderer.settings.snowCover=snowCover;
     thunder(now*.001,cam.eye[0],cam.eye[1],weatherMode==='storm');
     renderer.draw(cam,vehicle,!el('debug').hidden);frames++;
+    compass.update(bearing(cam.forward[0],cam.forward[1]));
     if(now-uiTime>70||shots.pending){
       const [coords,look]=locationText(cam);
       el('coordinates').textContent=coords;el('view-angle').textContent=look;
@@ -324,7 +328,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y));el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
     if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);
