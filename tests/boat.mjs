@@ -21,7 +21,8 @@ const car=makePlayerCar(),set=car.morph,count=car.count;
 const boatForm=addBoatForm(car),boat=set.forms[boatForm],base=set.forms[0].records;
 assert.equal(boat.name,'boat');assert.equal(set.index('boat'),boatForm);
 assert.ok(boatForm>sportsForm,'das Boot kommt nach dem Sportwagen');
-assert.deepEqual(set.forms.map(f=>f.name),['rally','sports','boat']);
+// After the car's own forms (rally, sports and the swarm it travels as), found by name.
+assert.deepEqual(set.forms.map(f=>f.name),['rally','sports','swarm','boat']);
 assert.equal(boat.records.length,count*formFloats,'ein Datensatz je Splat des Rallyewagens');
 assert.equal(set.formBytes(boatForm),count*64,'64 Byte je Splat, keine Hinweise');
 // Every rally splat has one partner at most, and every splat of the boat exactly one.

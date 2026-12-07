@@ -10,12 +10,15 @@ import {defaultCar} from '../src/vehicle-model.js';
 import {packSplat} from '../src/engine/splat-format.js';
 
 const car=makePlayerCar(),set=car.morph,sports=set.forms[sportsForm],F=24;
-assert.deepEqual(set.forms.map(f=>f.name),['rally','sports']);
+// Further forms follow the two cars: the swarm the car travels as (fast-travel.js) among them.
+assert.deepEqual(set.forms.slice(0,2).map(f=>f.name),['rally','sports']);
+assert.ok(set.index('swarm')>sportsForm);
 assert.equal(sportsForm,1);assert.equal(set.count,car.count);
 assert.equal(sports.records.length,car.count*16,'one target record per rally splat');
 assert.equal(sports.hints.length,car.count*8,'and two texels of hints');
 // The sports car costs 96 bytes of store memory per splat, as before.
-assert.equal(set.texels,car.count*6);assert.equal(set.bytes,car.count*96);
+assert.equal(set.formTexels(sportsForm),6);assert.equal(set.formBytes(sportsForm),car.count*96);
+const builtIn=set.forms.length,builtBytes=set.bytes;
 // Form 0 is the rally car as it lies in the store: type 1, the wheels 5 to 8.
 const base=set.forms[0].records;
 assert.deepEqual(base,rallyRecords(car));
@@ -156,9 +159,9 @@ assert.ok(!carMorphShader.includes('undefined'));
 // The wave runs from the nose to the tail, 4.10 m, in a band half as long.
 assert.deepEqual(carWave.direction,[0,-1,0]);assert.ok(Math.abs(carWave.length-4.10)<1e-9);
 assert.equal(carWave.width,.5);assert.equal(carWave.margin,.05);assert.equal(set.wave,carWave);
-// A further form goes onto the same splats: here the car's swarm, behind the sports car in the store.
-const swarm=set.add({name:'swarm',...scatterForm(base,{type:1,material:0})});
-assert.equal(swarm,2);assert.equal(set.bytes,car.count*(96+64));
+// A further form goes onto the same splats: here another swarm of the car, behind its own forms in the store.
+const swarm=set.add({name:'cloud',...scatterForm(base,{type:1,material:0})});
+assert.equal(swarm,builtIn);assert.equal(set.bytes,builtBytes+car.count*64);
 const staging=new Float32Array((100+set.texels)*4);set.pack(staging,100);
 assert.deepEqual(set.unpack(staging,100,sportsForm).records,sports.records);
 assert.deepEqual(set.unpack(staging,100,sportsForm).hints,sports.hints);
@@ -168,7 +171,7 @@ const shape=makeMorphState({form:0,seconds:1.2});
 shape.goTo(swarm,{via:[sportsForm]});shape.step(.6);
 assert.ok(Math.abs(shape.weight(sportsForm)-.5)<1e-9);assert.deepEqual({...shape.leg(),wave:0,forward:0},{a:0,b:1,t:.5,wave:0,forward:0});
 shape.step(.6);shape.step(.3);
-assert.ok(Math.abs(shape.weight(sportsForm)-.75)<1e-9);assert.equal(shape.leg().a,1);assert.equal(shape.leg().b,2);
+assert.ok(Math.abs(shape.weight(sportsForm)-.75)<1e-9);assert.equal(shape.leg().a,1);assert.equal(shape.leg().b,swarm);
 
 // The driving model follows the shape.
 assert.equal(morphSpec(0),defaultCar);

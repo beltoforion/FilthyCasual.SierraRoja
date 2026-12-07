@@ -32,6 +32,7 @@ import {wheelLayout,wheelRadius,wheelbase} from './wheels.js';
 import {lampMount} from './headlights.js';
 import {makeRallyCar} from './rally.js';
 import {defaultCar} from './vehicle-model.js';
+import {addSwarmForm,swarmShader} from './fast-travel.js';
 
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp3=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
@@ -1034,14 +1035,16 @@ export const sportsForm=1;
 const rallyHubs=wheelLayout.map(w=>w.pivot),sportsHubs=sportsWheelLayout.map(w=>w.pivot);
 
 // The rally car with its forms (car.morph, a morph set): 0 the rally car itself,
-// 1 the sports car. Each form may name its wheel hubs (`hubs`, else the rally
-// car's); add further forms with car.morph.add({name,records,...}) before the
-// renderer is made.
+// 1 the sports car, and 'swarm', the dots it travels as (fast-travel.js). Each
+// form may name its wheel hubs (`hubs`, else those of the form it is blended
+// with); add further forms with car.morph.add({name,records,...}) before the
+// renderer is made, and find them by name (car.morph.index).
 export function makePlayerCar(){
   const car=makeRallyCar(),base=rallyRecords(car);
   car.morph=makeMorphSet({count:car.count,base,name:'rally',wave:carWave});
   car.morph.forms[0].hubs=rallyHubs;
   car.morph.add({name:'sports',...makeSportsTargets(car,base),hubs:sportsHubs});
+  addSwarmForm(car);
   return car;
 }
 
@@ -1083,8 +1086,8 @@ void morphHinge(inout vec3 p,inout vec4 q,float z,float angle){
   vec2 r=p.yz-vec2(${popupHinge.toFixed(3)},z);
   p.yz=vec2(${popupHinge.toFixed(3)},z)+vec2(cos(angle)*r.x-sin(angle)*r.y,sin(angle)*r.x+cos(angle)*r.y);
   q=morphTurn(vec4(cos(angle*.5),sin(angle*.5),0,0),q);
-}`,
-special:`  bool sportsLeg=hinted&&morphFormA==0&&morphFormB==${sportsForm};
+}${swarmShader.declarations}`,
+special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphFormB==${sportsForm};
   if(sportsLeg&&s.w>=5.){
     // A wheel changes in about a quarter second as the seam passes its axle
     // (there the seam crosses about 0.9 of its band in that time), turning an
@@ -1162,4 +1165,4 @@ uniform float boatMorph;
 uniform vec2 boatLook;
 float boatLocal=0.;
 uniform vec3 wheelHubs[8];
-${morphShader(carHooks)}`;
+${morphShader(carHooks)}${swarmShader.flight}`;
