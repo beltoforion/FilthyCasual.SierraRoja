@@ -5,6 +5,7 @@ import {cliffView,cliffZone} from './cliffs.js';
 import {birchView,birchWood,pondView} from './birch-swamp.js';
 import {stormZone} from './supercell.js';
 import {makeStormTrack,stormView} from './storm-track.js';
+import {harbourZone,harbourView,molePath,lighthouseAt} from './harbour.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -25,14 +26,22 @@ export function makeLocations(route){
   // places give where it is born, and the game puts the car where it is now (storm:true).
   // Travelling there switches the supercell on (supercell:true), as do its photo places.
   const tornado={name:stormZone.name,type:stormZone.type,...stormView(route,route.storm??makeStormTrack(route),0),color:stormZone.color,supercell:true,storm:true};
-  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado].map(p=>({...p}));
+  // The harbour: the car stands on the quay and looks along it, past the boats, with the
+  // mole and the lighthouse on its head across the basin.
+  const harbour={name:harbourZone.name,type:harbourZone.type,...harbourView,color:harbourZone.color};
+  // On the mole, 50 m before the lighthouse.
+  const onMole=molePath.at(molePath.len-52),moleView={x:onMole.x,y:onMole.y,angle:Math.atan2(onMole.tx,onMole.ty)};
+  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado,harbour].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
   ['#gewitter',{...locations[1],weather:'storm'}],
   ['#kuestenpalmen',{x:682.6,y:-647.4,angle:48.25*Math.PI/180}],
-  ['#leuchtturm-nacht',{x:539,y:-80.7,angle:71.85*Math.PI/180,weather:'night'}],
-  ['#leuchtturm',{x:575.3,y:-38.4,angle:76.45*Math.PI/180}],
+  // The lighthouse stands on the head of the mole now: seen from the town's edge at night, and from the mole.
+  ['#leuchtturm-nacht',{x:539,y:-80.7,angle:Math.atan2(lighthouseAt.x-539,lighthouseAt.y+80.7),weather:'night'}],
+  ['#leuchtturm',moleView],
+  ['#puerto-del-faro',{...harbourView}],
+  ['#puerto-del-faro-noche',{...harbourView,weather:'night'}],
   ['#maisfeld',{x:298,y:4.6,angle:286.45*Math.PI/180}],
   ['#desierto-duenen',{x:407.7,y:-285.1,angle:203.15*Math.PI/180}],
   ['#desierto-mesatal',{x:90.3,y:13.5,angle:291.85*Math.PI/180}],

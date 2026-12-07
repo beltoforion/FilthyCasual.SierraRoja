@@ -29,6 +29,7 @@ import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader,moatWaterShader,masonryBedShader,masonryStoneVertex,masonryStoneFragment} from './castle.js';
+import {harbourBasinShader,harbourShader,harbourLighting} from './harbour.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 import {lightingShader,hazeShader,makeLighting} from './lighting.js';
 import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon,gloomCentre,gloomInner,gloomFade,tornadoSite} from './supercell.js';
@@ -103,6 +104,7 @@ bool coverProfile(vec2 xy,int level,out vec3 profile){
 float nearGroundFade(float distanceXY){return 1.-smoothstep(90.,119.,distanceXY);}
 float middleGroundFade(float distanceXY){return 1.-smoothstep(170.,204.,distanceXY);}
 float coastDistance(vec2 xy){return 682.+26.*sin(xy.y/129.)+10.*sin(xy.y/52.)-xy.x;}
+${harbourBasinShader}
 ${seaSurfaceShader}
 
 `;
@@ -152,7 +154,7 @@ float snowNoise(vec2 x){
 }
 // Water, glass and anything that glows stays free of snow.
 bool snowable(int m){
-  return m!=M_seaWater&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
+  return m!=M_seaWater&&m!=M_harbour&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
     &&m!=M_mistBank&&!(m>=M_tailLampLens&&m<=M_brakeGlow)&&m!=M_trafficTailLamp&&m!=M_trafficHeadlamp
     &&!(m>=M_streetlampBulb&&m<=M_officeGlass)&&!(m>=M_beaconLamp&&m<=M_aviationLight)&&m!=M_rainDrop&&m!=M_wheelDust;
 }
@@ -385,6 +387,8 @@ ${supercellShader}
 ${moatWaterShader}
 ${masonryBedShader}
 ${masonryStoneVertex}
+${harbourShader}
+${harbourLighting}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -706,6 +710,16 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     placeMoatWater(p,color,fract(surface.a),color);
   }else if(int(surface.a)==M_pondRipple){
     placePondRipple(p,s,fract(surface.a),color);
+  }else if(int(surface.a)==M_masonryBed&&fract(surface.a)>.25){
+    // The harbour's mortar beds give way near by, where every stone is drawn: a soft bed
+    // right behind hard stones would swell through them there.
+    p.w*=mix(.2,1.,smoothstep(18.,44.,distance(p.xyz,eye)));
+  }else if(int(surface.a)==M_masonryStone&&fract(surface.a)>.98){
+    // And the dark seal a hand behind the harbour's stones shows in their joints near by only.
+    p.w*=1.-smoothstep(22.,42.,distance(p.xyz,eye));
+  }else if(int(surface.a)==M_harbour){
+    // Boats and buoys on the water, mirror images in the basin, surf on the armour (harbour.js).
+    placeHarbour(p,s,q,fract(surface.a),color);
   }else if(int(surface.a)==M_seaFoam){
     // Foam patches out on the water: faint streaks that turn into whitecaps on steep
     // crests, and into white water where the waves break.
@@ -935,8 +949,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     vec2 axis=vec2(cos(angle),sin(angle));
     // Two opposite beams: the lens flashes when either one points at the eye.
     float sweep=pow(abs(dot(axis,normalize(eye.xy-p.xy))),42.);
-    p.w*=float(night);
+    // Lit at night, in a thunderstorm and from dusk; the beams show less before it is dark.
+    p.w*=harbourDark();
     if(int(surface.a)==M_beaconBeam){
+      p.w*=mix(.4,1.,max(float(night),storm.x));
       float range=fract(surface.a)*512.;
       if(range>=256.){range-=256.;axis=-axis;}
       p.xy+=axis*range;p.z-=range*.007;
@@ -992,7 +1008,8 @@ visibility:`  if(s.w==4.){
     int kind=int(surface.a);
     if(kind==M_seaWater||kind==M_seaFoam||kind==M_surfFoam||kind==M_cliffSurf||(kind>=M_waterfallRivulet&&kind<=M_waterfallSheet)
       ||kind==M_mistBank||kind==M_pondWater||kind==M_pondRipple||kind==M_headlampBeam||kind==M_brakeGlow||kind==M_streetlampBulb
-      ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||kind==M_wheelDust)visible=false;
+      ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||kind==M_wheelDust
+      ||(kind==M_harbour&&fract(surface.a)>=.25))visible=false;
   }`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
 shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)color*=carShadowAt(world.xy);
@@ -1099,7 +1116,7 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         // caster too, and so are its neighbours of the same pebble or tuft); a broad flat disc
         // lying in the sun is thin along it, but still needs part of its width.
         vec3 along=rotateQ(rigid?transpose(orientation)*sunDirection:sunDirection,vec4(q.x,-q.yzw))/max(.0001,length(sunDirection));
-        thrown=max(thrown,1.-sunMapVisibility(world,max(.5*length(s.xyz*along),.3*max(s.x,max(s.y,s.z))),0.));
+        thrown=max(thrown,1.-sunMapVisibility(surfaceType==M_harbour?harbourShadeAt(surface.a,world):world,max(.5*length(s.xyz*along),.3*max(s.x,max(s.y,s.z))),0.));
       }
       shadow=max(shadow,thrown*shadowing.x);
     }
@@ -1154,7 +1171,15 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
   stoneShape=vec3(0);
-  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a),a,b,yy,l,m,reach,slope,local);`,
+  // The harbour's broad plates and its boats' planks keep their true depth at any distance:
+  // a plate drawn at its middle's depth would stand in front of what lies on it or before it.
+  // (So does the concrete slab of the quay, down to the small splats of its edge: the joints drawn on it
+  // are sorted by its depth, and its rim must not stand before the kerb stones.)
+  if((surfaceType==M_masonryStone&&max(s.y,s.z)>.56&&harbourRegion(world.xy))||(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)
+    ||(surfaceType==M_asphalt&&max(s.x,s.y)>.12&&harbourRegion(world.xy)))exact=1;
+  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)?2.:0.),a,b,yy,l,m,reach,slope,local);
+  // Planks, panes and discs of the harbour's boats are cut the same way (harbour.js).
+  else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);`,
 light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
   // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
   // The first pass shows at once; each further pass darkens the rut a little more.
@@ -1190,7 +1215,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   // Lamps and fire shine by themselves; water, glass and mist only take the colour of the light.
   bool glows=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens||surfaceType==M_headlampReflector
     ||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp||surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow
-    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||(surfaceType==M_wheelDust&&surface.r>1.01);
+    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||(surfaceType==M_wheelDust&&surface.r>1.01)
+    ||(surfaceType==M_harbour&&harbourLamp(surface.a));
   bool liquid=surfaceType==M_seaWater||surfaceType==M_seaFoam||surfaceType==M_surfFoam||surfaceType==M_cliffSurf
     ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank||surfaceType==M_pondWater||surfaceType==M_pondRipple||surfaceType==M_moatWater
     ||surfaceType==M_windowGlassFar||surfaceType==M_windowGlass||surfaceType==M_officeGlassFar||surfaceType==M_officeGlass;
@@ -1302,6 +1328,15 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   // The castle's mortar bed fills the joints and seals the wall, but the stones in
   // front of it carry the colour; near by it turns lime grey, from afar it is the wall.
   if(surfaceType==M_masonryBed)masonryBed(z,pigment.rgb,blendWeight);
+  // In the harbour an underlay (plaster under corner stones, the dark behind a door's planks)
+  // and the dark seal behind the joints leave the colour to what lies on or before them;
+  // spray and foam are thin and need more say than the wall behind.
+  // (In a thunderstorm the joints' beds weigh more, or the spray before a wall would show in its joints only.)
+  if(harbourRegion(world.xy)){
+    if(surfaceType==M_masonryStone&&fract(surface.a)>.965)blendWeight=fract(surface.a)>.985?mix(.05,.5,storm.x):.05;
+    if(surfaceType==M_masonryBed)blendWeight=max(blendWeight,.5*storm.x);
+  }
+  if(surfaceType==M_harbour)blendWeight=harbourWeight(surface.a);
   // Thin wheel dust stays below the surface threshold, so it needs more say in the
   // colour of the volume than the ground right behind it.
   if(surfaceType==M_wheelDust){
@@ -1361,11 +1396,13 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
       if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
       pigment.rgb=mix(ambient,color,emit)+headlightGlow*3.2;
-      pigment.rgb+=color*streetIllumination(world)*.72;
+      pigment.rgb+=color*(streetIllumination(world)+harbourIllumination(world)*(surfaceType==M_harbour?harbourLit(surface.a):1.))*.72;
+      // The harbour's pale concrete under headlights: light grey, not white.
+      if(surfaceType==M_asphalt&&harbourRegion(world.xy))pigment.rgb=min(pigment.rgb,vec3(.72,.71,.68));
       // Lit windows throw warm pools onto the pavement in front of them.
       if(batchKind!=5)pigment.rgb+=(color+.05)*windowIllumination(world)*1.3;
       if(surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow)pigment.rgb=vec3(1.,.88,.62);
-      if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo)pigment.rgb=surface.rgb;
+      if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo||(surfaceType==M_harbour&&harbourLamp(surface.a)))pigment.rgb=surface.rgb;
       if(surfaceType==M_aviationLight)pigment.rgb=vec3(1.,.10,.05)*(.25+1.6*step(.45,fract(seconds*.62)));
       // Offices light whole floors of a wing; spandrel panels (fraction >= .5) stay dark.
       if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)&&fract(surface.a)<.49){
@@ -1385,6 +1422,14 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
           pigment.rgb=temperature*(.47+.40*noise(room,5u))*interior;
         }
       }
+    }
+  }
+  // The harbour's lamps and the lighthouse are lit in a thunderstorm and from dusk too (harbour.js).
+  if(!night&&!sky){
+    float dark=harbourDark();
+    if(dark>.001){
+      if((surfaceType==M_harbour&&harbourLamp(surface.a))||(surfaceType>=M_beaconLamp&&surfaceType<=M_beaconHalo))pigment.rgb=surface.rgb;
+      else pigment.rgb+=color*harbourIllumination(world)*dark*mix(.3,.55,storm.x)*(surfaceType==M_harbour?harbourLit(surface.a):1.);
     }
   }
   if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_valleyTerrain||surfaceType==M_mountainRoadPaint||batchKind==7)
@@ -1413,6 +1458,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     else if(surfaceType==M_streetlampGlow)gain=1.6;
     else if(night&&(surfaceType==M_windowGlass||surfaceType==M_windowGlassFar||surfaceType==M_officeGlass||surfaceType==M_officeGlassFar))gain=1.5;
     else if(surfaceType==M_beaconLamp)gain=3.;
+    else if(surfaceType==M_harbour&&harbourLamp(surface.a))gain=2.6;
     else if(surfaceType==M_beaconHalo||surfaceType==M_beaconBeam)gain=1.4;
     else if(surfaceType==M_aviationLight)gain=2.;
     else if(batchKind==1&&surfaceType==M_headlampReflector)gain=1.+lamps.x*(dark?2.6:.8);
@@ -2023,6 +2069,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
+    // The lighthouse (layer 10) is lit at night, in a thunderstorm and from dusk (harbourDark in harbour.js).
+    const beaconLit=night||rain>0||(!!route&&settings.sunElevation<10);
     // The supercell is switched on and off apart from the weather (settings.supercell, off by
     // default): switched off it is not drawn and leaves the light, sky and shadows alone.
     const cellShown=!!supercell&&!!settings.supercell;
@@ -2118,7 +2166,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       });
     }
     // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m.
-    for(const g of spans)if((g.layer!==10||night)&&(g.layer!==12||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])<g.r+150)&&seen(g)){
+    for(const g of spans)if((g.layer!==10||beaconLit)&&(g.layer!==12||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])<g.r+150)&&seen(g)){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else add(g.first,g.count);
     }

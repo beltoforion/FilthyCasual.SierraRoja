@@ -1,7 +1,6 @@
 import {mesaValley} from './mesa-habitat.js';
 import {duneField,duneCover} from './dunes.js';
 import {addMarket} from './market.js';
-import {addLighthouse} from './lighthouse.js';
 import {addStreetlights} from './night-lights.js';
 import {addArch} from './geology.js';
 import {Cloud,clamp,rgb,shade,random,TAU} from './cloud.js';
@@ -250,10 +249,7 @@ export function populateZones(cloud,route,height,plant){
     building(x,y,4.3,4.1,1,stucco[j%6],awnings[j%3]);
     for(let k=-3;k<=3;k++)cloud.add(x+k*.62,y,z+3.88,.5,2.1,.20,awnings[j%3]);
   }
-  const ly=-29,lx=shoreline(ly)-12,lz=height(lx,ly);
-  route.rainShelters.push([lx-2.15,ly-2.15,lx+2.15,ly+2.15,lz+23]);
-  addLighthouse(cloud,lx,ly,lz);
-  obstacle(lx,ly,2.45);
+  // The lighthouse stands on the head of the harbour mole (harbour-build.js).
 
   addArch(cloud,route,height);
   for(let j=0;j<2500;j++){
