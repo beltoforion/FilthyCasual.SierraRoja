@@ -260,7 +260,7 @@ Die Zahl sichtbarer Splats ist je Art exakt gleich geblieben. Die Werte „über
 | `splat-format.js` | Datensatz eines Splats im GPU-Speicher und Umrechnung aus erzeugten Splats. |
 | `instances.js` | Instanz-Datensatz und Wahl der Detailstufe. |
 | `shadow-casters.js` | Rangfolge vereinfachter Schattenkörper. |
-| `shadow-map.js` | Sonnenschatten aus den Splats: zwei Lichtkarten aus Sonnensicht (124 m scharf, 500 m weich) mit Deckung und Tiefe, gefleckt durch Laub. |
+| `shadow-map.js` | Sonnenschatten aus den Splats: zwei Lichtkarten aus Sonnensicht (124 m scharf, 500 m weich) mit Deckung und Tiefe, gefleckt durch Laub. Ruhende Werfer werden nur neu gezeichnet, wenn die Karte der Kamera um mehr als 2,5 m (fern 10 m) nachhängt, die Sonne sich dreht, die Zugbrücke sich bewegt oder spätestens nach 0,5 s (fern 2 s); die Autos kommen jedes Bild in eine Kopie der nahen Karte, von der nur ihre Felder zurückkopiert werden. |
 | `camera.js` | Kamera aus Auge, Ziel und Bildwinkel. |
 | `visibility.js` | Sichtbarkeitstest für Hüllkugeln. |
 

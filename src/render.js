@@ -1744,20 +1744,30 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // `detail` metres from the eye or farther (the shader's sun view judges their fades by the
   // same distance), rock patches with fewer samples. A cascade draws at most `budget` splats
   // per refresh: the player's car and traffic first, then built objects, rocks and plants.
-  function chooseCasters(k,view,cam,near,vehicle){
+  // The cars move: they are drawn every frame over the still map (movingCasters, shadow-map.js
+  // live), the rest only when the map moves on; `moving` splats of the budget go to the cars.
+  const switchesOf=b=>{b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch;return b};
+  function movingCasters(view,cam,vehicle){
+    const out=[];
+    const inside=(x,y,z,r)=>sunMap.covers(view,x,y,z,r);
+    // Bounds: the square of the map each car may cover, long vehicles included.
+    const push=(first,count,kind,length,firstTree,x,y,z)=>out.push(switchesOf({first,count,kind,length,firstTree,fade:null,coarse:0,bounds:[x,y,z+1,7]}));
+    if(route&&inside(vehicle.x,vehicle.y,vehicle.z+1,4))push(playerAt,car.count,1,1,0,vehicle.x,vehicle.y,vehicle.z);
+    traffic.cars.forEach((v,n)=>{
+      if(!inside(v.x,v.y,v.z+1,4))return;
+      const far=Math.hypot(v.x-cam.eye[0],v.y-cam.eye[1],v.z-cam.eye[2]),type=trafficTypes[(v.type??0)%trafficTypes.length];
+      if(far>550)return;
+      const level=type.levels[far<trafficReach[0]?0:far<trafficReach[1]?1:2];
+      push(trafficAt+level.first,level.count,2,level.count,n,v.x,v.y,v.z);
+    });
+    return out;
+  }
+  function chooseCasters(k,view,cam,near,vehicle,moving=0){
     const {selector,records,first}=casterChoice[k],ex=cam.eye[0],ey=cam.eye[1],{detail,budget}=sunCascades[k];
     let out=[];
     const inside=(x,y,z,r)=>sunMap.covers(view,x,y,z,r);
     const push=(first,count,kind,length=1,firstTree=0,coarse=0)=>out.push({first,count,kind,length,firstTree,fade:null,coarse});
     const larger=Math.max(1,settings.size);
-    if(near&&route&&inside(vehicle.x,vehicle.y,vehicle.z+1,4))push(playerAt,car.count,1);
-    if(near)traffic.cars.forEach((v,n)=>{
-      if(!inside(v.x,v.y,v.z+1,4))return;
-      const far=Math.hypot(v.x-cam.eye[0],v.y-cam.eye[1],v.z-cam.eye[2]),type=trafficTypes[(v.type??0)%trafficTypes.length];
-      if(far>550)return;
-      const level=type.levels[far<trafficReach[0]?0:far<trafficReach[1]?1:2];
-      push(trafficAt+level.first,level.count,2,level.count,n);
-    });
     for(const g of spans){
       if(g.layer<8||g.layer===10||(g.layer===12&&!near))continue;
       if(Math.hypot(g.x-ex,g.y-ey)-g.r>550||!inside(g.x,g.y,g.z,g.r))continue;
@@ -1814,16 +1824,17 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       push(g.first,n*count,g.kind,n,first+selector.first(b),g.coarse);
     }
     // The fixed budget: whatever lies beyond it is left out of this refresh.
-    let sum=0;
+    let sum=moving;
     out=out.filter(b=>(sum+=b.count)<=budget);
-    for(const b of out){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
-    return out;
+    return out.map(switchesOf);
   }
   // Distance whose detail facades cast with: beyond the fade-in of their stand-ins.
   const facadeDetail=95;
   // Splats each light map drew in its last refresh (for the bench page).
   const casterCounts=sunCascades.map(()=>0);
   const casterKinds=sunCascades.map(()=>({}));
+  // The still casters of each map's last refresh.
+  const stillCounts=sunCascades.map(()=>0),stillKinds=sunCascades.map(()=>({}));
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
@@ -2000,14 +2011,23 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Light maps of the sun: choose casters for each cascade whose refresh starts now.
     const mapOn=!!sunMap&&realismSwitches.sunShadows>0&&sunStrength>.02;
     if(mapOn){
-      sunMap.plan(cam.eye,cam.forward,sun).forEach((view,k)=>{
-        if(!view)return;
-        const list=chooseCasters(k,view,cam,k===0,vehicle);
-        sunMap.setCasters(k,list);
-        casterCounts[k]=list.reduce((n,b)=>n+b.count,0);
-        casterKinds[k]={};for(const b of list)casterKinds[k][b.kind]=(casterKinds[k][b.kind]??0)+b.count;
+      // What moves in the still maps: the drawbridge, and craters that appear.
+      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0}`);
+      sunMap.cascades.forEach((c,k)=>{
+        // The cars of a live cascade, in the frame its map has after this frame.
+        const view=c.live?sunMap.liveView(k)??plan[k]:null,moving=view?movingCasters(view,cam,vehicle):[];
+        const count=moving.reduce((n,b)=>n+b.count,0);
+        if(c.live)sunMap.setMoving(k,moving);
+        if(plan[k]){
+          const list=chooseCasters(k,plan[k],cam,k===0,vehicle,count);
+          sunMap.setCasters(k,list);
+          stillCounts[k]=list.reduce((n,b)=>n+b.count,0);
+          stillKinds[k]={};for(const b of list)stillKinds[k][b.kind]=(stillKinds[k][b.kind]??0)+b.count;
+        }
+        casterCounts[k]=stillCounts[k]+count;
+        casterKinds[k]={...stillKinds[k]};for(const b of moving)casterKinds[k][b.kind]=(casterKinds[k][b.kind]??0)+b.count;
       });
-    }else if(sunMap){sunMap.reset();casterCounts.fill(0)}
+    }else if(sunMap){sunMap.reset();casterCounts.fill(0);stillCounts.fill(0)}
     meta.casters=casterCounts;meta.casterKinds=casterKinds;
     add(playerAt,car.count,1);
     if(pondMirror)batches.push(...pondMirror.frame(splats,store,cam,hf,vf,vehicle,{first:playerAt,count:car.count,kind:1,length:1,firstTree:0}));

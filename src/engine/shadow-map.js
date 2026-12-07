@@ -15,13 +15,22 @@
 // The map is fixed in size, its texels are snapped to the world (no swimming
 // when the camera moves), and the far cascade may be drawn over several frames
 // into a second buffer that replaces the first when it is complete.
+//
+// The casters that stand still are drawn only when the map has to move: when the
+// square the camera wants lies more than `slack` metres from the drawn one, the sun
+// turned, the caller's `state` changed (moving parts of the world such as a drawbridge, new
+// craters), or `maxAge` seconds of shader time went by (so that smaller changes, a plant run
+// over or grass swaying in the wind, show within a fraction of a second). A cascade with `live` keeps
+// a copy of that map in which the moving casters (cars) are drawn every frame: only
+// the squares they cover now and covered in the last frame are copied back first.
 
 // reach: half the side of the square in metres; ahead: share of the reach the
 // square is pushed along the view; frames: frames one refresh is spread over;
 // detail: the casters show the detail of this distance from the eye or more
-// (uniform lightDetail of the sun view); budget: most splats per refresh.
-export const sunCascades=[{reach:62,size:2048,ahead:.42,frames:1,detail:45,budget:800000},
-  {reach:250,size:1024,ahead:.40,frames:6,detail:180,budget:1800000}];
+// (uniform lightDetail of the sun view); budget: most splats per refresh, moving
+// casters included; slack, maxAge, live: see above.
+export const sunCascades=[{reach:62,size:2048,ahead:.42,frames:1,detail:45,budget:800000,slack:2.5,maxAge:.5,live:true},
+  {reach:250,size:1024,ahead:.40,frames:6,detail:180,budget:1800000,slack:10,maxAge:2}];
 export const sunMapUnits=[5,6];
 const empty=60000;
 
@@ -107,7 +116,8 @@ export function makeSunMap(gl,family,cascades=sunCascades){
     };
     // A cascade spread over several frames draws into a second buffer.
     const buffers=c.frames>1?[make(),make()]:[make()];
-    return {...c,buffers,front:0,phase:0,view:null,pending:null,batches:[],parts:[],valid:false};
+    return {...c,buffers,live:c.live?make():null,front:0,phase:0,view:null,pending:null,batches:[],parts:[],valid:false,
+      drawnAt:0,state:null,moving:[],copied:[],fresh:false};
   });
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   const axes=new Float32Array(24),scales=new Float32Array(8);
@@ -149,17 +159,60 @@ export function makeSunMap(gl,family,cascades=sunCascades){
     gl.uniform4fv(locations.axes,axes);gl.uniform4fv(locations.scales,scales);
     gl.uniform1i(locations.map0,sunMapUnits[0]);gl.uniform1i(locations.map1,sunMapUnits[1]);
   }
+  // The square of the map (pixels, clamped) that a sphere covers seen along the light.
+  function square(view,size,[x,y,z,r]){
+    const d=[x-view.O[0],y-view.O[1],z-view.O[2]];
+    const u=(d[0]*view.R[0]+d[1]*view.R[1]+d[2]*view.R[2])*view.scale+size/2;
+    const v=(d[0]*view.U[0]+d[1]*view.U[1]+d[2]*view.U[2])*view.scale+size/2;
+    const e=r*view.scale+2;
+    const x0=Math.max(0,Math.floor(u-e)),y0=Math.max(0,Math.floor(v-e)),x1=Math.min(size,Math.ceil(u+e)),y1=Math.min(size,Math.ceil(v+e));
+    return x1>x0&&y1>y0?[x0,y0,x1,y1]:null;
+  }
+  // The moving casters of a live cascade over a copy of its still map.
+  function drawLive(c,draw){
+    const view=c.view,squares=c.moving.map(b=>b.bounds?square(view,c.size,b.bounds):[0,0,c.size,c.size]).filter(Boolean);
+    if(!c.fresh&&!squares.length&&!c.copied.length)return;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,c.buffers[c.front].fbo);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,c.live.fbo);
+    for(const [x0,y0,x1,y1] of c.fresh?[[0,0,c.size,c.size]]:[...c.copied,...squares])
+      gl.blitFramebuffer(x0,y0,x1,y1,x0,y0,x1,y1,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+    c.fresh=false;c.copied=squares;
+    if(!c.moving.length)return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,c.live.fbo);gl.viewport(0,0,c.size,c.size);
+    lightUniforms(c,view);
+    for(const b of c.moving)draw(b,6,false);
+  }
+  function lightUniforms(c,view){
+    family.uniform3f('lightOrigin',...view.O);family.uniform3f('lightRight',...view.R);
+    family.uniform3f('lightUp',...view.U);family.uniform3f('lightForward',...view.F);
+    family.uniform2f('lightScale',view.scale,view.size);family.uniform1f('lightDetail',c.detail??0);
+  }
+  const sameSun=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2])<1e-6;
+  // The map each cascade's receivers read.
+  const shown=c=>c.live&&c.valid?c.live:c.buffers[c.front];
   const sunMap={
     cascades:levels,
     // Which cascades need casters this frame: the frame of a cascade whose
     // refresh starts now, else null. The caller then chooses casters for that frame.
-    plan(eye,forward,sun){
+    // A cascade whose map still fits the camera, the sun, the shader time (seconds) and the
+    // state of the world (any string or number) keeps it (slack, maxAge).
+    plan(eye,forward,sun,time=0,state=null){
       return levels.map(c=>{
         if(c.phase!==0)return null;
-        c.pending=frameFor(c,eye,forward,sun);
-        return c.pending;
+        const next=frameFor(c,eye,forward,sun),last=c.view,age=time-c.drawnAt;
+        if(c.valid&&last&&age>=0&&age<(c.maxAge??0)&&state===c.state&&sameSun(last.F,next.F)&&
+          Math.hypot(next.O[0]-last.O[0],next.O[1]-last.O[1],next.O[2]-last.O[2])<=(c.slack??0)){c.pending=null;return null}
+        c.drawnAt=time;c.state=state;
+        return c.pending=next;
       });
     },
+    // The light frame a live cascade's moving casters are drawn in this frame.
+    liveView(i){
+      const c=levels[i];
+      return c.pending&&c.phase===c.frames-1?c.pending:c.view;
+    },
+    // batches[i]: the moving casters of live cascade i for this frame, each with
+    // bounds [x,y,z,radius] (the square copied back from the still map).
+    setMoving(i,batches){levels[i].moving=batches},
     covers,
     // batches[i]: the casters of cascade i for a refresh that starts this frame
     // (ignored for cascades in the middle of one).
@@ -187,18 +240,19 @@ export function makeSunMap(gl,family,cascades=sunCascades){
       for(const unit of sunMapUnits){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,null)}
       gl.activeTexture(gl.TEXTURE0);
       for(const c of levels){
-        const view=c.pending,target=c.buffers[c.frames>1?1-c.front:0];
-        gl.bindFramebuffer(gl.FRAMEBUFFER,target.fbo);gl.viewport(0,0,c.size,c.size);
-        if(c.phase===0){gl.clearColor(0,0,0,empty);gl.clear(gl.COLOR_BUFFER_BIT)}
-        family.uniform3f('lightOrigin',...view.O);family.uniform3f('lightRight',...view.R);
-        family.uniform3f('lightUp',...view.U);family.uniform3f('lightForward',...view.F);
-        family.uniform2f('lightScale',view.scale,view.size);family.uniform1f('lightDetail',c.detail??0);
-        for(const b of c.parts[c.phase]??[])draw(b,6,false);
-        c.phase=(c.phase+1)%c.frames;
-        if(c.phase===0){
-          if(c.frames>1)c.front=1-c.front;
-          c.view=view;c.valid=true;
+        if(c.phase!==0||c.pending){
+          const view=c.pending,target=c.buffers[c.frames>1?1-c.front:0];
+          gl.bindFramebuffer(gl.FRAMEBUFFER,target.fbo);gl.viewport(0,0,c.size,c.size);
+          if(c.phase===0){gl.clearColor(0,0,0,empty);gl.clear(gl.COLOR_BUFFER_BIT)}
+          lightUniforms(c,view);
+          for(const b of c.parts[c.phase]??[])draw(b,6,false);
+          c.phase=(c.phase+1)%c.frames;
+          if(c.phase===0){
+            if(c.frames>1)c.front=1-c.front;
+            c.view=view;c.valid=true;c.pending=null;c.fresh=true;
+          }
         }
+        if(c.live&&c.valid)drawLive(c,draw);
       }
       gl.blendEquation(gl.FUNC_ADD);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -206,18 +260,18 @@ export function makeSunMap(gl,family,cascades=sunCascades){
     },
     // Binds the finished maps for sampling and sets the receivers' uniforms on `shader`.
     bind(shader){
-      levels.forEach((c,i)=>{gl.activeTexture(gl.TEXTURE0+sunMapUnits[i]);gl.bindTexture(gl.TEXTURE_2D,c.buffers[c.front].texture)});
+      levels.forEach((c,i)=>{gl.activeTexture(gl.TEXTURE0+sunMapUnits[i]);gl.bindTexture(gl.TEXTURE_2D,shown(c).texture)});
       gl.activeTexture(gl.TEXTURE0);
       if(shader)writeUniforms(shader);
     },
     uniforms:writeUniforms,writeTo,
     // Forget the maps (night, or the feature switched off): receivers see no cascade.
     reset(){
-      for(const c of levels){c.phase=0;c.valid=false;c.view=null}
+      for(const c of levels){c.phase=0;c.valid=false;c.view=null;c.pending=null;c.moving=[];c.copied=[]}
       levels.forEach((c,i)=>scales.set([1,c.size,0,0],4*i));
     },
     // The finished map texture of each cascade (for binding in a program of one's own).
-    textures(){return levels.map(c=>c.buffers[c.front].texture)},
+    textures(){return levels.map(c=>shown(c).texture)},
     get active(){return levels.some(c=>c.valid)},
     blendable,
   };

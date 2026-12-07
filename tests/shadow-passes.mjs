@@ -54,26 +54,52 @@ const screenDraws=gl=>gl.calls.filter(c=>c[0]==='drawArrays').length;
   assert.ok(!pipeline.passNames.includes('sunView'));
   assert.equal(pipeline.deep,false);
 }
-{ // The light maps: fixed sizes, near cascade every frame, far cascade spread over its frames.
+{ // The light maps: fixed sizes, the far cascade spread over its frames, still casters drawn
+  // only when the map moves on, the cars of the near cascade every frame over a copy.
   const gl=fakeGl(),uniforms=[];
   const shader={uniform3f:(...a)=>uniforms.push(a),uniform2f:(...a)=>uniforms.push(a),uniform1f:(...a)=>uniforms.push(a),
     uniform4fv:(...a)=>uniforms.push(a)};
   const map=makeSunMap(gl,shader);
   const sizes=gl.calls.filter(c=>c[0]==='texStorage2D').map(c=>c[4]);
-  assert.deepEqual(sizes,[sunCascades[0].size,sunCascades[1].size,sunCascades[1].size]);
-  for(const c of sunCascades)assert.ok(c.budget>0&&c.frames>=1&&c.detail>0);
+  assert.deepEqual(sizes,[sunCascades[0].size,sunCascades[0].size,sunCascades[1].size,sunCascades[1].size],'nahe Karte mit Kopie für die Autos');
+  for(const c of sunCascades)assert.ok(c.budget>0&&c.frames>=1&&c.detail>0&&c.maxAge>0&&c.slack>0);
   const drawn=[];
-  const far=sunCascades[1].frames;
-  for(let f=0;f<far;f++){
-    const plan=map.plan([0,0,2],[0,1,0],[.3,.4,.8]);
-    assert.ok(plan[0],'die nahe Kaskade erneuert sich jedes Bild');
-    assert.equal(!!plan[1],f===0,'die ferne Kaskade nur zu Beginn ihrer Runde');
+  const far=sunCascades[1].frames,sun=[.3,.4,.8];
+  let time=0;
+  const frame=(eye,cars=[])=>{
+    const plan=map.plan(eye,[0,1,0],sun,time+=1/60);
     plan.forEach((view,k)=>{if(view)map.setCasters(k,Array.from({length:12},(_,i)=>({id:`${k}.${i}`,count:10})))});
+    map.setMoving(0,cars);
     map.render((b,pass)=>drawn.push([b.id,pass]));
+    return plan;
+  };
+  const car={id:'car',count:5,bounds:[0,20,1,7]};
+  for(let f=0;f<far;f++){
+    const plan=frame([0,0,2],[car]);
+    assert.equal(!!plan[0],f===0,'die nahe Kaskade nur, wenn sie sich bewegen muss');
+    assert.equal(!!plan[1],f===0,'die ferne Kaskade nur zu Beginn ihrer Runde');
   }
   assert.ok(drawn.every(([,pass])=>pass===6),'nur die Sonnensicht');
   assert.equal(drawn.filter(([id])=>id.startsWith('1.')).length,12,'jeder ferne Werfer genau einmal je Runde');
-  assert.equal(drawn.filter(([id])=>id.startsWith('0.')).length,12*far);
+  assert.equal(drawn.filter(([id])=>id.startsWith('0.')).length,12,'ruhende Werfer der nahen Karte einmal');
+  assert.equal(drawn.filter(([id])=>id==='car').length,far,'die Autos jedes Bild');
+  const blits=gl.calls.filter(c=>c[0]==='blitFramebuffer');
+  assert.deepEqual(blits[0].slice(1,5),[0,0,sunCascades[0].size,sunCascades[0].size],'nach dem Zeichnen ganz kopiert');
+  assert.ok(blits.slice(1).every(c=>c[3]-c[1]<300&&c[4]-c[2]<300),'danach nur die Felder der Autos');
+  // A small move keeps the maps; a move beyond the slack or a turn of the sun redraws them.
+  assert.equal(!!frame([1,0,2])[0],false);
+  assert.equal(!!frame([sunCascades[0].slack+2,0,2])[0],true);
+  const turned=map.plan([sunCascades[0].slack+2,0,2],[0,1,0],[.4,.3,.8],time+=1/60);
+  assert.ok(turned[0]&&turned[1],'die Sonne hat sich gedreht');
+  map.setCasters(0,[]);map.setCasters(1,[]);map.render(()=>{});
+  // Without any move the map is drawn again after maxAge seconds at the latest, and at once
+  // when the clock jumps.
+  let redrawn=0;
+  for(let f=0;f<Math.round(60*sunCascades[0].maxAge);f++)if(map.plan([sunCascades[0].slack+2,0,2],[0,1,0],[.4,.3,.8],time+=1/60)[0]){redrawn++;map.setCasters(0,[])}
+  assert.equal(redrawn,1);
+  assert.ok(map.plan([sunCascades[0].slack+2,0,2],[0,1,0],[.4,.3,.8],time-5)[0],'Uhr zurückgestellt');
+  map.setCasters(0,[]);map.setCasters(1,[]);map.render(()=>{});
+  assert.ok(map.plan([sunCascades[0].slack+2,0,2],[0,1,0],[.4,.3,.8],time-5,'Zugbrücke 0.3')[0],'die Welt hat sich bewegt');
   assert.equal(map.active,true);
   map.reset();
   assert.equal(map.active,false);
