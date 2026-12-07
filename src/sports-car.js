@@ -33,7 +33,7 @@ import {lampMount} from './headlights.js';
 import {makeRallyCar} from './rally.js';
 import {defaultCar} from './vehicle-model.js';
 import {addSwarmForm,swarmShader} from './fast-travel.js';
-import {boatStowShader} from './boat-form.js';
+import {boatStowShader,boatSeam} from './boat-form.js';
 
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp3=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
@@ -1144,36 +1144,66 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
     if(morphFormA==boatForm||morphFormB==boatForm){
       modeA=0.;modeB=0.;
       // Car and boat (boat-form.js) are too unlike for parts to slide into one another:
-      // every splat is the car at its place there until the seam has run over that place,
-      // and the boat at its place there once the seam has run over this one. It shrinks to
-      // nothing in the last hand's breadth before the seam and grows in the first behind it,
-      // so a finished vehicle stands on both sides of a narrow glowing line. Where both places
-      // ask for it at once, the boat has it. The lamps' light cones blend as pairs.
+      // every splat is the car at its place there on one side of a seam that runs from the
+      // bow to the stern, and the boat at its place there on the other. The boat is longer
+      // than the car. Launching, the seam stands at the car's bumper while the bow slides out
+      // of it, then runs through the car, and at last the stern slides out of where the
+      // tail was, with the flag. Landing, bow and stern first slide into the hull, which is
+      // then as long as the car, and the seam runs through it from the nose to the tail.
+      // So there is one connected vehicle in every frame, and no splat is wanted by car and
+      // boat at once (boat-form.js pairs them slab by slab along the length).
+      // The cut is closed by a glowing membrane (a share of the splats lies flat in the
+      // seam's plane while it is near them), and both bodies glow next to it.
       bool cone=surface.a==float(M_headlampBeam)||surface.a==float(M_brakeGlow);
       if(morphFormB==boatForm&&morphFormA!=swarmForm&&!cone){
-        float car=(.5-morphArg(p.xyz,ease))*morphWaveShape.z,boat=(morphArg(p2.xyz,ease)-.5)*morphWaveShape.z,metres;
-        if(p2.w>0.&&boat>0.){
-          metres=boat;
-          p=p2;s=vec4(s2.xyz*smoothstep(0.,.07,boat),typeB);q=q2;surface=c2;
-          // Under way the fenders are taken in and lie on the side decks.
+        const float nose=${boatSeam.nose.toFixed(3)},tail=${boatSeam.tail.toFixed(3)},bowEnd=${boatSeam.bow.toFixed(3)},sternEnd=${boatSeam.stern.toFixed(3)};
+        bool landing=morphWaveAxis.y>0.;
+        float ys=landing?mix(tail-.04,bowEnd,ease):mix(bowEnd,sternEnd,ease),cut=clamp(ys,tail,nose);
+        vec3 pb=p2.xyz;
+        float shown=-1.,carShown=p.w>0.?(landing?p.y-ys:ys-p.y):-1.;
+        if(p2.w>0.){
+          if(!landing){
+            if(ys>nose){shown=pb.y-ys;pb.y-=ys-nose;}
+            else if(ys>=tail||pb.y>=tail)shown=pb.y-cut;
+            else{pb.y+=ys-sternEnd;shown=tail-pb.y;}
+          }else{
+            float ends=clamp((bowEnd-ys)/(bowEnd-nose),0.,1.);
+            if(pb.y>=nose){pb.y-=(bowEnd-nose)*ends;shown=pb.y-nose;}
+            else if(pb.y<tail){pb.y+=(tail-sternEnd)*ends;shown=tail-pb.y;}
+            else shown=cut-pb.y;
+          }
+        }
+        // Where the membrane stands for this splat: at the seam, or (landing, while the ends
+        // slide in) at the end of the hull it is nearer to.
+        float gate=landing&&ys>nose&&(p2.w>0.?p2.y:p.y)<0.?tail:cut;
+        float nearBoat=p2.w>0.?abs(pb.y-gate):9.,nearCar=p.w>0.?abs(p.y-gate):9.,near;
+        if(float(h&1023u)<morphSpark.a&&min(nearBoat,nearCar)<.7&&ease>.002&&ease<.998){
+          // The membrane: the splat lies flat in the seam's plane, somewhere between the
+          // middle of the section and where it belongs on the skin.
+          float d=min(nearBoat,nearCar),f=sqrt(float((h>>10)&1023u)/1023.);
+          vec2 at=nearBoat<nearCar?pb.xz:p.xz;
+          float fade=(1.-smoothstep(.4,.7,d))*smoothstep(0.,.04,ease)*(1.-smoothstep(.96,1.,ease));
+          p=vec4(at.x*f,gate,mix(.66,clamp(at.y,.16,1.14),f),.9);
+          s=vec4(vec3(.085,.004,.085)*fade,1.);q=vec4(1.,0.,0.,0.);
+          surface=vec4(morphSeamEdge.rgb*.55,0.);
+          morphLocal=1.;morphTravel=1.;
+          morphGlow=mix(morphSeamEdge.rgb*.30,morphSeamCore.rgb*.85,f*f*f*f)*morphSeamCore.a*fade;
+          return;
+        }
+        if(shown>0.){
+          near=nearBoat;
+          p=vec4(pb,p2.w);s=vec4(s2.xyz*smoothstep(0.,.03,shown),typeB);q=q2;surface=c2;
+          // Under way the fenders are taken in and lie in the cockpit.
           boatStow(p.xyz,q,s.xyz,p2.w,boatStowed);
           morphLocal=1.;morphTravel=1.;
-          // Water thrown off the seam: a few of the splats fly out and up as drops and are back
-          // in their place within a metre of the seam's way.
-          if(float(h&1023u)<morphSpark.a&&boat<.9){
-            float life=max(boat/.9,smoothstep(.75,1.,ease)),far=.16+.16*float((h>>10)&255u)/255.;
-            p.xyz+=normalize(vec3(p.x*1.4,.15*float((h>>18)&7u)-.5,.5))*far*sqrt(life);
-            s.xyz=vec3(.016,.006,.006)*(1.-life*life);
-            surface=vec4(morphSpark.rgb,0.);
-          }
-        }else if(p.w>0.&&car>0.){
-          metres=car;
-          s.xyz*=smoothstep(0.,.07,car);
+        }else if(carShown>0.){
+          near=nearCar;
+          s.xyz*=smoothstep(0.,.03,carShown);
           morphLocal=0.;morphTravel=0.;
-        }else{metres=1.;p.w=0.;s.xyz*=0.;}
-        metres/=morphSeamEdge.a;
-        morphGlow=mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.012,.035,metres))*mix(1.5,.35,smoothstep(.012,.05,metres))
-          *(1.-smoothstep(.03,.065,metres))*morphSeamCore.a;
+        }else{near=1.;p.w=0.;s.xyz*=0.;}
+        near/=morphSeamEdge.a;
+        morphGlow=mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.02,.09,near))*mix(1.6,.5,smoothstep(.02,.09,near))
+          *(1.-smoothstep(.07,.28,near))*morphSeamCore.a*smoothstep(0.,.03,ease)*(1.-smoothstep(.97,1.,ease));
         return;
       }
     }

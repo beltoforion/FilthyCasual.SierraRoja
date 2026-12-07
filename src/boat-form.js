@@ -109,30 +109,35 @@ export const boatLamp=[0,searchAt[1]+.075,deckZ(0,searchAt[1])+.185];
 const sideLight=side=>[side*.565,1.98,deckZ(.565,1.98)+.045];
 
 // ---- fenders ---------------------------------------------------------------------
-// They hang from the sheer where the wheels were; under way they are taken in and lie on
-// the side decks (the shader moves them, see boatStowShader). Their splats are marked by
-// their opacity.
+// They hang from the sheer where the wheels were; under way they are taken in and lie
+// inside the cockpit along the coaming, on the sole beside the seats (the shader moves them,
+// see boatStowShader). Their splats are marked by their opacity.
 const fenderMark=.97,lanyardMark=.96;
 const fenderAt=(side,y)=>({x:side*(beam(y)+.105),top:sheer(y)-.04,low:sheer(y)-.51,r:.078});
-// Where a stowed fender lies: its foot on the side deck, its head pointing aft.
-const fenderStowed=(side,y)=>{const x=y>0?beam(y)-.185:beam(y)-.085;return [side*x,y,deckZ(x,y)+.082]};
+// Where a stowed fender lies: its foot (the forward end; it lies aft from there), three
+// quarters of its size.
+const fenderSmall=.74;
+const fenderStowed=(side,y)=>[side*(L.cockpit.half-.095),y>0?.36:-.52,L.sole+.078];
 const glsl=v=>`vec3(${v.map(c=>c.toFixed(4)).join(',')})`;
 // GLSL for the hook of the car's morph: p is a splat of the boat (boat coordinates), q its
-// rotation, s its size, opacity its stored opacity, stow 0 (hanging) to 1 (on deck).
+// rotation, s its size, opacity its stored opacity, stow 0 (hanging) to 1 (in the cockpit).
+// The fender is first turned to lie along the hull, then lifted over the gunwale lying
+// down and set on the cockpit sole; it never stands upright.
 export const boatStowShader=`
 void boatStow(inout vec3 p,inout vec4 q,inout vec3 s,float opacity,float stow){
   if(stow<=0.||opacity>${(fenderMark+.005).toFixed(3)}||opacity<${(lanyardMark-.005).toFixed(3)})return;
   // The lanyard is drawn in.
-  if(opacity<${((fenderMark+lanyardMark)/2).toFixed(3)}){s*=1.-smoothstep(0.,.35,stow);return;}
+  if(opacity<${((fenderMark+lanyardMark)/2).toFixed(3)}){s*=1.-smoothstep(0.,.2,stow);return;}
   float side=sign(p.x);
   vec3 foot=p.y>0.?${glsl([fenderAt(1,1.27).x,1.27,fenderAt(1,1.27).low])}:${glsl([fenderAt(1,-1.27).x,-1.27,fenderAt(1,-1.27).low])};
   vec3 rest=p.y>0.?${glsl(fenderStowed(1,1.27))}:${glsl(fenderStowed(1,-1.27))};
   foot.x*=side;rest.x*=side;
-  // Hauled up by its lanyard, then laid down with its head aft.
-  float up=smoothstep(0.,.6,stow),lay=smoothstep(.35,1.,stow),a=1.5708*lay;
-  vec3 d=p-foot;
+  float turn=smoothstep(0.,.3,stow),go=smoothstep(.2,1.,stow),a=1.5708*turn,small=mix(1.,${fenderSmall.toFixed(2)},go);
+  vec3 d=(p-foot)*small;
   d=vec3(d.x,d.y*cos(a)-d.z*sin(a),d.y*sin(a)+d.z*cos(a));
-  p=mix(foot,rest,lay)+vec3(0.,0.,(rest.z-foot.z+.12)*up*(1.-lay))+d;
+  vec3 base=mix(foot,rest,go);
+  base.z+=(1.24-.5*(foot.z+rest.z))*sin(3.14159*go);
+  p=base+d;s*=small;
   vec4 r=vec4(cos(.5*a),sin(.5*a),0.,0.);
   q=vec4(r.x*q.x-dot(r.yzw,q.yzw),r.x*q.yzw+q.x*r.yzw+cross(r.yzw,q.yzw));
 }`;
@@ -153,6 +158,13 @@ vec3 boatWash(vec3 p){
   wash+=vec3(.91,.66,.31)*.36*exp(-dot(d,d)/.10);
   return wash;
 }`;
+
+// ---- the change -------------------------------------------------------------------
+// The seam of the change runs from `bow` to `stern`; the car reaches from `nose` to `tail`.
+// While the seam is ahead of the car's nose the boat's bow slides out of the bumper (and
+// back into it on landing), behind its tail the stern with the flag slides out of the tail
+// (sports-car.js): so car and boat are one piece all the way.
+export const boatSeam=Object.freeze({bow:L.bow+.03,stern:L.stern-.36,nose:2.08,tail:-2.05});
 
 // ---- colours -----------------------------------------------------------------------
 const orange=rgb('e85a1a'),white=rgb('f3ecde'),antifoul=rgb('1d2733'),black=rgb('1b1a1c');
@@ -190,7 +202,7 @@ function makeCollector(){
 // A patch P(u,v), u,v in [0,1], sampled at about `step` metres. colour(p,n,u,v) returns
 // [colour,material,opacity] or null for a hole; `face` (a vector or p => vector) tells which
 // way the surface looks. Rows next to the edges get narrower splats, so edges stay sharp.
-function patch(out,P,step,colour,{face=null,crisp=true,size=1.25,thick=.0035,across=1,sizeV=size,bricks=false}={}){
+function patch(out,P,step,colour,{face=null,crisp=true,size=1.25,thick=.0035,across=1,sizeV=size,bricks=false,cap=9}={}){
   const span=f=>{let l=0,prev=f(0);for(let k=1;k<=8;k++){const q=f(k/8);l+=len(sub(q,prev));prev=q}return l};
   const lu=Math.max(span(u=>P(u,0)),span(u=>P(u,.5)),span(u=>P(u,1)));
   const lv=Math.max(span(v=>P(0,v)),span(v=>P(.5,v)),span(v=>P(1,v)));
@@ -207,7 +219,7 @@ function patch(out,P,step,colour,{face=null,crisp=true,size=1.25,thick=.0035,acr
     if(!got)continue;
     const [c,material=0,opacity=.98]=got;
     const edgeU=crisp&&nu>2&&(i===0||i===nu-1)?.75/size:1,edgeV=crisp&&nv>2&&(j===0||j===nv-1)?.75/sizeV:1;
-    out.disc(p,tu,tv,len(tu)*size*edgeU,len(tv)*sizeV*edgeV,c,material,opacity,thick,n);
+    out.disc(p,tu,tv,Math.min(cap,len(tu)*size*edgeU),Math.min(cap,len(tv)*sizeV*edgeV),c,material,opacity,thick,n);
   }
 }
 // A thin line on a surface: one row of long splats, one every `spacing` metres.
@@ -302,7 +314,7 @@ export function buildBoat(step=.021){
   // The transom leans aft (its foot 11 cm ahead of its head) and is crowned in plan, so
   // its corners stand back; skin and deck end at it.
   const tr=(z,x=0)=>L.stern+.17*Math.max(0,sheer(L.stern)-z)+.06*(x/beam(L.stern))**2;
-  const bands=[[L.stern,1.2],[1.2,2.05],[2.05,2.55],[2.55,2.85],[2.85,2.985]];
+  const bands=[[L.stern,1.2],[1.2,2.05],[2.05,2.55],[2.55,2.85],[2.85,2.968]];
   // One colour of the skin between two heights, from the stern to the stem; it is laid in
   // two parts, below the chine and above it, so the knuckle stays a knuckle.
   const zone=(lo,hi,paint,{across=1,sizeV=1.45,fine=1}={})=>{
@@ -314,9 +326,10 @@ export function buildBoat(step=.021){
       const [m0,m1]=range((y0+y1)/2),[e0,e1]=range(y0),[f0,f1]=range(y1);
       if(m1-m0<1e-4&&e1-e0<1e-4&&f1-f0<1e-4)continue;
       // Under water the bottom is seen little: coarser aft, finer at the forefoot that lifts on the plane.
-      const coarse=below?(y0<1?2.0:y0<2?1.5:1.1):(y0>2?.8:1)*fine;
-      patch(out,(u,v)=>{const y=mix(y0,y1,u),[a,b]=range(y);return skin(side,y,mix(a,b,v))},step*coarse,
-        (p,n)=>p[1]<tr(p[2],p[0])?null:paint(p,n,side),{face:below?(()=>[side*.2,0,-1]):outboard(side),crisp:true,across:below?1:across,sizeV:below?1.4:sizeV,size:1.45,bricks:true});
+      // (At the stem the splats are small, so that none reaches out past it into the air.)
+      const atStem=y1>2.9,coarse=(below?(y0<1?2.0:y0<2?1.5:1.1):(y0>2?.8:1)*fine)*(atStem?.62:1);
+      patch(out,(u,v)=>{const y=mix(y0,y1,u),[a,b]=range(y);return skin(side,y,mix(a,b,v))},atStem?Math.min(step*coarse,(y1-y0)/5):step*coarse,
+        (p,n)=>p[1]<tr(p[2],p[0])?null:paint(p,n,side),{face:below?(()=>[side*.2,0,-1]):outboard(side),crisp:true,across:below?1:across,sizeV:below?1.4:sizeV,size:atStem?1.05:1.45,bricks:true,cap:atStem?.032:9});
     }
   };
   const water=[.30,.50,.55],skyline=[.98,.86,.74];
@@ -511,8 +524,8 @@ export function buildBoat(step=.021){
     for(let k=0;k<=40;k++){const a=TAU*k/40;ring.push(add(dashPoint(gx+r*Math.cos(a),gv+r*Math.sin(a)/.2),scale(dashNormal,.006)))}
     line(out,ring,.0045,chromeLight,0,()=>dashNormal,.008*f);
   }
-  // The steering wheel on its column: a dark wooden rim, three bright spokes, a chrome hub
-  // with an orange boss.
+  // The steering wheel on its column: a dark wooden rim, three bright spokes, a chrome hub.
+  let helm=null;
   {
     const hub=[-.39,.385,1.035],foot=dashPoint(-.39,.42),axis=unit(sub(hub,foot));
     const e1=[1,0,0],e2=cross(axis,e1),R=.178;
@@ -520,16 +533,17 @@ export function buildBoat(step=.021){
     for(let k=0;k<64;k++){
       const a=TAU*k/64,p=add(hub,add(scale(e1,R*Math.cos(a)),scale(e2,R*Math.sin(a))));
       const t=add(scale(e1,-Math.sin(a)),scale(e2,Math.cos(a)));
-      out.bead(p,t,R*TAU/64*.8,.0125,scaleC(mahoganyDark,.8+.5*Math.max(0,Math.sin(a))),12);
+      out.bead(p,t,R*TAU/64*.8,.016,scaleC(rgb('5a3418'),.85+.75*Math.max(0,Math.sin(a))),12);
     }
     for(const a of [Math.PI/2,Math.PI*7/6,Math.PI*11/6]){
       const tip=add(hub,add(scale(e1,(R-.012)*Math.cos(a)),scale(e2,(R-.012)*Math.sin(a))));
       tube(out,[add(hub,scale(axis,.004)),add(tip,scale(axis,.004))],.0065,chrome,.011*f);
     }
-    roundFace(out,add(hub,scale(axis,.012)),axis,.034,.008*f,(p,n,u,v)=>[v<.35?orange:chrome,0]);
+    roundFace(out,add(hub,scale(axis,.012)),axis,.030,.008*f,(p,n,u,v)=>[v<.3?chromeBand:chromeBody,0]);
+    helm={hub,axis,e1,e2:e2[2]<0?scale(e2,-1):e2,R};
     // The throttle: a chrome lever with a black ball on a small quadrant beside the wheel.
     const q=dashPoint(-.105,.30);
-    box(out,[q[0]-.03,q[1]-.05,q[2]-.03],[q[0]+.03,q[1]+.005,q[2]+.03],.012*f,(p,n,c,hi)=>[scaleC(chrome,c===2&&hi?1.1:.75),0]);
+    box(out,[q[0]-.03,q[1]-.05,q[2]-.03],[q[0]+.03,q[1]+.005,q[2]+.03],.012*f,(p,n,c,hi)=>[scaleC(chromeBody,c===2&&hi?1.3:.8),0]);
     tube(out,[[q[0],q[1]-.03,q[2]+.02],[q[0],q[1]-.075,q[2]+.115]],.006,chrome,.011*f);
     out.bead([q[0],q[1]-.079,q[2]+.125],[0,0,1],.016,.016,rgb('161617'));
   }
@@ -570,6 +584,67 @@ export function buildBoat(step=.021){
   }
   seat(-.67,-.11,-.50,.02,.84,1.135);seat(.11,.67,-.50,.02,.84,1.135);
   seat(-.74,.74,-1.385,-.86,.82,1.115,.03);
+
+  // ---- crew: the helmsman with both hands on the wheel, and a passenger beside him.
+  out.kind='crew';
+  {
+    const skin=rgb('c79a7a'),jacket=rgb('26334a'),shirt=rgb('e8e2d4'),khaki=rgb('8f7d5d'),denim=rgb('3a4a62'),shoe=rgb('2b231e'),shades=rgb('141518');
+    // Baked light: the sky from above, a little from ahead.
+    const lit=(c,n,low=.60)=>scaleC(c,low+.32*Math.max(0,n[2])+.10*Math.max(0,n[1])+.05*n[0]);
+    const g=.017*f;
+    // A limb from A to B, round at both ends.
+    const limb=(A,B,ra,rb,c)=>{
+      const l=len(sub(B,A)),axis=unit(sub(B,A)),tot=l+ra+rb;
+      revolve(out,sub(A,scale(axis,ra)),add(B,scale(axis,rb)),v=>{
+        const d=v*tot;
+        return d<ra?Math.sqrt(Math.max(1e-5,ra*ra-(ra-d)**2)):d>tot-rb?Math.sqrt(Math.max(1e-5,rb*rb-(d-tot+rb)**2)):mix(ra,rb,(d-ra)/l);
+      },g,(p,n)=>[lit(c,n),0]);
+    };
+    const ball=(centre,r,c)=>patch(out,(u,v)=>{const a=TAU*u,b=Math.PI*(v-.5);
+      return [centre[0]+r[0]*Math.cos(b)*Math.cos(a),centre[1]+r[1]*Math.cos(b)*Math.sin(a),centre[2]+r[2]*Math.sin(b)]},g*.8,
+      (p,n)=>[c(p,n),0],{crisp:false,face:p=>sub(p,centre)});
+    const person=(x0,atHelm)=>{
+      const hip=[x0,-.27,.905],chest=[x0,-.385,1.345],head=[x0,-.352,1.512];
+      const top=atHelm?jacket:shirt,legs=atHelm?khaki:denim,hair=atHelm?rgb('35271d'):rgb('7a5c3c');
+      // Trunk: wider at the chest than at the hips, closed by the shoulders.
+      patch(out,(u,v)=>{
+        const c=lerp3(hip,chest,v),round=v>.88?Math.sqrt(Math.max(.05,1-((v-.88)/.12)**2)):1,a=TAU*u;
+        return [c[0]+mix(.165,.205,smooth(0,.7,v))*round*Math.cos(a),c[1]+mix(.118,.105,v)*round*Math.sin(a),c[2]];
+      },g,(p,n,u,v)=>{
+        // The shirt shows in the open collar of the jacket.
+        const vee=atHelm&&n[1]>.3&&v>.5&&Math.abs(p[0]-x0)<.085*(v-.5)/.5;
+        return [lit(vee?shirt:top,n),0];
+      },{face:p=>[p[0]-x0,p[1]-mix(hip[1],chest[1],clamp((p[2]-hip[2])/(chest[2]-hip[2]),0,1)),.2],crisp:false});
+      ball([x0,chest[1],chest[2]-.012],[.205,.105,.052],(p,n)=>lit(top,n));
+      limb([x0,chest[1],chest[2]+.02],[x0,chest[1]+.012,chest[2]+.085],.052,.05,skin);
+      // Head: the face looks ahead; hair over the crown and the back, dark glasses, and the
+      // helmsman wears a cap.
+      ball(head,[.084,.100,.112],(p,n)=>{
+        const crown=n[2]>.40-.6*n[1]||n[1]<-.3;
+        if(atHelm&&n[2]>.22)return lit(jacket,n,.7);
+        if(n[1]>.5&&n[2]>-.02&&n[2]<.24)return scaleC(shades,1+.8*Math.max(0,n[2]));
+        return lit(crown?hair:skin,n,.72);
+      });
+      if(atHelm)patch(out,(u,v)=>{const w=.078*(1-.35*v*v);return [x0+w*(2*u-1),head[1]+.075+.105*v,head[2]+.045-.02*v]},g*.8,
+        (p,n,u,v)=>[scaleC(jacket,.9+.3*v),0],{face:[0,0,1],crisp:false});
+      for(const side of sides){
+        const sh=[x0+side*.19,chest[1],chest[2]-.035];
+        let elbow,hand;
+        if(atHelm&&helm){
+          const a=side<0?Math.PI*.82:Math.PI*.18;
+          hand=add(add(helm.hub,scale(helm.axis,.02)),add(scale(helm.e1,helm.R*Math.cos(a)),scale(helm.e2,helm.R*Math.sin(a))));
+          elbow=[x0+side*.275,-.11,1.07];
+        }else{elbow=[x0+side*.245,-.20,1.02];hand=[x0+side*.115,.03,.985]}
+        limb(sh,elbow,.054,.046,top);limb(elbow,hand,.044,.034,top);
+        ball(hand,[.036,.046,.036],(p,n)=>lit(skin,n,.72));
+        const knee=[x0+side*.115,.085,.94],ankle=[x0+side*.115,.31,.625];
+        limb([x0+side*.085,hip[1],.918],knee,.088,.066,legs);
+        limb(knee,ankle,.062,.046,legs);
+        ball([x0+side*.115,.37,.595],[.046,.105,.042],(p,n)=>lit(shoe,n));
+      }
+    };
+    person(-.39,true);person(.39,false);
+  }
 
   // ---- windscreen: three panes in a bright frame.
   out.kind='glass';
@@ -635,14 +710,10 @@ export function buildBoat(step=.021){
   {
     const band=[];
     for(let k=0;k<=40;k++){const y=mix(2.995,2.42,k/40);band.push([0,y+.004,keelZ(y)-.002])}
-    line(out,band,.011,chrome,0,p=>[0,.8,-.6],.012*f);
+    line(out,band,.019,rgb('c9ced2'),0,p=>[0,.8,-.6],.012*f);
     line(out,band.map(p=>[p[0],p[1]+.002,p[2]]),.004,chromeLight,0,p=>[0,.8,-.6],.014*f);
     cleat(0,2.56);
-    patch(out,(u,v)=>{const y=mix(2.88,2.995,u),w=(beam(y)+.004)*(2*v-1);return [w,y,deckZ(w,y)+.006]},.009*f,(p,n,u,v)=>[chromed([0,0,.9-.5*Math.abs(2*v-1)]),0],{face:[0,0,1],crisp:false});
-    {
-      const y=2.845,z=keelZ(y);
-      tube(out,[[0,y+.012,z-.035],[0,y+.05,z-.005],[0,y+.03,z+.035]],.008,chrome,.008*f);
-    }
+    patch(out,(u,v)=>{const y=mix(2.88,2.995,u),w=(beam(y)+.004)*(2*v-1);return [w,y,deckZ(w,y)+.006]},.009*f,(p,n,u,v)=>[mixC(rgb('b4bec6'),rgb('7f8a94'),Math.abs(2*v-1)),0],{face:[0,0,1],crisp:false});
     for(const side of sides)tube(out,[[side*.05,2.86,deckZ(.05,2.86)+.012],[side*.11,2.80,deckZ(.11,2.8)+.02],[side*.07,2.73,deckZ(.07,2.73)+.012]],.008,chrome,.008*f);
   }
   // Bow rail: a low steel rail from the stem back to abreast of the windscreen.
@@ -680,9 +751,9 @@ export function buildBoat(step=.021){
     for(const s of sides)tube(out,[[s*.085,sy,head[2]-.075],[s*.085,sy,head[2]]],.007,chrome,.010*f);
     tube(out,[[-.085,sy,head[2]-.075],[.085,sy,head[2]-.075]],.007,chrome,.010*f);
     revolve(out,add(head,[0,-.07,0]),add(head,[0,.07,0]),t=>.044+.022*Math.sin(Math.PI*clamp(t*1.4,0,.5)),.0075*f,
-      (p,n)=>[chromed(n),0]);
+      (p,n)=>[scaleC(chromed(n),.72),0]);
     roundFace(out,add(head,[0,-.07,0]),[0,-1,0],.044,.008*f,(p,n,u,v)=>[scaleC(chrome,.6+.3*v),0]);
-    roundFace(out,boatLamp,[0,1,0],.062,.006*f,(p,n,u,v)=>[scaleC(rgb('5a646c'),.92+.16*Math.cos(v*30)+.5*Math.max(0,.25-v)),2]);
+    roundFace(out,boatLamp,[0,1,0],.062,.006*f,(p,n,u,v)=>[scaleC(rgb('7d8d96'),.92+.16*Math.cos(v*30)+.5*Math.max(0,.25-v)),2]);
     const rim=[];
     for(let k=0;k<=48;k++){const a=TAU*k/48;rim.push([boatLamp[0]+.066*Math.cos(a),boatLamp[1]+.004,boatLamp[2]+.066*Math.sin(a)])}
     line(out,rim,.006,chromeLight,0,()=>[0,1,0],.008*f);
@@ -796,12 +867,10 @@ function sided(q,both){
 // splat i becomes (-1: none, it only shrinks away; -2: a light cone or glow), count the
 // number of splats the boat shows.
 //
-// Car and boat are paired by their place along the length, in order from the bow to the
-// stern: the change is a seam that runs that way with the car before it and the boat
-// behind it (sports-car.js), and a splat that had to be in both at once would leave a hole
-// in one. In order, most splats change within a few centimetres of where they are; the
-// car's many lamp splats at the nose become the bow that reaches out ahead of it, those
-// of its tail the stern.
+// Car and boat are paired by their place along the length: the change is a seam that runs
+// from the bow to the stern with the car on one side and the boat on the other
+// (sports-car.js), and a splat that had to be in both at once would leave a hole in one.
+// So a splat changes in the slab of the length it is in.
 export function makeBoatTargets(car,base){
   const count=car.count,records=new Float32Array(count*formFloats),partner=new Int32Array(count).fill(-1);
   const cone=new Uint8Array(count);
@@ -809,17 +878,32 @@ export function makeBoatTargets(car,base){
   const free=[];
   for(let i=0;i<count;i++)if(!cone[i])free.push(i);
   const boat=fittedBoat(free.length);
-  // A little disorder within the order, so that no row of the car maps onto a row of the boat.
-  const keyA=new Float32Array(count),keyB=new Float32Array(boat.length);
-  for(const i of free)keyA[i]=base[i*formFloats+1]+.03*(hash(i,7)-.5);
-  boat.forEach((s,i)=>{keyB[i]=s.p[1]+.03*(hash(i,11)-.5)});
-  free.sort((a,b)=>keyA[b]-keyA[a]);
-  const order=Array.from(boat,(_,i)=>i).sort((a,b)=>keyB[b]-keyB[a]);
-  // The few splats the boat has no use for are left out evenly along the length.
-  for(let j=0,last=-1;j<free.length;j++){
-    const b=Math.floor((j+.5)*order.length/free.length);
-    if(b!==last){partner[free[j]]=order[b];last=b}
+  // Slab by slab along the length a car splat becomes the boat splat of the same slab,
+  // high ones high and low ones low. The car has more in every slab: the ones left over
+  // (what is under water when the car wades first, then every few evenly) become the
+  // boat's bow and stern, which reach beyond the car.
+  const slab=.04,low=-3.4,slabOf=y=>clamp(Math.floor((y-low)/slab),0,169);
+  const carIn=Array.from({length:170},()=>[]),boatIn=Array.from({length:170},()=>[]);
+  const carY=i=>base[i*formFloats+1],carZ=i=>base[i*formFloats+2];
+  for(const i of free)carIn[slabOf(carY(i))].push(i);
+  boat.forEach((s,j)=>boatIn[slabOf(s.p[1])].push(j));
+  const spare=[],wanting=[];
+  for(let k=0;k<170;k++){
+    const c=carIn[k],b=boatIn[k],n=Math.min(c.length,b.length);
+    const keep=i=>carZ(i)<.34?carZ(i)-10:hash(i,7);
+    c.sort((p,q)=>keep(q)-keep(p));
+    const kept=c.slice(0,n).sort((p,q)=>carZ(q)-carZ(p));
+    b.sort((p,q)=>boat[q].p[2]-boat[p].p[2]);
+    for(let m=0;m<n;m++)partner[kept[m]]=b[m];
+    for(let m=n;m<c.length;m++)spare.push(c[m]);
+    for(let m=n;m<b.length;m++)wanting.push(b[m]);
   }
+  // The bow comes out of the wading car's nose: it takes what is under water there.
+  wanting.sort((p,q)=>boat[q].p[1]-boat[p].p[1]);
+  const ahead=wanting.filter(j=>boat[j].p[1]>boatSeam.nose).length;
+  spare.sort((p,q)=>carZ(p)-carZ(q));
+  const rest=spare.slice(ahead).sort((p,q)=>hash(p,13)-hash(q,13));
+  for(let m=0;m<wanting.length;m++)partner[m<ahead?spare[m]:rest[m-ahead]]=wanting[m];
   for(let i=0;i<count;i++){
     const k=i*formFloats,b=partner[i];
     if(b>=0){
@@ -850,9 +934,10 @@ export function makeBoatTargets(car,base){
 }
 
 // The change runs from the bow to the stern, over the boat's whole length (it is longer
-// than the car): a narrow white-hot seam with a pale halo, which throws off drops of water.
-export const boatWave=morphWave({from:[0,L.bow+.05,0],to:[0,L.stern-.2,0],width:.12,margin:.03,wobble:.006,wobbleCell:.25,
-  seam:{core:[1,.985,.91],edge:[.66,.88,.96],strength:1.1,width:1},sparks:{share:.03,colour:[.875,.953,.969]}});
+// than the car): a white-hot seam with a warm halo; a share of the splats (sparks.share)
+// closes the cut as a glowing membrane while the seam is near them.
+export const boatWave=morphWave({from:[0,boatSeam.bow,0],to:[0,boatSeam.stern,0],width:.12,margin:.03,wobble:.006,wobbleCell:.25,
+  seam:{core:[1,.965,.88],edge:[1,.69,.376],strength:1.,width:1},sparks:{share:.05,colour:[1,.69,.376]}});
 
 // Adds the boat to the forms of the player's car (makePlayerCar in sports-car.js), before
 // the renderer is made. Returns the number of the form.

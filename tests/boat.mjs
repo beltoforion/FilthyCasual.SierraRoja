@@ -4,8 +4,10 @@
 import assert from 'node:assert/strict';
 import {makePlayerCar,sportsForm,carMorphShader} from '../src/sports-car.js';
 import {makeMorphState,formFloats,canonicalLeg} from '../src/engine/morph.js';
-import {addBoatForm,buildBoat,boatLines,boatLamp,boatWave} from '../src/boat-form.js';
-import {boatHull,boatSpec,waterDepth,waterLevel,stepBoat,placeBoat} from '../src/boat-physics.js';
+import {addBoatForm,buildBoat,boatLines,boatLamp,boatWave,boatSeam} from '../src/boat-form.js';
+import {boatHull,boatSpec,waterDepth,waterLevel,waterLee,noLanding,stepBoat,placeBoat} from '../src/boat-physics.js';
+import {mouth,quayPoint,jetties,slip,partAt,facePath,molePath,harbourShelter} from '../src/harbour.js';
+import {makeLocations} from '../src/locations.js';
 import {makeBoatControl,boatSeconds} from '../src/boat.js';
 import {seaHeight} from '../src/sea.js';
 import {shoreline} from '../src/regions.js';
@@ -57,22 +59,24 @@ assert.ok(boat.shown>.97*count&&boat.shown<=count,`das Boot zeigt ${boat.shown} 
   for(const kind of ['hull','deck','stripe','cockpit','helm','seat','glass','frame','hatch','bow','top','tail','flag','roundel1','roundel-1','lamp1','lamp-1','wheel0','wheel1','wheel2','wheel3'])
     assert.ok(kinds.has(kind),`Teil ${kind} fehlt`);
 }
-// Car and boat are paired along the length, in order from the bow to the stern: the seam
-// of the change runs that way with the car before it and the boat behind it, so a splat
-// changes close to where it is, and none is wanted on both sides of the seam for long.
+// Car and boat are paired slab by slab along the length (4 cm): the seam of the change
+// stands in one plane across the vehicle, the car before it and the boat behind it, so
+// between the car's ends a splat changes where it is, and none is wanted by both bodies at
+// once. The boat's bow and stern reach out past the car: they are made of the car's splats
+// that are left over, the ones under water first (they are hidden while the car wades).
 {
-  const pairs=[];
-  for(let i=0;i<count;i++)if(boat.partner[i]>=0)pairs.push([base[i*formFloats+1],boat.records[i*formFloats+1]]);
-  pairs.sort((a,b)=>b[0]-a[0]);
-  // In order: tenth by tenth of the car from the nose back, the boat's places lie further aft.
-  const tenth=Math.floor(pairs.length/10),means=[];
-  for(let k=0;k<10;k++){let sum=0;for(let j=k*tenth;j<(k+1)*tenth;j++)sum+=pairs[j][1];means.push(sum/tenth)}
-  for(let k=1;k<10;k++)assert.ok(means[k]<means[k-1],`Zehntel ${k} liegt hinter Zehntel ${k-1}`);
-  assert.ok(means[0]>2.2&&means[9]<-2.0,'die Wagennase wird der Bug, das Wagenheck das Heck');
-  let far=0,sum=0;
-  for(const [a,b] of pairs){const d=Math.abs(a-b);sum+=d;if(d>1.1)far++}
-  assert.equal(far,0,'kein Splat wandert weiter als 1,1 m längs');
-  assert.ok(sum/pairs.length<.5,`im Mittel ${(sum/pairs.length).toFixed(2)} m längs`);
+  let mid=0,near=0,bow=0,bowLow=0,stern=0;
+  for(let i=0;i<count;i++){
+    if(boat.partner[i]<0)continue;
+    const cy=base[i*formFloats+1],cz=base[i*formFloats+2],by=boat.records[i*formFloats+1];
+    if(by>boatSeam.nose){bow++;if(cz<.34)bowLow++}
+    else if(by<boatSeam.tail)stern++;
+    else{mid++;if(Math.abs(cy-by)<=.0401)near++}
+  }
+  assert.ok(near>.72*mid,`zwischen den Wagenenden bleiben ${near} von ${mid} Splats in ihrer Scheibe`);
+  assert.ok(bow>5000&&stern>6000,`Bug (${bow}) und Heck (${stern}) wachsen aus dem Wagen heraus`);
+  assert.ok(bowLow>2000,`der Bug nimmt die Splats, die im Wasser stehen (${bowLow})`);
+  assert.ok(boatSeam.bow>boatLines.bow&&boatSeam.stern<boatLines.stern-.3&&boatSeam.nose<2.2&&boatSeam.tail>-2.2,'die Naht läuft von vor dem Bug bis hinter die Flagge');
   // The windscreen is glass, seen from both sides; the shell is seen from outside only
   // (the sign of the rotation says which, render.js).
   let glass=0,both=0;
@@ -114,7 +118,7 @@ assert.ok(boatWave.direction[1]<0,'die Welle läuft vom Bug zum Heck');
 // ---- where there is water ---------------------------------------------------------------
 const route=makeCourse();
 route.seaClock=12;route.seaRough=0;
-const Y=60,shore=shoreline(Y);
+const Y=170,shore=shoreline(Y);   // the open beach north of the harbour
 assert.ok(waterDepth(route,shore-10,Y)<=0,'am Strand ist kein Wasser');
 assert.ok(waterDepth(route,300,-200)<=0&&waterDepth(route,-500,400)<=0,'im Land ist kein Wasser');
 assert.ok(waterDepth(route,shore+3,Y)>.1&&waterDepth(route,shore+3,Y)<boatHull.launchDepth,'flaches Wasser am Ufer');
@@ -338,18 +342,26 @@ for(const land of [0,sportsForm]){
   console.log('wake pieces at full speed',most);
   assert.ok(most<dustLimit-100,'und lässt im Vorrat Platz');
   const {count:n,records}=dust.pack();
-  let foam=0;
+  let foam=0,broad=0,streaks=0,sheet=0;
   for(let i=0;i<n;i++){
     assert.equal(Math.floor(records[16*i+15]),M.wheelDust,'alles aus dem Teilchenvorrat');
     assert.ok(records[16*i+15]>M.wheelDust,'afloat, alles ist Wasser');
     const over=records[16*i+2]-level(records[16*i],records[16*i+1]);
     // Foam is flat and lies on the water (the ridge of the bow wave a hand above it); drops fly.
-    if(records[16*i+6]===Math.fround(.012)){foam++;assert.ok(over>.02&&over<.17,`Schaum liegt auf dem Wasser (${over.toFixed(3)})`)}
+    const flat=records[16*i+6]===Math.fround(.012);
+    if(flat){foam++;assert.ok(over>.02&&over<.20,`Schaum liegt auf dem Wasser (${over.toFixed(3)})`)}
     else assert.ok(over>-.2&&over<2.5,'Gischt fliegt über dem Wasser');
-    // No piece is longer than a hand and a half or wider than a hand.
-    assert.ok(records[16*i+4]<=.126&&records[16*i+5]<=.126,`Stück ${records[16*i+4].toFixed(3)} x ${records[16*i+5].toFixed(3)}`);
+    // Foam lies in soft pieces of up to a metre, never in plates; water in the air is small,
+    // and what is nearly opaque of it is a thin streak.
+    assert.ok(records[16*i+4]<=(flat?.5501:.2201)&&records[16*i+5]<=(flat?.3401:.2001),`Stück ${records[16*i+4].toFixed(3)} x ${records[16*i+5].toFixed(3)}`);
+    if(flat){if(records[16*i+4]>.3){broad++;assert.ok(records[16*i+3]<=.63,'breiter Schaum bleibt durchscheinend')}}
+    else{if(records[16*i+3]>.63){assert.ok(records[16*i+5]<=.03,'deckende Gischt ist ein dünner Strich');streaks++}else if(records[16*i+3]>.2)sheet++}
+    // (Water in the air is marked apart from foam: the renderer gives it more say, render.js.)
+    assert.equal(records[16*i+15],M.wheelDust+(flat?.5:.75));
   }
   assert.ok(foam>200,'Schaum im Kielwasser');
+  assert.ok(broad>60,`breite Schaumstücke bilden Rücken und Bahn (${broad})`);
+  assert.ok(streaks>10&&sheet>60,`die Gischtfahne an der Kimm: ${sheet} Stücke, ${streaks} Striche`);
   // At rest nearly nothing.
   const still=makeWheelDust(()=>[.5,.4,.3]),r={};
   resetBoat(r,route,{x:shore+150,y:Y,angle:0});
@@ -410,6 +422,112 @@ for(const land of [0,sportsForm]){
     // Driving on: it stays that car.
     for(let t=0;t<2;t+=1/60){frame({});assert.equal(shape.goal,land);assert.equal(w.afloat,false)}
     assert.equal(control.boating,false);
+  }
+}
+// ---- the harbour Puerto del Faro (harbour.js, route.harbour) -------------------------------
+{
+  const harbour=route.harbour,run=(b,input,seconds,each)=>{for(let i=0;i<hz*seconds;i++){route.seaClock+=1/hz;stepVehicle(b,input,route,1/hz);each?.(b)}};
+  route.seaRough=0;
+  const inward=[mouth[0]-.8*25,mouth[1]-.6*25],outside=[mouth[0]+.8*60,mouth[1]+.6*60];
+  // Water: the dredged basin behind the old shoreline is water to float in, the stone is not.
+  assert.ok(waterDepth(route,...inward)>1.5,'im Becken ist tiefes Wasser');
+  {const q=quayPoint(30,3);assert.ok(waterDepth(route,q.x,q.y)<0,'der Kai ist kein Wasser')}
+  {const j=jetties[0],q=quayPoint(j.s,-10);assert.ok(waterDepth(route,q.x,q.y)<0,'ein Steg ist kein Wasser')}
+  // Behind the mole the sea lies calm: the same lee as the shader's (harbourShelter).
+  assert.ok(Math.abs(waterLee(route,...inward)-harbourShelter(...inward))<.03&&waterLee(route,...inward)>.6&&waterLee(route,...outside)<.05,'der Schutz der Mole');
+  assert.equal(waterLee({},...inward),0,'ohne Hafen kein Schutz');
+  const heave=at=>{
+    const b={};resetBoat(b,route,{x:at[0],y:at[1],angle:0});
+    let lo=9,hi=-9,roll=0;
+    run(b,{},12,b=>{lo=Math.min(lo,b.z);hi=Math.max(hi,b.z);roll=Math.max(roll,Math.abs(b.roll))});
+    assert.ok(b.afloat);
+    return [hi-lo,roll];
+  };
+  const [calm,calmRoll]=heave(inward),[open,openRoll]=heave(outside);
+  assert.ok(calm<.25&&calm<.4*open&&calmRoll<.5*openRoll,`im Becken liegt das Boot ruhig (${calm.toFixed(2)} m gegen ${open.toFixed(2)} m draußen)`);
+  // Collisions: at 17 m/s at stone, timber, a moored hull, a buoy and a pile. No part of the
+  // hull is ever inside any of them, the way is lost, the boat stays a boat and on the water,
+  // and it backs off again.
+  const hull=[2.25,1.35,.4,-.6,-1.65];
+  const ram=(name,from,to,slowest=6)=>{
+    const angle=Math.atan2(to[0]-from[0],to[1]-from[1]),b={};
+    resetBoat(b,route,{x:from[0],y:from[1],angle});
+    b.vx=Math.sin(angle)*17;b.vy=Math.cos(angle)*17;
+    let inside=0,least=99,closest=1e9;
+    run(b,{gas:true},5,b=>{
+      const s=Math.sin(b.angle),c=Math.cos(b.angle);
+      for(const o of hull){const k=harbour.solid(b.x+s*o,b.y+c*o,0);if(k&&k!=='slip')inside++}
+      least=Math.min(least,Math.hypot(b.vx,b.vy));closest=Math.min(closest,Math.hypot(b.x-to[0],b.y-to[1]));
+      assert.ok(b.afloat,`${name}: das Boot bleibt ein Boot`);
+      assert.ok(b.z<.1&&Math.abs(b.pitch)<.2&&Math.abs(b.roll)<.35,`${name}: es bleibt auf dem Wasser`);
+    });
+    assert.equal(inside,0,`${name}: nichts vom Rumpf steckt im Hindernis`);
+    assert.ok(least<slowest,`${name}: der Stoß nimmt die Fahrt (${least.toFixed(1)} m/s)`);
+    assert.ok(closest>.3,`${name}: nicht hindurch`);
+    const x=b.x,y=b.y;
+    run(b,{brake:true},4);
+    assert.ok(Math.hypot(b.x-x,b.y-y)>1,`${name}: es kommt wieder frei`);
+    return b;
+  };
+  const q=quayPoint(30,0),j=jetties[0],jq=quayPoint(j.s);
+  ram('Kaimauer',[q.x+q.nx*30+q.tx*25,q.y+q.ny*30+q.ty*25],[q.x,q.y]);
+  ram('Steg von der Seite',[jq.x+jq.nx*12+jq.tx*22,jq.y+jq.ny*12+jq.ty*22],[jq.x+jq.nx*12,jq.y+jq.ny*12]);
+  ram('Stegkopf',[jq.x+jq.nx*(j.len+30),jq.y+jq.ny*(j.len+30)],[jq.x+jq.nx*j.len,jq.y+jq.ny*j.len]);
+  {const m=molePath.at(100);ram('Mole',[m.x-m.nx*30,m.y-m.ny*30],[m.x,m.y])}
+  for(const kind of ['hull','buoy','pile']){
+    // One with free water on some side.
+    let done=false;
+    for(const h of harbour.hazards){
+      if(h.kind!==kind||done)continue;
+      const mx=(h.x0+h.x1)/2,my=(h.y0+h.y1)/2;
+      for(let a=0;a<8&&!done;a++){
+        const dx=Math.cos(a*Math.PI/4),dy=Math.sin(a*Math.PI/4);
+        let free=true;
+        for(let d=h.r+1.2;d<=26&&free;d+=.5)free=!harbour.solid(mx+dx*d,my+dy*d,1)&&!!harbour.water(mx+dx*d,my+dy*d,route.ground(mx+dx*d,my+dy*d));
+        if(free){ram(kind,[mx+dx*24,my+dy*24],[mx,my],kind==='hull'?9:6);done=true}
+      }
+    }
+    assert.ok(done,`kein freies ${kind} gefunden`);
+  }
+  // Out through the entrance at full throttle without touching anything.
+  {
+    const b={};resetBoat(b,route,{x:inward[0],y:inward[1],angle:Math.atan2(.8,.6)});
+    let touched=0;
+    run(b,{gas:true},8,b=>{if(harbour.solid(b.x,b.y,.8))touched++});
+    assert.ok(touched===0&&b.speed>10,'durch die Einfahrt hinaus');
+    assert.ok(Math.hypot(b.x-mouth[0],b.y-mouth[1])>40,'und ein Stück hinaus auf die See');
+  }
+  // The slipway: down it the car floats up, up it the boat grounds and is the car again.
+  {
+    const p=quayPoint(slip.s,6),car={};
+    resetVehicle(car,route,{x:p.x,y:p.y,angle:Math.atan2(p.nx,p.ny)});
+    let at=null,message=null;
+    run(car,{gas:true},5,c=>{if(c.afloat&&at==null)at=facePath.locate(c.x,c.y).off;if(c.recovered)message=c.recovered});
+    assert.ok(car.afloat&&message===null,'die Slipanlage hinunter schwimmt das Auto auf');
+    assert.ok(at>1&&at<slip.out+2,`am Fuß der Slipanlage (${at?.toFixed(1)} m vor der Kante)`);
+    const o=quayPoint(slip.s,-22),b={};
+    resetBoat(b,route,{x:o.x,y:o.y,angle:Math.atan2(-o.nx,-o.ny)});
+    let landed=null;
+    run(b,{gas:true},6,c=>{if(!c.afloat&&!landed)landed={part:partAt(c.x,c.y),off:facePath.locate(c.x,c.y).off}});
+    assert.ok(landed&&landed.part==='slip'&&landed.off>-1&&landed.off<slip.out,`das Boot läuft auf die Slipanlage auf (${JSON.stringify(landed)})`);
+    assert.ok(!b.afloat&&!b.recovered&&b.z>1,'und fährt als Auto auf den Kai');
+  }
+  // No car stands up out of the boat on stone or timber, however long the throttle is held against it.
+  {
+    const q=quayPoint(80,0),b={};
+    resetBoat(b,route,{x:q.x+q.nx*14,y:q.y+q.ny*14,angle:Math.atan2(-q.nx,-q.ny)});
+    run(b,{gas:true},12,b=>assert.ok(b.afloat&&b.z<.1,'an der Kaimauer wird das Boot kein Auto'));
+    assert.ok(noLanding(route,q.x-q.nx*3,q.y-q.ny*3)&&noLanding(route,jq.x+jq.nx*10,jq.y+jq.ny*10),'Kai und Steg sind kein Landeplatz');
+    const sp=quayPoint(slip.s,-2);
+    assert.ok(!noLanding(route,sp.x,sp.y)&&!noLanding(route,shoreline(170)-1,170)&&!noLanding({},q.x,q.y),'Slipanlage und Strand sind es');
+  }
+  // Fast travel to the harbour sets a car on the quay, also from the water.
+  {
+    const place=makeLocations(route).locations.find(l=>l.name==='Puerto del Faro'),b={};
+    resetBoat(b,route,{x:inward[0],y:inward[1],angle:0});
+    resetVehicle(b,route,place);
+    run(b,{},2);
+    assert.ok(!b.afloat&&partAt(b.x,b.y)==='apron'&&b.z>1.5&&!b.recovered,'Schnellreise nach Puerto del Faro: ein Auto auf dem Kai');
   }
 }
 console.log('boat ok');

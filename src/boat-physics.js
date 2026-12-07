@@ -15,6 +15,7 @@
 // drags on the ground; it never climbs dry land.
 import {seaHeight} from './sea.js';
 import {shoreline} from './regions.js';
+import {harbourShelter,partAt} from './harbour.js';
 import {bodyAxes} from './vehicle-model.js';
 import {wheelRadius} from './wheels.js';
 
@@ -41,16 +42,34 @@ export const boatSpec=Object.freeze({
   heave:150,heaveDamp:23,pitch:[100,26],pitchDamp:[19,8],roll:70,rollDamp:15,
   // Trim by speed: level when slow, bow up over the hump as it climbs out of its own wave,
   // then a steady few degrees on the plane with the hull lifted and the forefoot clear.
-  hump:.088,humpSpeed:5.3,humpWidth:1.9,trim:.066,trimSpeed:[5.5,8.5],planeLift:.17,lean:.045,
+  hump:.088,humpSpeed:5.3,humpWidth:1.9,trim:.066,trimSpeed:[5.5,8.5],planeLift:.05,lean:.045,
   // Way above what the engine can hold (a car that drove in fast) is shed within a second.
   top:17,shed:4.5,
   groundGrip:.9,groundDepth:.22,climb:.40,landSpeed:1.2,landHold:.6});
 
 const groundOf=route=>route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y);
+// Behind the harbour's mole the sea lies calm (route.harbour, harbour.js): how much of the
+// swell the mole keeps off a place, 0 to 1. The shelter changes slowly from place to place
+// and is asked for every fleck of foam, so it is read from a grid that fills as it is used.
+const leeBox=[636,-66,800,128],leeStep=2,leeWide=Math.ceil((leeBox[2]-leeBox[0])/leeStep)+2,leeHigh=Math.ceil((leeBox[3]-leeBox[1])/leeStep)+2;
+let leeGrid=null;
+function leeAt(i,j){
+  const k=j*leeWide+i;
+  if(leeGrid[k]<0)leeGrid[k]=harbourShelter(leeBox[0]+i*leeStep,leeBox[1]+j*leeStep);
+  return leeGrid[k];
+}
+const inHarbourBox=(route,x,y)=>!!route.harbour&&x>=leeBox[0]&&x<=leeBox[2]&&y>=leeBox[1]&&y<=leeBox[3];
+export function waterLee(route,x,y){
+  if(!inHarbourBox(route,x,y))return 0;
+  leeGrid??=new Float32Array(leeWide*leeHigh).fill(-1);
+  const gx=(x-leeBox[0])/leeStep,gy=(y-leeBox[1])/leeStep,i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j;
+  return (leeAt(i,j)*(1-fx)+leeAt(i+1,j)*fx)*(1-fy)+(leeAt(i,j+1)*(1-fx)+leeAt(i+1,j+1)*fx)*fy;
+}
 // The height of the water's surface at a place, wherever that is (0 inland of the sea).
-export function waterLevel(route,x,y){
+// sigma: the width of what rides on it (short waves pass under a wide thing).
+export function waterLevel(route,x,y,sigma=2.25){
   if(route.waters)for(const body of route.waters){const level=body(x,y);if(level!=null)return level}
-  return seaHeight(x,y,route.seaClock??0,route.seaRough??0);
+  return seaHeight(x,y,route.seaClock??0,route.seaRough??0,sigma,null,waterLee(route,x,y));
 }
 // Metres of water over the ground at a place; 0 or less on dry land.
 export function waterDepth(route,x,y){
@@ -58,8 +77,9 @@ export function waterDepth(route,x,y){
   if(route.waters)for(const body of route.waters){level=body(x,y);if(level!=null)break}
   if(level==null){
     // The sea reaches as far as its shoreline; a hollow further inland is no water.
-    if(x<shoreline(y)-2)return 0;
-    level=seaHeight(x,y,route.seaClock??0,route.seaRough??0);
+    // (The harbour's basin is dredged into the old shore: there the ground lies under water.)
+    if(x<shoreline(y)-2&&!(inHarbourBox(route,x,y)&&route.surface(x,y)<-.3))return 0;
+    level=seaHeight(x,y,route.seaClock??0,route.seaRough??0,2.25,null,waterLee(route,x,y));
   }
   return level-groundOf(route)(x,y);
 }
@@ -80,22 +100,87 @@ export function placeBoat(v,route,spawn){
 }
 // The car floats up: from now on stepBoat moves it. Its speed and pose carry over.
 export function launchBoat(v,splash=0){
-  v.afloat=true;v.stow=0;v.throttle=0;v.aground=0;v.landHold=0;v.wet=true;v.plane=0;v.bowDip=0;
+  v.afloat=true;v.stow=Math.hypot(v.vx??0,v.vy??0)>2.2?1:0;v.throttle=0;v.aground=0;v.landHold=0;v.wet=true;v.plane=0;v.bowDip=0;
   v.slam=Math.max(v.slam??0,splash);
   v.load?.fill(0);
   if(v.wheels){v.wheels.slip.fill(0);v.wheels.spin.fill(0)}
 }
 
+// What stands in the harbour's water (route.harbour, harbour.js): quay walls, the mole and
+// its rock, jetties and their piles, moored hulls and buoys. The hull is five circles along
+// the keel; one that touches something is pushed out of it, the boat loses the way it had
+// towards it and a part of the rest, and is turned off by a push at bow or stern. The
+// slipway is no wall: there the keel grounds as on a beach.
+const hullCircles=[[2.25,.42],[1.35,.78],[.4,.92],[-.6,.92],[-1.65,.88]];
+const ring=Array.from({length:8},(_,k)=>[Math.cos(k*Math.PI/4),Math.sin(k*Math.PI/4)]);
+const stone=kind=>kind!=null&&kind!=='slip'&&kind!=='hull'&&kind!=='buoy'&&kind!=='pile';
+export function collideHarbour(v,route,dt){
+  const harbour=route.harbour;
+  if(!harbour||v.x<leeBox[0]-4||v.x>leeBox[2]+4||v.y<leeBox[1]-4||v.y>leeBox[3]+4)return;
+  const hazards=harbour.hazards;
+  for(let pass=0;pass<2;pass++)for(let k=0;k<hullCircles.length;k++){
+    const s=Math.sin(v.angle),c=Math.cos(v.angle),o=hullCircles[k][0],r=hullCircles[k][1],cx=v.x+s*o,cy=v.y+c*o;
+    let nx=0,ny=0,deep=0,slim=false;
+    for(let i=0;i<hazards.length;i++){
+      const h=hazards[i],ex=h.x1-h.x0,ey=h.y1-h.y0,l=ex*ex+ey*ey,t=l?clamp(((cx-h.x0)*ex+(cy-h.y0)*ey)/l,0,1):0;
+      const dx=cx-h.x0-ex*t,dy=cy-h.y0-ey*t,d=Math.hypot(dx,dy),over=h.r+r-d;
+      if(over>deep){deep=over;slim=h.kind!=='hull';if(d>1e-6){nx=dx/d;ny=dy/d}else{nx=-s;ny=-c}}
+    }
+    if(deep>0&&slim){
+      // A buoy or a pile met stem on: the bow glances off to one side of it.
+      const side=nx*c-ny*s,lean=.45-Math.abs(side);
+      if(lean>0){nx+=(side<0?-1:1)*lean*c;ny-=(side<0?-1:1)*lean*s;const l=Math.hypot(nx,ny);nx/=l;ny/=l}
+    }
+    if(deep<=0&&stone(harbour.solid(cx,cy,r))){
+      // Stone, timber or rock: away from where it stands round the circle.
+      let bx=0,by=0;
+      for(let a=0;a<8;a++)if(stone(harbour.solid(cx+r*ring[a][0],cy+r*ring[a][1],0))){bx+=ring[a][0];by+=ring[a][1]}
+      if(stone(harbour.solid(cx,cy,0))){bx-=s*Math.sign(o||1);by-=c*Math.sign(o||1)}
+      const l=Math.hypot(bx,by),speed=Math.hypot(v.vx,v.vy);
+      if(l>1e-6){nx=-bx/l;ny=-by/l}else if(speed>1e-6){nx=-v.vx/speed;ny=-v.vy/speed}else{nx=-s*Math.sign(o||1);ny=-c*Math.sign(o||1)}
+      deep=.07;
+    }
+    if(deep<=0)continue;
+    const out=Math.min(deep,.5);
+    v.x+=nx*out;v.y+=ny*out;
+    const into=v.vx*nx+v.vy*ny;
+    if(into<0){
+      // The blow: the way towards it is gone (a little is thrown back), and a part of the rest.
+      const keep=clamp(1+into/14,.45,1);
+      v.vx=(v.vx-1.15*into*nx)*keep;v.vy=(v.vy-1.15*into*ny)*keep;
+      v.slam=Math.max(v.slam??0,Math.min(.35,-into/20));
+      v.yawRate+=clamp((nx*c-ny*s)*o*-into*.35,-1.2,1.2);
+      v.yawRate=clamp(v.yawRate,-2.5,2.5);
+    }
+  }
+}
+
+// No car stands up out of the boat on a quay, a mole, a jetty or the rock: only the
+// slipway and the beaches are ways ashore.
+export function noLanding(route,x,y){
+  if(!inHarbourBox(route,x,y))return false;
+  const part=partAt(x,y);
+  return (part!=null&&part!=='slip')||stone(route.harbour.solid(x,y,0));
+}
+
 // Advances the boat by dt seconds. Returns 'land' when the keel has run onto a beach with
 // way on (or the helmsman keeps the throttle open aground): the caller lets the car drive on.
 export function stepBoat(v,input,route,dt,canLand=()=>true){
-  const H=boatHull,B=boatSpec,ground=groundOf(route);
+  const H=boatHull,B=boatSpec,open=groundOf(route);
+  // In the harbour the stone and the timber are walls (collideHarbour), no ground to run up
+  // on: under them the keel finds the dredged bed. The slipway is ground like a beach.
+  const ground=inHarbourBox(route,v.x,v.y)?(x,y)=>{const part=partAt(x,y);return part&&part!=='slip'?-2.2:open(x,y)}:open;
   const s=Math.sin(v.angle),c=Math.cos(v.angle);
-  const hb=waterLevel(route,v.x+s*H.bow,v.y+c*H.bow),hs=waterLevel(route,v.x+s*H.stern,v.y+c*H.stern);
-  const hp=waterLevel(route,v.x-c*H.half,v.y+s*H.half),hr=waterLevel(route,v.x+c*H.half,v.y-s*H.half);
-  const sea=(hb+hs+hp+hr+2*waterLevel(route,v.x,v.y))/6;
+  // In a storm the hull is thrown about by the short steep seas too, which a calm day does not have.
+  const wide=2.25-1.2*clamp(route.seaRough??0,0,1);
+  const hb=waterLevel(route,v.x+s*H.bow,v.y+c*H.bow,wide),hs=waterLevel(route,v.x+s*H.stern,v.y+c*H.stern,wide);
+  const hp=waterLevel(route,v.x-c*H.half,v.y+s*H.half,wide),hr=waterLevel(route,v.x+c*H.half,v.y-s*H.half,wide);
+  const sea=(hb+hs+hp+hr+2*waterLevel(route,v.x,v.y,wide))/6;
   let vf=v.vx*s+v.vy*c,vr=v.vx*c-v.vy*s;
-  const plane=smoothstep(B.plane[0],B.plane[1],vf),lift=B.planeLift*plane,float=sea-H.waterline+lift;
+  // While the car is still turning into the boat it stays as deep as it waded: lift and
+  // trim come with the finished hull (v.boat: the boat's share in the shape, set by the game).
+  const formed=smoothstep(.55,1,v.boat??1);
+  const plane=smoothstep(B.plane[0],B.plane[1],vf),lift=B.planeLift*plane*formed,float=sea-H.waterline+lift;
   v.plane=plane;
   // Under way the fenders are taken in (render.js lays them on the side decks); at rest
   // and aground they hang out again.
@@ -143,14 +228,17 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   if(wet&&v.z<rest-.12){v.z=rest-.12;if(v.vz<0)v.vz*=.5}
   const hump=vf>0?B.hump*Math.exp(-(((vf-B.humpSpeed)/B.humpWidth)**2)):0;
   const trim=hump+B.trim*smoothstep(B.trimSpeed[0],B.trimSpeed[1],vf)+.006*clamp(af,-3,3);
-  const pitchGoal=Math.atan((restBow-restStern)/(H.bow-H.stern))+trim*(1-.6*aground);
-  const rollGoal=Math.atan((hr-hp)/(2*H.half))-clamp(B.lean*v.yawRate*vf,-.4,.4)*(.4+.6*plane);
+  const pitchGoal=Math.atan((restBow-restStern)/(H.bow-H.stern))+trim*(1-.6*aground)*formed;
+  // High and dry on its keel the hull lies over on one bilge (five degrees, to the side it leant).
+  const list=.087*smoothstep(.55,1,aground)*(v.roll<0?-1:1);
+  const rollGoal=Math.atan((hr-hp)/(2*H.half))-clamp(B.lean*v.yawRate*vf,-.4,.4)*(.4+.6*plane)+list;
   const hold=wet?1:.15,rough=clamp(route.seaRough??0,0,1);
   const pitchK=B.pitch[0]+(B.pitch[1]-B.pitch[0])*rough,pitchC=B.pitchDamp[0]+(B.pitchDamp[1]-B.pitchDamp[0])*rough;
   v.pitchRate+=(hold*pitchK*(pitchGoal-v.pitch)-pitchC*v.pitchRate)*dt;
   v.rollRate+=(hold*B.roll*(rollGoal-v.roll)-B.rollDamp*v.rollRate)*dt;
   v.pitch+=v.pitchRate*dt;v.roll+=v.rollRate*dt;
   v.x+=v.vx*dt;v.y+=v.vy*dt;v.angle+=v.yawRate*dt;
+  collideHarbour(v,route,dt);
   // How deep the bow digs into the water ahead: spray in waves.
   v.bowDip=clamp(hb-H.waterline-(v.z+H.bow*Math.sin(v.pitch))-.05,0,.5);
 
