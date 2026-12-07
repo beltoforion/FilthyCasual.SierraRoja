@@ -450,7 +450,10 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     if(mode==='depth')gl.disable(gl.BLEND);
     else{gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}
     gl.colorMask(...Array(4).fill(mode!=='depth'));
-    gl.depthMask(mode==='depth');
+    gl.depthMask(mode==='depth'||mode==='surface');
+    // A surface (the inland waters) is blended and owns its depth: of the overlapping splats
+    // that carry it only the first fills a pixel, and the volume behind it is hidden.
+    if(mode==='surface')gl.depthFunc(gl.LESS);
   }
 
   // frame: {width,height,clear:[r,g,b],content:{stage:[{pass,batches}]},volume:[batch],

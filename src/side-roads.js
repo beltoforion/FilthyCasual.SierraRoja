@@ -11,6 +11,8 @@ import {cliffPlans} from './cliffs.js';
 
 // half: half width of the carriageway [m]. dirt: loose ground for the physics (0 asphalt .. 1).
 export const laneKinds={
+  // A full two-lane road with markings: the coast road's continuation over the Puente de la Ría.
+  main:{half:3.6,dirt:0,label:'Asphalt'},
   paved:{half:2.75,dirt:0,label:'Asphalt'},
   gravel:{half:2.25,dirt:.7,label:'Schotter'},
   track:{half:1.6,dirt:1,label:'Feldweg'}
@@ -44,7 +46,27 @@ const plans=[
     [466,1268],[517,1298],[536,1300],[552,1293],[567,1278],[600,1215]]},
   {name:'Carretera de las Piedras',kind:'paved',from:'road',points:[[150,-754],[120,-809],[-42,-963],[-121,-1017],[-177,-1043],[-199,-1044],
     [-229,-1038],[-381,-969],[-403,-967],[-475,-974],[-555,-948],[-621,-944],[-696,-928],[-727,-930]]},
-  {name:'Senda del Acantilado',kind:'track',from:'road',points:[[538,-721],[542,-771],[558,-811],[558,-899],[589,-971],[596,-1000],[590,-1150]]},
+  // It ends on the beach of the estuary, below the great bridge (waters.js).
+  {name:'Senda del Acantilado',kind:'track',from:'road',points:[[538,-721],[542,-771],[558,-811],[556,-880],[540,-925],[518,-962],[505,-995],[503,-1022]]},
+  // The inland waters (waters.js, bridges.js). A lane crosses a bridge in a straight line
+  // through the deck's two ends; its grade is pinned to the deck there (world.js).
+  // The coast road goes on south over the mouth of the estuary to the mirador on the far headland.
+  {name:'Carretera del Puente',kind:'main',from:'road',points:[[680,-650],[668,-700],[652,-760],[645,-820],[638,-880],[626,-925],[615,-952],
+    [612,-965],[612,-975],[612,-1475],[612,-1487],[609,-1506],[598,-1528],[578,-1545],[554,-1552]]},
+  // Along the south shore of the estuary and up the valley, over the Puente Viejo to the Carretera de las Piedras.
+  {name:'Camino de la Ribera',kind:'gravel',from:'Carretera del Puente',to:'Carretera de las Piedras',points:[[598,-1528],[565,-1516],[530,-1492],[500,-1462],
+    [462,-1440],[410,-1412],[350,-1362],[300,-1312],[250,-1274],[190,-1242],[130,-1234],[72,-1247],[50,-1252],[31,-1254],
+    [24.3,-1253.1],[18,-1250.5],[12.6,-1246.4],[8.5,-1241],[5.9,-1234.7],[5,-1228],[5,-1174],[5,-1166],[-2,-1150],[-12,-1100],[-28,-1030],[-42,-963]]},
+  {name:'Rampa del Río',kind:'gravel',from:'Camino de la Ribera',points:[[-2,-1150],[-18,-1154],[-30,-1161]]},
+  {name:'Camino del Lago',kind:'gravel',from:'Carretera de las Piedras',points:[[-555,-948],[-557,-985],[-553,-1008],[-550,-1022]]},
+  // Round the lake's west shore, through the ford and up the stream to its fall.
+  {name:'Senda del Arroyo',kind:'track',from:'Carretera de las Piedras',points:[[-727,-930],[-742,-985],[-752,-1050],[-758,-1120],[-762,-1190],
+    [-767,-1250],[-766,-1281],[-766,-1311],[-786,-1343],[-850,-1356],[-920,-1352],[-990,-1338],[-1060,-1318],[-1120,-1302],[-1146,-1296],
+    [-1164,-1283],[-1182,-1270],[-1230,-1263],[-1280,-1264],[-1303,-1275]]},
+  // Into the pine wood of the south-west, which the map shows since it reaches down to the Ría.
+  {name:'Senda del Pinar',kind:'track',from:'Senda de las Lomas',points:[[-2840,-960],[-2858,-1010],[-2880,-1070],[-2905,-1135],[-2960,-1175],
+    [-3020,-1205],[-3070,-1240],[-3105,-1290],[-3125,-1340],[-3130,-1385]]},
+  {name:'Senda de la Laguna',kind:'track',from:'Camino del Altiplano',points:[[-1976,1189],[-1962,1235],[-1985,1285],[-2015,1318],[-2031,1337]]},
   // The cliff road of the Cabo de los Farallones and its two lay-bys (cliffs.js).
   ...cliffPlans,
   // Up the gentle hill to the drawbridge of the Castillo del Espliego (castle.js); it ends before the moat.
@@ -78,7 +100,7 @@ export function makeSideRoads(mainRoads){
       const parent=named.get(plan.to).points,end=points.at(-1);
       points[points.length-1]=parent.reduce((a,b)=>Math.hypot(b[0]-end[0],b[1]-end[1])<Math.hypot(a[0]-end[0],a[1]-end[1])?b:a);
     }
-    const kind=laneKinds[plan.kind],path=makePath(roundCorners(points,plan.kind==='paved'?60:45,3));
+    const kind=laneKinds[plan.kind],path=makePath(roundCorners(points,plan.kind==='main'?90:plan.kind==='paved'?60:45,3));
     path.lane={name:plan.name,kind:plan.kind,...kind,pad:4.42-kind.half};
     for(const s of path.segments)s.lane=true;
     if(plan.from==='road')pins.push(path.points[0]);
@@ -153,10 +175,21 @@ export function paintSideRoads(land,route,lanes,{elevation,slopes,tint}){
       const put=(off,z,sx,sy,sz,c,opacity,layer,material=0)=>{
         const x=p.x+p.nx*off,y=p.y+p.ny*off;
         if(route.clearance(lane,x,y,true)<.15)return;
+        // A bridge lays its own deck (bridges.js).
+        if(route.decks?.height(x,y)!=null)return;
         land.add(x,y,elevation(x,y)+z,sx,sy,sz,c,a+rand(-.06,.06),opacity,layer,gx,gy,material);
       };
       const ground=tint(p.x,p.y);
-      if(kind==='paved'){
+      if(kind==='main'){
+        // A two-lane road like the coast road: even asphalt, a gravel shoulder, white edge
+        // lines and the dashed yellow centre line.
+        for(let j=-5;j<=5;j++)put(j*.67+rand(-.04,.04),.002,.86,.52,.021,shade(rgb('625d5b'),(.99+.018*Math.sin(s*.23))*rand(.966,1.034)),.98,4,11);
+        for(const side of [-1,1])put(side*(half+.55+rand(-.1,.1)),-.02,.9,.66,.03,shade(mix(ground,gravel,.3),rand(.8,.92)),.94,4,10);
+        for(const off of [-3.38,3.38,0]){
+          if(!off&&s%9>4.1)continue;
+          put(off,.054,.70,off?.062:.077,.012,shade(rgb(off?'d8c6a9':'dfb96e'),rand(.90,1.05)),.92,6);
+        }
+      }else if(kind==='paved'){
         // An old, narrow country road: worn asphalt without markings, crumbling at the
         // edge into a gravel shoulder, with darker patches where it was mended.
         for(let j=-4;j<=4;j++){

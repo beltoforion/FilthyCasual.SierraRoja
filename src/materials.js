@@ -15,6 +15,8 @@ set(0,'plain',               // no material; becomes `ground` on the ground laye
   'carPaint','screenGlass','sideGlass',     // tested as one range
   'leafSpray','coniferMass','ground');
 set(18,'wheelDust');         // dust, smoke, clods and snow thrown up by the wheels
+set(19,'inlandWater');       // carriers of the inland waters' surface; the fraction names the region (water-surface.js)
+set(20,'landmarkFar');       // coarse far copy of a landmark, faded in from 430 m and drawn up to 1600 m (suspension-bridge.js)
 set(32,'solidRock');
 // Sky content: everything from sunDisc upwards on a sky splat is special.
 set(34,'sunDisc','sunShaft','cumulus','cirrus');    // sunShaft carries its drop as a fraction

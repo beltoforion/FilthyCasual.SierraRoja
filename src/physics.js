@@ -12,7 +12,9 @@ const ratios=[3.20,2.13,1.58,1.23,.99];
 // the castle's lowered drawbridge carries a car that is up on its level (castle.js).
 const terrainOf=(route,dirt=0,car)=>{
   const ground=route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y);
-  return {height:route.castle?(x,y)=>route.castle.ground(x,y,ground(x,y),car?.z):ground,dirt};
+  const land=route.castle?(x,y)=>route.castle.ground(x,y,ground(x,y),car?.z):ground;
+  // Bridge decks and landings carry a car that is up on them (bridges.js).
+  return {height:route.decks?(x,y)=>route.decks.ground(x,y,land(x,y),car?.z):land,dirt};
 };
 export function resetVehicle(v,route,spawn={x:1.75,y:0,angle:0}){
   Object.assign(v,newCar(defaultCar),{distance:0,gear:1,rpm:900,surface:'Asphalt',
@@ -29,6 +31,8 @@ function collideWithTrunks(v,route){
     if(!trees)continue;
     for(const tree of trees){
       if(route.impacts?.clears(tree.x,tree.y))continue;
+      // Parts of a bridge stand only between two heights (riverscape.js): the car passes under or over.
+      if(tree.top!==undefined&&(v.z>tree.top||v.z+1.5<tree.bottom))continue;
       // Three overlapping contact circles approximate the footprint of the car.
       for(const longitudinal of [-reach,0,reach]){
         const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
@@ -101,7 +105,11 @@ export function stepVehicle(v,input,road,dt){
     v.recovered='Vehicle recovered from the castle moat';
     return;
   }
-  if(inland>3&&!rescue){v.dryX=v.x;v.dryY=v.y}
+  // Inland waters (riverscape.js): drag and the current in the shallows; out of the deep the
+  // car is put back on the bank it came from.
+  const wet=road.wading?.(v,dt);
+  if(wet?.rescue){v.z=1e6;placeCar(v,wet.rescue,terrain);v.recovered=wet.message;return}
+  if(inland>3&&!rescue&&!wet){v.dryX=v.x;v.dryY=v.y}
   if(inland< -6){
     placeCar(v,{x:v.dryX,y:v.dryY,angle:-Math.PI/2},terrain);
     v.recovered=true;

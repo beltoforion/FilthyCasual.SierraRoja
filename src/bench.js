@@ -237,7 +237,7 @@ async function drive(x,y,angle,seconds,input,weather='day',view=null){
   const cam=cameraFrame(target.eye,target.target,target.fov,false);
   for(let i=0;i<30;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds:12});
-  return {x:vehicle.x,y:vehicle.y,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
+  return {x:vehicle.x,y:vehicle.y,z:vehicle.z,wading:vehicle.wading??0,recovered:vehicle.recovered,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
 }
 
 // Films a drive with a fixed clock, frame by frame, so the clip never stutters
@@ -441,6 +441,9 @@ window.splatBench={
   impactState:(x,y)=>({blast:route.impacts.blastAt(x,y),collapsed:route.impacts.collapsed(x,y),
     buildings:route.rainShelters.filter(b=>Math.hypot((b[0]+b[2])/2-x,(b[1]+b[3])/2-y)<60)}),
   surface:(x,y)=>route.surface(x,y),
+  // Inland waters (waters.js): the water level at a place (null on dry land) and what was built.
+  waterLevel:(x,y)=>route.inlandWater?.(x,y,route.surface(x,y))?.level??null,
+  waterStats:()=>route.waterStats,
   wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),

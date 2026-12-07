@@ -27,8 +27,9 @@ export function makeCoverTile(tx,ty,level,route){
       ?[route.surface(x+.5,y)-route.surface(x-.5,y),route.surface(x,y+.5)-route.surface(x,y-.5)]
       :slopes(x,y);
     // Paved yards and plazas of the town carry neither dune grass nor tufts.
-    // A cell reaching into the castle moat grows nothing, as open water in the bog (4).
-    const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y),birch=route.castle?.moatCell(x,y,step)?4:birchFloor(x,y);
+    // A cell reaching into the castle moat or standing in a river or lake (riverscape.js)
+    // grows nothing, as open water in the bog (4).
+    const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y),birch=route.castle?.moatCell(x,y,step)||route.waterCell?.(x,y,step)?4:birchFloor(x,y);
     data.set([x,y,route.surface(x,y,near),step,
       gx,gy,cliffShore(x,y,shoreline(y)-x),birch??(autumn>.02?2+Math.min(autumn,.999):Math.max(woods(x,y),pinarCover(x,y))),
       near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d+pad),near.pastEnd?4.42+near.pastEnd:near.offset+Math.sign(near.offset)*pad,

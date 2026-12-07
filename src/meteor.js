@@ -151,7 +151,8 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     if(had&COLLAPSED&&!keep)for(const box of shelters??[]){
       let inside=false;
       footprint(box,k=>{if(k===c)inside=true});
-      if(inside)footprint(box,k=>{if(!renewed[k]&&flags[k]&COLLAPSED){flags[k]&=~COLLAPSED;packFlags(k)}});
+      if(inside)for(const other of shelters)if(other===box||box[5]!==undefined&&other[5]===box[5])
+        footprint(other,k=>{if(!renewed[k]&&flags[k]&COLLAPSED){flags[k]&=~COLLAPSED;packFlags(k)}});
     }
   }
   // What is left of the damage from before the wave in cell c, seen from (x,y), if it heals in `seconds`.
@@ -273,12 +274,18 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   }
   // Buildings near (x,y) whose centre the storm has hit hard enough collapse as a whole.
   function stormFalls(x,y,reach=Infinity){
-    for(const box of shelters??[]){
+    // During the healing wave only the wind that has blown since counts.
+    const blown=box=>{
       const cx=(box[0]+box[2])/2,cy=(box[1]+box[3])/2;
-      if(Math.abs(cx-x)>reach+40||Math.abs(cy-y)>reach+40)continue;
+      if(Math.abs(cx-x)>reach+40||Math.abs(cy-y)>reach+40)return false;
       const c=at(cx,cy);
-      // During the healing wave only the wind that has blown since counts.
-      if(c<0||gust[c]<stormFells||flags[c]&COLLAPSED||wave&&!renewed[c])continue;
+      return c>=0&&gust[c]>=stormFells&&!(wave&&!renewed[c]);
+    };
+    const hit=grouped(blown);
+    for(const box of shelters??[]){
+      if(!hit.has(box[5])&&!blown(box))continue;
+      const c=at((box[0]+box[2])/2,(box[1]+box[3])/2);
+      if(c<0||flags[c]&COLLAPSED)continue;
       footprint(box,k=>{renew(k,true);flags[k]|=COLLAPSED;packFlags(k,false)});
     }
   }
@@ -320,9 +327,17 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     const j0=Math.max(0,Math.floor((box[1]-1-y0)/cell)),j1=Math.min(ny-1,Math.floor((box[3]+1-y0)/cell));
     for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)visit(index(i,j),i,j);
   }
-  const falls=(box,impact)=>craterAt((box[0]+box[2])/2,(box[1]+box[3])/2,impact.x,impact.y,impact.r).blast>=.5;
+  // A house falls when the blast reaches its centre; a structure of several boxes (sixth entry:
+  // the great bridge, long and narrow) when it reaches the nearest point of one of them.
+  const falls=(box,impact)=>{
+    const part=box[5]!==undefined,x=part?Math.min(box[2],Math.max(box[0],impact.x)):(box[0]+box[2])/2,y=part?Math.min(box[3],Math.max(box[1],impact.y)):(box[1]+box[3])/2;
+    return craterAt(x,y,impact.x,impact.y,impact.r).blast>=.5;
+  };
+  // Boxes with the same sixth entry are one structure (the great bridge): they fall together.
+  const grouped=test=>{const hit=new Set();for(const box of shelters??[])if(box[5]!==undefined&&test(box))hit.add(box[5]);return hit};
   function strike(impact,set,clear=0){
-    for(const box of shelters??[])if(falls(box,impact))footprint(box,c=>{renew(c,true);flags[c]=flags[c]&~clear|set;packFlags(c)});
+    const hit=grouped(box=>falls(box,impact));
+    for(const box of shelters??[])if(hit.has(box[5])||falls(box,impact))footprint(box,c=>{renew(c,true);flags[c]=flags[c]&~clear|set;packFlags(c)});
   }
   // Marks the cells under the buildings once they are there (and again when
   // more are built), with the lowest ground under each cell for the rubble.
@@ -508,7 +523,8 @@ export function makeMeteors(route,dust,map=route.impacts){
     return dropAt(x,y,now,fx,fy);
   }
   function dropAt(x,y,now,fx=0,fy=1,r=craterRadius*(.9+.2*rand())){
-    if(shoreline(y)-x<r+6)return 'water';
+    // Nor into a lake or river (riverscape.js).
+    if(shoreline(y)-x<r+6||route.inlandWater?.(x,y)?.depth>.3)return 'water';
     map.settle(now);
     if(map.pending.length>=recentLimit)return 'busy';
     const z=route.surface(x,y);
@@ -795,7 +811,7 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   impactPlane=vec3(0);
   if(s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
   int m=int(surface.a);
-  if(m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_wheelDust||m==M_mistBank||m==M_rainDrop)return;
+  if(m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_wheelDust||m==M_mistBank||m==M_rainDrop||m==M_inlandWater)return;
   healLit=true;
   if(impactOffset<0)return;
   bool placed=batchKind==3||batchKind==5||batchKind==8;
@@ -810,7 +826,9 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   if(!placed){
     // Walls, roofs, cornices, balconies, lamps and the other built splats come
     // down onto the ground under them; rock and terrain stay.
-    if(batchKind==0&&(m==M_plain||m>=M_streetlampBulb&&m<=M_aviationLight)){
+    // On a structure its plates, its far copy and a roadway carried high above the ground fall as well (suspension-bridge.js).
+    bool carried=impactFloor>-1e3&&(m==M_masonryStone||m==M_landmarkFar||m==M_asphalt&&p.z-impactFloor>3.);
+    if(batchKind==0&&(m==M_plain||m>=M_streetlampBulb&&m<=M_aviationLight||carried)){
       float ground=impactFloor>-1e3?impactFloor:impactGround(p.xy);
       if(ground<-1e3){
         // Far out with no ground known: what falls is gone from sight.

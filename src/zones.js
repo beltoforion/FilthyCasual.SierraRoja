@@ -23,6 +23,7 @@ import {cliffZone,inCliffs} from './cliffs.js';
 import {inCastleGrounds} from './castle.js';
 import {birchCover,birchWood} from './birch-swamp.js';
 import {stormZone} from './supercell.js';
+import {waterZones} from './water-map.js';
 
 const pineHabitat=(x,y)=>forestHabitat(x,y,woods(x,y))>.45;
 const olives=(x,y)=>groveDensity(x,y)>.3;
@@ -42,6 +43,8 @@ export const zones=[
   {key:'maples',...autumnWood,color:'#d9472b',test:(x,y)=>autumnCover(x,y)>.15},
   {...cliffZone,test:inCliffs},
   {key:'birchBog',...birchWood,color:'#d6b84a',test:(x,y)=>birchCover(x,y)>.3},
+  // The inland waters: the lake, the Ría, the mountain lake, the river and the stream (water-map.js).
+  ...waterZones,
   {key:'coast',name:'Costa Clara',type:'Coast',color:'#7fd0d0',test:(x,y)=>shoreline(y)-x<118&&coastRoadSpan(y)},
   {key:'wildCoast',name:'Costa Brava',type:'Coast',color:'#5fa6b4',test:(x,y)=>shoreline(y)-x<118},
   // The fields, and the open farm land around the farm road.
@@ -67,10 +70,11 @@ export const zones=[
 ];
 
 // The zone at a place. wilds: route.wilds, or nothing before the open country exists.
-export function zoneAt(x,y,wilds){
+// areas: only zones wide enough for the raster of the maps (a river is a line there).
+export function zoneAt(x,y,wilds,areas=false){
   let place;
   const open=()=>place===undefined?(place=wilds?.place(x,y)??null):place;
-  for(const zone of zones)if(zone.test(x,y,open))return zone;
+  for(const zone of zones)if(!(areas&&zone.line)&&zone.test(x,y,open))return zone;
   return zones.at(-1);
 }
 // What the HUD shows for a place.
@@ -92,7 +96,7 @@ export function zoneRaster({x0,y0,x1,y1,cell=16},wilds){
   function fill(rows=ny){
     for(const end=Math.min(ny,row+rows);row<end;row++)for(let i=0;i<nx;i++){
       const [x,y]=centre(i,row);
-      ids[row*nx+i]=shoreline(y)-x<0?SEA:index.get(zoneAt(x,y,wilds));
+      ids[row*nx+i]=shoreline(y)-x<0?SEA:index.get(zoneAt(x,y,wilds,true));
     }
     return row>=ny;
   }

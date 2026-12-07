@@ -165,6 +165,66 @@ Jeder Splat eines solchen Baums trägt eine Marke, ob auf ihm Schnee liegen blei
 
 Das Meer liegt auf Höhe 0, und hinter dem Strand liegt kein Land darunter. Das hügelige Gelände ist landeinwärts gekippt (rund 1,2 % Anstieg), und seine Senken füllen sich zu Ebenen, die mit 0,55 % zur Küste abfallen: Jedes Tal entwässert zum Meer. An der Küste liegen Ebenen und flache Hügel, dahinter Hügelland um 50 m, im Hinterland Bergzüge bis über 250 m. Das vermessene Yosemite Valley und seine Zufahrt steigen mit dem Land. Straßen laufen mit einer Ausrundung von 40 m in jede Einmündung. `node tests/topography.mjs` prüft das.
 
+## Gewässer
+
+Im Süden der Welt liegt ein Flusstal mit See und Mündung, im Hochland ein Bergsee (`src/waters.js`, `src/riverscape.js`, `src/water-surface.js`, `src/bank-life.js`, `src/bridges.js`, `src/bridge-works.js`, `src/suspension-bridge.js`, `src/water-map.js`). Alle Gewässer sind beim Laden einmal gebaute Splats; der Shader bewegt und färbt nur, pro Bild kommt nichts dazu.
+
+| Gewässer | Lage (x/y) | Was es ist |
+| --- | --- | --- |
+| Ría del Bermejo | 300…714 / −1398…−1022 | Mündungsbucht hinter dem Küstenrücken, auf Meereshöhe, mit Sandbänken und einer 3 bis 4 m tiefen Rinne; die Einfahrt vom Meer liegt bei y −1296…−1156, zwischen Hafen und Steilküste |
+| Río Bermejo | −372/−1161 → 286/−1171 | schiffbarer Unterlauf, 850 m vom See bis zur Ría, 25 bis 44 m breit, Rinne mindestens 1,9 m tief, fällt gleichmäßig von 5,0 auf 0 m (0,6 %); Mäander mit Prallhang außen und Kiesbank innen, die Isla del Sauce teilt ihn in zwei Arme |
+| Lago Espejo | −722…−372 / −1298…−1031 | See auf 5,0 m, 353 m lang, bis 7,2 m tief; Buchten, Landzunge, Isla de los Alisos und Islote del Cormorán, Schilfgürtel, Seerosenbucht, Playa de Grava |
+| Arroyo del Salto | −1385/−1352 → −694/−1272 | Bach von der Quelle am Hang (32,2 m) über eine Kaskade, den Salto del Cerro (3,6 m freier Fall in ein Tosbecken) und die Ebene durch einen Pass in den See; nicht schiffbar, zwei Furten |
+| Laguna de las Nieves | −2128…−2032 / 1306…1392 | Karsee im verschneiten Hochland auf 17,1 m, klares Wasser, bis 4,2 m tief, Fels- und Kiesufer |
+
+**Wasser fließt nicht bergauf.** `waters.js` schneidet Bett, Ufer und Aue in das Gelände (`watersRelief` in `naturalElevation`) und blendet sie über 30 bis 78 m in die Hänge aus. Der Spiegel jedes Laufs steht als Höhenangabe an seinen Stützpunkten und fällt dazwischen gleichmäßig; die Seen sind eben. Die Quellstrecke des Bachs folgt der Falllinie des Hangs, der Fall liegt an einer Geländestufe. Wege schütten kein Wasser zu und graben kein Ufer unter den Spiegel (`watersDry`, `watersBank`). Der Test `tests/waters.mjs` prüft das in Abständen von 1 bis 2 m: Spiegel und gezeichnete Fläche steigen flussab nie, das Bett liegt unter dem Spiegel, kein trockener Talboden liegt tiefer als das Bett oder ohne Ufer davor unter dem Spiegel, Seen sind eben und bis auf Zu- und Abfluss geschlossen, der Bach mündet auf Seehöhe.
+
+**Wasserfläche.** Flache Trägersplats im 6-m-Raster (Ebene 13, eigene Stufe `water` des Renderers) decken die Gewässer; jeder Träger zeichnet genau sein Rasterfeld, sodass kein Pixel doppelt belegt wird. Der Shader `waterPixel` rechnet jedes Pixel aus zwei Karten (Spiegel, Tiefe, Strömung; Horizontlinie der Ufer, Weißwasser, Art des Wassers). Die Spiegelhöhen liegen als 32-Bit-Gleitkommatextur vor (`OES_texture_float_linear`; ohne diese Erweiterung als Halbgleitkomma, dann zeigt ein fallender Bach feine Stufen):
+
+- Windwellen in fünf Zügen mit wandernden Böen, die mit der Entfernung zu Rauigkeit verschwimmen; im Fluss Strömungsstreifen, die flussab ziehen; Regenringe im Gewitter.
+- Spiegelung des Himmels mit ziehenden Wolken und der Ufer, Bäume und Brücken über ihre Horizontlinie (neun Schritte entlang des gespiegelten Sehstrahls); Sonnenglitzern, nachts Mondlicht und die Lampen von Steg und Brücke.
+- Farbe nach Tiefe: im Flachen scheint der nasse Grund durch, tiefer nimmt das Wasser die Farbe seiner Art an (See, Bach, Fluss, Mündung über Sand, Bergsee).
+- Weißwasser als zerrissene Streifen über Schwellen, in Stromschnellen und als Kielwasser hinter Pfeilern, Pfählen und Blöcken, die in der Strömung stehen; am Fall hört die Fläche auf, dort stehen eigene Splats (Schleier, Rinnsale, Gischt, Schaum).
+- Eisrand an stillen Ufern, sobald Schnee liegt.
+
+Jenseits von 550 m zeichnet die Engine kein Land und damit auch kein Binnenwasser; die Wasserfläche blendet zwischen 525 und 548 m aus.
+
+**Ufer und Leben** (`bank-life.js`): Schilf, Rohrkolben und Seggen im Schlamm, Seerosen in der stillen Bucht, Weiden, Erlen und Pappeln an Unterlauf und See, eine Pappelreihe am Camino de la Ribera, Weidengebüsch, Treibholz, Kies und Blöcke im Bach, Dünengras und Palmen an der Ría, Fichten am Fall. Die kleinen Pflanzen knicken unter dem Auto wie die übrige Flora.
+
+**Brücken, Stege, Furten** (`bridges.js`, `bridge-works.js`):
+
+| Bauwerk | Lage | Maße |
+| --- | --- | --- |
+| Puente de la Ría | x 612, y −975…−1475 | Hängebrücke der Carretera del Puente über die Ría, siehe unten |
+| Puente Viejo | x 5, y −1228…−1174 | Steinbogenbrücke des Camino de la Ribera über den Río Bermejo: drei Segmentbögen, 54 m, Fahrbahn 4,6 m; lichte Höhe 3,9 m (Seitenbögen) und 4,25 m (Mittelbogen) |
+| Embarcadero del Lago | −565/−1022 → −570/−1063 | Holzsteg mit Bootshaus, Laternen, Pollern und Ruderbooten; daneben die gepflasterte Slipanlage am Ende des Camino del Lago |
+| Rampa del Río | −30/−1161 | Slipanlage mit Anlegesteg am Unterlauf |
+| Muelle de la Laguna | −2030/1358 → −2044/1362 | Steg am Bergsee, am Ende der Senda de la Laguna |
+| Vado del Collado, Vado del Llano | −766/−1296, −1164/−1283 | Furten der Senda del Arroyo, rund 0,2 m tief, mit Pflaster, Trittsteinen und Pfählen |
+
+Neue Wege: Carretera del Puente (zweispurig, von der Küstenstraße über die Brücke zum Mirador), Camino de la Ribera (Schotter, am Südufer der Ría und des Flusses entlang über den Puente Viejo zur Carretera de las Piedras), Rampa del Río, Camino del Lago, Senda del Arroyo (um den See, durch beide Furten zum Fall), Senda de la Laguna, Senda del Pinar (in den Kiefernwald im Südwesten, den die Karte jetzt zeigt).
+
+**Schnittstelle für Boot und Physik:**
+
+- `inlandWater(x,y,boden?)` → `null` oder `{level,depth,flow:[vx,vy]}` (Spiegelhöhe, Tiefe, Strömung in m/s); auch als `route.inlandWater`. Wasser steht nur, wo es gezeichnet wird.
+- `inlandLevel(x,y)` → Spiegelhöhe oder `null`; in `route.waters` eingetragen (Liste von Funktionen `(x,y)=>Spiegel|null`).
+- `route.waterSolids` (Liste `{x,y,r,bottom?,top?}`) und `route.waterSolid(x,y,r,z)`: Pfeiler, Pfähle, Blöcke, Steinbögen; dieselben Kreise stehen in `route.obstacles`.
+- `route.decks.height(x,y)` und `route.roadHeight(x,y)`: Fahrbahnhöhe auf Brücken und Stegen; das Auto fährt darauf, sofern es nicht darunter ist.
+- Das Auto watet (`route.wading`): im Flachen bremst das Wasser und die Räder werfen Gischt; tiefer als 0,78 m wird es auf das Ufer zurückgesetzt, von dem es kam („Vehicle recovered from the water“). Mit dem Boot (ein Auto mit `afloat`) entfällt das Zurücksetzen.
+- Meteoriten schlagen nicht in Wasser ein, das tiefer als 0,3 m ist; Spuren, Krater und die Heilungswelle wirken an Ufern und in Furten wie überall.
+
+Der Tornado zieht weiter in seinen alten Grenzen (`stormSouth`, `stormWest` in `src/storm-track.js`); seine Bahn kreuzt dabei den Bergsee, die Nordostbucht des Sees und den Fluss.
+
+Karte und Reise: Minimap und Weltkarte zeigen Seen, Fluss, Bach, Brücken und Furten (`water-map.js`); neue Reiseziele sind **Lago Espejo** und **Puente de la Ría**, dazu sieben Fotostandorte (`#lago-espejo`, `#puente-de-la-ria`, `#puente-de-la-ria-noche`, `#ria-del-bermejo`, `#puente-viejo`, `#salto-del-cerro`, `#laguna-de-las-nieves`). Die Karte reicht dafür weiter nach Süden (bis y −1670).
+
+Messseite: `splatBench.waterLevel(x,y)`, `splatBench.waterStats()` (Splatzahlen und Bauzeit). Tests: `node tests/waters.mjs`, `node tests/suspension-bridge.mjs`.
+
+### Puente de la Ría
+
+Die Hängebrücke (`src/suspension-bridge.js`) trägt die Carretera del Puente über die Ría: 500 m lang, Hauptspannweite 300 m, Seitenfelder je 100 m, Fahrbahn 10,8 m hoch an den Enden und 16,6 m in der Mitte, lichte Höhe 13,0 m in Feldmitte und mindestens 11,6 m zwischen den Pfeilern. Zwei genietete Stahltürme (62,6 m über dem Wasser) mit Querriegeln, Kreuzverbänden und roten Flugwarnlichtern, zwei Tragkabel mit Hängerpaaren alle 7,5 m und einer Lichterkette, ein 2,6 m hoher Versteifungsträger, Fahrbahn mit Gehwegen, Geländern und Laternen, Betonpfeiler mit Fenderpfählen, Ankerblöcke und Flügelmauern an beiden Enden.
+
+Aus der Ferne steht eine grobe Kopie der Brücke auf einer eigenen Ebene (14, Material `landmarkFar`): Sie blendet zwischen 430 und 520 m ein, bevor die Engine bei 550 m alles Übrige abschneidet, und zwischen 1280 und 1600 m aus. Türme, Pfeiler, Ankerblöcke und Geländerpfosten sind Hindernisse für Auto und Boot. Ein Meteorit oder der Tornado bringt die Brücke als Ganzes zum Einsturz (gruppierte `route.rainShelters`), danach trägt die Fahrbahn nicht mehr und der Verkehr hält davor; die Heilungswelle stellt sie wieder her. Sechs Autos pendeln über die Brücke und wenden an beiden Enden.
+
 ## Fahrbahn
 
 Der Rundkurs und seine Verbindungsstraßen haben ein eigenes Höhenprofil. An Kuppen und in Senken ändert sich die Steigung allmählich. Fahrbahnbelag, Markierungen und Radaufstandspunkte verwenden dieselbe Höhe und Querneigung. An Einmündungen laufen die Randlinien bis an die gemeinsame Asphaltfläche. [Wüstenanstieg](http://127.0.0.1:8173/#wuestenanstieg) · [Waldkreuzung](http://127.0.0.1:8173/#waldkreuzung)

@@ -20,7 +20,8 @@ import {makeWheelDust} from '../src/wheel-dust.js';
 const route=makeCourse();
 const map=makeImpactMap(route);
 console.log(`Einschlagkarte ${map.nx}×${map.ny} Zellen à ${impactCell} m, ${(map.bytes/1048576).toFixed(1)} MiB`);
-assert.ok(map.bytes<26*1048576,'die Karte bleibt klein');
+// The map follows the road network: the lanes to the Ría and the Puente de la Ría (v379) reach 400 m further south.
+assert.ok(map.bytes<28*1048576,'die Karte bleibt klein');
 assert.equal(map.height(250,0),0,'ohne Einschlag bleibt der Boden');
 
 // Many craters: memory stays the same, they add up, nothing is limited to a count.
