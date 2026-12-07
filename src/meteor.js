@@ -567,10 +567,12 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
     color=mix(color,scorched,.8*impactScorch);
     return;
   }
-  // Trees fall as a whole about the root; soft plants each about their own stalk.
+  // Trees fall as a whole about the root; small plants are pressed flat where they
+  // stand (tracks.js, pressFlat): stalks lie down, cushions and leaves stay flat.
   float angle=batchKind==3?1.48*smoothstep(.30,.65,blast)+.22*smoothstep(.12,.30,blast)*(1.-smoothstep(.30,.65,blast))
-    :1.35*smoothstep(.08,.45,blast)*smoothstep(.04,.22,p.z);
-  if(angle>.001){
+    :1.35*smoothstep(.08,.45,blast);
+  if(batchKind==8&&angle>.001)p.xyz=pressFlat(p.xyz,orientation,angle,impactDir);
+  else if(angle>.001){
     mat3 lay=inverse(orientation)*bendOver(angle,impactDir)*orientation;
     p.xyz=foot+lay*(p.xyz-foot);
     q=impactTurn(angle,normalize(inverse(orientation)*vec3(-sin(impactDir),cos(impactDir),0.)),q);
