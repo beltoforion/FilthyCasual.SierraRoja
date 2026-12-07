@@ -1,6 +1,7 @@
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {groveDensity} from './mediterranean-grove.js';
+import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
 const needles=['293a2b','3c5036','556743','718058'].map(rgb);
 const broadleaf=['343e2c','435136','596947','788052'].map(rgb);
@@ -12,6 +13,7 @@ const origin=[0,0,0];
 
 function specimen(kind,seed){
   const rand=random(seed),cloud=new Cloud(512),details=[];
+  let stone=null;
   if(kind==='pine'){
     const height=rand(1.7,2.4);
     cloud.stroke(origin,[.05,0,height],.041,bark);
@@ -71,16 +73,12 @@ function specimen(kind,seed){
     }
   }else if(kind==='stone'){
     const palette=['797361','978c76','aba18a','89826e','9d9480'].map(rgb);
-    // The eroded stone penetrates the local slope. Raised flakes are confined
-    // to its upper face so the outcrop reads as one solid body from the road.
+    // The eroded stone penetrates the local slope: a faceted body (rock-facets.js) sunk
+    // into the ground, with a small core that keeps it solid from afar.
     const angle=rand(0,TAU),w=rand(.82,1.30),h=rand(.45,.71);
-    cloud.add(0,0,.03,w,.67*w,h*.72,palette[0],angle,.995);
-    for(let i=0;i<22;i++){
-      const t=rand(0,TAU),r=Math.sqrt(rand(0,.92));
-      const p=[Math.cos(t)*r*w*.87,Math.sin(t)*r*w*.62,h*(.12+.55*Math.sqrt(1-r*r))];
-      cloud.add(...p,w*rand(.25,.42),w*rand(.15,.31),h*.26,shade(palette[i%4+1],rand(.85,1.07)),t,.99);
-      if(i%2===0)details.push([p,point(p,t,rand(.09,.24),.03),.033,palette[2]]);
-    }
+    stone=rockBody(rand,{rx:w*.95,ry:w*.68,rz:h*1.5,z:-.2,base:.14,cuts:9,turn:angle});
+    rockCore(cloud,rand,stone,palette[0]);
+    stone.palette=palette;
   }else{
     for(let j=0;j<14;j++){
       const a=rand(0,TAU),r=rand(.1,1.29),p=point(origin,a,r,.018);
@@ -93,6 +91,8 @@ function specimen(kind,seed){
   }
   const coarse=cloud.count;
   for(const [a,b,width,col] of details)cloud.stroke(a,b,width,col,.93,0,width*.58);
+  if(stone)facetRock(cloud,rand,stone,{grain:.22,palette:stone.palette.slice(1),cracks:2,
+    lichen:['8f9274','a39f7c'].map(rgb)});
   return {cloud,coarse};
 }
 

@@ -12,6 +12,7 @@ import {wawonaAccess,wawonaMain,wawonaBranches,turnoutCoverage} from './yosemite
 import {makeForest} from './trees.js';
 import {addUnderstory,forestHabitat} from './understory.js';
 import {addWildFlora} from './wild-flora.js';
+import {refineTemplates} from './foliage.js';
 import {makeWilds} from './wilds.js';
 import {addShrine,makeShrine,shrineTerrace} from './shrine.js';
 import {addCastle,castleMound,castleMoat,makeCastle} from './castle.js';
@@ -716,6 +717,11 @@ export function* landscapeSteps(route){
   paintSideRoads(land,route,side.lanes,{elevation,slopes,tint:(x,y)=>groundTint(x,y,route)});
   yield 'Castillo del Espliego';
   addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
+  // Every crown gets clumps, inner shade and fine near leaves (foliage.js).
+  // Palms, cherries, maples and the conifers of the shrine keep their fronds, clouds and tiers.
+  const keepShape=new Set(['palm','palmFan','palmClump','cherry','momiji','momijiRed','sugi','cypress','snowFir']
+    .flatMap(name=>wildModels[name]??[]));
+  forest.nearLeaves=refineTemplates(forest.models,{keepShape});
   route.hideLanes(false);
   return land;
 }

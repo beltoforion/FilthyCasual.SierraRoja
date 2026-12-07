@@ -205,6 +205,6 @@ export function makeForest() {
   // Template indices by species, for content that places trees itself.
   const three=first=>[first,first+1,first+2];
   const index={pine:three(0),umbrella:three(3),olive:three(6),palm:three(9),palmFan:[fanIndex,fanIndex+1],
-    oak:three(oakIndex),juniper:three(juniperIndex)};
+    oak:three(oakIndex),juniper:three(juniperIndex),palmClump:[fanIndex+2,fanIndex+3]};
   return {models,trees,plant,index,isWoodlandTree:m=>m<9||(m>=oakIndex&&m<juniperIndex+3)};
 }

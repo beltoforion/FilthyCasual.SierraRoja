@@ -236,6 +236,8 @@ window.splatBench={
     const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];
     [s.sunAzimuth,s.sunElevation]=azimuth==null?s.defaultSun:[azimuth,elevation];
   },
+  // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
+  content:switches=>Object.assign(renderer.settings.content,switches),
   // The same reset as the game's "Reset Environment" button.
   clearTracks:()=>benchTracks.clearAll(),
   // Drops a meteor at (x,y) at shader time 0; it strikes at 1.3 s. The fireball,

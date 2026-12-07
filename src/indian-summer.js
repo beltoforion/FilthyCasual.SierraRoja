@@ -7,6 +7,7 @@
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth,coastRoad} from './regions.js';
 import {barkGrain,treeLods} from './foliage.js';
+import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
 export const autumnWood={name:'Bosque de Arces Rojos',type:'Indian Summer'};
 // Where a visitor stands in the wood; the photo position of the bench.
@@ -349,21 +350,17 @@ function mossyStone(seed){
   const grey=colours(['8a877e','9d998d','77746b','aaa597']),moss=colours(['4f6a2e','61793a','6f8240']);
   return specimen(seed,(cloud,rand)=>{
     const w=rand(.7,1.15),h=rand(.42,.65),a=rand(0,TAU);
-    cloud.w=w;cloud.h=h;
-    cloud.add(0,0,h*.35,w,w*.72,h*.6,grey[0],a,.995);
-    cloud.add(.1*w,0,h*.75,w*.7,w*.5,h*.3,shade(moss[0],.9),a,.97);
+    cloud.body=rockBody(rand,{rx:w,ry:w*.72,rz:h*1.2,z:-.1,base:.08,cuts:9,turn:a});
+    rockCore(cloud,rand,cloud.body,grey[0]);
   },(cloud,rand)=>{
-    const {w,h}=cloud;
-    for(let i=0;i<20;i++){
-      const t=rand(0,TAU),r=Math.sqrt(rand(0,.9)),z=h*(.2+.75*Math.sqrt(1-r*r));
-      const top=z>h*.7;
-      cloud.add(Math.cos(t)*r*w*.85,Math.sin(t)*r*w*.6,z,w*rand(.2,.34),w*rand(.14,.24),h*.18,
-        top&&i%2?shade(moss[i%3],rand(.85,1.1)):shade(grey[1+i%3],rand(.85,1.08)),t,.98);
-    }
+    // Sharp facets (rock-facets.js) under a cap of moss, with fallen leaves caught on it.
+    const body=cloud.body;
+    facetRock(cloud,rand,body,{grain:.2,palette:grey,lichen:moss,cracks:1});
     for(let i=0;i<10;i++){
-      const t=rand(0,TAU),r=rand(.2,.7)*w;
-      cloud.add(Math.cos(t)*r,Math.sin(t)*r*.7,h*rand(.7,.95),.06,.04,.012,shade(litterColours[i%8],rand(.8,1.1)),rand(0,TAU),.95,8,rand(-.5,.5),rand(-.5,.5));
+      const t=rand(0,TAU),r=rand(.1,.5)*body.rx;
+      cloud.add(body.c[0]+Math.cos(t)*r,body.c[1]+Math.sin(t)*r*.7,body.c[2]+body.rz*.46,.06,.04,.012,shade(litterColours[i%8],rand(.8,1.1)),rand(0,TAU),.95,8,rand(-.5,.5),rand(-.5,.5));
     }
+    delete cloud.body;
   });
 }
 // Goldenrod and purple New England asters along the sunny edges and the track.

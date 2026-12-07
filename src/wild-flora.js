@@ -5,6 +5,7 @@
 // that is only drawn nearby.
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
+import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
 const leafy=15;   // crown material: lit by the sun as one rounded mass
 const colours=list=>list.map(rgb);
@@ -33,84 +34,48 @@ const rock={
   basalt:colours(['4a4947','5d5b58','3b3a39','6d6a63']),
   snow:colours(['7f858a','949a9f','6b7074','a9afb3']),
 };
+const lichens={warm:colours(['8f8f5e','a09a68','a88a44']),cool:colours(['85907a','979f88','7a8466'])};
 function boulder(seed,palette,snowy=false){
-  // A squashed, lumpy ellipsoid: h(a) is its outline, so every facet lies on one body.
+  // A convex block cut by a dozen planes (rock-facets.js): flat faces, sharp edges,
+  // a crack or two and lichen on the faces that look up. Sunk a little into the ground.
+  let body;
   return template(seed,(cloud,rand)=>{
-    // A splat is drawn out to almost three times its size, so the core stays well inside the facets.
-    cloud.add(0,0,.36,.27,.22,.20,shade(palette[0],.9),rand(0,Math.PI),.99);
-    for(let i=0;i<4;i++){
-      const a=rand(0,TAU),up=rand(.1,1),r=.36*Math.sqrt(1-up*up*.55),s=.14*rand(.7,1.25);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r*.82,.16+.5*up,s,s*rand(.65,.95),s*rand(.5,.8),
-        shade(palette[i%palette.length],.72+.34*up+rand(-.06,.06)),rand(0,Math.PI),.985);
-    }
-    if(snowy)cloud.add(.02,0,.72,.24,.20,.06,rgb('f2f6f9'),0,.97);
+    body=rockBody(rand,{rx:rand(.66,.8),ry:rand(.52,.66),rz:rand(.68,.86),z:-.06,base:.04,cuts:Math.round(rand(9,13)),turn:rand(0,TAU)});
+    rockCore(cloud,rand,body,palette[0]);
+    if(snowy)cloud.add(body.c[0],body.c[1],body.c[2]+body.rz*.38,.22,.18,.05,rgb('f2f6f9'),0,.97);
   },(cloud,rand)=>{
-    const bulge=[rand(.06,.14),rand(0,TAU),rand(.04,.10),rand(0,TAU)];
-    const radius=a=>1+bulge[0]*Math.cos(2*a+bulge[1])+bulge[2]*Math.cos(3*a+bulge[3]);
-    // Small flat facets tile the surface; each leans with the rock face under it.
-    for(let i=0;i<150;i++){
-      const up=(i+.5)/150,a=i*2.39996+rand(-.2,.2),ring=Math.sqrt(1-up*up),r=radius(a);
-      const x=.72*r*ring*Math.cos(a),y=.60*r*ring*Math.sin(a),z=.04+.74*up;
-      // Outward normal of the ellipsoid, as a ground slope for the facet.
-      const nx=x/(.72*.72),ny=y/(.60*.60),nz=Math.max(.18,(z-.04)/(.74*.74)),steep=Math.min(2.6,Math.hypot(nx,ny)/nz);
-      const tilt=steep/Math.max(1e-6,Math.hypot(nx,ny)),size=rand(.052,.080)*(.8+.4*ring);
-      // Neighbouring facets share their colour, so the stone reads as one body, not as scales.
-      const strata=palette[Math.floor(up*2.2+rand(0,.45))%palette.length];
-      const light=.62+.44*up+.10*Math.cos(a-.9)+rand(-.03,.03);
-      cloud.add(x,y,z,size,size*rand(.7,1),.020,shade(strata,light),a+Math.PI/2,.985,-nx*tilt,-ny*tilt);
-    }
-    // Cracks and lichen.
-    for(let i=0;i<14;i++){
-      const up=rand(.15,.9),a=rand(0,TAU),ring=Math.sqrt(1-up*up),r=radius(a)*1.01;
-      const p=[.72*r*ring*Math.cos(a),.60*r*ring*Math.sin(a),.04+.74*up];
-      cloud.add(...p,rand(.02,.045),rand(.012,.025),.012,i%3?shade(palette[2],.55):rgb(snowy?'e8eef2':'a9a56a'),rand(0,Math.PI),.9);
-    }
-    if(snowy)for(let i=0;i<14;i++){
-      const a=rand(0,TAU),r=rand(.05,.46);
-      cloud.add(Math.cos(a)*r*.9,Math.sin(a)*r*.75,.78+rand(-.03,.03)-.45*r*r,.085,.07,.025,rgb('f7fafc'),a,.96);
-    }
+    facetRock(cloud,rand,body,{grain:.24,palette,snow:snowy,cracks:2,
+      lichen:snowy?null:palette===rock.red?lichens.warm:lichens.cool});
   });
 }
 // A low outcrop of bedrock: a few weathered ledges stacked on each other, each
-// set back from the one below, with rubble at the foot. Broader than tall.
+// set back from the one below, with rubble at the foot. Broader than tall. Each
+// ledge is a faceted slab with a flat top and steep, slightly leaning faces.
 function outcrop(seed,palette,snowy=false){
   const ledges=[];
   return template(seed,(cloud,rand)=>{
     const lean=rand(0,TAU);
     let z=0,r=rand(1.12,1.28),cx=0,cy=0;
     for(let i=0;i<4;i++){
-      const h=rand(.20,.30)*(i?1:1.15);
-      ledges.push({z,h,r,cx,cy,squash:rand(.72,.9),turn:rand(0,TAU),
-        lobes:[rand(.05,.13),rand(0,TAU),rand(.03,.09),rand(0,TAU)],colour:palette[(i+Math.floor(rand(0,2)))%palette.length]});
+      const h=rand(.20,.30)*(i?1:1.15),turn=rand(0,TAU);
+      const body=rockBody(rand,{x:cx,y:cy,z:z-.02,rx:r,ry:r*rand(.72,.9),rz:h*2.1,top:h,lean:rand(0,.12),turn,
+        cuts:Math.round(rand(4,7)),depth:[.86,.98],base:.01});
+      ledges.push({body,colour:palette[(i+Math.floor(rand(0,2)))%palette.length]});
       // An opaque core well inside the ledge keeps it solid from afar.
       cloud.add(cx,cy,z+h*.5,r*.34,r*.30,h*.30,shade(ledges[i].colour,.78+.07*i),rand(0,Math.PI),.99);
       z+=h*rand(.82,.96);cx+=Math.cos(lean)*r*rand(.08,.2);cy+=Math.sin(lean)*r*rand(.08,.2);r*=rand(.62,.8);
     }
-    if(snowy)cloud.add(ledges[3].cx,ledges[3].cy,z+.02,ledges[3].r*.3,ledges[3].r*.26,.05,rgb('f2f6f9'),0,.97);
+    if(snowy){const b=ledges[3].body;cloud.add(b.c[0],b.c[1],z+.02,b.rx*.3,b.rx*.26,.05,rgb('f2f6f9'),0,.97)}
   },(cloud,rand)=>{
-    for(const [n,ledge] of ledges.entries()){
-      const {z,h,r,cx,cy,squash,turn,lobes,colour}=ledge;
-      const edge=a=>r*(1+lobes[0]*Math.cos(2*a+lobes[1])+lobes[2]*Math.cos(3*a+lobes[3]));
-      const at=(a,k)=>{const e=edge(a)*k,x=Math.cos(a)*e,y=Math.sin(a)*e*squash;return [cx+x*Math.cos(turn)-y*Math.sin(turn),cy+x*Math.sin(turn)+y*Math.cos(turn)]};
-      // The weathered face: two courses of facets, leaning back a little.
-      const count=Math.round(22*r+5);
-      for(let i=0;i<count;i++)for(let course=0;course<2;course++){
-        const a=(i+.5*course+rand(-.2,.2))*TAU/count,[x,y]=at(a,1-.05*course),out=a+turn;
-        const light=.60+.20*course+.16*Math.cos(out-.9)+rand(-.07,.07);
-        cloud.add(x,y,z+h*(.27+.46*course),TAU*r/count*.42,h*.22,.022,shade(course&&rand(0,1)<.3?palette[(n+2)%palette.length]:colour,light),out+Math.PI/2,.985,
-          -Math.cos(out)*2.4,-Math.sin(out)*2.4);
-      }
-      // The top of the ledge, where the next one does not cover it.
-      const tops=Math.round(13*r*r+3);
-      for(let i=0;i<tops;i++){
-        const [x,y]=at(i*2.39996,Math.sqrt((i+.5)/tops)*.88),size=r*rand(.13,.19);
-        cloud.add(x,y,z+h*.97,size,size*rand(.7,1),.02,snowy?rgb(i%3?'f4f7fa':'e3eaf0'):shade(colour,.98+rand(-.08,.1)),rand(0,Math.PI),.985);
-      }
-    }
+    ledges.forEach(({body,colour},n)=>{
+      const tones=[colour,colour,palette[(n+2)%palette.length]];
+      facetRock(cloud,rand,body,{grain:.40,palette:tones,snow:snowy,cracks:1,
+        hidden:ledges.slice(n+1).map(l=>l.body),bottom:-.3,lichen:snowy?null:palette===rock.red?lichens.warm:lichens.cool});
+    });
     // Rubble that has broken off.
-    for(let i=0;i<9;i++){
-      const a=rand(0,TAU),d=ledges[0].r*rand(.95,1.25),size=rand(.05,.11);
-      cloud.add(Math.cos(a)*d,Math.sin(a)*d*.85,size*.7,size,size*rand(.7,1),size*.7,shade(palette[i%palette.length],rand(.7,1)),rand(0,Math.PI),.98);
+    for(let i=0;i<7;i++){
+      const a=rand(0,TAU),d=ledges[0].body.rx*rand(.98,1.25),size=rand(.05,.11);
+      cloud.add(Math.cos(a)*d,Math.sin(a)*d*.85,size*.6,size,size*rand(.7,1),size*.65,shade(palette[i%palette.length],rand(.7,1)),rand(0,Math.PI),.98);
     }
   });
 }
@@ -695,13 +660,13 @@ export function addWildFlora(models){
   const index={},put=(name,...made)=>{index[name]=made.map(m=>models.push(m)-1)};
   const autumnGold=colours(['d9a82f','e8c04a','c98a22','f0d066']),autumnFlame=colours(['c8502a','dd7a2c','a83c26','e89a3a']);
   const sage=colours(['777650','8a8862','b49d68']),straw=colours(['d6b45a','c79d42','e3c877']),dune=colours(['9aa26a','b7b47c','c9c08a']);
-  put('boulderRed',boulder(8101,rock.red),boulder(8102,rock.red));
-  put('boulderGranite',boulder(8111,rock.granite),boulder(8112,rock.granite));
-  put('boulderBasalt',boulder(8121,rock.basalt));
+  put('boulderRed',boulder(8101,rock.red),boulder(8102,rock.red),boulder(8103,rock.red));
+  put('boulderGranite',boulder(8111,rock.granite),boulder(8112,rock.granite),boulder(8113,rock.granite));
+  put('boulderBasalt',boulder(8121,rock.basalt),boulder(8122,rock.basalt));
   put('boulderSnow',boulder(8131,rock.snow,true),boulder(8132,rock.snow,true));
   put('outcropRed',outcrop(8201,rock.red),outcrop(8202,rock.red),outcrop(8203,rock.red));
   put('outcropGranite',outcrop(8211,rock.granite),outcrop(8212,rock.granite));
-  put('outcropSnow',outcrop(8221,rock.snow,true));
+  put('outcropSnow',outcrop(8221,rock.snow,true),outcrop(8222,rock.snow,true));
   put('saguaro',saguaro(8301,2),saguaro(8302,3,1),saguaro(8303,1),saguaro(8304,0),saguaro(8305,4,1),saguaro(8306,2,1));
   put('barrel',barrel(8311),barrel(8312));
   put('pricklyPear',pricklyPear(8321),pricklyPear(8322),pricklyPear(8323));
