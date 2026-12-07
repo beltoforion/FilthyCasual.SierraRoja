@@ -21,6 +21,7 @@ import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {showerCells} from './showers.js';
 import {makeHealWave} from './heal.js';
+import {makeAssembly} from './assemble.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');
@@ -33,6 +34,8 @@ route.storm=makeStormTrack(route);
 const stormDamage=makeStormDamage(route.impacts,route.storm);
 // The healing wave of "Reset Environment" (heal.js); the bench sets its clock itself.
 const healWave=route.heal=makeHealWave([benchTracks,route.impacts],route.impacts.reach);
+// The wave the world assembles with at the start of a game (assemble.js); off until assemble() starts it.
+const assembly=route.assemble=makeAssembly();
 // Particles of the last meteor() call, shown by the next look() only.
 let meteorDust=null,meteorFlash=null;
 const {locations,photoLocations}=makeLocations(route);
@@ -404,6 +407,13 @@ window.splatBench={
   // trail made after heal() are new damage and stay. The storm's clock is not touched.
   heal(x,y){healWave.start(x,y);return {duration:healWave.duration}},
   healAt(seconds){const running=healWave.set(seconds);return {running,time:healWave.time,radius:healWave.radius}},
+  // The start of a game (assemble.js): the world builds itself around (x,y), where the car
+  // stands. The next pictures show it `seconds` into the wave; past its duration, or
+  // without seconds, the wave is over and the world is as ever. Returns the state then.
+  assemble(x,y,seconds=null){
+    if(seconds===null)assembly.finish();else{assembly.start(x,y);assembly.set(seconds)}
+    return {running:assembly.active,time:assembly.time,radius:assembly.radius,sky:assembly.sky,duration:assembly.duration};
+  },
   // What the maps hold: tiles of tracks (new, and old ones still healing), craters, cells of the storm's trail.
   damage:()=>({tiles:benchTracks.tiles.size,oldTiles:benchTracks.old.size,impacts:route.impacts.impacts.length,
     stormCells:route.impacts.stormCells,healing:route.impacts.healing}),

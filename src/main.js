@@ -14,6 +14,7 @@ import {startRenderer,rendererSteps} from './render.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
+import {paceCompiles} from './engine/gl.js';
 import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
@@ -21,6 +22,9 @@ import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
 import {makeHealWave} from './heal.js';
+import {makeIntro} from './intro.js';
+import {makeRoamingStorm} from './tornado-here.js';
+import {setupPlayground,makeMeteorShower} from './playground.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -30,6 +34,9 @@ const thunder=startThunder();
 const mouseLook=attachCameraLook(canvas);
 const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
+// The start (intro.js): the car gathers while the world loads, then the world assembles around it.
+const intro=makeIntro({stage:el('stage'),loading:el('loading'),ground:(x,y)=>route.surface(x,y)+route.impacts.height(x,y)});
+route.assemble=intro.wave;
 const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route)),tracks=makeTracks();
 vehicle.tracks=tracks;
 // Meteor craters: one impact map for the whole world, read by shader and physics.
@@ -37,7 +44,7 @@ route.impacts=makeImpactMap(route);
 const meteors=makeMeteors(route,wheelDust);
 // The tornado travels through the world while the supercell is on, by its own clock
 // (storm time, seconds), and leaves its trail of devastation in the impact map (storm-track.js).
-route.storm=makeStormTrack(route);
+route.storm=makeRoamingStorm(makeStormTrack(route));
 const stormDamage=makeStormDamage(route.impacts,route.storm);
 let stormTime=0,stormReady=false;
 // Tracks and flattened plants outlast the visit, and so do the storm's place and its
@@ -52,6 +59,7 @@ worldMemory.ready.then(()=>{
   stormTime=worldMemory.stormTime??0;stormDamage.resume(stormTime);stormReady=true;
   // A visit that starts at the tornado watches it where it is now.
   if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
+  worldMemory.page(vehicle.x,vehicle.y);
 });
 const healWave=route.heal=makeHealWave([tracks,route.impacts],route.impacts.reach);
 // Pressed again while the wave runs: another wave follows it, for what has been damaged since.
@@ -60,7 +68,7 @@ function healWorld(){
   if(!stormReady)return;
   if(healWave.active){healAgain=true;tell('Another wave follows this one');return}
   healWave.start(vehicle.x,vehicle.y);worldMemory.empty();
-  stormTime=0;stormDamage.reset();
+  stormTime=0;stormDamage.reset();route.storm.home();
   tell('The world heals');
 }
 document.getElementById('reset-environment')?.addEventListener('click',healWorld);
@@ -134,7 +142,7 @@ el('lights').onclick=toggleLights;
 const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}catch{return null}})();
 // Which form the car has, is heading for, and how far it has come (engine/morph.js);
 // about 1.2 seconds per change.
-const carShape=makeMorphState({form:savedModel==='sports'?sportsForm:0,seconds:1.2});
+const carShape=makeMorphState({form:savedModel==='sports'&&(!intro.on||intro.still)?sportsForm:0,seconds:1.2});
 vehicle.morph=carShape.weight(sportsForm);
 function showModel(){
   const sports=(travel.active?travel.home:carShape.goal)===sportsForm;
@@ -176,6 +184,22 @@ function dropMeteor(){
   else if(done==='busy')tell('Wait for the meteors in the air to land');
 }
 el('meteor').onclick=dropMeteor;
+// The forces of the playground bar (playground.js tells how to add one): a button in
+// index.html, its handler here.
+setupPlayground();
+const shower=makeMeteorShower(meteors);
+el('meteor-shower').onclick=()=>{
+  if(travel.active)return;
+  tell(shower.start(performance.now()/1000)?'Meteor shower':'The shower is still falling');
+};
+// The tornado comes to a point 350 m ahead and wanders on from there, across the car's way.
+el('tornado-here').onclick=()=>{
+  if(!stormReady||travel.active)return;
+  const fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
+  const spot=route.storm.moveTo(vehicle.x+350*fx,vehicle.y+350*fy,stormTime,{heading:Math.atan2(fy,fx)+1.1,from:vehicle,shown:supercellOn});
+  if(!spot){tell('No tornado: there is only sea ahead');return}
+  showSupercell(true);tell('The tornado touches down ahead');
+};
 el('camera').onclick=changeCamera;el('reset').onclick=reset;
 el('help').onclick=()=>{pressed.clear();mouseLook.reset();dialog.showModal()};
 el('close').onclick=()=>dialog.close();
@@ -274,11 +298,12 @@ function bindRenderControls(settings){
   apply();
 }
 function camera(now){
-  const {eye,target,fov}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
+  let {eye,target,fov}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
   travelView(eye,target,travel.flight);
   const shake=meteors.shakeAt(eye[0],eye[1],now/1000);
   for(let i=0;i<3;i++){eye[i]+=shake[i];target[i]+=.4*shake[i]}
   if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
+  fov=intro.view(eye,target,fov,vehicle);
   return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight);
 }
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
@@ -310,7 +335,7 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
   'Planting the undergrowth':160,'Pine slope and autumn wood':150,'Fields and morning mist':310,
   'Carving the sea cliffs':120,'Red rock around the Arco Rojo':1000,'Cacti, cherries and wild flowers':40,'The shrine in the cherry valley':100,'Open country':350,'Castillo del Espliego':500,
   'Pines and rails on the clifftop':40,
-  'Sky, car and traffic':700,'Uploading the splats to the GPU':700,'Compiling the shaders':3000,'Drawing the first frame':100};
+  'Sky, car and traffic':700,'Uploading the splats to the GPU':700,'Compiling the shaders':8000,'Drawing the first frame':100};
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
 // Marks the previous step done, shows the next one and lets the browser paint.
@@ -320,7 +345,8 @@ function loadingStep(label){
   const percent=Math.min(99,Math.round(100*loadingDone/loadingTotal));
   el('loading-fill').style.width=percent+'%';el('loading-percent').textContent=percent+' %';
   el('loading-step').textContent=label;el('loading').setAttribute('aria-valuenow',percent);
-  return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  // Two frames, or a twentieth of a second where the driver shows none while it compiles.
+  return new Promise(resolve=>{requestAnimationFrame(()=>requestAnimationFrame(resolve));setTimeout(resolve,50)});
 }
 // Moves the bar within the current step (share 0 to 1).
 function loadingShare(share){
@@ -331,9 +357,11 @@ function loadingShare(share){
 // Ends the task, so that no piece of the start-up blocks the page for long.
 const breathe=()=>new Promise(resolve=>setTimeout(resolve,0));
 async function start(){
+  await intro.begin();
   await loadingStep('Laying out the roads');
   // The graphics first: the driver compiles the shader programs in the background
   // while the world is generated (render.js startRenderer).
+  paceCompiles(intro.on);
   const engine=startRenderer(canvas);
   await breathe();
   const steps=landscapeSteps(route);
@@ -365,6 +393,8 @@ async function start(){
   let drawn=false,shown=false;
   function finishLoading(){
     shown=true;el('loading').hidden=true;shots.ready();
+    intro.open(vehicle);
+    if(intro.on&&!intro.still&&savedModel==='sports'){carShape.goTo(sportsForm);showModel()}
     // Zones on the maps, worked out in idle time now that the open country exists.
     drawZones(route,map,locations).catch(e=>console.error(e));
     notice.textContent='';el('render-state').textContent='LIVE';
@@ -372,11 +402,12 @@ async function start(){
   el('splats').textContent=numbers.format(renderer.modelCount);
   let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
   const loop=now=>{
-    if(drawn&&!shown)finishLoading();
+    if(drawn&&!shown&&intro.warm(now))finishLoading();
     const dt=Math.min(.10,(now-prev)/1000);prev=now;
     if(!dialog.open&&!atlas.open){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))};
+      if(!intro.released)input.gas=input.brake=input.hand=false,input.steer=0;
       traffic.step(dt,travel.claims?vehicle:nobody);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
@@ -390,6 +421,7 @@ async function start(){
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
       if(driving)wheelDust.emit(vehicle,dt,snowCover);
+      shower.step(vehicle,now/1000);
       meteors.step(dt,now/1000);
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();
@@ -406,6 +438,7 @@ async function start(){
       if(snowCover>=.04)snowMelted=false;
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
+    intro.step(dt);
     const cam=camera(now);
     renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;renderer.settings.stormTime=stormTime;
     // Snow builds up over about two and a half minutes and thaws in one and a half once it stops.
