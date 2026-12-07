@@ -215,6 +215,8 @@ ${hook('surfaceCheck')}
   thickness=vec4(0);
   if(pass==0){
     pixel=vec4(pigment.rgb*alpha,alpha);
+    // Coverage-weighted depth for the ambient occlusion of the composite (second target of the stages).
+    thickness=vec4(depth*alpha,alpha,0.,alpha);
   }else if(pass==1||pass==4||pass==5){
     if(alpha<(pass==4?.23:.32))discard;
     if(pass==4){

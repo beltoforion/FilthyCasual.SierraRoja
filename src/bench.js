@@ -227,6 +227,12 @@ window.splatBench={
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).
   snow:cover=>{renderer.settings.snowCover=cover},
+  // Position of a photo or map place by its name (without '#'), for look().
+  place:name=>{const p=places.get(name);return p&&{x:p.x,y:p.y,angle:p.angle,weather:p.weather??'day'}},
+  // Sun direction in degrees (azimuth from north, elevation), as the game's sun sliders.
+  sun:(azimuth,elevation)=>{renderer.settings.sunAzimuth=azimuth;renderer.settings.sunElevation=elevation},
+  // Switches of the realism prototypes (render.js, settings.realism).
+  realism:switches=>Object.assign(renderer.settings.realism,switches),
   // The same reset as the game's "Reset Environment" button.
   clearTracks:()=>benchTracks.clearAll(),
   // Drops a meteor at (x,y) at shader time 0; it strikes at 1.3 s. The fireball,
