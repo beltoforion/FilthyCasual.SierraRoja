@@ -30,7 +30,7 @@ export function furnishQuay(kit){
   // door's planks) is marked by its corner value: render.js leaves the colour to what lies on it.
   const under=.975;
   // A soft stain on a wall: thin, it only tints the plaster.
-  const stain=(P,n,hw,hh,c,op)=>add(P[0],P[1],P[2],.02,hw,hh,shade(c,lit(n[0],n[1])),Math.atan2(n[1],n[0]),op,12);
+  const stain=(P,n,hw,hh,c,op)=>add(P[0]-n[0]*.022,P[1]-n[1]*.022,P[2],.012,hw,hh,shade(c,lit(n[0],n[1])),Math.atan2(n[1],n[0]),op,12);
 
   // ---- Buildings ----
   // A plank door in a wall: P the middle of its foot, n the wall's normal, T along the wall.
@@ -46,7 +46,10 @@ export function furnishQuay(kit){
       for(const z of [.35,h-.35])if(leaves===2||side<0)wallBoard(at(side*(hw-.32),z,.02),n,.3,.022,shade(iron,1.1));
     }
     wallBoard(at(0,h+.05,.016),n,hw+.1,.05,shade(oldTimber,1.05));
-    if(lintel)wallBoard(at(0,h+.2,.01),n,hw+.28,.1,shade(ashlar,1.1));
+    if(lintel){
+      wallBoard(at(0,h+.215,.034),n,hw+.3,.115,shade(ashlar,1.12),{corners:.95});
+      wallBoard(at(0,h+.095,.036),n,hw+.3,.012,shade(ashlar,.6),{corners:.5});
+    }
     plate(at(leaves===2?.07:hw-.14,h*.48,.024),n,[0,0,1],.03,.03,shade(iron,1.5),{corners:0});
   }
   // A window: a frame, glazing bars, a stone sill; shutters on request; warm light behind
@@ -63,6 +66,7 @@ export function furnishQuay(kit){
     }
     wallBoard(at(0,0,.02),n,.014,hh,tone);wallBoard(at(0,0,.02),n,hw,.014,tone);
     wallBoard(at(0,-hh-.08,.03),n,hw+.12,.045,shade(ashlar,1.15));
+    for(const e of [-1,1])stain(at(e*(hw+.06),-hh-.42,.03),n,.045,rand(.22,.34),rgb('6f6d62'),.3);
     if(shutters)for(const e of [-1,1])for(let k=0;k<3;k++)wallBoard(at(e*(hw+.06+(k+.5)*hw*.3),0,.02),n,hw*.15-.004,hh+.02,shade(shutters,rand(.88,1.06)));
   }
   // A lamp on a wall: a bracket, a shade and the bulb (lit when the harbour's lamps are).
@@ -94,7 +98,7 @@ export function furnishQuay(kit){
         for(const [o0,o1,z0,z1] of holes)if(o0<tm&&o1>tm)spans=spans.flatMap(([l,h])=>[[l,Math.min(h,z0)],[Math.max(l,z1),h]].filter(([a,b])=>b-a>.03));
         for(const [l,h] of spans){
           const m=Math.ceil((h-l)/most);
-          for(let j=0;j<m;j++)wallBoard(at(tm,l+(h-l)*(j+.5)/m),w.n,(t1-t0)/2+.012,(h-l)/m/2+.012,wall,{layer:8,corners:under});
+          for(let j=0;j<m;j++)wallBoard(at(tm,l+(h-l)*(j+.5)/m),w.n,(t1-t0)/2+.05,(h-l)/m/2+.05,wall,{layer:8,corners:under});
         }
       };
       const cuts=[...new Set([-w.hw,w.hw,...holes.flatMap(o=>[o[0],o[1]])])].sort((p,q)=>p-q);
@@ -128,12 +132,15 @@ export function furnishQuay(kit){
         if(clear(t,eave-len/2-.05,.1,len/2))stain(at(t,eave-len*.6-.05,.03),w.n,.05,len*.5,shade(wall,.74),.16);
       }
       // A course of stone at the foot, stone at the corners, and where the plaster has come off.
+      const plinth=mix(wall,rgb('6a675f'),.6);
       for(let t=-w.hw;t<w.hw-.05;){
-        const L=Math.min(rand(.5,.8),w.hw-t),tm=t+L/2;t+=L;
-        if(clear(tm,.15,L/2-.04,.14))wallBoard(at(tm,.15,.012),w.n,L/2-.01,.14,shade(ashlar,rand(.95,1.12)));
+        const L=Math.min(rand(.9,1.3),w.hw-t),tm=t+L/2;t+=L;
+        if(clear(tm,.15,L/2-.04,.14))wallBoard(at(tm,.15,.02),w.n,L/2+.03,.155,shade(plinth,rand(.97,1.03)),{corners:.95});
+        else for(const [t0,t1] of [[tm-L/2,Math.min(tm+L/2,...holes.filter(o=>o[2]<.3&&o[0]>tm-L/2).map(o=>o[0]-.06))],[Math.max(tm-L/2,...holes.filter(o=>o[2]<.3&&o[1]<tm+L/2).map(o=>o[1]+.06)),tm+L/2]])
+          if(t1-t0>.08&&clear((t0+t1)/2,.15,(t1-t0)/2-.03,.14))wallBoard(at((t0+t1)/2,.15,.02),w.n,(t1-t0)/2+.01,.155,shade(plinth,rand(.97,1.03)),{corners:.95});
       }
       if(quoins)for(const e of [-1,1])for(let z=.3,k=0;z<eave-.2;z+=.3,k++){
-        const L=k%2?.2:.33;
+        const L=quoins==='straight'?.27:k%2?.2:.33;
         wallBoard(at(e*(w.hw-L/2),z+.15,.012),w.n,L/2,.14,shade(ashlar,rand(1.02,1.2)));
       }
       {
@@ -153,7 +160,7 @@ export function furnishQuay(kit){
       if(sheet){
         for(let r=-hr;r<hr-.05;r+=.95)for(const [d0,d1] of [[0,slopeLen*.52],[slopeLen*.5,slopeLen]]){
           const rm=Math.min(r+.475,hr-.2),n1=noise(rm*.7+mid[0],d0+mid[1]);
-          plate(at(rm,(d0+d1)/2,d0?0:.012),X,Z,.485,(d1-d0)/2,mix(shade(roof,lit(X[0],X[1],X[2])*rand(.92,1.06)),rust,n1>.6?.5*(n1-.6)/.4:0),{corners:.96,layer:8});
+          plate(at(rm,(d0+d1)/2,d0?0:.012),X,Z,.505,(d1-d0)/2+.02,mix(shade(roof,lit(X[0],X[1],X[2])*rand(.92,1.06)),rust,n1>.6?.5*(n1-.6)/.4:0),{corners:.96,layer:8});
           for(const o of [-.24,0,.24])plate(at(rm+o,(d0+d1)/2,.018),X,Z,.02,(d1-d0)/2-.02,shade(roof,.72*lit(X[0],X[1],X[2])),{corners:.5,op:.7});
         }
       }else{
@@ -169,7 +176,7 @@ export function furnishQuay(kit){
     }
     {
       const a=f.at(...(ridge==='u'?[-hr,0]:[0,-hr]),eave+rise+.04),b=f.at(...(ridge==='u'?[hr,0]:[0,hr]),eave+rise+.04);
-      bar(a,b,.085,shade(sheet?roof:tile,.9),{step:.42,vary:.1,thick:.07});
+      post(a,b,.075,shade(sheet?roof:tile,.9),{layer:8,vary:.06});
     }
     // The walls stop a car; the meteor knows the shed as a building.
     const corner=[[-hu,-hv],[hu,-hv],[hu,hv],[-hu,hv]].map(([u,v])=>f.at(u,v));
@@ -219,26 +226,29 @@ export function furnishQuay(kit){
   }
   // A heap of net: a low mound of thin dark strands, with a few small dull floats.
   function netHeap(x,y,r,tone){
-    const height=d=>.62*r*Math.pow(Math.max(0,1-d/r),.8)+.03;
-    for(let k=0;k<7;k++){
-      const a=rand(0,TAU),d=r*.6*Math.sqrt(rand(0,1));
-      add(x+d*Math.cos(a),y+d*Math.sin(a),Q+height(d)*.45,r*rand(.3,.45),r*rand(.25,.4),height(d)*.4,shade(tone,rand(.5,.7)),rand(0,TAU),.97,k<3?8:12);
+    // A low mound of fine mesh, with the cork line laid over it.
+    const height=d=>.3*r*Math.pow(Math.max(0,1-(d/r)**2),.9)+.02;
+    const lobes=[0,1,2,3,4,5].map(k=>({a:TAU*k/6+rand(-.3,.3),d:r*rand(.3,.5),r:r*rand(.42,.56)}));
+    const inside=(u,v)=>Math.hypot(u,v)<r*.55||lobes.some(l=>Math.hypot(u-l.d*Math.cos(l.a),v-l.d*Math.sin(l.a))<l.r*.92);
+    add(x,y,Q+.13*r,r*.5,r*.46,.13*r,shade(tone,.62),rand(0,TAU),.985,8);
+    for(const l of lobes)add(x+l.d*Math.cos(l.a),y+l.d*Math.sin(l.a),Q+height(l.d)*.4,l.r*.62,l.r*.55,height(l.d)*.45+.02,shade(tone,rand(.58,.72)),l.a,.98,8);
+    // The mesh: two sets of fine strands that cross a hand apart and follow the mound.
+    const g=.13,turn=rand(0,TAU),c0=Math.cos(turn),s0=Math.sin(turn);
+    const W=(u,v,lift=.014)=>[x+c0*u-s0*v,y+s0*u+c0*v,Q+height(Math.hypot(u,v))+lift];
+    for(const dv of [.55,-.55]){
+      const n=Math.hypot(1,dv),ex=1/n,ey=dv/n;
+      for(let i=-Math.ceil(1.1*r/g);i<=Math.ceil(1.1*r/g);i++)for(let t=-1.1*r;t<1.1*r;t+=.3){
+        const u0=ex*t-ey*i*g,v0=ey*t+ex*i*g,u1=u0+ex*.33,v1=v0+ey*.33;
+        if(inside(u0,v0)&&inside(u1,v1))stroke(W(u0,v0),W(u1,v1),.0065,shade(tone,rand(1.2,1.55)),{layer:12});
+      }
     }
-    // The skirt: the net lies flat about the heap in lobes.
-    for(let k=0;k<9;k++){
-      const a=TAU*(k+rand(-.3,.3))/9,d=r*rand(.62,.86);
-      flag(x+d*Math.cos(a),y+d*Math.sin(a),Q+.014+k*.0015,a+rand(-.4,.4),r*rand(.24,.36),r*rand(.16,.26),shade(tone,rand(.6,.85)),0,12,.9);
-    }
-    // The folds: strands that run round the heap and over it, none standing out of it.
-    for(let k=0;k<Math.round(80*r);k++){
-      const a=rand(0,TAU),d=.86*r*Math.sqrt(rand(0,1)),b=a+Math.PI/2+rand(-.7,.7),l=rand(.15,.36);
-      const ex=d*Math.cos(a)+l*Math.cos(b),ey=d*Math.sin(a)+l*Math.sin(b),d1=Math.hypot(ex,ey);
-      if(d1>r*.92)continue;
-      stroke([x+d*Math.cos(a),y+d*Math.sin(a),Q+height(d)+rand(0,.02)],[x+ex,y+ey,Q+height(d1)+rand(0,.02)],.013,shade(tone,rand(.7,1.5)),{layer:12});
-    }
-    for(let k=0;k<Math.round(9*r);k++){
-      const a=rand(0,TAU),d=r*rand(.2,1);
-      add(x+d*Math.cos(a),y+d*Math.sin(a),Q+height(d)+.03,.045,.045,.04,shade(rgb(k%3?'a8632f':'c9c2ad'),rand(.85,1.05)),0,.98,12);
+    // The cork line: floats on a rope, in a curve across the heap.
+    let last=null;
+    for(let k=0;k<=12;k++){
+      const t=k/12-.5,P=W(1.5*r*t,.28*r*Math.sin(t*5)+.12*r,.04);
+      if(last)stroke(last,P,.008,rgb('c9b88f'),{layer:12});
+      add(P[0],P[1],P[2]+.012,.05,.034,.03,shade(rgb(k%3?'b5793f':'d8cdb0'),rand(.9,1.05)),turn,.995,12);
+      last=P;
     }
     obstacle(x,y,r*.7);
   }
@@ -426,20 +436,11 @@ export function furnishQuay(kit){
       door(fp(0,0),n,g.U,.85,2.05,rgb(st.doors[i]));
       // A loft hatch in the gable under a hoist beam, and a number by the door.
       door(fp(0,2.55),n,g.U,.32,.62,shade(rgb(st.doors[i]),.9),{leaves:1,lintel:false});
-      stroke(fp(0,3.4).map((v,j)=>v+n[j]*.02),fp(0,3.42).map((v,j)=>v+n[j]*.7),.05,oldTimber,{layer:12});
+      post(fp(0,3.4).map((v,j)=>v+n[j]*.02),fp(0,3.42).map((v,j)=>v+n[j]*.7),.045,oldTimber);
       wallBoard(fp(1.25,1.75).map((v,j)=>v+n[j]*.02),n,.11,.08,rgb('e6e1d4'),{flat:true});
       wallBoard(fp(1.25,1.75).map((v,j)=>v+n[j]*.03),n,.05,.045,rgb('27405f'),{flat:true});
       // What hangs and leans outside: a net with its floats, an oar, a buoy on a nail.
-      if(i%2===0){
-        for(let k=0;k<7;k++){
-          const u=-1.75+rand(-.15,.15),drop=rand(.8,1.3);
-          wallBoard(fp(u+k*.04,2.1-drop/2).map((v,j)=>v+n[j]*(.03+.01*k)),n,.06,drop/2,shade(rgb(i?'3a2f25':'2c4a44'),rand(.8,1.3)),{corners:.3,op:.75});
-        }
-        for(let k=0;k<5;k++)add(...fp(-1.75+rand(-.2,.25),rand(.9,1.9)).map((v,j)=>v+n[j]*.09),.045,.045,.04,shade(rgb(k%2?'a8632f':'c9c2ad'),rand(.9,1.05)),0,.98,12);
-      }else{
-        stroke(fp(-1.55,0).map((v,j)=>v+n[j]*.4),fp(-1.5,2.2).map((v,j)=>v+n[j]*.05),.022,rgb('c9b88f'),{layer:12});
-        add(...fp(1.55,1.2).map((v,j)=>v+n[j]*.16),.14,.14,.17,rgb(i===1?'d2581f':'e6e1d4'),0,.995,12);
-      }
+      if(i%2)post(fp(-1.55,0).map((v,j)=>v+n[j]*.4),fp(-1.5,2.2).map((v,j)=>v+n[j]*.06),.02,rgb('c9b88f'));
       if(i===2){const [x,y]=fp(-1.2,0);barrel(x+n[0]*.5,y+n[1]*.5,rgb('7b5a3c'),rgb('4a4038'))}
       const [mx,my]=g.at(0,0);
       mirror(mx,my,Q+1.3,1.9,2.6,1.2,walls[i],.5);
@@ -458,8 +459,8 @@ export function furnishQuay(kit){
     }
     bar(g.at(-h.halfLength,-h.halfDepth+.15,3.05),g.at(h.halfLength,-h.halfDepth+.15,3.05),.1,shade(oldTimber,1.05),{step:1.2,thick:.14});
     // Inside: the floor in the shade, the wall behind, boxes in stacks, an ice chest, scales, a cart.
-    for(let u=-h.halfLength+1;u<h.halfLength;u+=2)wallBoard(g.at(u,h.halfDepth-.14,1.56),n,1.01,1.58,rgb('59574f'),{flat:true,layer:8,corners:.97});
-    for(const e of [-1,1])for(let v=-h.halfDepth+.975;v<h.halfDepth-.2;v+=1.95)wallBoard(g.at(e*(h.halfLength-.14),v,1.56),[-e*g.tx,-e*g.ty,0],.985,1.58,rgb('605e56'),{flat:true,layer:8,corners:.97});
+    for(let u=-h.halfLength+1;u<h.halfLength;u+=2)wallBoard(g.at(u,h.halfDepth-.14,1.56),n,1.05,1.6,rgb('59574f'),{flat:true,layer:8,corners:.95});
+    for(const e of [-1,1])for(let v=-h.halfDepth+.975;v<h.halfDepth-.2;v+=1.95)wallBoard(g.at(e*(h.halfLength-.14),v,1.56),[-e*g.tx,-e*g.ty,0],1.02,1.6,rgb('605e56'),{flat:true,layer:8,corners:.95});
     // A dado of tiles along the back wall, and the rail the hooks hang from.
     for(let u=-h.halfLength+.3;u<h.halfLength-.2;u+=.6)wallBoard(g.at(u+.3,h.halfDepth-.16,.6),n,.292,.59,shade(rgb('7f8a86'),rand(.7,.78)),{flat:true});
     wallBoard(g.at(0,h.halfDepth-.17,2.25),n,h.halfLength-.4,.03,shade(iron,1.3),{flat:true});
@@ -562,6 +563,49 @@ export function furnishQuay(kit){
       stroke([tx,ty,Q],[tx,ty,Q+.9],.04,shade(iron,1.5),{layer:8});add(tx+q.nx*.08,ty+q.ny*.08,Q+.86,.06,.03,.03,rgb('a8873f'),q.along,.995,12);
       for(let t=0;t<2;t++)for(let k=0;k<10;k++){const a0=TAU*k/10,a1=TAU*(k+1.2)/10,r=.3-.08*t;stroke([tx+.5*q.nx+r*Math.cos(a0),ty+.5*q.ny+r*Math.sin(a0),Q+.03+.03*t],[tx+.5*q.nx+r*Math.cos(a1),ty+.5*q.ny+r*Math.sin(a1),Q+.03+.03*t],.03,shade(rgb('3f6a4a'),rand(.85,1.1)),{layer:12})}
       obstacle(tx,ty,.25);
+    }
+    {
+      // The corner by the way in, between the road and the mole's root: granite bollards with a
+      // chain along the road side, a stack of lobster pots, and a dinghy turned over on trestles.
+      const zAt=(x,y)=>Math.max(Q,ground(x,y)+.04),granite=rgb('8d8a84');
+      let last=null;
+      for(let k=0;k<7;k++){
+        const y=-38.6+3*k,x=646.6+.36*(y+38)+.5,z=zAt(x,y);
+        if(partAt(x,y)!=='apron'){last=null;continue}
+        block(x,y,z,z+.56,.2,.13,.13,shade(granite,rand(.95,1.05)),{layer:8,corners:.94,vary:.05});
+        block(x,y,z+.56,z+.62,.2,.1,.1,shade(granite,1.08),{layer:8,corners:.9});
+        obstacle(x,y,.2);
+        const eye=[x,y,z+.5];
+        if(last){
+          // The chain sags between two of them.
+          const from=last,sag=t=>-.24*4*t*(1-t);
+          for(let j=0;j<8;j++){
+            const t0=j/8,t1=(j+1)/8;
+            post(from.map((v,i)=>v+(eye[i]-v)*t0+(i===2?sag(t0):0)),from.map((v,i)=>v+(eye[i]-v)*t1+(i===2?sag(t1):0)),.016,rgb('2e3133'),{layer:12,sides:2});
+          }
+          blockLine(from[0],from[1],x,y,.12,.5);
+        }
+        last=eye;
+      }
+      {
+        // Nine pots: four, three and two.
+        const x0=648.9,y0=-38.4,a=.16,z=zAt(x0,y0);
+        for(const [level,n] of [[0,4],[1,3],[2,2]])for(let i=0;i<n;i++){
+          const u=(i+level*.5)*.54;
+          pot(x0+u*Math.cos(a)+rand(-.03,.03),y0+u*Math.sin(a)+rand(-.03,.03),z+level*.29,a+Math.PI/2+rand(-.08,.08));
+        }
+        blockLine(x0,y0,x0+1.62*Math.cos(a),y0+1.62*Math.sin(a),.42,.5);
+      }
+      {
+        const x=653.4,y=-36.9,a=.3,z=zAt(x,y);
+        buildBoat(kit,{kind:'row',x,y,heading:a,len:3.4,beam:1.32,hull:'27405f',trim:'e6e1d4',accent:'e6e1d4',keelUp:true},null,z+1.22);
+        for(const u of [-.95,.95]){
+          const cx=x+Math.cos(a)*u,cy=y+Math.sin(a)*u;
+          flag(cx,cy,z+.5,a+Math.PI/2,.72,.05,shade(timber,.9));
+          for(const e of [-1,1])for(const d of [-.14,.14])stroke([cx-Math.sin(a)*e*.62+Math.cos(a)*d*2,cy+Math.cos(a)*e*.62+Math.sin(a)*d*2,z],[cx-Math.sin(a)*e*.55,cy+Math.cos(a)*e*.55,z+.48],.035,shade(timber,.85),{layer:12});
+        }
+        blockLine(x-1.3*Math.cos(a),y-1.3*Math.sin(a),x+1.3*Math.cos(a),y+1.3*Math.sin(a),.7,.7);
+      }
     }
     {
       // The notice board by the way in, and the harbour's name on a board at the roadside.
@@ -835,7 +879,7 @@ export function furnishQuay(kit){
       const a=62*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),r=4.35;
       // Its frame: u outwards from the tower, the front towards the way one comes.
       const f=frameAt(x+r*ca,y+r*sa,ca,sa,sa,-ca,z);
-      shed(f,{hu:1.75,hv:2.05,eave:2.3,rise:1.05,ridge:'v',walls:['front','back','right'],overhang:.15,
+      shed(f,{hu:1.75,hv:2.05,eave:2.3,rise:1.05,ridge:'v',walls:['front','back','right'],overhang:.15,quoins:'straight',
         openings:{front:[[-.73,.33,0,1.97],[.7,1.3,1.07,1.83]],right:[[-.04,.64,1.05,1.85]]}});
       const front=[f.nx,f.ny,0],fp=(u,h)=>f.at(u,-2.05,h);
       door(fp(-.2,0),front,f.U,.5,1.95,rgb('3d5a4c'),{leaves:1});

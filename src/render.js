@@ -1168,7 +1168,10 @@ exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1
   stoneShape=vec3(0);
   // The harbour's broad plates and its boats' planks keep their true depth at any distance:
   // a plate drawn at its middle's depth would stand in front of what lies on it or before it.
-  if((surfaceType==M_masonryStone&&max(s.y,s.z)>.56&&harbourRegion(world.xy))||(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.))exact=1;
+  // (So does the concrete slab of the quay, down to the small splats of its edge: the joints drawn on it
+  // are sorted by its depth, and its rim must not stand before the kerb stones.)
+  if((surfaceType==M_masonryStone&&max(s.y,s.z)>.56&&harbourRegion(world.xy))||(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)
+    ||(surfaceType==M_asphalt&&max(s.x,s.y)>.12&&harbourRegion(world.xy)))exact=1;
   if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)?2.:0.),a,b,yy,l,m,reach,slope,local);
   // Planks, panes and discs of the harbour's boats are cut the same way (harbour.js).
   else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);`,
@@ -1386,7 +1389,9 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
       if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
       pigment.rgb=mix(ambient,color,emit)+headlightGlow*3.2;
-      pigment.rgb+=color*(streetIllumination(world)+harbourIllumination(world))*.72;
+      pigment.rgb+=color*(streetIllumination(world)+harbourIllumination(world)*(surfaceType==M_harbour?harbourLit(surface.a):1.))*.72;
+      // The harbour's pale concrete under headlights: light grey, not white.
+      if(surfaceType==M_asphalt&&harbourRegion(world.xy))pigment.rgb=min(pigment.rgb,vec3(.72,.71,.68));
       // Lit windows throw warm pools onto the pavement in front of them.
       if(batchKind!=5)pigment.rgb+=(color+.05)*windowIllumination(world)*1.3;
       if(surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow)pigment.rgb=vec3(1.,.88,.62);
@@ -1417,7 +1422,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     float dark=harbourDark();
     if(dark>.001){
       if((surfaceType==M_harbour&&harbourLamp(surface.a))||(surfaceType>=M_beaconLamp&&surfaceType<=M_beaconHalo))pigment.rgb=surface.rgb;
-      else pigment.rgb+=color*harbourIllumination(world)*dark*mix(.3,.55,storm.x);
+      else pigment.rgb+=color*harbourIllumination(world)*dark*mix(.3,.55,storm.x)*(surfaceType==M_harbour?harbourLit(surface.a):1.);
     }
   }
   if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_valleyTerrain||surfaceType==M_mountainRoadPaint||batchKind==7)

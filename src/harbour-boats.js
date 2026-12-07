@@ -113,10 +113,23 @@ export function buildBoat(kit,b,index,lift=0){
       if(kind!=='row'&&kind!=='open')for(let k=0;k<3;k++){const an=TAU*k/3;board([-L/2+.12,.13*Math.cos(an),-draft*.62+.13*Math.sin(an)],[1,0,0],[0,Math.cos(an),Math.sin(an)],.05,.11,rgb('a8873f'),{round:true})}
     }
   }
-  for(const side of [-1,1])for(let i=0;i<N;i+=2){
-    const t0=i/N,t1=Math.min(1,(i+2)/N);
-    line(S(t0,.86,side).map((v,j)=>j===1?v+side*.02:v),S(t1,.86,side).map((v,j)=>j===1?v+side*.02:v),.032,shade(kind==='row'?trim:darkWood,rand(.9,1.1)));
-    line(S(t0,1,side),S(t1,1,side),.04,shade(kind==='open'||kind==='row'?teak:trim,rand(.92,1.05)),8);
+  // The gunwale is one rail, seven centimetres square, of boards that lap one another: its
+  // top, its outside and its inside. Under it runs the rubbing strake, thin and dark.
+  {
+    const rail=rgb(kind==='open'||kind==='row'?'8a6238':'d9d5c8'),strake=shade(darkWood,.72);
+    for(const side of [-1,1])for(let i=0;i<N;i++){
+      const A=S(i/N,1,side),C=S((i+1)/N,1,side),d=C.map((v,j)=>v-A[j]),len=Math.hypot(...d),Z=d.map(v=>v/len),P=A.map((v,j)=>(v+C[j])/2);
+      let out=unit([-Z[1],Z[0],0]);
+      if(out[1]*side<0)out=out.map(v=>-v);
+      let up=unit(cross(out,Z));
+      if(up[2]<0)up=up.map(v=>-v);
+      const tone=shade(rail,1-.03*((i*7)%3)),half=len/2+.025;
+      board(P.map((v,j)=>v+up[j]*.036),up,Z,.04,half,tone,{layer:8});
+      board(P.map((v,j)=>v+out[j]*.038),out,Z,.037,half,tone,{layer:8});
+      board(P.map((v,j)=>v-out[j]*.038),out.map(v=>-v),Z,.037,half,shade(tone,.9));
+      const A2=S(i/N,.84,side),C2=S((i+1)/N,.84,side),P2=A2.map((v,j)=>(v+C2[j])/2+out[j]*.016);
+      board(P2,out,unit(C2.map((v,j)=>v-A2[j])),.024,half,strake,{flat:true});
+    }
   }
   if(b.keelUp)return;
   // Name and number on the bows: small marks in the trim's colour.

@@ -192,6 +192,25 @@ const quayLine=polyline(faceKnots.map((p,i)=>{
 }));
 const refuges=[{path:molePath,from:8,to:molePath.len-13},{path:quayLine,from:4,to:quayLine.len-8},{path:pierPath,from:26,to:pierPath.len-2}];
 
+// ---- For a vehicle that floats ----
+// The rock armour, as a boat meets it: seaward of the mole from nine metres out, round the
+// seaward side of its head as far as the mouth, north of the pier and round the north of its head.
+const cutAngle=(end,R,off)=>{const back=Math.sqrt(R*R-off*off);return Math.atan2(-end.ty*back+end.ny*off,-end.tx*back+end.nx*off)};
+const headOutA=cutAngle(molePath.at(molePath.len),mole.head,mole.half+mole.parapet);
+const pierOutA=cutAngle(pierPath.at(pierPath.len),pier.head,-(pier.half+pier.parapet));
+const turn=a=>((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+export function harbourArmour(x,y){
+  if(!within(x,y))return false;
+  const reach=.6,deg=Math.PI/180;
+  if(Math.hypot(x-lighthouseAt.x,y-lighthouseAt.y)<mole.head+mole.armour+reach&&
+    turn(Math.atan2(y-lighthouseAt.y,x-lighthouseAt.x)-headOutA)<110*deg-headOutA)return true;
+  const m=molePath.locate(x,y);
+  if(!m.end&&m.s>=9&&m.off>mole.half&&m.off<mole.half+mole.parapet+mole.armour+reach)return true;
+  if(Math.hypot(x-pierHead.x,y-pierHead.y)<pier.head+pier.armour+reach&&
+    turn(pierOutA-Math.atan2(y-pierHead.y,x-pierHead.x))<105*deg)return true;
+  const p=pierPath.locate(x,y);
+  return !p.end&&p.s>=11&&p.off< -pier.half&&p.off> -(pier.half+pier.parapet+pier.armour+reach);
+}
 export function makeHarbour(){
   // The harbour's water and stone: there the old rule of the open beach (back to
   // the last dry place once the car is six metres out) gives way to rescue().
@@ -218,6 +237,44 @@ export function makeHarbour(){
       }
       return spot;
     },
+    // For a vehicle that floats (a boat). water(x,y,bed): the water at a place, or null where
+    // there is none to float on: on stone and timber, on the rock armour, on the beach, and
+    // away from the harbour (beyond its box of 636..800 by -66..128 the open sea has its own
+    // rule; inside it the sea round the mole and before the mouth is covered). bed is the ground's height
+    // there (route.ground), if the caller has it; without it the dredged depth is assumed.
+    // level: the water's height (the basin has no tide: 0); depth: metres of water; basin:
+    // inside the basin (calm) or outside (the open sea's swell); shelter: 0..1, how much of
+    // the swell the mole keeps off.
+    water(x,y,bed){
+      if(!within(x,y))return null;
+      const deck=deckAt(x,y);
+      // (The slipway runs on under the water: a boat floats over its foot.)
+      if((deck!=null&&deck>-.3)||harbourArmour(x,y))return null;
+      const floor=deck!=null?deck:bed!=null?bed:-2.2;
+      if(floor>-.3)return null;
+      return {level:0,depth:-floor,basin:basinInside(x,y)>0,shelter:harbourShelter(x,y)};
+    },
+    // solid(x,y,r): what a hull of radius r touches at a place, or null in open water:
+    // 'wall' (quay, mole, pier and their heads), 'slip' (the slipway above the water),
+    // 'jetty', 'rock' (the armour), 'hull' (a moored boat), 'buoy', 'pile' (a jetty's pile).
+    solid(x,y,r=0){
+      const here=(px,py)=>{
+        const part=partAt(px,py);
+        if(part&&deckAt(px,py)>-.3)return part==='jetty'||part==='slip'?part:'wall';
+        return harbourArmour(px,py)?'rock':null;
+      };
+      let hit=here(x,y);
+      for(let k=0;!hit&&r>0&&k<8;k++)hit=here(x+r*Math.cos(k*Math.PI/4),y+r*Math.sin(k*Math.PI/4));
+      if(hit)return hit;
+      for(const h of harbourHazards){
+        const ex=h.x1-h.x0,ey=h.y1-h.y0,l=ex*ex+ey*ey,t=l?clamp(((x-h.x0)*ex+(y-h.y0)*ey)/l,0,1):0;
+        if(Math.hypot(x-h.x0-ex*t,y-h.y0-ey*t)<h.r+r)return h.kind;
+      }
+      return null;
+    },
+    // The moored hulls (capsules along the keel), the buoys and the jetties' piles: {kind,x0,y0,x1,y1,r}.
+    // The builder also enters them among the world's obstacles (route.obstacles).
+    get hazards(){return harbourHazards},
     // Where the scenery of the coast gives way: 1 on the harbour's ground, fading out around it.
     cover(x,y){
       if(!within(x,y))return 0;
@@ -323,6 +380,23 @@ export const harbourBuoys=[
   ...harbourBoats.filter(b=>!b.tie).map(bowBuoy),
   {kind:'red',x:mouth[0]+.8*26+.6*8,y:mouth[1]+.6*26-.8*8},{kind:'green',x:mouth[0]+.8*26-.6*8,y:mouth[1]+.6*26+.8*8},
 ];
+// What stands in the water, for whatever else floats there (makeHarbour().solid): each
+// moored hull as a capsule along its keel, the buoys, and the piles of the jetties.
+export const harbourHazards=[
+  ...harbourBoats.map(b=>{
+    const h=Math.max(0,b.len/2-b.beam/2),c=Math.cos(b.heading),s=Math.sin(b.heading);
+    return {kind:'hull',x0:b.x-c*h,y0:b.y-s*h,x1:b.x+c*h,y1:b.y+s*h,r:b.beam/2};
+  }),
+  ...harbourBuoys.map(b=>({kind:'buoy',x0:b.x,y0:b.y,x1:b.x,y1:b.y,r:b.kind==='mooring'?.35:.6})),
+  ...jetties.flatMap(j=>{
+    const p=facePath.at(j.s),piles=[];
+    for(let u=1.6;u<j.len+.5;u+=3.3)for(const side of [-1,1]){
+      const e=Math.min(u,j.len-.15),o=side*(j.half+.16),x=p.x+p.nx*e+p.tx*o,y=p.y+p.ny*e+p.ty*o;
+      piles.push({kind:'pile',x0:x,y0:y,x1:x,y1:y,r:.16});
+    }
+    return piles;
+  }),
+];
 // The poses the shader moves them by: [x, y, heading, phase]; boats first, then buoys.
 export const harbourFloats=[...harbourBoats,...harbourBuoys].map((b,i)=>[b.x,b.y,b.heading??0,(i*2.399)%6.283]);
 
@@ -376,6 +450,14 @@ export const wallLamps=[hutLamp,wallLamp(harbourStores.s[1]+2.1,harbourStores.ba
   wallLamp(harbourStores.s[3]+2.1,harbourStores.back-harbourStores.halfDepth-.3,2.25),
   wallLamp(harbourHall.s-3.4,harbourHall.back-harbourHall.halfDepth+.6,2.95),wallLamp(harbourHall.s+3.4,harbourHall.back-harbourHall.halfDepth+.6,2.95)];
 const lampLights=[...harbourLamps,...wallLamps];
+// Where a thunderstorm's sea breaks over the mole: a handful of places, each with its own
+// rhythm, so that two or three plumes stand at any moment. s: metres along the mole's
+// seaward armour (from its start at 9 m) or along the head's; strength 0..1 (the outer bend
+// and the head take the most).
+export const harbourPlumes=[
+  ...[[33,.35],[57,.45],[79,.85],[93,1],[109,.6],[125,.55],[139,.9],[157,.5],[175,.6]].map(([s,strength])=>({on:'mole',s,strength})),
+  {on:'head',s:9,strength:1},{on:'head',s:21,strength:.85},
+].map((p,i)=>{const period=7.5+(i*2.39)%4;return {...p,index:i,period,phase:period*((i*.618+.13)%1)}});
 export const harbourLighting=`
 const vec3 harbourLamps[${lampLights.length}]=vec3[${lampLights.length}](${lampLights.map(l=>`vec3(${l.lx.toFixed(2)},${l.ly.toFixed(2)},${l.lz.toFixed(2)})`).join(',')});
 // The warm light of the harbour's lamps on what lies under them.
@@ -447,6 +529,9 @@ void harbourFloat(inout vec4 p,inout vec4 q,float payload){
   }
   p.z+=sea.x+.02*lively*sin(t*1.07+2.9*ph);
 }
+const vec3 harbourPlumes[${harbourPlumes.length}]=vec3[${harbourPlumes.length}](${harbourPlumes.map(p=>`vec3(${p.period.toFixed(2)},${p.phase.toFixed(2)},${p.strength.toFixed(2)})`).join(',')});
+// How much of the lamps' light a splat takes: spray and foam only a little of their colour.
+float harbourLit(float code){return harbourKind(code)==3?.25:1.;}
 void placeHarbour(inout vec4 p,inout vec4 s,inout vec4 q,float code,inout vec3 color){
   float c=code*512.+.01;
   int kind=int(c)/64;
@@ -509,37 +594,44 @@ void placeHarbour(inout vec4 p,inout vec4 s,inout vec4 q,float code,inout vec3 c
     float apart=mix(.05,.55,storm.x);
     if(!spray){
       float v=fract(u+.1+apart*seed),run=v<.2?smoothstep(0.,.2,v):1.-smoothstep(.2,.8,v);
-      p.xy+=inward*(.4+1.5*seed+2.*storm.x*seed)*run;
-      p.z=.08+min(.3+1.9*amp,1.3)*(.4+.6*seed)*run;
-      // In fair weather a thin lace, broken and half transparent, that slides with the swell.
-      p.w*=smoothstep(.05,.3,run)*(.6+.4*seed)*strength*mix(.85*lace,1.,.6*storm.x)*(1.-.3*storm.x);
-      s.xyz*=1.+(.8+.4*storm.x)*run;
+      // In fair weather a thin, broken line of foam on the water at the foot of the rocks, that
+      // slides in and out with the swell: nothing white on the rocks. A thunderstorm drives
+      // white water up over the lower ones.
+      p.xy+=inward*mix(.1+.4*seed,.4+3.5*seed,storm.x)*run;
+      p.z=.05+mix(.25*amp,min(.3+1.9*amp,1.3)*(.4+.6*seed),storm.x)*run;
+      p.w*=smoothstep(.05,.3,run)*(.6+.4*seed)*strength*mix(.7*lace,1.,.6*storm.x)*(1.-.3*storm.x);
+      s.xyz*=mix(.75+.3*run,1.+1.2*run,storm.x);
     }else if(plume){
       // A thunderstorm throws the sea against the wall: where a wave hits, a plume stands up
       // four to seven metres, ragged, and falls over the parapet as a curtain. From afar its
       // flecks are drawn broader, so it still shows from the road.
-      float own=fract(sin(dot(p.xy,vec2(12.9898,78.233)))*43758.5453);
-      float tt=fract(u+.75*seed+.08*own)/.55;
-      if(tt>=1.||storm.x<.02){p.w=0.;return;}
-      float height=(4.2+3.6*own)*open,up=1.-pow(1.-min(1.,tt*2.2),2.),fall=smoothstep(.45,1.,tt);
-      p.z+=height*up*(1.-.9*fall*fall);
-      p.xy+=inward*(1.2+4.5*own)*tt+vec2(fract(own*7.3)-.5,fract(own*3.7)-.5)*1.4*tt;
-      // Ragged: every fleck of its own size, small ones among broad ones; close by they stay flecks.
+      // Each place (harbourPlumes) has its own period and phase, so two or three stand at a time;
+      // a plume goes up in half a second, hangs and collapses within two. It is a ragged fan:
+      // two metres wide at its foot, five to six at its top, three to eight metres high.
+      vec3 site=harbourPlumes[clamp(int(payload-47.99),0,${harbourPlumes.length-1})];
+      float own=fract(sin(dot(p.xy,vec2(12.9898,78.233)))*43758.5453),o2=fract(own*9.13),o3=fract(own*5.7);
+      float tt=(mod(seconds+site.y,site.x)-.25*o2)/(1.5+site.z);
+      if(tt<0.||tt>=1.||storm.x<.02){p.w=0.;return;}
+      float up=1.-pow(1.-min(1.,tt/.4),2.),fall=smoothstep(.45,1.,tt),share=.35+.65*own;
+      p.z+=(3.+5.*site.z)*open*share*(up-.8*fall*fall);
+      p.xy+=vec2(cos(yaw),sin(yaw))*(o2-.5)*4.4*up*share+inward*(.4+2.6*own)*tt;
+      // Ragged: every fleck of its own size, small ones among broad ones; close by they stay
+      // flecks, from afar they are drawn broader, so the plume still shows from the road.
       float away=distance(p.xy,eye.xy);
-      s.xyz*=(.5+1.3*fract(own*5.7))*(1.+2.1*tt)*mix(.55,1.,smoothstep(4.,30.,away))*(1.+1.9*smoothstep(50.,230.,away));
-      s.z*=2.6-1.3*fall;
-      p.w*=storm.x*open*smoothstep(0.,.07,tt)*(1.-fall*fall)*(.75+.25*lace);
+      s.xyz*=(.45+1.1*o3)*(1.+.9*tt)*mix(.55,1.,smoothstep(4.,30.,away))*(1.+.9*smoothstep(80.,260.,away));
+      s.z*=1.7-.6*fall;
+      p.w*=storm.x*open*smoothstep(0.,.08,tt)*(1.-fall*fall)*(.75+.25*lace);
+      // Cool grey-white under the dark sky.
+      color=mix(color,vec3(.79,.82,.85),.6)*(1.1+.3*o3);
     }else{
-      // Spray: in fair weather a low puff; in a storm a plume at every wave.
+      // Spray on the lower rocks: none in fair weather, low white water in a storm.
       float tt=fract(u+.03+(.01+apart)*fract(seed*5.3))/mix(.3,.42,storm.x);
-      if(tt>=1.){p.w=0.;return;}
-      float rise=(.5+3.6*min(amp,.5)+4.6*storm.x*open)*(.3+.7*seed);
+      if(tt>=1.||storm.x<.05){p.w=0.;return;}
+      float rise=(.4+1.3*storm.x*open)*(.3+.7*seed);
       p.z+=rise*sin(3.1416*min(1.,tt*1.1));
-      p.xy+=inward*(.9+3.4*storm.x)*tt+vec2(fract(seed*7.3)-.5,fract(seed*3.7)-.5)*(.8+2.2*storm.x)*tt;
-      s.xyz*=1.+(2.5+2.5*storm.x)*tt;
-      // A plume stands taller than it is wide.
-      s.z*=1.+.5*storm.x;
-      p.w*=mix(.5,.95,storm.x)*(1.-tt)*(1.-.6*tt)*smoothstep(0.,.08,tt)*strength*mix(lace,1.,storm.x);
+      p.xy+=inward*(.9+2.*storm.x)*tt+vec2(fract(seed*7.3)-.5,fract(seed*3.7)-.5)*(.8+1.2*storm.x)*tt;
+      s.xyz*=1.+3.*tt;
+      p.w*=.8*smoothstep(.05,.5,storm.x)*(1.-tt)*(1.-.6*tt)*smoothstep(0.,.08,tt)*strength;
     }
     color*=1.+.45*storm.x;
   }

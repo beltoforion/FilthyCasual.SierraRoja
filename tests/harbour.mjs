@@ -8,7 +8,7 @@ import {makeCoverTile,coverLevels} from '../src/ground-cover.js';
 import {makeLocations} from '../src/locations.js';
 import {quayLevel,moleLevel,mole,molePath,facePath,pierPath,lighthouseAt,pierHead,moleHeight,jetties,slip,deckAt,partAt,basinInside,
   harbourShelter,harbourBoats,harbourBuoys,harbourFloats,harbourCode,harbourKinds,quayPoint,basinRim,mouth,harbourShader,harbourBasinShader,harbourLamps,hutLamp,wallLamps,harbourLighting,
-  harbourBuildings,quayPlan,hauledBoat,harbourStores} from '../src/harbour.js';
+  harbourBuildings,quayPlan,hauledBoat,harbourStores,harbourPlumes,harbourHazards,harbourArmour} from '../src/harbour.js';
 import {seaLightShader} from '../src/sea.js';
 import {stoneEdge} from '../src/castle.js';
 
@@ -126,6 +126,7 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
   const cell=.5,beds=new Set(),key=(x,y)=>Math.floor(x/cell)+','+Math.floor(y/cell);
   const d=land.data;
   let stones=0,beacons=[],lamps=0,afloat=new Set(),mirrors=0,surf=0,swash=0,seals=0,soft=0,streaks=0,slab=0,plumes=0,litPanes=0,underlays=0;
+  const plumeSites=harbourPlumes.map(()=>0);
   // The renderer's frame of a splat (tilt in render.js): a quaternion from the gradient
   // and the angle; its first axis and its third.
   const G=300,tiltOf=(gx,gy,angle)=>{
@@ -142,7 +143,10 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
     if(d[k+11]===8&&(m===M.masonryBed||m===M.plain)&&d[k+5]<.06&&d[k+12]===0&&d[k+13]===0)beds.add(key(x,y));
     if(d[k+11]===4&&m===M.asphalt&&d[k+5]<.06&&d[k+10]>.95&&partAt(x,y)==='apron'){
       beds.add(key(x,y));slab++;
-      assert.ok(-facePath.locate(x,y).off>quayPlan.strip,'die Betonplatte liegt hinter dem Pflasterstreifen');
+      // It ends under the row of kerb stones between the setts and the concrete, and lies a
+      // little below the paving: flat stones at the paving's own height show on it.
+      assert.ok(-facePath.locate(x,y).off>quayPlan.strip-.2,'die Betonplatte liegt hinter dem Pflasterstreifen');
+      assert.ok(d[k+2]<Math.max(quayLevel,elevation(x,y)+.04)-.02,'die Betonplatte liegt knapp unter der Pflasterhöhe');
     }
     if(m===M.masonryStone){
       stones++;
@@ -161,7 +165,7 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
       }
       else if(kind===harbourKinds.mirror){mirrors++;if(payload>=15.5)streaks++}
       else if(kind===harbourKinds.lamp)lamps++;
-      else{surf++;if(payload>=48)plumes++}
+      else{surf++;if(payload>=48){plumes++;plumeSites[Math.floor(payload-48)]++}}
       if(kind===harbourKinds.surf||kind===harbourKinds.lamp)assert.ok(d[k+2]>-.6,'nichts Festes liegt tief unter Wasser');
     }
     if(m===M.surfFoam&&d[k+14]-m<.4&&y>-30&&y<95)swash++;
@@ -182,7 +186,23 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
   assert.ok(seals>4000,'hinter den Fugen liegt das Dunkel, das nur aus der Nähe zu sehen ist');
   assert.ok(slab>8000,`die Betonplatte des Kais liegt in der Bodenstufe (${slab})`);
   assert.ok(underlays>1500,`Putz, Rümpfe und Türgründe tragen, was auf ihnen liegt (${underlays})`);
-  assert.ok(plumes>1000,`Gischtfahnen für das Gewitter an der Seeseite (${plumes})`);
+  // A thunderstorm's plumes stand at a few places only, each with its own rhythm (two or
+  // three at a time), the strongest at the outer bend and at the head.
+  assert.ok(harbourPlumes.length>=8&&harbourPlumes.length<=16,'wenige Stellen für Gischtfahnen');
+  assert.ok(plumeSites.every(n=>n>=60&&n<=140),`jede Stelle hat ihre Fahne (${plumeSites})`);
+  assert.equal(plumes,plumeSites.reduce((a,b)=>a+b,0));
+  {
+    let most=0,sum=0,steps=0;
+    for(let t=0;t<600;t+=.25){
+      const up=harbourPlumes.filter(q=>((t+q.phase)%q.period)<1.5+q.strength).length;
+      most=Math.max(most,up);sum+=up;steps++;
+    }
+    assert.ok(sum/steps>1.5&&sum/steps<3.5,`im Mittel stehen zwei bis drei Fahnen (${(sum/steps).toFixed(2)})`);
+    assert.ok(new Set(harbourPlumes.map(q=>q.period.toFixed(2))).size>=6,'jede Fahne hat ihren eigenen Takt');
+    const strong=harbourPlumes.filter(q=>q.strength>=.85);
+    assert.ok(strong.length>=3&&strong.every(q=>q.on==='head'||(q.s+9>80&&q.s+9<155)),'die größten am äußeren Knick und am Kopf');
+  }
+  assert.ok(/harbourPlumes\[/.test(harbourShader)&&/float harbourLit\(float code\)/.test(harbourShader),'der Shader kennt die Stellen und dämpft das Lampenlicht auf Gischt');
   assert.ok(litPanes>=8,`warme Fensterscheiben an den Booten (${litPanes})`);
   assert.ok(soft<400,`${soft} weiche Kissen auf dem Pflaster`);
   assert.ok(streaks>=5*harbourLamps.length,'jede Laterne zieht einen Lichtstreifen über das Becken');
@@ -328,7 +348,64 @@ assert.equal(zoneAt(coastRoad(400),400,route.wilds).name,'Costa Clara');
 
 // ---- The budget ----
 const count=route.harbourCount;
-assert.ok(count.total<140000,`der Hafen hat ${count.total} Splats`);
+assert.ok(count.total<148000,`der Hafen hat ${count.total} Splats`);
+assert.ok(count.gulls>=80&&count.gulls<200,`Möwen auf Brüstung, Lampen und Pfählen (${count.gulls})`);
+
+// ---- For a vehicle that floats: water, solids and what stands in the water ----
+{
+  const bed=(x,y)=>route.ground(x,y);
+  // The basin and the sea outside are water at level 0; stone, timber and rock are not.
+  const inward=[mouth[0]-.8*25,mouth[1]-.6*25],w=harbour.water(...inward,bed(...inward));
+  assert.ok(w&&w.level===0&&w.basin&&w.depth>1.5&&w.shelter>.5,'ruhiges, tiefes Wasser im Becken');
+  const outside=[mouth[0]+.8*40,mouth[1]+.6*40],o=harbour.water(...outside,bed(...outside));
+  assert.ok(o&&o.level===0&&!o.basin&&o.shelter<.3,'offenes Wasser vor der Einfahrt');
+  assert.ok(harbour.water(...mouth,bed(...mouth)),'die Einfahrt ist Wasser');
+  {const q=quayPoint(30,3);assert.equal(harbour.water(q.x,q.y),null,'der Kai ist kein Wasser');assert.equal(harbour.solid(q.x,q.y),'wall')}
+  {const q=molePath.at(100);assert.equal(harbour.solid(q.x,q.y),'wall');
+    const r=[q.x+q.nx*(mole.half+mole.parapet+3),q.y+q.ny*(mole.half+mole.parapet+3)];
+    assert.ok(harbourArmour(...r)&&harbour.water(...r)===null&&harbour.solid(...r)==='rock','die Schüttung ist fest');
+    const b=[q.x-q.nx*(mole.half+3),q.y-q.ny*(mole.half+3)];
+    assert.ok(!harbourArmour(...b)&&harbour.water(...b,bed(...b)),'an der Beckenseite der Mole liegt Wasser')}
+  {const j=jetties[0],q=quayPoint(j.s);assert.equal(harbour.solid(q.x+q.nx*10,q.y+q.ny*10),'jetty');assert.equal(harbour.water(q.x+q.nx*10,q.y+q.ny*10),null)}
+  {const q=quayPoint(slip.s);assert.equal(harbour.solid(q.x-q.nx*3,q.y-q.ny*3),'slip');
+    assert.ok(harbour.water(q.x+q.nx*(slip.out-.3),q.y+q.ny*(slip.out-.3)),'über dem Fuß der Slipanlage schwimmt ein Boot')}
+  {const y=60,x=shoreline(y)-1;if(basinInside(x,y)>-20&&partAt(x,y)===null)assert.equal(harbour.water(x,y,bed(x,y)),null,'der Strand ist kein Wasser')}
+  // Hulls, buoys and piles are in the way, and are among the world's obstacles too.
+  assert.equal(harbour.hazards,harbourHazards);
+  const kinds={hull:0,buoy:0,pile:0};
+  const listed=(x,y)=>{
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)
+      for(const t of route.obstacles.get((Math.floor(x/20)+dx)+','+(Math.floor(y/20)+dy))??[])if(Math.hypot(t.x-x,t.y-y)<.25)return true;
+    return false;
+  };
+  for(const h of harbourHazards){
+    kinds[h.kind]++;
+    const x=(h.x0+h.x1)/2,y=(h.y0+h.y1)/2;
+    assert.equal(harbour.solid(x,y),h.kind,`${h.kind} bei ${x.toFixed(0)}/${y.toFixed(0)}`);
+    assert.ok(harbour.solid(x+h.r+.5,y,1)!==null,'ein Rumpf von 1 m Halbmesser stößt daran an');
+    assert.ok(listed(h.x0,h.y0)&&listed(h.x1,h.y1),`${h.kind} bei ${x.toFixed(0)}/${y.toFixed(0)} ist ein Hindernis der Welt`);
+  }
+  assert.equal(kinds.hull,harbourBoats.length);assert.equal(kinds.buoy,harbourBuoys.length);assert.ok(kinds.pile>=28);
+  // A boat of 1.2 m half beam gets from the middle of the basin out through the mouth to the open sea.
+  const free=(x,y)=>harbour.water(x,y,bed(x,y))!==null&&harbour.solid(x,y,1.2)===null;
+  const start=[Math.round(inward[0]),Math.round(inward[1])];
+  assert.ok(free(...start),'der Startpunkt im Becken ist frei');
+  const seen=new Set([start.join()]),queue=[start];
+  let out=false,reached=0;
+  while(queue.length&&!out){
+    const [x,y]=queue.shift();reached++;
+    if(basinInside(x,y)< -15){out=true;break}
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      const n=[x+dx,y+dy],id=n.join();
+      if(seen.has(id)||!free(...n))continue;
+      seen.add(id);queue.push(n);
+    }
+  }
+  assert.ok(out,`aus dem Becken führt Wasser durch die Einfahrt hinaus (${reached} Felder)`);
+  // And to every berth's neighbourhood: the water beside the quay at the crane and the jetties' heads.
+  for(const q of [quayPoint(75,-9),quayPoint(60,-30),quayPoint(94,-30),quayPoint(20,-14)])
+    assert.ok(seen.has([Math.round(q.x),Math.round(q.y)].join())||out&&free(Math.round(q.x),Math.round(q.y)),'freies Wasser vor Kai und Stegen');
+}
 assert.ok(count.parked>600&&count.lighthouseFoot>1500,'ein Pritschenwagen und ein Boot auf dem Hänger vor den Schuppen; der Turmfuß aus Quadern');
 {
   // The pickup stands in front of the stores, behind the lane; a dinghy on its cradle on the ramp.

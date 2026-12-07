@@ -124,7 +124,7 @@ vec3 seaBody(vec2 xy){
   // The dredged basin of the harbour is deep, still and dark; at dusk it mirrors the glow of the sky.
   float lee=harbourShelter(xy),glow=smoothstep(.34,.1,normalize(sunDirection).z)*float(!night)*(1.-storm.x);
   seaDusk=glow*lee;
-  return mix(body,mix(vec3(.040,.150,.172),vec3(.50,.36,.31),.6*glow),.82*lee);
+  return mix(body,mix(vec3(.040,.150,.172),vec3(.075,.235,.30),.75*glow),.82*lee);
 }
 // The face of a steepening swell wave, between the trough and its crest: it mirrors
 // little sky and shows the dark body of the water, and the light shining through its
@@ -147,7 +147,16 @@ vec3 seaShade(vec3 at,vec3 normal,vec3 body,float crest,float sharpness,float fo
   float fresnel=.02+.98*pow(1.-facing,5.);
   vec3 mirror=reflect(-view,normal);
   vec3 skyTone=mix(vec3(.70,.79,.86),vec3(.36,.55,.79),smoothstep(0.,.55,mirror.z));
-  skyTone=mix(skyTone,mix(vec3(1.25,.9,.6),vec3(.7,.66,.8),smoothstep(0.,.5,mirror.z)),seaDusk);
+  if(seaDusk>0.){
+    // The still basin at dusk: dark blue-green where one looks down into it, pale silver and
+    // lilac where the sightline grazes it, and towards the sun the warm sky in broken streaks.
+    vec3 silver=mix(vec3(.80,.78,.87),vec3(.50,.54,.70),smoothstep(0.,.5,mirror.z));
+    vec2 v2=normalize(at.xy-eye.xy);
+    float a=dot(at.xy,v2),b=dot(at.xy,vec2(-v2.y,v2.x));
+    float ripple=.5+.5*sin(a*2.6+1.9*sin(b*.37+.4*seconds)+.7*seconds);
+    float streak=smoothstep(.62,.9,ripple*(.75+.25*sin(a*.83-b*.21)))*smoothstep(-.2,.7,dot(v2,normalize(sun.xy)));
+    skyTone=mix(skyTone,mix(silver,vec3(1.02,.86,.72),.7*streak),seaDusk);
+  }
   vec3 water=body*(.66+.38*lit)+vec3(.06,.26,.19)*crest;
   water=mix(water,body*.48,.7*face.x)+vec3(.09,.30,.21)*face.y;
   vec3 colour=mix(water,skyTone,.72*fresnel*(1.-.75*face.x));
