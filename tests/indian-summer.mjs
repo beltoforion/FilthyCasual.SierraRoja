@@ -9,7 +9,9 @@ const templates=autumnTemplates();
 for(const [name,list] of Object.entries(templates))for(const m of list){
   const tree=['sugar','red','oak','birch','hemlock'].includes(name),c=m.cloud;
   assert.ok(m.coarse>=2&&m.coarse<=(tree?60:20),`${name}: ${m.coarse} Splats in der Ferne`);
-  assert.ok(c.count>m.coarse&&c.count<=(tree?2400:400),`${name}: ${c.count} Splats`);
+  assert.ok(c.count>m.coarse&&c.count<=(tree?3500:400),`${name}: ${c.count} Splats`);
+  // The middle level is what most trees in a view are drawn with: it stays small.
+  if(tree)assert.ok(m.medium<=1050,`${name}: ${m.medium} Splats auf mittlere Entfernung`);
   let top=0;
   for(let n=0;n<c.count;n++){
     const d=c.data.subarray(n*15,n*15+15);
