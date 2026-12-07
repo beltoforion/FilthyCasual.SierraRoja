@@ -43,7 +43,8 @@
     <button data-weather="storm" aria-pressed="false">Thunderstorm</button>
     <button data-weather="night" aria-pressed="false">Night</button>
     <button data-weather="snow" aria-pressed="false">Snow</button>
-    <button id="reset-environment" title="Undo everything your driving changed: tyre tracks, ruts, flattened plants, dust">Reset Environment</button>
+    <button id="meteor" title="Drop a meteor about 50 m ahead of the car (X)">Meteor</button>
+    <button id="reset-environment" title="Undo everything your driving changed: tyre tracks, ruts, flattened plants, dust, meteor craters">Reset Environment</button>
   </div>
   <section class="map-card" aria-label="World map">
     <div class="map-title"><svg><use href="#i-route"/></svg> <button id="open-atlas" title="Open world map (M)">WORLD MAP <kbd>M</kbd></button> <span>N ↑</span></div>
@@ -80,7 +81,7 @@
 <ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Fast travel</h3><div id="destinations"></div></dialog>
 <dialog id="guide"><div class="dialog-head"><h2>Controls</h2><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div></dl>
+  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div><div><dt>Drop a meteor ahead</dt><dd><kbd>X</kbd></dd></div></dl>
   <p>Hold the left mouse button and drag to look around. Release it to return to the driving view. In orbit view, scroll to zoom.</p>
   <p><a href="src/fahrzeug.html">Open the vehicle model to inspect wheel rotation and steering</a></p>
   <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>

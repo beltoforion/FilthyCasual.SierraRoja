@@ -6,6 +6,7 @@ import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './e
 import {packSplat} from './engine/splat-format.js';
 import {dustLimit} from './wheel-dust.js';
 import {makeTrackWindow,trackShader,trackTexels} from './tracks.js';
+import {impactShader} from './meteor.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
@@ -277,6 +278,7 @@ vec4 tilt(vec2 gradient,float angle){
 ${groundGridShader}
 ${rainShader}
 ${trackShader}
+${impactShader}
 // How deeply the current splat is pressed by tyre tracks (set in the source hook).
 float trackPress=0.;
 ${vehicleLightShader}
@@ -789,6 +791,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   }
   if(surface.a==float(M_mistBank))p.x+=1.8*sin(seconds*.10+p.y*.021);
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
+  // Meteor craters: one read of the impact map moves, turns and tints the splat.
+  impactSplat(p,s,q,surface,color,origin);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;`,
@@ -1029,8 +1033,12 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     vec3 bounced=roadVehicleLight(world);
     float exposure=night?1.:mix(.047,.37,storm.x);
     pigment.rgb+=bounced*exposure*(.55+.80*dot(surface.rgb,vec3(.26,.64,.10)));
-  }`,
+  }
+  pigment.rgb=impactLight(pigment.rgb,world,sky);
+  // Meteor fire glows by itself (its colour is stored above 1).
+  if(surfaceType==M_wheelDust&&surface.r>1.01)pigment.rgb=mix(surface.rgb,pigment.rgb,.25);`,
 fragmentDeclarations:`flat in vec3 groundCenter;
+flat in vec3 impactPlane;
 uniform vec3 carPos;
 uniform mat3 bodyFrame;
 uniform float seconds;
@@ -1050,7 +1058,8 @@ vec3 coarseGroundProfile(vec2 xy){
   return vec3(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),
     mix(b-a,d-c,f.y)/groundStep,mix(c-a,d-b,f.x)/groundStep);
 }
-vec3 groundProfile(vec2 xy){
+vec3 groundProfile(vec2 xy);
+vec3 baseGroundProfile(vec2 xy){
   // The cover cache stores the sea floor for physics and vegetation. Marine
   // Gaussians float on the waves, so test their intersected water surface.
   if(xy.x>640.&&coastDistance(xy)<=0.){vec2 shift;float whitecap;return seaSurface(xy,groundCenter.z,shift,whitecap).xyz;}
@@ -1068,6 +1077,10 @@ vec3 groundProfile(vec2 xy){
   if(hasFine)return mix(coarse,fine,nearGroundFade(d));
   if(hasMedium)return mix(coarse,medium,middleGroundFade(d));
   return coarse;
+}
+// A meteor crater changes the ground; the vertex shader passes its plane at the splat.
+vec3 groundProfile(vec2 xy){
+  return baseGroundProfile(xy)+vec3(impactPlane.x+dot(impactPlane.yz,xy-groundCenter.xy),impactPlane.yz);
 }
 float groundOcclusion(float depth){
   vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
@@ -1162,11 +1175,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
   // Last, the second shape of the player's car: one record per car splat.
   const morphOffset=windowOffset+windowRows*2048,morphCount=car.morph?car.count:0;
+  // Then the world-wide map of meteor impacts (meteor.js), whole rows.
+  const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+morphCount*4)/2048)*2048,impactRows=impacts?.rows??0;
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:morphOffset+morphCount*4,
+      texels:impactOffset+impactRows*2048,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
@@ -1552,6 +1567,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       splats.uniform2f('trackWindow',tx,ty);splats.uniform1i('trackOffset',trackOffset);
       splats.uniform1i('tracksNear',Number((tracks?.tiles.size??0)>0));
     }
+    if(impacts){
+      impacts.upload(store,impactOffset);
+      const m=impacts.uniforms(seconds),flash=impacts.flash??[0,0,0,0];
+      splats.uniform1i('impactOffset',impacts.impacts.length?impactOffset:-1);
+      splats.uniform4fv('impactBox',m.box);splats.uniform1i('impactRows',m.rows);
+      splats.uniform4fv('impactRecent[0]',m.recent);splats.uniform4fv('impactFlash',flash);
+    }else splats.uniform1i('impactOffset',-1);
     traffic.cars.forEach((v,n)=>{
       const s=v.sin,c=v.cos,p=v.cp,q=v.sp;
       // The free corners of the matrix carry the roll of the wheels, their steering angle and the type.

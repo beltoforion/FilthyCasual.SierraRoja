@@ -1,18 +1,24 @@
-// Remembers how the player has changed the world (tyre tracks, flattened plants)
-// in the browser's IndexedDB, so the next visit finds it as it was left.
-// Nothing is ever forgotten: every changed tile is stored, however much is
-// driven. Only the tiles near the car are kept in memory; page(x,y) loads the
-// stored tiles that come near and lets the far ones go, so memory and the cost
-// per frame stay the same however large the changed world becomes.
+// Remembers how the player has changed the world (tyre tracks, flattened plants,
+// meteor craters) in the browser's IndexedDB, so the next visit finds it as it
+// was left. Nothing is ever forgotten: every changed tile is stored, however
+// much is driven. Only the tiles near the car are kept in memory; page(x,y)
+// loads the stored tiles that come near and lets the far ones go, so memory and
+// the cost per frame stay the same however large the changed world becomes.
 // Only the tiles that changed are written, every few seconds and when the page
-// is hidden; nothing is stored as splats.
+// is hidden; nothing is stored as splats. Craters are kept as the list of
+// impacts (place and radius) and stamped into the impact map again on load.
 import {tileSpan} from './tracks.js';
 
-export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320}={}){
-  if(!globalThis.indexedDB)return {ready:Promise.resolve(0),save(){},page(){},clear(){tracks.clearAll()}};
+export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null}={}){
+  const forget=()=>{tracks.clearAll();impacts?.clear()};
+  if(!globalThis.indexedDB)return {ready:Promise.resolve(0),save(){},page(){},clear:forget};
   const opened=new Promise((resolve,reject)=>{
-    const request=indexedDB.open(name,1);
-    request.onupgradeneeded=()=>request.result.createObjectStore('tracks',{keyPath:'key'});
+    const request=indexedDB.open(name,2);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains('tracks'))db.createObjectStore('tracks',{keyPath:'key'});
+      if(!db.objectStoreNames.contains('impacts'))db.createObjectStore('impacts',{keyPath:'key'});
+    };
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
   });
@@ -22,14 +28,25 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
     const keys=db.transaction('tracks').objectStore('tracks').getAllKeys();
     keys.onsuccess=()=>{for(const k of keys.result)stored.add(k);resolve(stored.size)};
     keys.onerror=()=>resolve(0);
-  })).catch(()=>0);
+  }).then(n=>!impacts?n:new Promise(resolve=>{
+    const all=db.transaction('impacts').objectStore('impacts').getAll();
+    all.onsuccess=()=>{for(const r of all.result.sort((a,b)=>a.key-b.key))impacts.stamp(r.x,r.y,r.r,-1e9,false);resolve(n+all.result.length)};
+    all.onerror=()=>resolve(n);
+  }))).catch(()=>0);
+  let impactKey=Date.now();
   let saving=Promise.resolve();
   function save(){
     saving=saving.then(()=>ready).then(()=>opened).then(db=>{
       const changes=tracks.takeChanges();
-      if(!changes.length)return;
-      const store=db.transaction('tracks','readwrite').objectStore('tracks');
-      for(const r of changes)if(r.gone){store.delete(r.key);stored.delete(r.key)}else{store.put(r);stored.add(r.key)}
+      if(changes.length){
+        const store=db.transaction('tracks','readwrite').objectStore('tracks');
+        for(const r of changes)if(r.gone){store.delete(r.key);stored.delete(r.key)}else{store.put(r);stored.add(r.key)}
+      }
+      const added=impacts?.takeNew()??[];
+      if(added.length){
+        const store=db.transaction('impacts','readwrite').objectStore('impacts');
+        for(const r of added)store.put({key:impactKey++,x:r.x,y:r.y,r:r.r});
+      }
     }).catch(()=>{});
     return saving;
   }
@@ -54,10 +71,11 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
   addEventListener('pagehide',save);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')save()});
   function clear(){
-    tracks.clearAll();
+    forget();
     saving=saving.then(()=>opened).then(db=>{
-      tracks.takeChanges();
+      tracks.takeChanges();impacts?.takeNew();
       db.transaction('tracks','readwrite').objectStore('tracks').clear();
+      if(impacts)db.transaction('impacts','readwrite').objectStore('impacts').clear();
       stored.clear();
     }).catch(()=>{});
     return saving;

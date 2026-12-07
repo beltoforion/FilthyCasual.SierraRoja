@@ -14,12 +14,16 @@ const benchTracks=makeTracks();
 import {makeRenderer} from './render.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
+import {makeImpactMap,makeMeteors} from './meteor.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');
 const route=makeCourse();
 const traffic=createTraffic(route);
 route.traffic=traffic.cars;
+route.impacts=makeImpactMap(route);
+// Particles of the last meteor() call, shown by the next look() only.
+let meteorDust=null,meteorFlash=null;
 const {locations,photoLocations}=makeLocations(route);
 const slug=name=>name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-');
 const places=new Map([...photoLocations.entries()].map(([hash,place])=>[hash.slice(1),place]));
@@ -123,7 +127,8 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   await ready;
   const spawn={x,y,angle};
   // ?morph=0..1 shows the player's car part or all the way to the sports car.
-  vehicle={headlights:true,tracks:benchTracks,morph:Number(params.get('morph')??0)};
+  vehicle={headlights:true,tracks:benchTracks,morph:Number(params.get('morph')??0),dust:meteorDust};
+  route.impacts.flash=meteorFlash;meteorDust=meteorFlash=null;
   resetVehicle(vehicle,route,spawn);
   renderer.settings.weather=weather;
   const target=cameraTarget({vehicle,mode:stations[0].mode,follow:angle,radius:5.8,spawn,route});
@@ -224,6 +229,23 @@ window.splatBench={
   snow:cover=>{renderer.settings.snowCover=cover},
   // The same reset as the game's "Reset Environment" button.
   clearTracks:()=>benchTracks.clearAll(),
+  // Drops a meteor at (x,y) at shader time 0; it strikes at 1.3 s. The fireball,
+  // dust and flash `after` seconds from the drop are shown by the next look(),
+  // which should then be given seconds=after. Craters stay until clearImpacts().
+  meteor(x,y,{r,after=0,from=[0,1]}={}){
+    // Earlier bench craters count as old: only this one strikes now.
+    for(const old of route.impacts.impacts)old.t=-1e9;
+    const dust=makeWheelDust((x,y)=>groundTint(x,y,route)),meteors=makeMeteors(route,dust);
+    const done=meteors.dropAt(x,y,0,from[0],from[1],r);
+    if(done!==true)return done;
+    for(let t=0;t<after;t+=1/60){meteors.step(1/60,t);dust.step(1/60)}
+    meteorFlash=route.impacts.flash;route.impacts.flash=null;
+    meteorDust=dust.pack();
+    return {impact:route.impacts.impacts.at(-1),height:route.impacts.height(x,y,after),particles:meteorDust.count};
+  },
+  clearImpacts:()=>{route.impacts.clear();route.impacts.flash=null},
+  impactHeight:(x,y,at=1e3)=>route.impacts.height(x,y,at),
+  surface:(x,y)=>route.surface(x,y),
   wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),

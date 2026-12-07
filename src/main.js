@@ -15,6 +15,7 @@ import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makePlayerCar,morphSpec} from './sports-car.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
+import {makeImpactMap,makeMeteors} from './meteor.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -26,12 +27,15 @@ const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
 const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route)),tracks=makeTracks();
 vehicle.tracks=tracks;
+// Meteor craters: one impact map for the whole world, read by shader and physics.
+route.impacts=makeImpactMap(route);
+const meteors=makeMeteors(route,wheelDust);
 // Tracks and flattened plants outlast the visit. "Reset Environment" undoes
 // everything driving has changed in the splats: ruts, pushed snow, bent plants,
-// and the dust still in the air; the store is emptied as well.
-const worldMemory=rememberTracks(tracks);
+// meteor craters and the dust still in the air; the store is emptied as well.
+const worldMemory=rememberTracks(tracks,{impacts:route.impacts});
 let pageTime=0,snowMelted=true;
-document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear()});
+document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear();meteors.clear()});
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -97,6 +101,12 @@ function transform(){
 }
 showModel();
 el('transform').onclick=transform;
+function dropMeteor(){
+  const done=meteors.drop(vehicle,performance.now()/1000);
+  if(done==='water')tell('No meteor: the place ahead is water');
+  else if(done==='busy')tell('Wait for the meteors in the air to land');
+}
+el('meteor').onclick=dropMeteor;
 el('camera').onclick=changeCamera;el('reset').onclick=reset;
 el('help').onclick=()=>{pressed.clear();mouseLook.reset();dialog.showModal()};
 el('close').onclick=()=>dialog.close();
@@ -118,6 +128,7 @@ window.addEventListener('keydown',e=>{
   if(!e.repeat&&e.code==='KeyL')toggleLights();
   if(!e.repeat&&e.code==='KeyT')transform();
   if(!e.repeat&&e.code==='KeyR')reset();
+  if(!e.repeat&&e.code==='KeyX')dropMeteor();
 });
 window.addEventListener('keyup',e=>pressed.delete(e.code));
 window.addEventListener('blur',()=>pressed.clear());
@@ -186,7 +197,9 @@ function bindRenderControls(settings){
 }
 function camera(now){
   const {eye,target,fov}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
-  if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+.25);
+  const shake=meteors.shakeAt(eye[0],eye[1],now/1000);
+  for(let i=0;i<3;i++){eye[i]+=shake[i];target[i]+=.4*shake[i]}
+  if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
   return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight);
 }
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -257,6 +270,7 @@ async function start(){
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
       wheelDust.emit(vehicle,dt,snowCover);
+      meteors.step(dt,now/1000);
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();
       tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
