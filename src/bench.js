@@ -3,13 +3,16 @@
 import {programVersion} from './version.js';
 import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
-import {makePlayerCar} from './sports-car.js';
+import {makePlayerCar,morphSpec} from './sports-car.js';
+import {addBoatForm} from './boat-form.js';
+import {makeBoatControl} from './boat.js';
+import {waterPlan} from './waters.js';
 import {makeMorphDemo} from './morph-demo.js';
 import {morphWave,makeMorphState} from './engine/morph.js';
 import {makeFastTravel,travelView} from './fast-travel.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
-import {resetVehicle,stepVehicle} from './physics.js';
+import {resetVehicle,resetBoat,stepVehicle} from './physics.js';
 import {makeWheelDust} from './wheel-dust.js';
 import {makeTracks} from './tracks.js';
 // Tracks stay between drives, so repeated passes over the same ground can be checked.
@@ -99,7 +102,10 @@ const frameReady=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));
 function benchCar(){
   if(params.has('morphdemo'))return makeMorphDemo();
   if(!params.has('morph')&&!params.has('swarm'))return makeRallyCar();
-  return makePlayerCar();
+  const car=makePlayerCar();
+  // The boat the car becomes in the sea (boat-form.js), for sail().
+  addBoatForm(car);
+  return car;
 }
 // The blend look() shows instead of ?morph=: a leg {a,b,t,wave} of the car's forms (see morph()).
 let model=null,benchLeg=null;
@@ -328,6 +334,87 @@ async function filmFrame(){
   return {jpeg:canvas.toDataURL('image/jpeg',.93),x:vehicle.x,y:vehicle.y,speed:vehicle.speed,angle:vehicle.angle};
 }
 
+// The car in the sea (boat.js): sets the vehicle down at (x,y,angle), on land as the car
+// `form` or afloat as the boat, and runs the game's loop (physics, shape, wake and spray)
+// for `seconds` by a fixed clock that starts at shader time `clock`, with `input`
+// ({gas,brake,hand,steer}) or a list of phases [{until,gas,...}]. `speed` is the speed it
+// starts with. The picture left on the canvas is taken by the game's camera `mode`
+// (0 chase, 1 orbit, 2 hood) or from `view` {from:[right,ahead,up],to:[right,ahead,up]},
+// metres from the vehicle in its own heading (or {eye,target} in the world). Needs ?morph. Returns where the vehicle
+// is, whether it floats, the times it floated up and landed, and its shape.
+// pilot: {way:-1|1,power}: instead of `input`, a helmsman steers along the line of the Río
+// Bermejo, up it (-1, from the sea to the lake) or down it (1), and stops at its end.
+async function sail({x,y,angle=Math.PI/2,afloat=true,form='rally',seconds=0,input={},weather='day',clock=12,
+    mode=0,view=null,speed=0,lights=true,frames=24,pilot=null}={}){
+  await ready;
+  const boatAt=model.morph?.index('boat')??-1,sports=model.morph?.index('sports')??-1;
+  if(boatAt<1)throw Error('sail() braucht ?morph');
+  const shape=makeMorphState({form:formNumber(form),seconds:1.2}),control=makeBoatControl(shape,{sports});
+  control.attach(boatAt);
+  vehicle={headlights:lights,tracks:benchTracks};
+  control.sea(route,clock,weather);
+  // (pilot.at: start on the river's line at this point of it, heading the pilot's way.)
+  if(pilot?.at!=null){
+    const l=waterPlan.river,i=pilot.at,j=i+4*pilot.way;
+    x=l.X[i];y=l.Y[i];angle=Math.atan2(l.X[j]-x,l.Y[j]-y);
+  }
+  const spawn={x,y,angle};
+  if(afloat)resetBoat(vehicle,route,spawn);else resetVehicle(vehicle,route,spawn);
+  vehicle.vx=Math.sin(angle)*speed;vehicle.vy=Math.cos(angle)*speed;vehicle.speed=speed;
+  benchTracks.clearPath();
+  renderer.settings.weather=weather;
+  const dust=makeWheelDust((x,y)=>groundTint(x,y,route)),level=control.level(route);
+  const line=waterPlan.river,end=line.X.length-1,helm={gas:true,steer:0,power:0};
+  let mark=0;
+  if(pilot){
+    for(let i=1;i<=end;i++)if(Math.hypot(line.X[i]-x,line.Y[i]-y)<Math.hypot(line.X[mark]-x,line.Y[mark]-y))mark=i;
+    mark=Math.max(0,Math.min(end,mark+3*pilot.way));
+  }
+  const steerAlong=()=>{
+    while(mark>0&&mark<end&&Math.hypot(line.X[mark]-vehicle.x,line.Y[mark]-vehicle.y)<14)mark+=pilot.way;
+    let d=Math.atan2(line.X[mark]-vehicle.x,line.Y[mark]-vehicle.y)-vehicle.angle;
+    d-=2*Math.PI*Math.round(d/(2*Math.PI));
+    const there=(mark===0||mark===end)&&Math.hypot(line.X[mark]-vehicle.x,line.Y[mark]-vehicle.y)<20;
+    helm.steer=Math.max(-1,Math.min(1,d*2.5));helm.power=there?0:Math.abs(d)>.6?.35:pilot.power??.8;
+    return helm;
+  };
+  const phase=t=>pilot?steerAlong():Array.isArray(input)?input.find(p=>t<p.until)??input.at(-1):input;
+  let follow=angle,launched=null,landed=null,time=clock;
+  const frame=()=>{
+    vehicle.morphLeg=control.step(vehicle).shape.step(1/60).leg();
+    vehicle.morph=control.sportsShare();vehicle.boat=control.share();
+    vehicle.spec=morphSpec(vehicle.morph);
+  };
+  frame();
+  for(let i=0;i<Math.round(seconds*60);i++){
+    time=clock+i/60;
+    control.sea(route,time,weather);
+    const was=vehicle.afloat;
+    for(let k=0;k<2;k++)stepVehicle(vehicle,phase(i/60+k/120),route,1/120);
+    if(vehicle.afloat&&!was)launched??=i/60;
+    if(!vehicle.afloat&&was)landed??=i/60;
+    frame();
+    dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.emitWake(vehicle,1/60,level);dust.step(1/60,level);
+    follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60));
+  }
+  vehicle.dust=dust.pack();
+  const target=cameraTarget({vehicle,mode,follow,radius:5.8,spawn,route});
+  if(view){
+    const s=Math.sin(vehicle.angle),c=Math.cos(vehicle.angle);
+    const at=([r,a,u])=>[vehicle.x+c*r+s*a,vehicle.y-s*r+c*a,vehicle.z+u];
+    // (eye and target instead: a fixed place in the world, [x,y,z].)
+    target.eye=view.eye??at(view.from);target.target=view.target??at(view.to);
+    if(view.fov)target.fov=view.fov;
+  }
+  const cam=cameraFrame(target.eye,target.target,target.fov,false);
+  for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds:time});await frameReady()}
+  renderer.draw(cam,vehicle,false,{seconds:time});
+  const leg=vehicle.morphLeg;
+  return {x:vehicle.x,y:vehicle.y,z:vehicle.z,angle:vehicle.angle,afloat:vehicle.afloat,speed:vehicle.speed,pitch:vehicle.pitch,roll:vehicle.roll,
+    aground:vehicle.aground,launched,landed,boat:vehicle.boat,leg:{a:leg.a,b:leg.b,t:leg.t},land:model.morph.forms[control.land].name,
+    particles:vehicle.dust.count,recovered:vehicle.recovered,eye:target.eye,still:vehicle.still,flow:Math.hypot(vehicle.flowX??0,vehicle.flowY??0)};
+}
+
 // Fast travel by the clock (fast-travel.js, the game's own sequence; page with ?morph): the
 // car of form `form` stands at `from` ({x,y,angle} or the name of a place), is sent to `to`,
 // and the canvas shows the picture `time` seconds after the request, under the game's camera
@@ -369,7 +456,7 @@ async function travel(from,to,time,{form='rally',weather='day',frames=12,mode=0,
 }
 
 window.splatBench={
-  filmStart,filmFrame,travel,
+  filmStart,filmFrame,travel,sail,
   // The forms of the player's car (?morph: rally, sports, swarm) or of the
   // test clouds (?morphdemo: sphere, cube, tree, swarm), in the order of their numbers.
   forms:()=>model.morph?.forms.map(f=>f.name)??[],

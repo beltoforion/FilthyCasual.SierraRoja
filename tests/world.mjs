@@ -186,5 +186,6 @@ assert.ok(traffic.cars.every((v,i)=>Math.abs(v.s-starts[i])>50));
 // At the open beach south of the harbour (at y = 0 the quay of Puerto del Faro lies now, tests/harbour.mjs).
 const player={};resetVehicle(player,route,{x:shoreline(-140)-4,y:-140,angle:Math.PI/2});
 for(let i=0;i<600&&!player.recovered;i++)stepVehicle(player,{gas:true,steer:0},route,1/120);
-assert.ok(player.recovered&&player.x<shoreline(player.y));
-console.log('Straßennetz, Übergänge, Vegetation, Nebel, Uferbergung und drei Minuten Verkehr geprüft.');
+// In the sea the car is no longer fetched back: it floats up as a boat (tests/boat.mjs).
+assert.ok(!player.recovered&&player.afloat&&player.x>shoreline(player.y));
+console.log('Straßennetz, Übergänge, Vegetation, Nebel, Aufschwimmen im Meer und drei Minuten Verkehr geprüft.');

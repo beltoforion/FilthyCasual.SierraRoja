@@ -5,7 +5,7 @@ import {noise} from './biomes.js';
 import {clamp} from './cloud.js';
 import {smooth} from './regions.js';
 import {addWaterSurface} from './water-surface.js';
-import {inlandLevel,inlandWater,shoreAt,waterRegions,watersBuildTime} from './waters.js';
+import {inlandLevel,inlandWater,inlandFlow,shoreAt,waterRegions,watersBuildTime} from './waters.js';
 import {addBridges} from './bridge-works.js';
 import {bridges} from './bridges.js';
 import {addBankLife} from './bank-life.js';
@@ -59,6 +59,8 @@ export function addInlandWaters(land,route,tools){
   (route.waters??=[]).push(inlandLevel);
   // Water at a place for the physics: {level, depth, flow} or null; ground is the real ground there.
   route.inlandWater=inlandWater;
+  // The current alone, written into out [vx, vy] (the boat is carried by it: boat-physics.js).
+  route.inlandFlow=inlandFlow;
   // Ground cover: nothing grows in a cell that stands in water (its middle, or two of its
   // corners: a cell that only dips one corner in keeps its grains and tufts on the bank). Nor
   // on the face of a bridge's abutment, where the cell's slope would lift its tufts into the air.

@@ -15,6 +15,8 @@ import {primitiveModes,primitiveSizes} from './primitive.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
+import {addBoatForm} from './boat-form.js';
+import {makeBoatControl,knots} from './boat.js';
 import {paceCompiles} from './engine/gl.js';
 import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
 import {resetVehicle,stepVehicle} from './physics.js';
@@ -150,18 +152,25 @@ const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}cat
 // about 1.2 seconds per change.
 const carShape=makeMorphState({form:savedModel==='sports'&&(!intro.on||intro.still)?sportsForm:0,seconds:1.2});
 vehicle.morph=carShape.weight(sportsForm);
+// In the sea the car becomes a boat and on a beach a car again (boat.js). Afloat, the
+// button and key T choose the car it turns back into.
+const boat=makeBoatControl(carShape,{sports:sportsForm});
 function showModel(){
-  const sports=(travel.active?travel.home:carShape.goal)===sportsForm;
+  const sports=(travel.active?travel.home:boat.boating?boat.land:carShape.goal)===sportsForm;
   el('transform').setAttribute('aria-pressed',String(sports));
   el('transform-label').textContent=sports?'Rally car':'Sports car';
 }
 function transform(){
-  // During a fast travel the car arrives in the other form.
-  const sports=(travel.active?travel.home:carShape.goal)!==sportsForm;
-  if(travel.active)travel.home=sports?sportsForm:0;else carShape.goTo(sports?sportsForm:0);
+  // During a fast travel the car arrives in the other form; afloat the boat lands as it.
+  const afloat=!travel.active&&boat.boating;
+  const sports=(travel.active?travel.home:afloat?boat.land:carShape.goal)!==sportsForm;
+  if(travel.active)travel.home=sports?sportsForm:0;
+  else if(afloat)boat.choose(sports?sportsForm:0);
+  else carShape.goTo(sports?sportsForm:0);
   showModel();
   try{localStorage.setItem('splatdrive-vehicle',sports?'sports':'rally')}catch{}
-  tell(sports?'Transforming into the sports car':'Transforming into the rally car');
+  tell(afloat?(sports?'Ashore the boat becomes the sports car':'Ashore the boat becomes the rally car')
+    :sports?'Transforming into the sports car':'Transforming into the rally car');
 }
 // Fast travel (fast-travel.js): the car comes apart into its swarm, which runs off towards
 // the destination; there it streams in and builds the car again, in the form it had. The
@@ -257,7 +266,11 @@ el('open-atlas').onclick=toggleAtlas;el('map').onclick=toggleAtlas;el('close-atl
 atlas.addEventListener('close',()=>canvas.focus({preventScroll:true}));
 const map=setupAtlas(route,locations,p=>{
   mouseLook.reset();pressed.clear();atlas.close();tell(p.name);
+  // A boat that travels arrives as the car it was (boat.js): the destination decides, and
+  // a car set down in water floats up there by itself.
+  const land=boat.boating?boat.land:-1;
   travel.go(atStorm(p),vehicle);
+  if(land>=0&&travel.active)travel.home=land;
 });
 el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
 function toggleDebug(){
@@ -333,6 +346,7 @@ function camera(now){
   fov=intro.view(eye,target,fov,vehicle);
   return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight);
 }
+let gaugeAfloat=false;
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
 const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -343,10 +357,20 @@ function locationText(cam){
   const yaw=(degrees(Math.atan2(dx,dy))+360)%360,pitch=degrees(Math.asin(clamp(dz,-1,1)));
   const compass=['N','NE','E','SE','S','SW','W','NW'][Math.round(yaw/45)%8];
   return ['X '+pos(vehicle.x)+' · Y '+pos(vehicle.y)+' · Z '+pos(vehicle.z)+' m',
-    'Heading '+pos(yaw)+'° '+compass+' · Pitch '+pos(pitch)+'°'];
+    // (Afloat the second number is the boat's trim, bow up; ashore how the camera looks down.)
+    'Heading '+pos(yaw)+'° '+compass+(vehicle.afloat?' · Trim '+pos(degrees(vehicle.pitch??0))+'°':' · Pitch '+pos(pitch)+'°')];
 }
 function telemetry(){
-  const speed=Math.round(vehicle.groundSpeed*3.6),gear=speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
+  // Afloat the gauge reads knots and ahead (F), neutral or astern (R).
+  const afloat=vehicle.afloat,speed=Math.round(vehicle.groundSpeed*(afloat?knots:3.6));
+  const gear=afloat?(vehicle.throttle>.05?'F':vehicle.throttle<-.05?'R':'N'):speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
+  // Afloat the transform button only chooses the car for the shore: it is dimmed.
+  if(afloat!==gaugeAfloat){
+    gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H';el('transform').style.opacity=afloat?'.55':'';
+    // The key hints speak of the boat too: the helm, and the space bar that stops her.
+    const hints=document.querySelectorAll('.keys span');
+    if(hints.length>1){hints[0].lastChild.textContent=afloat?' Helm':' Drive';hints[1].lastChild.textContent=afloat?' Crash stop':' Handbrake'}
+  }
   el('speed').textContent=String(speed).padStart(3,'0');el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
   const n=speed>0?Math.round(vehicle.rpm/6550*22):3;
@@ -397,6 +421,8 @@ async function start(){
   await loadingStep('Sky, car and traffic');
   const sky=makeSky();await breathe();
   const car=makePlayerCar();await breathe();
+  boat.attach(addBoatForm(car));await breathe();
+  const waterAt=boat.level(route);
   travel.swarm=car.morph.index(swarmName);
   const fleet=makeTrafficFleet();
   await loadingStep('Uploading the splats to the GPU');
@@ -439,19 +465,28 @@ async function start(){
       traffic.step(dt,travel.claims?vehicle:nobody);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
-      carShape.step(dt);travel.step(dt);
-      vehicle.morphLeg=travel.leg(carShape.leg());vehicle.swarm=travel.flight;
-      vehicle.morph=carShape.weight(sportsForm);
+      boat.sea(route,now*.001,weatherMode);
+      const wasAfloat=vehicle.afloat;
       vehicle.spec=morphSpec(vehicle.morph);
       // During a fast travel the car stands as it is: no driving, no dust, no track.
       const driving=!travel.active;
       accumulator=driving?accumulator+dt:0;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
+      // The shape follows the water: the boat afloat, the car on land (boat.js); during a
+      // fast travel it belongs to the journey.
+      if(driving){
+        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat · W S throttle · A D rudder':'Ashore: the boat becomes the car again');showModel()}
+        boat.step(vehicle);
+      }
+      carShape.step(dt);travel.step(dt);
+      vehicle.morphLeg=travel.leg(carShape.leg());vehicle.swarm=travel.flight;
+      vehicle.morph=boat.sportsShare();vehicle.boat=boat.share();
       if(driving)wheelDust.emit(vehicle,dt,snowCover);
+      if(driving)wheelDust.emitWake(vehicle,dt,waterAt);
       shower.step(vehicle,now/1000);
       meteors.step(dt,now/1000);
-      wheelDust.step(dt);
+      wheelDust.step(dt,waterAt);
       vehicle.dust=wheelDust.pack();
       if(driving)tracks.roll(vehicle,snowCover);
       // Where the car has just flattened the plants the fire finds less to burn (a firebreak).
@@ -493,7 +528,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(vehicle.afloat?'Afloat · ':'')+zoneText(vehicle.x,vehicle.y,route.wilds);
       const burning=fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
     if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}

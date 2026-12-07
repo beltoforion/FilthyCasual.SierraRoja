@@ -266,60 +266,71 @@ function blockedAt(x,y){
   assert.ok(palms.length>=4&&palms.every(t=>Math.abs(t.z-quayLevel)<.6),'Palmen stehen auf dem Kai');
 }
 
-// ---- Into the water and back ----
+// ---- Into the water: the car floats up as the boat (boat-physics.js) ----
+// Until the boat came, a car in the basin was fetched back onto the stone; now it floats up
+// where the water is deep enough, and no boat ever stands on stone or timber.
+const intoWater=(car,input,seconds)=>{
+  let message=null,lowest=Infinity,onStone=0;
+  for(let i=0;i<120*seconds;i++){
+    stepVehicle(car,typeof input==='function'?input(car):input,route,1/120);
+    lowest=Math.min(lowest,car.z);
+    if(car.recovered){message=car.recovered;car.recovered=false}
+    const part=partAt(car.x,car.y);
+    if(car.afloat&&part&&part!=='slip')onStone++;
+  }
+  return {message,lowest,onStone};
+};
 {
   // Off the mole's open side into the basin.
   const p=molePath.at(100),left=Math.atan2(-p.nx,-p.ny),car={};
   resetVehicle(car,route,{x:p.x,y:p.y,angle:left});
-  let message=null,lowest=Infinity;
-  for(let i=0;i<120*8&&!message;i++){
-    stepVehicle(car,drive,route,1/120);
-    lowest=Math.min(lowest,car.z);
-    if(car.recovered){message=car.recovered;car.recovered=false}
-  }
-  assert.equal(message,'Vehicle recovered to the quay',`kein Sturz ins Becken (tiefster Punkt ${lowest.toFixed(1)} m)`);
-  assert.ok(lowest< -.4,'es ging unter');
-  assert.equal(partAt(car.x,car.y),'mole','es steht wieder auf der Mole');
-  assert.ok(Math.abs(car.z-moleHeight(molePath.locate(car.x,car.y).s))<.12&&Math.hypot(car.x-p.x,car.y-p.y)<8);
-  for(let i=0;i<120;i++)stepVehicle(car,idle,route,1/120);
-  assert.ok(!car.recovered,'und bleibt dort');
+  const r=intoWater(car,drive,6);
+  assert.ok(car.afloat&&r.message===null,`von der Mole ins Becken: das Auto schwimmt als Boot auf (${r.message})`);
+  assert.ok(r.lowest<.2&&r.lowest>-1.2,`es taucht ein, geht aber nicht unter (${r.lowest.toFixed(2)} m)`);
+  assert.equal(r.onStone,0,'kein Boot auf dem Stein');
+  assert.ok(harbour.water(car.x,car.y,route.ground(car.x,car.y)),'es liegt im Wasser');
 }
 {
   // Off the quay's edge.
   const p=quayPoint(34,5),car={};
   resetVehicle(car,route,{x:p.x,y:p.y,angle:Math.atan2(p.nx,p.ny)});
-  let message=null;
-  for(let i=0;i<120*8&&!message;i++){stepVehicle(car,drive,route,1/120);if(car.recovered){message=car.recovered;car.recovered=false}}
-  assert.equal(message,'Vehicle recovered to the quay');
-  assert.equal(partAt(car.x,car.y),'apron');
+  const r=intoWater(car,drive,6);
+  assert.ok(car.afloat&&r.message===null&&r.onStone===0,'von der Kaikante ins Becken: Boot');
 }
 {
   // Off the end of a jetty.
   const j=jetties[0],p=quayPoint(j.s,-2),car={};
   resetVehicle(car,route,{x:p.x,y:p.y,angle:Math.atan2(p.nx,p.ny)});
-  let message=null,far=0;
-  for(let i=0;i<120*10&&!message;i++){
-    stepVehicle(car,{...drive,gas:car.groundSpeed<6},route,1/120);
-    far=Math.max(far,facePath.locate(car.x,car.y).off);
-    if(car.recovered){message=car.recovered;car.recovered=false}
-  }
+  let far=0,dry=0;
+  const r=intoWater(car,c=>{
+    const off=facePath.locate(c.x,c.y).off;
+    if(!c.afloat)far=Math.max(far,off);
+    if(!c.afloat&&partAt(c.x,c.y)==='jetty')dry++;
+    return {...drive,gas:c.groundSpeed<6};
+  },10);
   assert.ok(far>j.len-1,`der Steg trägt bis zu seinem Ende (${far.toFixed(1)} m)`);
-  assert.equal(message,'Vehicle recovered to the quay');
+  assert.ok(dry>120,'auf dem Steg bleibt das Auto ein Auto');
+  assert.ok(car.afloat&&r.message===null&&r.onStone===0,'hinter dem Stegende: Boot');
 }
 {
   // The parapet on the seaward side holds the car.
   const p=molePath.at(120),right=Math.atan2(p.nx,p.ny),car={};
   resetVehicle(car,route,{x:p.x,y:p.y,angle:right});
   for(let i=0;i<120*5;i++)stepVehicle(car,drive,route,1/120);
-  assert.ok(!car.recovered&&partAt(car.x,car.y)==='mole'&&car.z>moleLevel-.2,'die Brüstung hält das Auto');
+  assert.ok(!car.recovered&&!car.afloat&&partAt(car.x,car.y)==='mole'&&car.z>moleLevel-.2,'die Brüstung hält das Auto');
 }
 {
-  // Beside the harbour the beach is as it was: into the sea, back to the shore.
+  // Beside the harbour the beach is a beach: into the sea, and the car is the boat.
   const y=-140,car={};
   resetVehicle(car,route,{x:shoreline(y)-8,y,angle:Math.PI/2});
-  let message=null;
-  for(let i=0;i<120*10&&!message;i++){stepVehicle(car,drive,route,1/120);if(car.recovered){message=car.recovered;car.recovered=false}}
-  assert.equal(message,true,'am offenen Strand gilt die alte Regel');
+  const r=intoWater(car,drive,6);
+  assert.ok(car.afloat&&r.message===null,'am offenen Strand schwimmt das Auto auf');
+}
+{
+  // What cannot float is still fetched back onto the stone it left: a car on the bed of the basin.
+  const p=quayPoint(34,-6),spot=harbour.rescue({x:p.x,y:p.y,z:-2,angle:0});
+  assert.ok(spot&&partAt(spot.x,spot.y),'rescue() setzt zurück auf den Stein');
+  assert.equal(harbour.rescue({x:p.x,y:p.y,z:-.2,angle:0}),null,'wer schwimmt, wird nicht geholt');
 }
 
 // ---- Night: lamps on the mole, the head, the quay and the pier light the stone under them ----

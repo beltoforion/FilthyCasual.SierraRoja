@@ -515,6 +515,14 @@ export function inlandLevel(x,y){
   const level=sample(r,r.level,x,y);
   return level>sample(r,r.target,x,y)?level:null;
 }
+// The current alone, written into out ([m/s east, m/s north]); false and no current on dry
+// land. Nothing is allocated: the boat asks this every step (boat-physics.js).
+export function inlandFlow(x,y,out){
+  const r=regionAt(x,y);
+  if(!r||sample(r,r.shore,x,y)<-6||!(sample(r,r.level,x,y)>sample(r,r.target,x,y))){out[0]=0;out[1]=0;return false}
+  out[0]=sample(r,r.flowX,x,y);out[1]=sample(r,r.flowY,x,y);
+  return true;
+}
 // The shore at a place: signed distance to the designed shore line (positive in the water),
 // level of the nearest water, height of the carved ground above it, the kind of bank
 // (gravel, sand, rock: 0..1), white water (0..1) and how much the waters shaped the ground.

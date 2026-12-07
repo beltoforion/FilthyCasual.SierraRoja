@@ -10,6 +10,8 @@
 // A wave grows as it shoals (Green's law) until it is 0.78 times as high as the water
 // is deep; there it breaks, and the white bore runs in and up the beach.
 // The functions below mirror the GLSL for the tests and for the CPU.
+import {shoreline} from './regions.js';
+
 export const sea={
   gravity:9.81,floorSlope:.03,
   period:[8.5,10.5],        // swell period, calm and in a thunderstorm (s)
@@ -51,6 +53,40 @@ export function swash(y,t,rough){
 const stormCrest=sea.gravity*sea.floorSlope*(3*Math.PI/swellOmega(1))**2;
 export const surfTravel=Math.ceil(Math.max(stormCrest-sea.surfRest,sea.surfRest+sea.reach[1]))+2;
 
+// The sea's surface on the CPU, for what floats on it: the height of the water at the
+// world place (x, y) at shader time t, as the shader draws it with splats of standard
+// deviation sigma (seaSurface below; a parcel is first followed back to where it rests).
+// 0 inland of the shoreline. With `out` ([height, slope x, slope y]) the slope is given too.
+// lee (0..1) is the shelter of a harbour mole at the place (harbourShelter), as in the shader.
+const windSea=[[-.958,.287,21,.070],[-.912,-.410,12.5,.045],[-.622,.783,7.3,.025]];
+const parcel=[0,0,0,0,0];
+function seaParcel(x,y,t,rough,sigma,lee){
+  const offshore=x-shoreline(y),w=swellOmega(rough);
+  const psi=swellPhase(offshore,y,t,rough),group=swellGroup(psi,y),swell=swellAmplitude(offshore,group,rough);
+  const k=w/Math.sqrt(sea.gravity*sea.floorSlope*Math.max(offshore,.5));
+  const coastTurn=26/129*Math.cos(y/129)+10/52*Math.cos(y/52),alongTurn=.011+1.3/97*Math.cos(y/97)+.6/41*Math.cos(y/41+1);
+  const gx=k,gy=alongTurn-k*coastTurn,kk=Math.hypot(gx,gy);
+  const a=swell.height*(1-.93*lee)*Math.exp(-.5*kk*kk*sigma*sigma),qa=Math.min(mix(.55,.92,swell.breaking*(1-lee))*a,.92/kk);
+  const c=Math.cos(psi),sn=Math.sin(psi),steep=-a*sn/Math.max(.08,1-qa*kk*c);
+  let height=a*c,sx=steep*gx,sy=steep*gy,shiftX=-qa*sn*gx/kk,shiftY=-qa*sn*gy/kk;
+  const chop=mix(1,3.2,rough)*step01(2,26,offshore)*(1-.82*lee);
+  for(let i=0;i<3;i++){
+    const [dx,dy,length,amp]=windSea[i],kw=2*Math.PI/length,theta=kw*(dx*x+dy*y)-Math.sqrt(sea.gravity*kw)*t+2.1*i;
+    const f=amp*chop*Math.exp(-.5*kw*kw*sigma*sigma),cw=Math.cos(theta),sw=Math.sin(theta);
+    height+=f*cw;sx-=f*kw*sw*dx;sy-=f*kw*sw*dy;shiftX-=.6*f*sw*dx;shiftY-=.6*f*sw*dy;
+  }
+  parcel[0]=height;parcel[1]=sx;parcel[2]=sy;parcel[3]=shiftX;parcel[4]=shiftY;
+  return parcel;
+}
+export function seaHeight(x,y,t,rough=0,sigma=2.25,out=null,lee=0){
+  if(x<=shoreline(y)){if(out){out[0]=0;out[1]=0;out[2]=0}return 0}
+  // The parcel that stands at (x, y) now rests a little towards the trough.
+  let p=seaParcel(x,y,t,rough,sigma,lee);
+  p=seaParcel(x-p[3],y-p[4],t,rough,sigma,lee);
+  if(out){out[0]=p[0];out[1]=p[1];out[2]=p[2]}
+  return p[0];
+}
+
 // Shared by the vertex and fragment stages; needs the uniforms seconds and storm and
 // coastDistance(). Sizes are standard deviations.
 export const seaSurfaceShader=`
@@ -72,6 +108,9 @@ vec2 swellAmplitude(float offshore,float group){
 // sigma: waves shorter than the splat are filtered out. Returns height, slope (x, y)
 // and the foam of breaking waves; shift is the parcel's horizontal move towards the
 // crests (Gerstner waves: sharp crests, broad troughs), whitecap the wind sea's steepness.
+// seaStormCap is set as well: how much the foam at this place is that of a thunderstorm's
+// wind sea (0 in calm weather and where the swell breaks), which is grey and lies in streaks.
+float seaStormCap=0.;
 vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   float offshore=-coastDistance(xy),rough=seaRough(),w=swellOmega();
   float psi=swellPhase(offshore,xy.y),group=swellGroup(psi,xy.y);
@@ -97,6 +136,7 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   // The wind sea: three short Gerstner waves from the open water, calmer in the shallows.
   float chop=mix(1.,3.2,rough)*smoothstep(2.,26.,offshore)*(1.-.82*lee);
   whitecap=0.;
+  float lean=0.;
   for(int i=0;i<3;i++){
     vec4 wave=i==0?vec4(-.958,.287,21.,.070):i==1?vec4(-.912,-.410,12.5,.045):vec4(-.622,.783,7.3,.025);
     float kw=6.2831853/wave.z,theta=kw*dot(wave.xy,xy)-sqrt(seaGravity*kw)*seconds+2.1*float(i);
@@ -105,15 +145,34 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
     slope-=filtered*kw*sw*wave.xy;
     shift-=.6*filtered*sw*wave.xy;
     whitecap+=amp*kw*cw;
+    lean+=amp*kw*sw;
   }
-  whitecap=smoothstep(.035,.15,whitecap);
+  float steep=whitecap;
+  whitecap=smoothstep(.035,.15,steep);
+  seaStormCap=0.;
+  if(rough>0.){
+    // In a thunderstorm a steep place is no sheet of foam: the crest that breaks there is
+    // a narrow line, sharp at its front (lean > 0 is the face ahead of the crest), broken
+    // along its length, and behind it the wind draws what is left out into thin streaks.
+    // Splats much wider than the line take its mean. The foam is grey under that sky,
+    // as far as the swell does not break here as well (the surf keeps its white).
+    float t=lean/.09,along=dot(xy,vec2(-.958,.287)),across=dot(xy,vec2(.287,.958));
+    float line=t>0.?exp(-t*t):exp(.8*t);
+    float tail=exp(.3*min(t,0.))*step(t,.3);
+    float gaps=.5+.5*sin(.83*across+1.9*sin(.37*along+.11*across));
+    float streak=.5+.5*sin(2.6*across+1.4*sin(.23*along)+2.2*sin(.61*across+.09*along));
+    streak*=streak;
+    float broken=max(1.25*line*smoothstep(.1,.5,gaps),tail*streak*streak);
+    whitecap=mix(whitecap,smoothstep(0.,.13,steep)*mix(.16,broken,exp(-.35*sigma*sigma)),rough);
+    seaStormCap=rough*(1.-swell.y);
+  }
   return vec4(height,slope,clamp(foam,0.,1.));
 }`;
 
 // Vertex stage only: shading of the water, the swash on the beach and the surf lines.
 export const seaLightShader=`
 // Foam. Under the dark sky of a thunderstorm it must still stand out from the water.
-#define seaWhite (vec3(.90,.94,.93)*(1.+.9*storm.x))
+#define seaWhite (vec3(.90,.94,.93)*(1.+.9*storm.x)*(1.-.42*seaStormCap))
 // How much the still water of the harbour basin mirrors the glow of the evening sky here (set by seaBody).
 float seaDusk=0.;
 // The colour of the water itself: turquoise over the sand, deep blue further out.
