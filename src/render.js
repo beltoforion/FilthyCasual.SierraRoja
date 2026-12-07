@@ -416,8 +416,8 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     float pick=noise(leaf,22u);
     vec3 leafHue=birchFloor?(pick<.4?vec3(.88,.66,.16):pick<.65?vec3(.78,.52,.13):pick<.8?vec3(.95,.80,.30)
       :pick<.92?vec3(.58,.38,.15):vec3(.45,.30,.17))
-      :pick<.2?vec3(.66,.11,.05):pick<.4?vec3(.84,.32,.07):pick<.58?vec3(.88,.60,.13)
-      :pick<.74?vec3(.56,.27,.10):pick<.88?vec3(.44,.13,.10):vec3(.38,.25,.14);
+      :pick<.2?vec3(.50,.20,.13):pick<.4?vec3(.66,.36,.16):pick<.58?vec3(.72,.55,.22)
+      :pick<.74?vec3(.52,.32,.17):pick<.88?vec3(.40,.19,.15):vec3(.38,.27,.17);
     bool distant=region.z>.5;
     vec2 shift=dir*(distant?(.06+.26*noise(leaf,7u))*stepSize:.05+.55*noise(leaf,7u));
     p.xyz+=vec3(shift,dot(slope.xy,shift)+.035);
@@ -455,6 +455,8 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     float r=.014+.05*noise(leaf,8u);
     axes=vec4(r*1.6,r,r*(roadDistance<5.7?.18:.55),4.);
     surface=vec4((roadDistance<5.7?vec3(.49,.48,.45):vec3(.61,.55,.47))*(.72+.50*noise(leaf,9u)),float(M_plain));
+    // In the autumn wood the bare places are leaf mould, not pale pebbles.
+    if(fallen>0.&&!birchFloor)surface.rgb=mix(surface.rgb,vec3(.36,.27,.19)*(.72+.50*noise(leaf,9u)),fallen);
     p.w=blade<2?(roadDistance<5.7?.38:.70):0.;
     if(shore<0.){
       // On the water: glints of the sun on wavelets, and lace where waves break or whitecaps run.
