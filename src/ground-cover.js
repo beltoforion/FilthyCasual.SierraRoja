@@ -5,7 +5,7 @@ import {slopes,woods} from './world.js';
 import {pinarCover} from './pinar-slope.js';
 import {autumnCover} from './indian-summer.js';
 import {birchFloor} from './birch-swamp.js';
-import {townscapePaving} from './townscape.js';
+import {townscapePaving,sweptPaving} from './townscape.js';
 import {cliffShore,cliffBare} from './cliffs.js';
 
 export const coverLevels=[
@@ -28,8 +28,9 @@ export function makeCoverTile(tx,ty,level,route){
       ?[ground(x+.5,y)-ground(x-.5,y),ground(x,y+.5)-ground(x,y-.5)]
       :slopes(x,y);
     // Paved yards and plazas of the town carry neither dune grass nor tufts.
-    // A cell reaching into the castle moat grows nothing, as open water in the bog (4).
-    const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y),birch=route.castle?.moatCell(x,y,step)?4:birchFloor(x,y);
+    // A cell reaching into the castle moat grows nothing, as open water in the bog (4);
+    // nor does the swept paving of the industrial quarter, which carries no gravel either.
+    const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y),birch=route.castle?.moatCell(x,y,step)||sweptPaving(x,y)?4:birchFloor(x,y);
     data.set([x,y,ground(x,y,near),step,
       gx,gy,cliffShore(x,y,shoreline(y)-x),birch??(autumn>.02?2+Math.min(autumn,.999):Math.max(woods(x,y),pinarCover(x,y))),
       near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d+pad),near.pastEnd?4.42+near.pastEnd:near.offset+Math.sign(near.offset)*pad,
