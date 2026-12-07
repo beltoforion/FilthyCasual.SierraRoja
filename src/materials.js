@@ -27,9 +27,10 @@ set(67,'mountainRoadPaint');
 set(70,'pineCrown','pineTuft','oliveLeaf','oliveCrown');       // one range; olive from oliveLeaf upwards
 // Weather in the sky: stormCloud to the last bolt form one range.
 set(80,'stormCloud','rainShaft','lightningBolt','lightningBolt1','lightningBolt2','rainDrop','star',
-  'streetlampBulb','windowGlassFar','windowGlass','streetlampGlow');
+  'streetlampBulb','windowGlassFar','windowGlass','streetlampGlow',
+  'officeGlassFar','officeGlass');   // reflective curtain walls; the fraction picks the tint
 set(93,'beaconLamp','beaconBeam','beaconHalo',                 // one range; beaconBeam carries its range as a fraction
-  'trafficHeadlamp');
+  'trafficHeadlamp','aviationLight');   // red obstruction lamps on the towers
 set(100,'foliageMass','barkGrain','nearFoliage');
 set(104,'duneSand',          // also given to every third bark furrow in foliage.js
   'cornCrown','cornPlant','cornDetail');

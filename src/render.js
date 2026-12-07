@@ -118,7 +118,7 @@ float snowNoise(vec2 x){
 bool snowable(int m){
   return m!=M_seaWater&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
     &&m!=M_mistBank&&!(m>=M_tailLampLens&&m<=M_brakeGlow)&&m!=M_trafficTailLamp&&m!=M_trafficHeadlamp
-    &&!(m>=M_streetlampBulb&&m<=M_streetlampGlow)&&!(m>=M_beaconLamp&&m<=M_beaconHalo)&&m!=M_rainDrop&&m!=M_wheelDust;
+    &&!(m>=M_streetlampBulb&&m<=M_officeGlass)&&!(m>=M_beaconLamp&&m<=M_aviationLight)&&m!=M_rainDrop&&m!=M_wheelDust;
 }
 uniform int roofCount;
 uniform vec4 rainRoofs[24];
@@ -679,7 +679,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       s.xyz*=mix(.64,1.,canopy);
     }
     if(modelIndex>=treeCoarse)p.w*=1.-farMix;
-    else if(surface.a==float(M_farStandIn)||surface.a==float(M_windowGlassFar))p.w*=farMix;
+    else if(surface.a==float(M_farStandIn)||surface.a==float(M_windowGlassFar)||int(surface.a)==M_officeGlassFar)p.w*=farMix;
   }
   if(s.w==2.&&surface.a>=float(M_sunDisc)){
     vec3 sun=normalize(${sunVector});
@@ -724,6 +724,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     }
   }
   if(surface.a==float(M_streetlampGlow))p.w*=float(night);
+  // Obstruction lamps flash together; their faint halo only shows in the dark.
+  if(surface.a==float(M_aviationLight)&&p.w<.5)p.w*=float(night)*step(.45,fract(seconds*.62));
   if(surface.a>=float(M_beaconLamp)&&surface.a<=float(M_beaconHalo)){
     float angle=6.28318530718*seconds/${beaconPeriod}.;
     vec2 axis=vec2(cos(angle),sin(angle));
@@ -826,6 +828,26 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         color=mix(color,vec3(.34,.32,.28),.24*wire);
       }
     }
+  }
+  if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)){
+    // Curtain walls mirror the sky. Each pane sits a little out of plane, so
+    // neighbouring panes catch different parts of the sky and the sun.
+    float tintIndex=floor(mod(fract(surface.a),.5)*16.+.5);
+    vec3 tint=tintIndex>3.5?vec3(.55,.71,.78):tintIndex>2.5?vec3(.44,.60,.58):tintIndex>1.5?vec3(.80,.83,.86):tintIndex>.5?vec3(.86,.70,.52):vec3(.56,.76,.80);
+    vec3 pane=floor(vec3(p.x*.62+3.,p.z*.31,0.))+origin*vec3(.73,1.31,.29);
+    float wobble=fract(sin(dot(pane,vec3(12.9898,78.233,37.719)))*43758.5453);
+    vec3 n=orientation*normalize(vec3((wobble-.5)*.11,-1.,(fract(wobble*7.3)-.5)*.09));
+    vec3 view=normalize(world-eye);
+    vec3 mirrored=reflect(view,n);
+    vec3 sun=normalize(${sunVector});
+    float facing=clamp(-dot(view,n),0.,1.);
+    float fresnel=.30+.70*pow(1.-facing,5.);
+    vec3 skyDome=mix(vec3(.80,.85,.88),vec3(.42,.60,.76),smoothstep(.02,.55,mirrored.z));
+    // Low reflections pick up the town and the ground across the street.
+    vec3 environment=mix(vec3(.30,.29,.27),skyDome,smoothstep(-.04,.10,mirrored.z+.05*(wobble-.5)));
+    environment*=.90+.20*sin(9.*mirrored.x+4.*mirrored.y+7.*wobble);
+    float glint=pow(max(0.,dot(mirrored,sun)),220.);
+    color=mix(color,environment*tint,fresnel)+vec3(1.,.95,.84)*(2.4*glint+.10*pow(max(0.,dot(mirrored,sun)),12.));
   }
   if(!sky&&pass!=1&&pass!=4){
     float shadow=surveyShadow(world);
@@ -951,6 +973,16 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       if(batchKind!=5)pigment.rgb+=(color+.05)*windowIllumination(world)*1.3;
       if(surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow)pigment.rgb=vec3(1.,.88,.62);
       if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo)pigment.rgb=surface.rgb;
+      if(surfaceType==M_aviationLight)pigment.rgb=vec3(1.,.10,.05)*(.25+1.6*step(.45,fract(seconds*.62)));
+      // Offices light whole floors of a wing; spandrel panels (fraction >= .5) stay dark.
+      if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)&&fract(surface.a)<.49){
+        uint floorSeed=scramble(uint(int(floor(origin.x/9.)+300.))*19349663u^uint(int(floor(origin.y/9.)+300.))*73856093u^uint(int(floor(origin.z/3.4))));
+        if(noise(floorSeed,7u)>.38){
+          vec3 tube=mix(vec3(.80,.88,.95),vec3(1.,.86,.62),noise(floorSeed,3u)*noise(floorSeed,3u));
+          float interior=.55+.45*clamp(dot(surface.rgb,vec3(.38,.47,.15))*2.2,0.,1.);
+          pigment.rgb=tube*(.50+.35*noise(floorSeed,5u))*interior;
+        }
+      }
       if(batchKind==5&&(surfaceType==M_windowGlassFar||surfaceType==M_windowGlass)){
         uint room=scramble(uint(int(floor(origin.x*5.)))*19349663u^uint(int(floor(origin.y*5.)))*73856093u^uint(int(floor(origin.z*2.))));
         float on=noise(room,11u);
@@ -1195,7 +1227,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       const size=models[model].medium ? 32 : cellSize;
       const ix=Math.floor(t.x/size),iy=Math.floor(t.y/size);
       const g=group(ix+','+iy+','+model,(ix+.5)*size,(iy+.5)*size,
-        t.z+(kind===5?1.65:kind===8?t.scale:5*t.scale),kind===5?3.5:(kind===8?3:8)*t.scale);
+        // Tall facade templates (silos, the water tower) give their own bounds.
+        t.z+(kind===5?t.centre??1.65:kind===8?t.scale:5*t.scale),kind===5?t.reach??3.5:(kind===8?3:8)*t.scale);
       g.size=size;
       g.model=model;g.members.push(t);
       treeSplats+=models[model].cloud.count;
