@@ -26,7 +26,7 @@ import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {carMorphShader,sportsPopupLamp,morphPivots} from './sports-car.js';
 import {boatLamp,boatLines,boatLightShader} from './boat-form.js';
-import {planeLines} from './plane-form.js';
+import {planeLines,planeName,planeHubShare} from './plane-form.js';
 import {bindPlane} from './plane.js';
 import {canonicalLeg} from './engine/morph.js';
 import {bindSwarm} from './fast-travel.js';
@@ -802,7 +802,36 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(surface.a==float(M_screenGlass)||surface.a==float(M_sideGlass))p.w*=smoothstep(.9,2.6,toEye);
     // What is closer to the eye than a hand's breadth (the roof over the pilot's head) is not drawn.
     // and neither is skin so near that its splats would be blurred patches across the view.
-    else p.w*=smoothstep(.22,.5,toEye)*smoothstep(.075,.04,max(s.x,max(s.y,s.z))/toEye);
+    else p.w*=smoothstep(.22,.5,toEye)*mix(smoothstep(.075,.04,max(s.x,max(s.y,s.z))/toEye),1.,smoothstep(1.,1.5,toEye));
+    // The plane's skins are flat discs whose third axis looks out of the surface, and they
+    // are seen from that side only. The engine blends what lies within a hand's breadth
+    // behind the nearest surface into it: without this the two skins of the fin, a lining
+    // behind the door or the floor over the belly would show through one another.
+    if(planeSided>.5&&s.w<5.&&s.z<.35*min(s.x,s.y)&&surface.a!=float(M_screenGlass)&&surface.a!=float(M_sideGlass)){
+      vec3 toward=transpose(bodyFrame)*(eye-carPos)-p.xyz;
+      p.w*=smoothstep(-.3,-.08,dot(rotateQ(vec3(0,0,1),q),normalize(toward)));
+    }
+    // Crew, seats, panel and lining are seen through the openings only. The engine blends
+    // what stands within a hand's breadth behind a skin into it, and the pilot's elbow is that
+    // near the door: so the sight line from a splat of the cabin to an eye outside is followed
+    // to where it leaves the cabin, and the splat is drawn if that is a pane.
+    if(planeCabin>.5){
+      vec3 at=transpose(bodyFrame)*(eye-carPos);
+      vec3 lo=vec3(-.555,-1.42,.93),hi=vec3(.555,.72,1.96);
+      if(any(lessThan(at,lo))||any(greaterThan(at,hi))){
+        vec3 from=clamp(p.xyz,lo+.004,hi-.004),d=at-from;
+        vec3 reach=(mix(lo,hi,step(0.,d))-from)/(abs(d)+1e-5)*sign(d+1e-6);
+        float t=min(reach.x,min(reach.y,reach.z));
+        vec3 leave=from+d*t;
+        // The lower edge of the panes: door, rear window (rising aft), windscreen (rising to the nose).
+        float edge=1.52+.15*smoothstep(.30,.72,leave.y)+.09*clamp((-.58-leave.y)/.8,0.,1.);
+        float open=0.;
+        if(t==reach.x)open=smoothstep(edge-.012,edge+.02,leave.z);
+        else if(t==reach.y)open=d.y>0.?smoothstep(1.66,1.69,leave.z):0.;
+        else open=d.z>0.?max(smoothstep(.27,.31,leave.y),smoothstep(-.64,-.60,leave.y)*smoothstep(.45,.42,abs(leave.x))):0.;
+        p.w*=open;
+      }
+    }
   }
   origin=carPos;orientation=bodyFrame;
   if(batchKind==1&&s.w>=5.){
@@ -1147,7 +1176,8 @@ shade:`  // Afloat the shade lies on the water, not on the sea bed under it (see
       float upright=mix(.6,1.,smoothstep(.5,.9,n.z));
       highlight=mix(highlight,vec3(.42,.26,.24)*pow(max(0.,dot(refl,sun)),9.)*upright,sportsLocal);
       // The plane's doped skin: a broad sheen that runs over the splats as a gradient, no sharp glint on single ones.
-      highlight=mix(highlight,vec3(.50,.42,.34)*pow(max(0.,dot(refl,sun)),11.)*.75,planeLocal);
+      // A face turned from the sun carries none of it: the shaded cabin side stays orange.
+      highlight=mix(highlight,vec3(.50,.42,.34)*pow(max(0.,dot(refl,sun)),11.)*.40*smoothstep(-.05,.30,dot(bodyFrame*n,sun)),planeLocal);
       color=mix(color,environment,.05+.25*fresnel)+highlight;
       color=min(color,mix(vec3(8.),mix(vec3(.56,.10,.12),vec3(.94,.72,.72),smoothstep(.5,.9,n.z)),sportsLocal));
     }else{
@@ -1513,6 +1543,9 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     // (Spray in the air, fraction .75, is thin and stands before the hull: it needs more say than foam.)
     if(fract(surface.a)>.25)blendWeight=fract(surface.a)>.6?7.:1.5;
   }
+  // The blur of the plane's propeller is thinner still: without more say it would show
+  // against the sky and vanish before the ground (plane-form.js).
+  if(batchKind==1&&planeVeil>.5)blendWeight=12.;
   if(snow.y>.001&&!night){
     // A low, bright overcast while it snows: no sun, soft light and a white haze.
     if(sky){
@@ -2706,7 +2739,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     lampLift=Math.min(1,Math.max(0,lampLift+(vehicle.headlights?1:-1)*Math.min(.1,clock-(liftClock??clock))/.4));liftClock=clock;
     splats.uniform1f('lampLift',lampLift);
     // The wheel hubs move with the shape; a form without hubs of its own keeps those of the form it is blended with.
-    writeWheelPoses(wheelData,vehicle.wheels,carLeg.b?morphPivots(carLeg.t,pivots,
+    writeWheelPoses(wheelData,vehicle.wheels,carLeg.b?morphPivots(morphSet.forms[carLeg.b].name===planeName&&carLeg.a<2?planeHubShare(carLeg.t):carLeg.t,pivots,
       morphSet.forms[carLeg.a].hubs??morphSet.forms[carLeg.b].hubs??rallyHubs,morphSet.forms[carLeg.b].hubs??morphSet.forms[carLeg.a].hubs??rallyHubs):null);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
     splats.uniform1f(u.seconds,seconds);
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);

@@ -10,12 +10,13 @@
 // pitot tube, aerials, navigation lights, landing lights in the nose bowl and a beacon.
 //
 // It is no new model: every splat of the rally car gets a record here (a form of the car's
-// morph set, engine/morph.js), so the car flows into the plane and back. Parts become
-// parts: the body the fuselage, bonnet and nose the cowling, the glass the windows, the
-// headlamps the landing lights, the front wheels the main wheels; these travel the short
-// way to their partner. What the car has no place for near by (wings, tail, propeller)
-// grows out of the seam as it runs out along the span, from splats that shrank into it
-// where the car's surface was.
+// morph set, engine/morph.js). The change is a cut that runs from the nose to the tail
+// (planeChange): ahead of it stands the finished plane, behind it the car, and in the cut
+// a glowing sheet closes both. The wings grow outward behind a seam of their own. The
+// front wheels stay wheels and slide out to the plane's track, the headlamp beams become
+// the landing lights' beams. Every splat of the plane is taken from a car splat that the
+// cut has already released (makePlaneTargets: no shortfall, for the rally and the sports
+// car); car splats without a part in the plane end in the cut.
 //
 // The plane is drawn in the car's frame as it stands on its three wheels (planeLines.rest
 // is its ground angle): on the ground the car's frame is the plane's, in the air the
@@ -60,6 +61,44 @@ function skin(y,a){
   const [w,zb,zt,n]=section(y);
   return [w*power(Math.sin(a),2/n),y,(zb+zt)/2+(zt-zb)/2*power(Math.cos(a),2/n)];
 }
+// The outline of a section by its length. Equal steps of the angle would crowd the splats
+// into the corners of the boxy cabin and leave its flat sides to a few stretched rows.
+const quarterSteps=48;
+const easeIn=(t,m)=>{const a=t**m,b=(1-t)**m;return a/(a+b)};
+const girths=new Map();
+function girth(y){
+  let g=girths.get(y);
+  if(g)return g;
+  const [w,zb,zt,n]=section(y),m=n/2,N=quarterSteps,L=new Float64Array(2*N+1);
+  let px=0,pz=0;
+  for(let k=0;k<=2*N;k++){
+    const a=Math.PI/2*(k<N?easeIn(k/N,m):1+easeIn((k-N)/N,m));
+    const x=w*power(Math.sin(a),2/n),z=(zt-zb)/2*power(Math.cos(a),2/n);
+    if(k)L[k]=L[k-1]+Math.hypot(x-px,z-pz);
+    px=x;pz=z;
+  }
+  if(girths.size>40000)girths.clear();
+  girths.set(y,g={L,m});
+  return g;
+}
+// A point of the skin by its share v of the girth: 0 at the top, over the right side, .5 at the bottom.
+function skinEven(y,v){
+  const {L,m}=girth(y),N=quarterSteps,right=v<=.5,l=(right?v:1-v)*2*L[2*N];
+  let lo=0,hi=2*N;
+  while(hi-lo>1){const mid=(lo+hi)>>1;if(L[mid]<=l)lo=mid;else hi=mid}
+  const k=lo+(L[hi]>L[lo]?clamp((l-L[lo])/(L[hi]-L[lo]),0,1):0);
+  const a=Math.PI/2*(k<N?easeIn(k/N,m):1+easeIn(Math.min(1,(k-N)/N),m));
+  return skin(y,right?a:TAU-a);
+}
+// The share of the girth at which a point of the skin lies (0 top, .5 bottom, either side).
+function girthShare(y,x,z){
+  const [w,zb,zt,n]=section(y),{L,m}=girth(y),N=quarterSteps;
+  const c=clamp((z-(zb+zt)/2)/Math.max(1e-4,(zt-zb)/2),-1,1),sx=clamp(Math.abs(x)/Math.max(w,1e-4),0,1);
+  const h=Math.atan2(sx**(n/2),Math.sign(c)*Math.abs(c)**(n/2))/(Math.PI/2),q=h>=1?1:0,f=clamp(h-q,0,1);
+  const a=f**(1/m),b=(1-f)**(1/m),k=Math.min(2*N-1e-6,(q+a/(a+b))*N),lo=Math.floor(k);
+  return .5*(L[lo]+(L[lo+1]-L[lo])*(k-lo))/L[2*N];
+}
+const girthLength=y=>2*girth(y).L[2*quarterSteps];
 function halfWidth(y,z){
   const [w,zb,zt,n]=section(y),v=clamp(Math.abs((z-(zb+zt)/2)/((zt-zb)/2)),0,1);
   return w*(1-v**n)**(1/n);
@@ -118,7 +157,10 @@ export const planeLines=Object.freeze({
   cg:toCar([0,.32,1.42]),
   nose:toCar([0,2.02,thrust])[1],tail:toCar([0,-5.22,1.9])[1],
   prop:{hub:toCar([0,prop.y,thrust]),axis:turn([0,1,0]),radius:prop.radius},
-  eye:toCar([-.27,-.20,1.85]),
+  // The eye of the first-person view: above the windscreen, before the wing. (From
+  // the pilot's seat the frame tubes and the panel stand a forearm from the eye, where
+  // splats are soft patches; from here the view is clear and the nose is in the picture.)
+  eye:toCar([0,.52,2.10]),
   lamp:toCar(lampAt(1)),
   forward:turn([0,1,0]),up:turn([0,0,1]),
   aileron:hingeOf([W.aileron[0],...wingPoint(W.aileron[0],W.aileron[2],0).slice(1)],[W.aileron[1],...wingPoint(W.aileron[1],W.aileron[2],0).slice(1)]),
@@ -128,7 +170,7 @@ export const planeLines=Object.freeze({
   stick:hingeOf([0,.22,.94],[1,.22,.94]),
 });
 // Numbers of the moving parts (they ride in the mode slot of the form's records, see planeShader).
-export const planeParts=Object.freeze({fixed:0,propeller:1,aileron:2,flap:3,elevator:4,rudder:5,disc:6,beacon:7,strobe:8,stick:9});
+export const planeParts=Object.freeze({fixed:0,propeller:1,aileron:2,flap:3,elevator:4,rudder:5,disc:6,beacon:7,strobe:8,stick:9,cabin:10});
 const far=16;
 
 // ---- colours -----------------------------------------------------------------------
@@ -164,11 +206,11 @@ function makeCollector(){
 // A patch P(u,v), u,v in [0,1], sampled at about `step` metres. colour(p,n,u,v) returns
 // [colour,material,opacity,part,grow] or null for a hole (grow widens the splat: panes are sheets, not dots); `face` (a vector or p => vector) tells
 // which way the surface looks. Rows next to the edges get narrower splats, so edges stay sharp.
-function patch(out,P,step,colour,{face=null,crisp=true,size=.95,thick=.0035}={}){
+function patch(out,P,step,colour,{face=null,crisp=true,size=.95,thick=.0035,rows=0}={}){
   const span=f=>{let l=0,prev=f(0);for(let k=1;k<=8;k++){const q=f(k/8);l+=len(sub(q,prev));prev=q}return l};
   const lu=Math.max(span(u=>P(u,0)),span(u=>P(u,.5)),span(u=>P(u,1)));
   const lv=Math.max(span(v=>P(0,v)),span(v=>P(.5,v)),span(v=>P(1,v)));
-  const nu=Math.max(1,Math.round(lu/step)),nv=Math.max(1,Math.round(lv/step));
+  const nu=Math.max(1,Math.round(lu/step)),nv=rows||Math.max(1,Math.round(lv/step));
   for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){
     const u=(i+.5)/nu,v=(j+.5)/nv,p=P(u,v);
     const tu=sub(P(Math.min(1,u+.5/nu),v),P(Math.max(0,u-.5/nu),v));
@@ -271,6 +313,20 @@ const glyphs={
   O:[arc(.3,.5,.27,.5,0,360,16)],
   J:[[[.5,1],[.5,.26],...arc(.26,.26,.24,.26,0,-170,7)]],
   '-':[[[.1,.5],[.5,.5]]]};
+// How far (in letter heights) a point of the text box lies from the strokes of `text`.
+function inkDistance(text,u,v){
+  let best=9;
+  [...text].forEach((ch,k)=>{
+    const lu=u-k*.78;
+    if(lu<-.5||lu>1.1)return;
+    for(const path of glyphs[ch]??[])for(let i=0;i+1<path.length;i++){
+      const a=path[i],b=path[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;
+      const f=l>0?clamp(((lu-a[0])*dx+(v-a[1])*dy)/l,0,1):0;
+      best=Math.min(best,Math.hypot(lu-a[0]-f*dx,v-a[1]-f*dy));
+    }
+  });
+  return best;
+}
 // Writes `text` with strokes: place(u,v) maps the text box (u along it in letter heights, v up) to [point, normal].
 function write(out,text,place,stroke,c,material=0,spacing=.012){
   [...text].forEach((ch,k)=>{
@@ -306,16 +362,28 @@ export function buildPlane(step=.03){
   };
   // The paint of the fuselage: orange, the white stripe with its pin stripes down the
   // spine, a white flash along the sides, a soiled belly and soot behind the exhausts.
-  const flash=y=>{const [w,zb,zt]=section(y);return [(zb+zt)/2+.02,.052*Math.min(1,w/.45)]};
-  const fuselagePaint=(p,n)=>{
-    const [x,y,z]=p,ax=Math.abs(x);
+  // The fuselage skin is laid in rows of equal shares of the girth; the stripes are whole
+  // rows, so their edges are straight and they narrow with the fuselage. The spine stripe,
+  // and along each side a flash below the windows with a pin stripe under it. The tail cone
+  // has a third of the rows; every edge of a stripe lies on a row of both.
+  const hullRows=12*Math.max(1,Math.round(girthLength(-.3)/step/12)),coneFrom=-3.60;
+  const spineRows=3*Math.round(girthShare(-.6,.287,2.0)*hullRows/3),flashRow=3*Math.round((.25*hullRows-2)/3);
+  // The 7 in its disc on either side, and the registration behind it: laid as plates of
+  // their own in place of the skin, so nothing of the orange shows through them.
+  const sideDisc={y:-2.02,z:1.43,r:.235,size:.30,stroke:.030};
+  const mark={height:.15,from:-3.19,z:1.165,stroke:.115,length:5*.78+.6};
+  const markAt=(s,y,z)=>[(s>0?y-mark.from:mark.from+mark.length*mark.height-y)/mark.height,(z-mark.z)/mark.height];
+  const inPlate=(p,n)=>{
+    if(Math.abs(n[0])<.5)return false;
+    if(Math.hypot(p[1]-sideDisc.y,p[2]-sideDisc.z)<sideDisc.r-.008)return true;
+    const [u,v]=markAt(p[0],p[1],p[2]);
+    return u>-.12&&u<mark.length+.12&&v>-.16&&v<1.16;
+  };
+  const fuselagePaint=(p,n,share=girthShare(p[1],p[0],p[2]))=>{
+    const [x,y,z]=p,ax=Math.abs(x),r=share*hullRows;
     let c=orange;
-    // The stripe keeps to the lines of the skin's splats (a share of the section's girth), so its
-    // edges are straight rows; it narrows with the fuselage towards nose and tail.
-    const [sw,szb,szt,sn]=section(y);
-    if(z>(szb+szt)/2&&(ax/Math.max(sw,1e-3))**(sn/2)<.215)c=white;
-    const [fz,fh]=flash(y);
-    if(Math.abs(n[0])>.6&&y<.70&&y>-4.3&&(Math.abs(z-fz)<fh||Math.abs(z-fz+fh*1.55)<fh*.2))c=white;
+    if(r<spineRows)c=white;
+    if(Math.abs(n[0])>.6&&y<.70&&y>-4.3&&(r>=flashRow&&r<flashRow+3||r>=flashRow+4&&r<flashRow+5&&y>coneFrom))c=white;
     c=coat(c,n,.97+.035*hash(Math.floor(y*9),Math.floor(z*7+ax*5)));
     if(n[2]<-.2){
       // Belly: road dust, oil mist and the soot of the two exhaust stubs.
@@ -327,17 +395,28 @@ export function buildPlane(step=.03){
 
   // --- cowling ---
   out.kind='cowl';
-  patch(out,(u,v)=>skin(mix(.72,1.70,u),TAU*v),step,(p,n)=>{
+  const louvre={y0:.85,y1:1.35,z0:1.10,z1:1.30};
+  patch(out,(u,v)=>skinEven(mix(.72,1.70,u),v),step,(p,n,u,v)=>{
     const [x,y,z]=p,ax=Math.abs(x);
-    // Panel joints: the nose bowl, the firewall and the split of the side panels.
-    if(Math.abs(y-1.42)<.008||Math.abs(y-.735)<.008||(Math.abs(z-1.335)<.006&&ax>.3&&y<1.42))return [scaleC(seam,.7),0];
-    // Louvres in the side panels: five slanted slots with a bright lip above each.
-    if(ax>.36&&z>1.11&&z<1.29&&y>.86&&y<1.34){
-      const s=((y-.86)+.45*(z-1.11))/.092,f=s-Math.floor(s);
-      if(f<.30)return [f<.2?rgb('0d0c0c'):scaleC(orange,1.18),0];
+    // The louvres are a plate of their own, below.
+    if(ax>.30&&z>louvre.z0&&z<louvre.z1&&y>louvre.y0&&y<louvre.y1)return null;
+    return [fuselagePaint(p,n,v<=.5?v:1-v),12];
+  },{crisp:false,face:p=>[p[0],0,p[2]-thrust]});
+  // Louvres in the side panels: five slanted slots, dark inside, with a bright lip behind each.
+  for(const s of [-1,1])patch(out,(u,v)=>{const y=mix(louvre.y0,louvre.y1,u),z=mix(louvre.z0,louvre.z1,v);return [s*halfWidth(y,z),y,z]},step*.3,(p,n)=>{
+    const [,y,z]=p;
+    if(y>.875&&y<1.325&&z>1.125&&z<1.275){
+      const q=((y-.86)+.45*(z-1.11))/.092,f=q-Math.floor(q);
+      if(f<.34)return [f<.22?rgb('0d0c0c'):scaleC(orange,1.22),0];
     }
     return [fuselagePaint(p,n),12];
-  },{crisp:false,face:p=>[p[0],0,p[2]-thrust]});
+  },{crisp:false,face:[s,0,0]});
+  // Panel joints: the nose bowl, the firewall and the split of the side panels.
+  {
+    const radial=q=>unit([q[0],0,q[2]-thrust]),raised=q=>add(q,scale(radial(q),.002));
+    for(const y of [1.42,.735])line(out,Array.from({length:121},(_,k)=>raised(skinEven(y,k/120))),.0035,scaleC(seam,.55),0,radial,fine);
+    for(const s of [-1,1])line(out,Array.from({length:24},(_,k)=>{const y=mix(.735,1.42,k/23);return raised([s*halfWidth(y,1.335),y,1.335])}),.003,scaleC(seam,.55),0,radial,fine);
+  }
   // Fasteners along the panel joints.
   for(const s of [-1,1]){
     for(let k=0;k<9;k++)roundFace(out,skin(.80+k*.068,s*(Math.PI/2-.05)),[s,0,.1],.009,detail,()=>[alloyLight,0]);
@@ -396,30 +475,46 @@ export function buildPlane(step=.03){
     },{face:[0,face,0],thick:.003});
   }
   out.part=planeParts.disc;
-  roundFace(out,[0,prop.y+.004,thrust],[0,1,0],prop.radius,step*1.5,(p)=>{
-    const r=Math.hypot(p[0],p[2]-thrust);
-    // The blur of the blades: a faint grey disc, darker where the blades are broad, and the thin ring of their yellow tips.
-    return [r>prop.radius-.075?mixC(yellow,alloy,.5):mixC(rgb('5b5e62'),rgb('9a9da0'),smooth(.2,.8,r)),0,r>prop.radius-.075?.17:.045+.05*Math.sin(Math.PI*smooth(.15,.95,r/prop.radius))];
-  },.17);
+  // The blur of the turning blades: a few rings of wide, soft splats that run into one
+  // another, so it is one faint sheet without a grain and without a drawn rim. It is darker
+  // where the blades are broad, takes the yellow of the tips at its edge and fades out there;
+  // two broad sectors are a little denser and turn slowly, as the eye catches the blades.
+  {
+    const rings=9,r0=.20,dr=(prop.radius-.02-r0)/(rings-1);
+    for(let k=0;k<rings;k++){
+      const r=r0+k*dr,count=Math.max(6,Math.round(TAU*r/(dr*1.05))),t=k/(rings-1);
+      const c=t>.86?mixC(rgb('7d7f80'),yellow,.55):mixC(rgb('4f5256'),rgb('8f9295'),smooth(.15,.8,t));
+      const density=(.10+.07*Math.sin(Math.PI*smooth(.05,.95,t)))*(k===rings-1?.7:1);
+      for(let i=0;i<count;i++){
+        const a=TAU*(i+.5*(k%2))/count,sector=.75+.5*Math.cos(a)**4;
+        out.disc([r*Math.sin(a),prop.y+.004,thrust+r*Math.cos(a)],[Math.cos(a),0,-Math.sin(a)],[Math.sin(a),0,Math.cos(a)],dr*1.25,dr*1.15,c,0,density*sector,.003,[0,1,0]);
+      }
+    }
+  }
   out.part=0;
 
   // --- cabin and rear fuselage ---
-  const hull=(y0,y1,kind)=>{
-    out.kind=kind;
-    patch(out,(u,v)=>skin(mix(y0,y1,u),TAU*v),step,(p,n)=>{
+  const hull=(y0,y1,rows)=>{
+    patch(out,(u,v)=>skinEven(mix(y0,y1,u),v),step,(p,n,u,v)=>{
       const [x,y,z]=p,ax=Math.abs(x);
-      if(windowAt(p,n))return null;
+      out.kind=y>-1.45?'fuselage':'tail';
+      if(windowAt(p,n)||inPlate(p,n))return null;
       // Under the wing the cabin's top is the wing's centre section.
       if(z>1.955&&y<.44&&y>-1.08&&n[2]>.3)return null;
-      // The doors: a dark shut line round each, hinged at the front post.
-      if(Math.abs(n[0])>.6&&y<.30&&y>-.56&&z>1.0&&z<1.52){
-        if(Math.abs(y-.285)<.007||Math.abs(y+.545)<.007||Math.abs(z-1.012)<.006)return [scaleC(seam,.75),0];
-      }
-      return [fuselagePaint(p,n),12];
-    },{crisp:false,face:p=>[p[0],0,p[2]-(section(p[1])[1]+section(p[1])[2])/2]});
+      return [fuselagePaint(p,n,v<=.5?v:1-v),12];
+    },{crisp:false,rows,face:p=>[p[0],0,p[2]-(section(p[1])[1]+section(p[1])[2])/2]});
   };
-  hull(-1.45,.72,'fuselage');
-  hull(-4.70,-1.45,'tail');
+  hull(coneFrom,.72,hullRows);
+  hull(-4.70,coneFrom,hullRows/3);
+  // The doors: a dark shut line round each, hinged at the front post, with two hinges and a handle.
+  out.kind='fuselage';
+  for(const s of [-1,1]){
+    const on=(y,z)=>[s*(halfWidth(y,z)+.002),y,z];
+    const round=[[.285,1.52],[.285,1.012],[-.545,1.012],[-.545,1.52]].map(([y,z])=>on(y,z));
+    line(out,round,.0035,scaleC(seam,.5),0,()=>[s,0,0],fine);
+    for(const z of [1.10,1.42])line(out,[on(.305,z-.03),on(.305,z+.03)],.007,scaleC(orange,.8),0,()=>[s,0,0],fine);
+    line(out,[on(-.47,1.36),on(-.40,1.36)],.008,alloyLight,0,()=>[s,0,0],fine);
+  }
   // Stringers show through the fabric of the rear fuselage: a light line with a shade below.
   out.kind='tail';
   for(const s of [-1,1])for(const a of [.42,.95,1.55,2.2,2.75]){
@@ -429,9 +524,14 @@ export function buildPlane(step=.03){
   }
   // The glass: a faint tint, thin enough to see the cabin through it.
   out.kind='glass';
-  patch(out,(u,v)=>skin(mix(-1.40,.72,u),TAU*v),step*.9,(p,n)=>{
+  patch(out,(u,v)=>skinEven(mix(-1.40,.72,u),v),step*.9,(p,n)=>{
     const w=windowAt(p,n);
-    return w?[mixC(glassTint,rgb('6f8894'),smooth(1.5,2.0,p[2])*.3),w===1?13:14,w===1?.19:.27,0,2.05]:null;
+    if(!w)return null;
+    // A pane is a sheet of wide splats; the row along its edge keeps to the opening, so no
+    // veil of glass lies on the paint round it.
+    const d=step*1.1,[x,y,z]=p;
+    const inner=windowAt([x,y+d,z],n)&&windowAt([x,y-d,z],n)&&windowAt([x,y,z+d],n)&&windowAt([x,y,z-d],n);
+    return [mixC(glassTint,rgb('6f8894'),smooth(1.5,2.0,p[2])*.3),w===1?13:14,w===1?.19:.27,0,inner?2.05:1.05];
   },{crisp:false,face:p=>[p[0],0,p[2]-1.4]});
   // Frames: the windscreen's edge, its centre strip and the two bracing tubes behind it,
   // the door posts and the sills.
@@ -510,20 +610,32 @@ export function buildPlane(step=.03){
   for(const s of [-1,1]){
     out.kind='roundel'+s;
     const at=(a,b)=>{const q=wingPoint(s*roundel.x+a,roundel.c-b/W.chord,1);return [[q[0],q[1],q[2]+.002],[0,0,1]]};
-    patch(out,(u,v)=>{const a=TAU*u,r=roundel.r*Math.sqrt(v);return at(r*Math.cos(a),r*Math.sin(a))[0]},step*.75,(p,n)=>[coat(white,n,.99),12],{face:[0,0,1],crisp:false,thick:.003});
+    patch(out,(u,v)=>at(mix(-roundel.r,roundel.r,u),mix(-roundel.r,roundel.r,v))[0],step*.5,(p,n,u,v)=>{
+      const a=mix(-roundel.r,roundel.r,u),b=mix(-roundel.r,roundel.r,v);
+      if(Math.hypot(a,b)>roundel.r)return null;
+      return inkDistance('7',a/.44+.3,b/.44+.5)*.44<.042?[black,0]:[coat(white,n,.99),12];
+    },{face:[0,0,1],crisp:false,thick:.003});
     ring(out,at(0,0)[0],[0,0,1],roundel.r,.006,scaleC(white,.8),12,fine);
-    seven((a,b)=>{const m=at(a,b);return [[m[0][0],m[0][1],m[0][2]+.003],m[1]]},.44,.027);
+    seven((a,b)=>{const m=at(a,b);return [[m[0][0],m[0][1],m[0][2]+.002],m[1]]},.44,.026);
   }
-  const sideDisc={y:-2.02,z:1.43,r:.235};
   for(const s of [-1,1]){
     out.kind='roundel'+s;
-    const at=(a,b)=>{const y=sideDisc.y+s*a,z=sideDisc.z+b,x=halfWidth(y,z);return [[s*(x+.005),y,z],unit([s,0,.12])]};
-    patch(out,(u,v)=>{const a=TAU*u,r=sideDisc.r*Math.sqrt(v);return at(r*Math.cos(a),r*Math.sin(a))[0]},step*.7,(p,n)=>[coat(white,[0,0,.5],.97),12],{face:[s,0,0],crisp:false,thick:.003});
+    const at=(a,b)=>{const y=sideDisc.y+s*a,z=sideDisc.z+b,x=halfWidth(y,z);return [[s*x,y,z],unit([s,0,.12])]};
+    const ink=(a,b)=>inkDistance('7',a/sideDisc.size+.3,b/sideDisc.size+.5)*sideDisc.size;
+    patch(out,(u,v)=>at(mix(-sideDisc.r,sideDisc.r,u),mix(-sideDisc.r,sideDisc.r,v))[0],step*.42,(p)=>{
+      const a=(p[1]-sideDisc.y)*s,b=p[2]-sideDisc.z;
+      if(Math.hypot(a,b)>sideDisc.r)return null;
+      return ink(a,b)<sideDisc.stroke?[black,0]:[coat(white,[0,0,.5],.97),12];
+    },{face:[s,0,0],crisp:false,thick:.003});
     ring(out,at(0,0)[0],[s,0,0],sideDisc.r,.005,scaleC(white,.8),12,fine);
-    seven((a,b)=>{const m=at(a,b);return [[m[0][0]+s*.003,m[0][1],m[0][2]],m[1]]},.31,.02);
-    // The registration behind the roundel.
+    seven((a,b)=>{const m=at(a,b);return [[m[0][0]+s*.002,m[0][1],m[0][2]],m[1]]},sideDisc.size,sideDisc.stroke*.62);
+    // The registration behind the roundel: white letters in a plate of the fuselage's orange.
     out.kind='tail';
-    write(out,'SR-ROJ',(u,v)=>{const y=s>0?-3.17+u*.15:-2.42-u*.15,z=1.165+v*.15;return [[s*(halfWidth(y,z)+.004),y,z],unit([s,0,-.1])]},.012,white,12,detail);
+    const yAt=u=>s>0?mark.from+u*mark.height:mark.from+(mark.length-u)*mark.height;
+    patch(out,(u,v)=>{const y=yAt(mix(-.12,mark.length+.12,u)),z=mark.z+mix(-.16,1.16,v)*mark.height;return [s*halfWidth(y,z),y,z]},step*.36,(p,n)=>{
+      const [u,v]=markAt(s,p[1],p[2]);
+      return [inkDistance('SR-ROJ',u,v)<mark.stroke?coat(white,n,.99):fuselagePaint(p,n),12];
+    },{face:[s,0,0],crisp:false,thick:.003});
   }
   // The registration under the left wing, to be read from below with the nose up.
   out.kind='wing';
@@ -648,7 +760,7 @@ export function buildPlane(step=.03){
   }
 
   // --- cabin ---
-  out.kind='interior';
+  out.kind='interior';out.part=planeParts.cabin;
   // Floor, firewall, side panels and the baggage shelf.
   patch(out,(u,v)=>[mix(-.53,.53,u),mix(-1.42,.70,v),.935],step*1.2,(p)=>[scaleC(interior,.55+.1*hash(Math.floor(p[1]*14),0)),0],{face:[0,0,1],crisp:false});
   patch(out,(u,v)=>[mix(-.50,.50,u),.70,mix(.95,1.50,v)],step*1.2,()=>[scaleC(interior,.5),0],{face:[0,-1,0],crisp:false});
@@ -679,7 +791,7 @@ export function buildPlane(step=.03){
     out.part=planeParts.stick;
     tube(out,[[x,.22,.94],[x,.20,1.30]],.011,rgb('1d1e20'),inner);
     tube(out,[[x,.20,1.30],[x,.185,1.42]],.019,rgb('101011'),inner);
-    out.part=0;
+    out.part=planeParts.cabin;
   }
   box(out,[-.535,.20,1.40],[-.50,.36,1.46],innerDetail*1.6,()=>[rgb('2b2c2e'),0]);
   tube(out,[[-.515,.28,1.44],[-.50,.24,1.53]],.008,alloy,inner,true);
@@ -739,6 +851,7 @@ export function buildPlane(step=.03){
   };
   person(-.27,navy,rgb('3b3d42'),tan,true);
   person(.27,khaki,rgb('4a4338'),tan2,false);
+  out.part=0;
 
   // On its wheels, in the car's frame.
   for(const s of out){s.p=toCar(s.p);s.a=turn(s.a);s.b=turn(s.b);s.n=turn(s.n)}
@@ -751,9 +864,6 @@ export function buildPlane(step=.03){
 const partKinds={shell:'fuselage',ends:'fuselage',valance:'fuselage',arches:'gear',sill:'fuselage',door:'fuselage',livery:'fuselage',cabin:'roof',
   headlamp:'lamp',roofLamps:'wing',tailPanel:'tail',plate:'tail',lid:'tail',nose:'cowl',spoiler:'tail',
   bumpers:'cowl',shut:'strut',mirror:'strut',seats:'seat',floor:'interior',exhaust:'engine',brakeGlow:null,beam:null};
-// Kinds whose splats travel to their partner when it lies near by; the others change at the seam.
-const flowing=new Set(['fuselage','cowl','glass','roof','lamp-1','lamp1','gear','seat']);
-const reach=.9;
 function rallyKinds(car,base){
   const kinds=new Array(car.count).fill('strut');
   for(const part of car.parts){
@@ -792,63 +902,83 @@ function fittedPlane(count,share=.985){
   if(plane.length>count)throw Error(`Das Flugzeug braucht ${plane.length} Splats, das Auto hat nur ${count}.`);
   return plane;
 }
-// Where a point lies on a body for the pairing: along it, round it (as metres of arc) and 0.
-const round=(x,y,z,zc)=>[y,Math.atan2(x,z-zc)*.6,0];
+// ---- the change ---------------------------------------------------------------------------
+// Car and plane are too unlike for parts to slide into one another: every splat is the car
+// at its place there behind a seam, and the plane at its place there in front of it
+// (planeShader). The seam is a plane across the vehicle that runs aft at one speed, from
+// the car's nose (`from`, y in the car's frame) to the plane's tail (`to`):
+//   - the plane's nose, which reaches further forward than the car's, is pushed out of the
+//     seam while it eats into the car: the plane is drawn `nose` metres aft at first and
+//     slides to its place within the share `noseBy` of the change;
+//   - through the car the seam leaves the fuselage in front of it and the car behind it;
+//   - behind the car's tail it prints the rear fuselage and the tail surfaces;
+//   - wings and struts (wing: further out than `side`, between `behind` and `ahead`) need
+//     the seam past their station and a second seam that runs out along the span, from
+//     `from` at the share `start` (the seam at the wing's leading edge) to `to` at `by`;
+//   - the front wheels slide out to the main gear's track within the share `hubsBy`.
+// The way back is the same played backwards.
+const wingLead=toCar(wingPoint(W.root,0,0))[1];
+const changeWay={from:2.13,to:-4.78};
+export const planeChange=Object.freeze({...changeWay,nose:.44,noseBy:.14,hubsBy:.14,
+  wing:Object.freeze({from:.50,to:5.17,start:(changeWay.from-wingLead-.03)/(changeWay.from-changeWay.to),by:.96,side:.62,ahead:.95,behind:-1.6}),
+  // The middle of the fuselage's section and the wing's chord line: z = [0] + [1]*y.
+  axis:(()=>{const a=toCar([0,1.2,1.36]),b=toCar([0,-4.2,1.42]),k=(b[2]-a[2])/(b[1]-a[1]);return Object.freeze([a[2]-k*a[1],k])})(),
+  chord:(()=>{const a=toCar(wingPoint(2,.1,0)),b=toCar(wingPoint(2,.9,0)),k=(b[2]-a[2])/(b[1]-a[1]);return Object.freeze([a[2]-k*a[1],k])})()});
+const C=planeChange;
+const seamAt=e=>mix(C.from,C.to,e),noseShift=e=>C.nose*(1-smooth(0,C.noseBy,e));
+const isWing=p=>Math.abs(p[0])>C.wing.side&&p[1]<C.wing.ahead&&p[1]>C.wing.behind;
+// The share of the change at which the car lets go of a splat at y, and at which the
+// plane needs its splat at p.
+const releaseAt=y=>clamp((C.from-y)/(C.from-C.to),0,1);
+function needAt(p){
+  let lo=0,hi=1;
+  for(let k=0;k<26;k++){const m=(lo+hi)/2;if(p[1]-noseShift(m)-seamAt(m)>0)hi=m;else lo=m}
+  return isWing(p)?Math.max(hi,C.wing.start+(C.wing.by-C.wing.start)*clamp((Math.abs(p[0])-C.wing.from)/(C.wing.to-C.wing.from),0,1)):hi;
+}
+// The front wheels' share of their way out to the main gear's track at share t of the change.
+export const planeHubShare=t=>smooth(0,C.hubsBy,t);
 
 // The records of the plane for the splats of the rally car (`base`: its records as they lie
-// in the store). Returns {records, partner, count}: partner[i] is the plane splat rally
-// splat i becomes (-1: none, it shrinks away; -2: a light cone, a glow or a main wheel's
-// splat, which stays what it is), count the number of splats the plane shows.
-export function makePlaneTargets(car,base){
+// in the store; `sports`: those of the sports car, which changes into the plane too).
+// Returns {records, partner, count, deficit}: partner[i] is the plane splat rally splat i
+// becomes (-1: none, it is gone behind the seam; -2: a light cone, a glow or a main wheel's
+// splat, which stays what it is), count the number of splats the plane shows. No splat may be
+// wanted by car and plane at once, or one of them would show a hole: a plane splat takes
+// the car splat the seam let go last before it is needed itself (so stations correspond).
+// deficit counts the plane splats for which the car had none to give in time (0).
+export function makePlaneTargets(car,base,sports=null){
   const count=car.count,records=new Float32Array(count*formFloats),partner=new Int32Array(count).fill(-1);
-  const kinds=rallyKinds(car,base);
-  let free=0;
-  for(let i=0;i<count;i++)if(kinds[i]!==null&&!kinds[i].startsWith('wheel'))free++;
-  const plane=fittedPlane(free);
-  const A=new Float32Array(count*3),B=new Float32Array(plane.length*3),RA=new Float32Array(count*3),RB=new Float32Array(plane.length*3);
-  for(let i=0;i<count;i++){
+  const kinds=rallyKinds(car,base),free=[];
+  for(let i=0;i<count;i++)if(kinds[i]!==null&&!kinds[i].startsWith('wheel'))free.push(i);
+  const plane=fittedPlane(free.length);
+  const let_go=new Float32Array(count);
+  for(const i of free){
     const k=i*formFloats;
-    A.set(base.subarray(k,k+3),3*i);RA.set(round(base[k],base[k+1],base[k+2],.78),3*i);
+    let_go[i]=releaseAt(base[k+1]);
+    if(sports&&sports[k+3]>0&&sports[k+4]>0)let_go[i]=Math.max(let_go[i],releaseAt(sports[k+1]));
   }
-  const axis=y=>{const d=(y-axleY)/cosR;return wheelRadius+1.0+(d+mainY>-1.5?.05:0)+d*sinR};
-  plane.forEach((s,i)=>{B.set(s.p,3*i);RB.set(round(s.p[0],s.p[1],s.p[2],axis(s.p[1])),3*i)});
-  const group=(list,kindOf)=>{const m=new Map();list.forEach((_,i)=>{const k=kindOf(i);if(k==null||k.startsWith('wheel'))return;if(!m.has(k))m.set(k,[]);m.get(k).push(i)});return m};
-  const from=group(kinds,i=>kinds[i]),to=group(plane,i=>plane[i].kind);
-  // Like with like. Parts that flow are paired by their place round the body and only with
-  // what lies within the car's length; whatever is further than `reach` changes at the seam.
-  const flows=new Uint8Array(count);
-  let restA=[],restB=[];
-  for(const [kind,ids] of from){
-    const flow=flowing.has(kind);
-    let targets=to.get(kind)??[];
-    if(flow){
-      const near=[],beyond=[];
-      for(const b of targets)(plane[b].p[1]<2.25&&plane[b].p[1]>-2.25&&Math.abs(plane[b].p[0])<1.3?near:beyond).push(b);
-      targets=near;restB.push(...beyond);
-    }
-    const [pairs,la,lb]=pairByShares(flow?RA:A,Int32Array.from(ids),flow?RB:B,Int32Array.from(targets));
-    pairs.forEach((b,a)=>{
-      partner[a]=b;
-      if(flow&&Math.hypot(A[3*a]-B[3*b],A[3*a+1]-B[3*b+1],A[3*a+2]-B[3*b+2])<reach)flows[a]=1;
-    });
-    restA.push(...la);restB.push(...lb);
+  free.sort((a,b)=>let_go[a]-let_go[b]);
+  const need=plane.map(s=>needAt(s.p)),wanted=plane.map((_,j)=>j).sort((a,b)=>need[a]-need[b]);
+  const stack=[],short=[];
+  let next=0;
+  for(const j of wanted){
+    while(next<free.length&&let_go[free[next]]<=need[j])stack.push(free[next++]);
+    if(stack.length)partner[stack.pop()]=j;else short.push(j);
   }
-  for(const [kind,ids] of to)if(!from.has(kind))restB.push(...ids);
-  {
-    const [pairs,la]=pairByShares(A,Int32Array.from(restA),B,Int32Array.from(restB));
-    pairs.forEach((b,a)=>{partner[a]=b});
-    restA=la;
+  // What the car could not give in time is taken from its underside.
+  if(short.length){
+    const rest=[...stack,...free.slice(next)].sort((a,b)=>base[a*formFloats+2]-base[b*formFloats+2]);
+    short.forEach((j,m)=>{partner[rest[m]]=j});
   }
   for(let i=0;i<count;i++){
     const k=i*formFloats,b=partner[i];
     if(b>=0){
       const s=plane[b];
       records.set([...s.p,s.opacity,Math.max(s.s[0],.0015),Math.max(s.s[1],.0015),Math.max(s.s[2],.0015),
-        ((flows[i]?0:far)+s.part)*modeStep+1,...rotationOf(s.a,s.b,s.n),...s.c,s.material],k);
+        (far+s.part)*modeStep+1,...rotationOf(s.a,s.b,s.n),...s.c,s.material],k);
     }else if(kinds[i]!==null&&!kinds[i].startsWith('wheel')){
-      // No part of the plane: the splat shrinks to nothing inside the fuselage.
+      // No part of the plane: the splat stays where it is and is gone behind the seam.
       records.set(base.subarray(k,k+formFloats),k);
-      records[k]=base[k]*.3;records[k+2]=clamp(base[k+2]+.5,1.1,1.6);
       records[k+3]=records[k+4]=records[k+5]=records[k+6]=0;records[k+7]=far*modeStep+1;
     }
   }
@@ -875,34 +1005,37 @@ export function makePlaneTargets(car,base){
       records[k+3]=records[k+4]=records[k+5]=records[k+6]=0;records[k+7]=far*modeStep+1;partner[i]=-2;
     }
   }
-  return {records,partner,count:plane.length};
+  return {records,partner,count:plane.length,deficit:short.length};
 }
 
-// The change runs from the spinner to the tail and, as it goes, out along the wings and the
-// tailplane (planeShader): `span` metres of its way per metre of half span. Its way is the
-// plane's length and what the tips need on top.
-const waveSpan=.9;
-export const planeWave=morphWave({from:[0,planeLines.nose+.05,0],to:[0,planeLines.tail-1.35,0],width:.075,margin:.03,wobble:.006,wobbleCell:.18,
-  seam:{width:.8}});
-export const planeSeconds={out:1.6,back:1.5};
+// The seam's colours and the share of the splats near it that close the cut as a glowing
+// membrane (sparks.share); the way of the wave itself is only used by legs to other forms.
+export const planeWave=morphWave({from:[0,C.from,0],to:[0,C.to,0],width:.075,margin:.03,wobble:.006,wobbleCell:.18,
+  seam:{core:[1,.957,.84],edge:[1,.50,.16],strength:1,width:1},sparks:{share:.2,colour:[1,.69,.376]}});
+export const planeSeconds={out:1.5,back:1.5};
 export const planeName='plane';
 
 // Adds the plane to the forms of the player's car (makePlayerCar in sports-car.js), before
 // the renderer is made. Returns the number of the form.
 export function addPlaneForm(car){
-  const base=car.morph.forms[0].records,{records,partner,count}=makePlaneTargets(car,base);
-  return car.morph.add({name:planeName,records,partner,shown:count,wave:planeWave,hubs:planeLines.hubs});
+  const base=car.morph.forms[0].records,sports=car.morph.forms.find(f=>f.name==='sports')?.records??null;
+  const {records,partner,count,deficit}=makePlaneTargets(car,base,sports);
+  const number=car.morph.add({name:planeName,records,partner,shown:count,wave:planeWave,hubs:planeLines.hubs});
+  car.morph.forms[number].deficit=deficit;
+  return number;
 }
 
 // ---- the shader -----------------------------------------------------------------------------
 // GLSL for the car's morph hooks (sports-car.js):
 //   declarations  the uniforms, the poses of the moving parts and the plane's own blend
 //   special       first thing in morphSplat
-// Between a car and the plane a splat either flows to its partner (mode slot below 16) or
-// changes at the seam: it shrinks into the surface where the seam crosses its place on the
-// car and grows where the seam crosses its place on the plane. The seam runs aft and, past
-// the cabin's side, outward: wings and tailplane grow from their roots to their tips.
+// Between a car and the plane a splat shows the car until the cut has passed its place on
+// the car, and the plane once the cut (for the wings: the spanwise seam too) has passed
+// its place on the plane; a share of the splats near the cut lie flat in it as the glowing
+// sheet. planeSided, planeCabin and planeVeil tell render.js which splats are one-sided
+// skins, contents of the cabin (seen through the openings only) and the propeller's blur.
 const v3=a=>`vec3(${a.map(v=>v.toFixed(4)).join(',')})`;
+const g=v=>v.toFixed(4);
 const H=planeLines;
 export const planeShader={
 declarations:`
@@ -915,6 +1048,12 @@ uniform float planeMorph;
 uniform vec2 planeLook;
 uniform vec4 planeAnim,planeAnim2;
 float planeLocal=0.;
+// Whether a splat of the plane is a skin that is seen from its outer side only (render.js).
+float planeSided=0.;
+// Whether it belongs to the cabin's contents, which are seen through the openings only.
+float planeCabin=0.;
+// Whether it belongs to the blur of the propeller, a thin veil (render.js).
+float planeVeil=0.;
 void planeHinge(inout vec3 p,inout vec4 q,vec3 at,vec3 axis,float angle){
   vec3 r=p-at;
   p=at+r*cos(angle)+cross(axis,r)*sin(angle)+axis*dot(axis,r)*(1.-cos(angle));
@@ -932,7 +1071,7 @@ void planePose(float part,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 c){
   else if(part<3.5)planeHinge(p.xyz,q,vec3(side,1,1)*${v3(H.flap.at)},vec3(side,1,1)*${v3(H.flap.axis)},planeAnim2.y*side);
   else if(part<4.5)planeHinge(p.xyz,q,${v3(H.elevator.at)},vec3(1,0,0),planeAnim.w);
   else if(part<5.5)planeHinge(p.xyz,q,${v3(H.rudder.at)},${v3(H.rudder.axis)},planeAnim2.x);
-  else if(part<6.5)p.w*=planeAnim.y;
+  else if(part<6.5){planeHinge(p.xyz,q,${v3(H.prop.hub)},${v3(H.prop.axis)},planeAnim2.z*2.3);p.w*=planeAnim.y;}
   else if(part<7.5)p.w*=smoothstep(.86,.9,fract(planeAnim2.z*.8))*(1.-smoothstep(.96,1.,fract(planeAnim2.z*.8)));
   else if(part<8.5){float f=fract(planeAnim2.z*.9);p.w*=step(.0,f)*(step(f,.035)+step(.11,f)*step(f,.145));}
   else if(part<9.5){
@@ -940,38 +1079,42 @@ void planePose(float part,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 c){
     planeHinge(p.xyz,q,vec3(p.x,${H.stick.at[1].toFixed(4)},${H.stick.at[2].toFixed(4)}),${v3(H.forward)},planeAnim.z*.6);
   }
 }
-// How far along the wave's way a point lies when the plane takes part: past the cabin's
-// side the seam runs out along the span.
-float planeAlong(vec3 at){
-  vec3 d=at-morphWaveOrigin.xyz;
-  // (Kept within the way, so that any wave leaves every splat at rest at its ends.)
-  return clamp((dot(d,morphWaveAxis.xyz)+${waveSpan.toFixed(2)}*max(0.,abs(at.x)-.62))/morphWaveAxis.w,0.,1.);
-}
-float planeArg(vec3 at,float ease){
-  return (ease*morphWaveBand.x-morphWaveBand.y-planeAlong(at)-morphWaveShape.x*(morphNoise(at/morphWaveShape.y)-.5))/morphWaveBand.z;
-}
-vec3 planeSeam(float arg){
-  float metres=abs(arg-.5)*morphWaveShape.z/morphSeamEdge.a;
-  return mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.02,.09,metres))
-    *mix(1.5,.4,smoothstep(.02,.07,metres))*(1.-smoothstep(.09,.16,metres))*morphSeamCore.a;
-}`,
+`,
 special:`  // The plane (plane-form.js): its moving parts as they stand; then, with a car at the
   // other end, its own blend.
   if(planeForm>0&&(morphFormA==planeForm||morphFormB==planeForm)){
     bool planeB=morphFormB==planeForm;
     float slot=planeB?modeB:modeA,part=mod(slot,${far}.);
-    bool flows=slot<${far-.5};
+    vec3 planeRest=planeB?p2.xyz:p.xyz;
+    // Everything but the propeller's disc and the glows of beacon and strobes has an outer side.
+    planeSided=part>5.5&&part<8.5?0.:1.;
+    planeCabin=part>8.5&&part<10.5?1.:0.;
+    planeVeil=part>5.5&&part<6.5?1.:0.;
     if(planeB)planePose(part,p2,s2,q2,c2);else planePose(part,p,s,q,surface);
     modeA=0.;modeB=0.;
     int other=planeB?morphFormA:morphFormB;
     if(other<2){
+      // Car and plane (planeChange): a seam across the vehicle runs aft; behind it stands
+      // the car, in front of it the plane, whose nose is pushed out of the seam at first.
+      // Wings and struts wait for a second seam that runs out along the span. The cut is
+      // closed by a glowing membrane: a share of the splats lies flat in the seam's plane
+      // while it is near them, between the section's middle and their place on the skin.
+      float e=morphT,ys=mix(${g(C.from)},${g(C.to)},e),shift=${g(C.nose)}*(1.-smoothstep(0.,${g(C.noseBy)},e));
+      float alive=smoothstep(0.,.03,e)*(1.-smoothstep(.97,1.,e));
+      if(surface.a==float(M_headlampBeam)||surface.a==float(M_brakeGlow)){
+        // The light cones move to the landing lights, the brake glow goes out.
+        float tc=smoothstep(0.,.3,e);
+        p=mix(p,p2,tc);s.xyz=mix(s.xyz,s2.xyz,tc);
+        morphLocal=tc;morphTravel=tc;
+        return;
+      }
       bool wheelA=s.w>=5.,wheelB=typeB>=5.;
       if(wheelA&&wheelB){
-        // A front wheel is a main wheel: it moves with its hub, which the renderer sets.
+        // A front wheel is a main wheel: it slides out with its hub (render.js sets the pivots alike).
         int w=int(s.w)-5;
         vec3 hubA=wheelHubs[w],hubB=wheelHubs[4+w];
-        float tw=smoothstep(0.,1.,clamp(planeArg(.5*(hubA+hubB),ease),0.,1.));
-        p.xyz=mix(hubA,hubB,morphT)+mix(p.xyz-hubA,p2.xyz-hubB,tw);p.w=mix(p.w,p2.w,tw);
+        float tw=smoothstep(0.,${g(C.hubsBy)},e);
+        p.xyz=mix(hubA,hubB,tw)+mix(p.xyz-hubA,p2.xyz-hubB,tw);p.w=mix(p.w,p2.w,tw);
         s.xyz=mix(s.xyz,s2.xyz,tw);
         q=normalize(mix(q,dot(q,q2)<0.?-q2:q2,tw));
         morphLocal=smoothstep(.45,.55,tw);morphTravel=tw;
@@ -988,33 +1131,56 @@ special:`  // The plane (plane-form.js): its moving parts as they stand; then, w
         if(wheelA){p.xyz=hub+spring+mat3(pose)*(p.xyz-hub);q=morphTurn(turned,q);s.w=1.;}
         else{p2.xyz=hub+spring+mat3(pose)*(p2.xyz-hub);q2=morphTurn(turned,q2);typeB=1.;}
       }
-      float argA=planeArg(p.xyz,ease),argB=planeArg(p2.xyz,ease);
-      if(flows&&min(p.w,p2.w)>0.){
-        // The short way: place, size and turn change within the band, the look on the seam.
-        float arg=planeArg(.5*(p.xyz+p2.xyz),ease),t=smoothstep(0.,1.,clamp(arg,0.,1.)),look=smoothstep(.42,.58,t);
-        morphTravel=t;
-        p.xyz=mix(p.xyz,p2.xyz,t);p.w=mix(p.w,p2.w,look);
-        s.xyz=mix(s.xyz,s2.xyz,t)*(1.-.35*sin(3.14159265*t));
-        q=normalize(mix(q,dot(q,q2)<0.?-q2:q2,t));
-        surface.rgb=mix(surface.rgb,c2.rgb,look);
-        if(look>=.5){surface.a=c2.a;s.w=typeB;}
-        morphLocal=look;
-        morphGlow=planeSeam(arg);
+      bool wing=abs(planeRest.x)>${g(C.wing.side)}&&planeRest.y<${g(C.wing.ahead)}&&planeRest.y>${g(C.wing.behind)};
+      float xs=mix(${g(C.wing.from)},${g(C.wing.to)},clamp((e-${g(C.wing.start)})/${g(C.wing.by-C.wing.start)},0.,1.));
+      float spanLeft=xs-abs(planeRest.x),past=planeRest.y-shift-ys;
+      float shown=p2.w>0.?(wing?min(past,spanLeft):past):-1.,carShown=p.w>0.?ys-p.y:-1.;
+      vec3 pb=p2.xyz-vec3(0,shift,0);
+      uint dice=h&1023u;
+      float f=sqrt(float((h>>10)&1023u)/1023.);
+      float nearPlane=p2.w>0.&&!wing?abs(past):9.,nearCar=p.w>0.?abs(carShown):9.;
+      if(float(dice)<morphSpark.a&&min(nearPlane,nearCar)<.26&&alive>0.){
+        // The membrane across the body.
+        float d=min(nearPlane,nearCar);
+        bool mine=nearPlane<nearCar;
+        vec2 at=mine?pb.xz:p.xz;
+        // One middle for both sections while the car has one here, so the membrane bridges them.
+        float axis=${g(C.axis[0])}+${g(C.axis[1])}*ys,mid=mix(axis,.5*(.66+axis),smoothstep(-2.3,-2.,ys)),fade=(1.-smoothstep(.12,.26,d))*alive;
+        float wide=(abs(at.x)>1.15?.045:.095)*(1.-.3*f);
+        p=vec4(at.x*f*.97,ys,mix(mid,at.y,f*.97),.9);
+        s=vec4(vec3(wide,.004,wide)*fade,1.);q=vec4(1.,0.,0.,0.);
+        surface=vec4(morphSeamEdge.rgb*.55,0.);
+        morphLocal=1.;morphTravel=1.;
+        morphGlow=mix(morphSeamEdge.rgb*.95,morphSeamCore.rgb*1.35,f*f)*morphSeamCore.a*fade;
         return;
       }
-      // The long way: gone into the surface where the seam crosses the old place, grown
-      // out of it where the seam crosses the new one. In between the splat is not there.
-      if(argA<.5){
-        float sink=smoothstep(.1,.5,argA);
-        s.xyz*=1.-sink;
-        morphLocal=0.;morphTravel=0.;
-        morphGlow=planeSeam(argA)*sink;
-      }else if(argB>.5){
-        float grow=smoothstep(.5,.9,argB);
-        p=p2;s=vec4(s2.xyz*grow,typeB);q=q2;surface=c2;
+      float zc=${g(C.chord[0])}+${g(C.chord[1])}*planeRest.y;
+      if(wing&&p2.w>0.&&float(dice)<1.6*morphSpark.a&&abs(spanLeft)<.2&&past>0.&&abs(pb.z-zc)<.16&&alive>0.&&xs<${g(C.wing.to-.02)}){
+        // The membrane across the wing's open end.
+        float fade=(1.-smoothstep(.1,.2,abs(spanLeft)))*alive;
+        p=vec4(sign(planeRest.x)*xs,pb.y,mix(zc,pb.z,f),.30);
+        s=vec4(vec3(.004,.06,.05)*fade,1.);q=vec4(1.,0.,0.,0.);
+        surface=vec4(morphSeamEdge.rgb*.55,0.);
         morphLocal=1.;morphTravel=1.;
-        morphGlow=planeSeam(argB)*(1.-.5*grow);
-      }else{p.w=0.;s.xyz*=0.;}
+        morphGlow=mix(morphSeamEdge.rgb*.9,morphSeamCore.rgb*2.2,f*f*f)*morphSeamCore.a*fade;
+        return;
+      }
+      float near;
+      if(shown>0.){
+        near=shown;
+        p=vec4(pb,p2.w);s=vec4(s2.xyz*smoothstep(0.,.03,shown),typeB);q=q2;surface=c2;
+        morphLocal=1.;morphTravel=1.;
+      }else if(carShown>0.){
+        near=carShown;
+        s.xyz*=smoothstep(0.,.03,carShown);
+        morphLocal=0.;morphTravel=0.;
+      }else{near=1.;p.w=0.;s.xyz*=0.;}
+      near/=morphSeamEdge.a;
+      // The glow is a line a hand wide; big round splats take little of it, or they would
+      // stand as white balls beside the seam.
+      float big=max(max(s.x,s.y),s.z),fine=clamp(.055/max(big,.001),.3,1.);
+      morphGlow=mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.015,.07,near))*mix(2.1,.6,smoothstep(.015,.07,near))
+        *(1.-smoothstep(.06,.19,near))*fine*morphSeamCore.a*alive;
       return;
     }
   }
