@@ -168,8 +168,11 @@ mat3 shapeFaces(vec3 ax,vec3 ay,vec3 az,vec3 toEye,vec3 reference,float wrap,boo
     shapeFrame.xyz=litSwitch.x>.5&&!night?vec3(sunReach(n[0],0.),sunReach(n[1],0.),sunReach(n[2],0.))*(1.-mist):vec3(stageShade);
     shapeExtent.w=realism.x>.5&&!liquid?1.:0.;
   }else if(shape>0&&!sky&&!glows){
-    faceTone=shapeFaces(ax,ay,az,-delta,normal,soft&&!vehicle?.45:0.,night);
-    shapeFrame.xyz=vec3(stageShade);
+    // Faces are lit by their normals where the game lights a splat by its normal. Leaves,
+    // grass and vehicles it lights as facing up, whatever their splats' directions: their
+    // shapes keep that one colour on all faces.
+    if(!soft)faceTone=shapeFaces(ax,ay,az,-delta,normal,0.,night);
+    if(shape==1)shapeFrame.xyz=vec3(stageShade);
   }else if(shape>0)shapeFrame.w=0.;
   if(primitive.x>0.&&batchKind==6)blendWeight*=7.;`,
   // Fragment shader: the sun shadows on shapes that stand in for the stages, per pixel

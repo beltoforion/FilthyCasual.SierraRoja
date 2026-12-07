@@ -7,8 +7,8 @@ import {rgb,shade} from './cloud.js';
 import {quayLevel as Q} from './harbour.js';
 
 export const boxDemoOn=()=>typeof location!=='undefined'&&new URLSearchParams(location.search).has('boxdemo');
-// ?boxdemo=plates or =boxes builds only one kind of the gear, both at the same places: the
-// same picture then differs only by the primitive (for counting fragments).
+// ?boxdemo=plates or =boxes builds only one kind of the gear, both at the same places, and
+// =none neither: the same picture then differs only by the primitive (for counting fragments).
 const only=()=>typeof location!=='undefined'?new URLSearchParams(location.search).get('boxdemo'):null;
 // Where it stands: the origin, the direction of its row (u) and to the left of it (v).
 const origin=[669.5,-12],heading=Math.atan2(.936,.353);
@@ -68,7 +68,7 @@ export function addBoxDemo(land,{trays,pallets,bench,rand,pick,obstacle,tones,gr
     for(const zz of [.66,.84])land.box([x-dx*.25,y-dy*.25,Q+zz],[1,.015,.06],a,shade(wood,rand(.9,1.12)),near);
     for(const side of [-.75,.75])land.boxBeam([x+tx*side-dx*.22,y+ty*side-dy*.22,Q+.4],[x+tx*side-dx*.28,y+ty*side-dy*.28,Q+.92],.04,.03,iron,near);
   }
-  const blue=tones[0],kind=only(),plates=kind!=='boxes',boxes=kind!=='plates',beside=plates&&boxes;
+  const blue=tones[0],kind=only(),plates=kind!=='boxes'&&kind!=='none',boxes=kind!=='plates'&&kind!=='none',beside=plates&&boxes;
   if(plates){
     tally('traysPlates',()=>{const [x,y]=at(0);trays(x,y,heading+.1,5,blue)});
     tally('palletsPlates',()=>{const [x,y]=at(3.6);pallets(x,y,heading+.25,3)});
