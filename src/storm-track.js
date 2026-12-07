@@ -63,7 +63,12 @@ const opening=[[tornadoSite.x,tornadoSite.y],[40,1330],[335,995],[150,560],[262,
 
 // The track for a world: at(t) gives the tornado's foot at storm time t
 // {x,y,heading (radians from +X),speed,distance,life}.
+// The tornado's country ends in the south and west where it did before the river valley was
+// built (waters.js): the lanes down there do not draw it over the Río Bermejo and the Ría,
+// and its track stays the one it was.
+const stormSouth=-1410,stormWest=-3369;
 export function makeStormTrack(route,{box=mapBox(route)}={}){
+  if(box.y0<stormSouth||box.x0<stormWest)box={...box,x0:Math.max(box.x0,stormWest),y0:Math.max(box.y0,stormSouth)};
   // Somewhere the tornado may be: inside the map by `inset`, that far and more from the sea.
   const open=(x,y,inset)=>x>box.x0+inset&&x<box.x1-inset&&y>box.y0+inset&&y<box.y1-inset
     &&x<shoreline(y)-inset-120&&!nearValley(x,y,inset)&&!townHeart(x,y);

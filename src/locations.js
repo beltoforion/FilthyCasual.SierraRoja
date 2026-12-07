@@ -6,6 +6,8 @@ import {birchView,birchWood,pondView} from './birch-swamp.js';
 import {stormZone} from './supercell.js';
 import {makeStormTrack,stormView} from './storm-track.js';
 import {harbourZone,harbourView,molePath,lighthouseAt} from './harbour.js';
+import {waterNames} from './waters.js';
+import {greatBridge,oldBridge} from './bridges.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -31,7 +33,27 @@ export function makeLocations(route){
   const harbour={name:harbourZone.name,type:harbourZone.type,...harbourView,color:harbourZone.color};
   // On the mole, 50 m before the lighthouse.
   const onMole=molePath.at(molePath.len-52),moleView={x:onMole.x,y:onMole.y,angle:Math.atan2(onMole.tx,onMole.ty)};
-  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado,harbour].map(p=>({...p}));
+  // The inland waters (waters.js). A place on a lane, `back` metres before its end or before
+  // the point `before` on it, looking along the lane or at `towards`.
+  const onLane=(name,{back=0,before=null,towards=null,side=0})=>{
+    const lane=route.roads.find(r=>r.lane?.name===name);
+    let s=lane.length;
+    if(before){let best=Infinity;for(let q=0;q<=lane.length;q+=1){const p=lane.at(q),d=Math.hypot(p.x-before[0],p.y-before[1]);if(d<best){best=d;s=q}}}
+    const p=lane.at(s-back),x=p.x+side*p.nx,y=p.y+side*p.ny;
+    return {x,y,angle:towards?Math.atan2(towards[0]-x,towards[1]-y):Math.atan2(-p.ny,p.nx)};
+  };
+  // The lake: on the Camino del Lago above the slipway, the jetty and the boathouse ahead.
+  const lakeView=onLane('Camino del Lago',{back:16}),lakeShore={name:waterNames.lake,type:'Lake',...lakeView,color:'#5d9db4'};
+  // The great bridge: on the Carretera del Puente 50 m before the northern anchorage.
+  const bridgeView=onLane('Carretera del Puente',{before:greatBridge.a,back:50,side:1.75}),bridge={name:greatBridge.name,type:'Suspension bridge',...bridgeView,color:'#d2603f'};
+  const oldBridgeView=onLane('Camino de la Ribera',{before:oldBridge.a,back:26,towards:[3,-1205]});
+  // Photo places. The waterfall: at the end of the Senda del Arroyo, looking at the fall over its pool.
+  const fallView=onLane('Senda del Arroyo',{back:5,towards:[-1328,-1301]});
+  // The mountain lake: at the end of the Senda de la Laguna, above its beach.
+  const tarnView=onLane('Senda de la Laguna',{back:12,towards:[-2080,1350]});
+  // The Ría from its beach, at the end of the Senda del Acantilado: the bridge spans the view.
+  const riaView=onLane('Senda del Acantilado',{back:8,towards:[600,-1180]});
+  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -87,7 +109,14 @@ export function makeLocations(route){
   ['#castillo',{x:castle.x,y:castle.y,angle:castle.angle}],
   ['#castillo-noche',{x:castle.x,y:castle.y,angle:castle.angle,weather:'night'}],
   ['#tornado',{x:tornado.x,y:tornado.y,angle:tornado.angle,supercell:true,storm:true}],
-  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night',supercell:true,storm:true}]
+  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night',supercell:true,storm:true}],
+  ['#lago-espejo',{...lakeView}],
+  ['#puente-de-la-ria',{...bridgeView}],
+  ['#puente-de-la-ria-noche',{...bridgeView,weather:'night'}],
+  ['#ria-del-bermejo',{...riaView}],
+  ['#puente-viejo',{...oldBridgeView}],
+  ['#salto-del-cerro',{...fallView}],
+  ['#laguna-de-las-nieves',{...tarnView}]
 ]);
   return {locations,photoLocations};
 }
