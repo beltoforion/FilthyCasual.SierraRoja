@@ -8,6 +8,7 @@ import {dustLimit} from './wheel-dust.js';
 import {makeTrackWindow,trackShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
 import {healShader} from './heal.js';
+import {assembleShader} from './assemble.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
@@ -372,6 +373,7 @@ ${groundGridShader}
 ${showerShader}
 ${rainShader}
 ${healShader}
+${assembleShader}
 ${trackShader}
 ${impactShader}
 // How deeply the current splat is pressed by tyre tracks (set in the source hook).
@@ -988,6 +990,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   impactSplat(p,s,q,surface,color,origin,pavedGrain);
   // Grass sways a little; not where the storm has laid it flat.
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4)*(1.-smoothstep(.1,.4,stormWind));
+  // At the start of a game the world builds itself around the car (assemble.js).
+  assembleSplat(p,s,surface,origin,pavedGrain);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;
@@ -1444,7 +1448,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   // A lightning flash shows in the wet road as well.
   if(storm.y>.001)sheen+=vec3(.73,.80,.91)*storm.y*mirror*.8;
   pigment.rgb=pigment.rgb*(1.-mirror)+sheen;
-  pigment.rgb=impactLight(pigment.rgb,world,sky);
+  pigment.rgb=impactLight(pigment.rgb,world,sky)+assembleGlow;
   // Meteor fire glows by itself (its colour is stored above 1).
   if(surfaceType==M_wheelDust&&surface.r>1.01)pigment.rgb=mix(surface.rgb,pigment.rgb,.25);
   if(litSwitch.w>.5){
@@ -2266,7 +2270,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(mapOn){
       // What moves in the still maps: the drawbridge, craters that appear and the tornado's track.
       // While the healing wave runs (heal.js) they are drawn again four times a second.
-      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0},${impacts?.stormVersion??0},${route?.heal?.active?Math.floor(route.heal.time*4):-1}`);
+      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0},${impacts?.stormVersion??0},${route?.heal?.active?Math.floor(route.heal.time*4):-1},${route?.assemble?.stamp??-1}`);
       sunMap.cascades.forEach((c,k)=>{
         // The cars of a live cascade, in the frame its map has after this frame.
         const view=c.live?sunMap.liveView(k)??plan[k]:null,moving=view?movingCasters(view,cam,vehicle):[];
@@ -2300,6 +2304,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       splats.uniform1i('trackOldOffset',old?trackOldOffset:-1);
     }
     splats.uniform3f('healWave',...(route?.heal?.uniform??[0,0,-1]));
+    // The wave the world assembles with at the start (assemble.js); off without one.
+    const assembly=route?.assemble?.active?route.assemble:null;
+    splats.uniform4f('assembleWave',assembly?assembly.x:0,assembly?assembly.y:0,assembly?assembly.time:0,assembly?1:0);
     if(impacts){
       const m=impacts.uniforms(seconds),flash=impacts.flash??[0,0,0,0];
       impacts.upload(store,impactOffset);
@@ -2441,6 +2448,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     for(const b of [...backdrop,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
     if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1],cellShift)*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
+    if(assembly)clear=assembly.clear(clear);
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
     const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
