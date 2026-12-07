@@ -21,7 +21,8 @@
 //               2 ray-exact with the surface check of the fragment hook)
 //   light       colour passes only: fog, weather and lamps on `pigment`; may set
 //               `blendWeight` (default 1), which scales the splat's share of the
-//               colour in the volume against surfaces near it
+//               colour in the volume against surfaces near it; may set `stageShade`
+//               (0..1), the sun shadow the colour pass of a stage hands to the composite
 // Fragment hooks:
 //   fragmentDeclarations
 //   fragmentClip  every pass: may discard a fragment of the footprint; sees depth
@@ -30,7 +31,14 @@
 //
 // Switches every program gets: pass (see passes) and countOnly.
 // The far plane lies at 2400 world units.
-export const passes={colour:0,referenceDepth:1,accumulation:2,opaque:3,groundDepth:4,surfaceDepth:5};
+//
+// The sun view (pass 6) draws the splats orthographically into a light map
+// (shadow-map.js): lightOrigin and the light axes place a splat, lightScale.x
+// is map pixels per metre and lightScale.y the map size in pixels. Each
+// fragment adds its optical depth and its depth along the light; content hooks
+// still see the camera's eye. lightDetail is the least distance from the eye at
+// which content should judge its detail levels in the sun view.
+export const passes={colour:0,referenceDepth:1,accumulation:2,opaque:3,groundDepth:4,surfaceDepth:5,sunView:6};
 
 // Bins of the splat counter. A half-float bin counts exactly to 2048, so
 // this many bins count 16.7 million splats per category without saturating.
@@ -48,6 +56,9 @@ uniform vec2 splatStyle;
 uniform vec3 eye, rightDir, upDir, forwardDir;
 uniform vec2 viewport;
 uniform float focal;
+uniform vec3 lightOrigin, lightRight, lightUp, lightForward;
+uniform vec2 lightScale;
+uniform float lightDetail;
 flat out vec4 counter;
 out vec2 local;
 out vec4 pigment;
@@ -57,6 +68,7 @@ flat out int exact;
 flat out float viewDepth;
 flat out float opticalPath;
 flat out float blendWeight;
+flat out float stageShade;
 // Frame of the rigid group the current splat belongs to.
 mat3 orientation;
 vec3 rotateQ(vec3 v, vec4 q) {
@@ -78,7 +90,7 @@ void main() {
   vec4 p,s,q,surface;
   vec3 color,origin=vec3(0);
   bool rigid=false,viewCentred=false;
-  blendWeight=1.;
+  blendWeight=1.;stageShade=0.;
 ${hook('source')}
   s.xyz*=splatStyle.y;p.w*=splatStyle.x;
   vec3 world=worldDir(p.xyz,rigid)+(rigid?origin:vec3(0));
@@ -88,7 +100,13 @@ ${hook('source')}
   float bound=2.8*max(s.x,max(s.y,s.z));
   bool visible=true;
 ${hook('visibility')}
-  visible=visible && p.w>.0001 && z+bound>.13 && all(lessThanEqual(abs(side),z*halfFov+bound*sqrt(1.+halfFov*halfFov)));
+  vec3 lightPlace=vec3(0);
+  if(pass==6){
+    vec3 rel=world-lightOrigin;
+    lightPlace=vec3(dot(rel,lightRight),dot(rel,lightUp),dot(rel,lightForward));
+    visible=visible && !viewCentred && p.w>.0001 && all(lessThanEqual(abs(lightPlace.xy)*lightScale.x,vec2(lightScale.y*.5+bound*lightScale.x)));
+    viewDepth=lightPlace.z;
+  }else visible=visible && p.w>.0001 && z+bound>.13 && all(lessThanEqual(abs(side),z*halfFov+bound*sqrt(1.+halfFov*halfFov)));
   if(!visible){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
   if(countOnly){
     int bin=(gl_InstanceID+firstSplat)%${countBins};
@@ -103,6 +121,7 @@ ${hook('shade')}
   // Project the three principal axes with the perspective Jacobian and form J Sigma J^T.
   vec3 jx=(rightDir-slope.x*forwardDir)*focal/max(z,.08);
   vec3 jy=(upDir-slope.y*forwardDir)*focal/max(z,.08);
+  if(pass==6){jx=lightRight*lightScale.x;jy=lightUp*lightScale.x;}
   vec3 ax=worldDir(rotateQ(vec3(s.x,0,0),q),rigid);
   vec3 ay=worldDir(rotateQ(vec3(0,s.y,0),q),rigid);
   vec3 az=worldDir(rotateQ(vec3(0,0,s.z),q),rigid);
@@ -113,7 +132,7 @@ ${hook('medium')}
   // A grazing sightline crosses a longer column of a thick medium. Integrate its
   // density for colour while leaving depth passes on their calibrated coverage.
   if(thick){
-    vec3 v=normalize(delta);
+    vec3 v=pass==6?lightForward:normalize(delta);
     vec3 inv=vec3(dot(v,ax)/(s.x*s.x),dot(v,ay)/(s.y*s.y),dot(v,az)/(s.z*s.z));
     opticalPath=clamp(1./(max(.00001,length(inv))*min(s.x,min(s.y,s.z))),.30,3.);
   }
@@ -129,6 +148,7 @@ ${hook('medium')}
   // A depth pass keeps a fragment only where the Gaussian reaches its opacity
   // threshold. Bound the quad to that core instead of the full 2.8 sigma tail.
   float reach=2.8;
+  if(pass==6)reach=min(2.8,sqrt(2.*log(max(1.0001,p.w/.004))));
   if(pass==1||pass==4||pass==5){
     float threshold=pass==4?.23:.32;
     float peak=opticalPath>0.?log(max(.002,1.-p.w))*opticalPath/log(1.-threshold):p.w/threshold;
@@ -140,11 +160,21 @@ ${hook('medium')}
   local=vec2((gl_VertexID%2)*2-1,(gl_VertexID/2)*2-1)*reach;
   vec2 offset=vec2(l*local.x,m*local.x+sqrt(max(.09,yy-m*m))*local.y);
   gl_Position=vec4((slope*focal+offset)*2./viewport,0,1);
+  if(pass==6)gl_Position=vec4((lightPlace.xy*lightScale.x+offset)*2./lightScale.y,0,1);
   // Near a broad ellipsoid the linear projection can extend across the horizon.
   // Bound its perspective silhouette, then evaluate its density along the actual ray.
   exact=z<14.*max(s.x,max(s.y,s.z))?1:0;
 ${hook('exactness')}
+  if(pass==6)exact=0;
   rayDirection=vec3(0);rayOrigin=vec3(0);
+  if(pass==6){
+    // Depth along the light across the footprint: the conditional mean of the
+    // Gaussian for each map position, per unit of the Cholesky coordinates.
+    vec3 c=vec3(dot(lightForward,ax),dot(lightForward,ay),dot(lightForward,az));
+    vec2 cross2=vec2(dot(c,a),dot(c,b));
+    vec2 g=vec2(yy*cross2.x-xy*cross2.y,xx*cross2.y-xy*cross2.x)/max(.000001,xx*yy-xy*xy);
+    rayOrigin=vec3(l*g.x+m*g.y,sqrt(max(.09,yy-m*m))*g.y,0.);
+  }
   if(exact>0) {
     vec3 fw=vec3(dot(forwardDir,ax),dot(forwardDir,ay),dot(forwardDir,az))*reach;
     vec3 rw=vec3(dot(rightDir,ax),dot(rightDir,ay),dot(rightDir,az))*reach;
@@ -164,7 +194,7 @@ ${hook('exactness')}
   }
   // Depth-only passes consume Gaussian density and projected depth. Their colour
   // output is masked, so the compiler may drop every colour computation above.
-  if(pass==1||pass==4||pass==5){pigment=vec4(0.,0.,0.,p.w);return;}
+  if(pass==1||pass==4||pass==5||pass==6){pigment=vec4(0.,0.,0.,p.w);return;}
   pigment=vec4(color,p.w);
 ${hook('light')}
 }`;
@@ -178,6 +208,7 @@ flat in int exact;
 flat in float viewDepth;
 flat in float opticalPath;
 flat in float blendWeight;
+flat in float stageShade;
 uniform vec3 eye,rightDir,upDir,forwardDir;
 uniform vec2 viewport;
 uniform float focal;
@@ -216,7 +247,8 @@ ${hook('surfaceCheck')}
   if(pass==0){
     pixel=vec4(pigment.rgb*alpha,alpha);
     // Coverage-weighted depth for the ambient occlusion of the composite (second target of the stages).
-    thickness=vec4(depth*alpha,alpha,0.,alpha);
+    // Its third channel carries the sun shadow the splat leaves to the composite.
+    thickness=vec4(depth*alpha,alpha,stageShade*alpha,alpha);
   }else if(pass==1||pass==4||pass==5){
     if(alpha<(pass==4?.23:.32))discard;
     if(pass==4){
@@ -225,6 +257,12 @@ ${hook('groundDepth')}
     float bias=pass==5?.16+.010*depth:pass==4?1.4+.065*depth:(.09+.004*depth)*(-log(alpha));
     gl_FragDepth=clamp((depth+bias)/2400.,0.,1.);
     pixel=vec4(0.,0.,0.,1.);
+  }else if(pass==6){
+    // Sun view: optical depth adds up (red), with its depth-weighted sum in hectometres
+    // (green); alpha keeps the nearest depth of the denser part of a footprint (MIN blending).
+    float along=viewDepth+dot(rayOrigin.xy,local);
+    float tau=-log(max(.02,1.-alpha));
+    pixel=vec4(tau,tau*along*.01,0.,alpha>.25?along:60000.);
   }else if(pass==2){
     float nearest=texelFetch(nearestSurface,ivec2(gl_FragCoord.xy),0).r*2400.;
     // Depth changes the colour weight only. Scaling the coverage here would

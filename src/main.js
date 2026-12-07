@@ -257,6 +257,11 @@ async function start(){
   const sky=makeSky(),car=makePlayerCar(),fleet=makeTrafficFleet();
   await loadingStep('Uploading the splats to the GPU');
   const renderer=makeRenderer(canvas,sky,step.value,car,traffic,fleet,route);
+  // Realism switches from the address, for before and after: ?realism=sunShadows:0,terrainShadows:0,occlusion:0
+  for(const pair of (new URLSearchParams(location.search).get('realism')??'').split(',').filter(Boolean)){
+    const [key,value]=pair.split(':');
+    if(key in renderer.settings.realism)renderer.settings.realism[key]=Number(value??1);
+  }
   el('loading').hidden=true;
   bindRenderControls(renderer.settings);shots.ready();
   // Zones on the maps, worked out in idle time now that the open country exists.

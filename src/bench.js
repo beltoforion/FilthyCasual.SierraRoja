@@ -236,6 +236,8 @@ window.splatBench={
   realism:switches=>Object.assign(renderer.settings.realism,switches),
   // Cloud height as a share of the built height above the ground (1 = as built, 0 = on the ground).
   clouds:share=>{renderer.settings.cloudHeight=share??1},
+  // Passes of the last frame and the splats each sun light map drew in its last refresh.
+  frameInfo:()=>({passes:[...renderer.passNames],casters:[...renderer.meta.casters],kinds:renderer.meta.casterKinds,submitted:renderer.meta.submitted}),
   // Sun azimuth and elevation in degrees for the next pictures; no arguments restore the default sun.
   sun:(azimuth,elevation)=>{
     const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];

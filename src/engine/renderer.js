@@ -53,7 +53,9 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   }
 
   // frame: {camera:{eye,forward,right,up,fov}, width?, height?, clear?, content?, volume?,
-  //   style?:{opacity,size}, now?, profile?, count?, post?:{grade,bloom,exposure,occlusion,atmosphere}}
+  //   style?:{opacity,size}, now?, profile?, count?,
+  //   post?:{grade,bloom,exposure,occlusion,atmosphere,stageShadow,shadowTint},
+  //   sunMap? (shadow-map.js: drawn before the stages)}
   function render(frame){
     const {camera,style={opacity:1,size:1}}=frame;
     const scale=Math.min(globalThis.devicePixelRatio??1,1.5);
@@ -67,7 +69,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     shader.uniform1i('cloudRows',store.height);shader.uniform1i('nearestSurface',3);
     shader.uniform2f('splatStyle',style.opacity,style.size);
     pipeline.render({width,height,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
-      now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw,
+      now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw,sunMap:frame.sunMap??null,
       post:frame.post&&{...frame.post,camera,focal:height/(2*Math.tan(camera.fov/2))}});
   }
   // helperTexel: first texel behind the splats, the start of the extraTexels area.

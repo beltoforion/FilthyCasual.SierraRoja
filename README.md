@@ -253,9 +253,12 @@ Die Zahl sichtbarer Splats ist je Art exakt gleich geblieben. Die Werte „über
 | `splat-format.js` | Datensatz eines Splats im GPU-Speicher und Umrechnung aus erzeugten Splats. |
 | `instances.js` | Instanz-Datensatz und Wahl der Detailstufe. |
 | `shadow-casters.js` | Rangfolge vereinfachter Schattenkörper. |
+| `shadow-map.js` | Sonnenschatten aus den Splats: zwei Lichtkarten aus Sonnensicht (124 m scharf, 500 m weich) mit Deckung und Tiefe, gefleckt durch Laub. |
 | `camera.js` | Kamera aus Auge, Ziel und Bildwinkel. |
 | `visibility.js` | Sichtbarkeitstest für Hüllkugeln. |
 
 Die [Engine-Demo](http://127.0.0.1:8173/src/demo/kugel.html) (`src/demo/`) zeigt einen Splat-Planeten unter einem roten Stern, mit Mond und beleuchteter Sonde als bewegten Gruppen, und benutzt nur die Engine, keinen Code des Spiels.
 
 `src/render.js` ist der Splatdrive-Renderer auf dieser Engine: Er packt die Welt in den Speicher, stellt je Bild die Inhalte der Durchgänge zusammen und liefert das spielspezifische GLSL (Bewuchs, Lack, Wetter, Lichter).
+
+Schatten und Verdeckung (Standard an, Schalter `settings.realism.sunShadows`, `terrainShadows`, `occlusion`, im Spiel auch `?realism=sunShadows:0,occlusion:0`): Bäume, Häuser, Felsen, Mesas, Verkehr und das eigene Auto werfen Schatten über Lichtkarten aus Splats, Berge, Hügel und Dünen beschatten das Land dahinter (`src/terrain-shadow.js`), und eine Umgebungsverdeckung in halber Auflösung dunkelt Kontaktstellen ab. Mit dem Tageslicht aus `src/lighting.js` nimmt ein Schatten nur das Sonnenlicht weg: Der Himmel hellt ihn in der Farbe der Stunde auf, mittags bläulich, abends kühl gegen warmes Licht, und ein schon von der Sonne abgewandter Hang wird nicht doppelt dunkel. Im Composite folgen Verdeckung, Schatten und Dunst in dieser Reihenfolge, so dass ferne Schatten im Dunst verblassen; nachts, bei Gewitter, Schnee und unter dem Amboss der Superzelle gibt es keine Sonnenschatten. `src/sun-shadow.js` bietet `sunVisibility(vec3)` für eigene Vollbild-Durchgänge.

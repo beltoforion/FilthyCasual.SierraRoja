@@ -200,12 +200,15 @@ vec3 splatNormal(vec3 ax,vec3 ay,vec3 az,vec3 toEye,out float flatness){
   float size=max(lens.x,max(lens.y,lens.z));
   return normalize(mix(vec3(0,0,1),n,smoothstep(.45,.8,flatness)*smoothstep(.10,.30,size)));
 }
-// Sun, sky and ground light on a face with normal n (linear). wrap > 0 lets light reach
-// round the terminator, as through leaves.
+// The direct sun a face with normal n receives, 0..1 of litSun, after sunShadow. wrap > 0
+// lets light reach round the terminator, as through leaves. Stages hand it to the
+// composite, which takes it out where the light maps shade them (render.js, stageShade).
+float sunReach(vec3 n,float wrap){
+  return clamp((dot(n,normalize(sunDirection))+wrap)/(1.+wrap),0.,1.)*(1.-sunShadow);
+}
+// Sun, sky and ground light on a face with normal n (linear).
 vec3 lightOn(vec3 n,float wrap){
-  vec3 sun=normalize(sunDirection);
-  float direct=clamp((dot(n,sun)+wrap)/(1.+wrap),0.,1.)*(1.-sunShadow);
-  return (litSky*(.5+.5*n.z)+litGround*(.5-.5*n.z))*skyOcclusion+litSun*direct;
+  return (litSky*(.5+.5*n.z)+litGround*(.5-.5*n.z))*skyOcclusion+litSun*sunReach(n,wrap);
 }
 // The colour of a splat in the current light, relative to level ground. Generators baked a
 // fixed sun into walls (about 17 % brighter towards ${bakedSun.map(v=>v.toFixed(2))}); baked takes that
