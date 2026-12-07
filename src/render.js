@@ -702,6 +702,13 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     placeMoatWater(p,color,fract(surface.a),color);
   }else if(int(surface.a)==M_pondRipple){
     placePondRipple(p,s,fract(surface.a),color);
+  }else if(int(surface.a)==M_masonryBed&&fract(surface.a)>.25){
+    // The harbour's mortar beds give way near by, where every stone is drawn: a soft bed
+    // right behind hard stones would swell through them there.
+    p.w*=mix(.2,1.,smoothstep(18.,44.,distance(p.xyz,eye)));
+  }else if(int(surface.a)==M_masonryStone&&fract(surface.a)>.98){
+    // And the dark seal a hand behind the harbour's stones shows in their joints near by only.
+    p.w*=1.-smoothstep(22.,42.,distance(p.xyz,eye));
   }else if(int(surface.a)==M_harbour){
     // Boats and buoys on the water, mirror images in the basin, surf on the armour (harbour.js).
     placeHarbour(p,s,q,fract(surface.a),color);
@@ -932,8 +939,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     vec2 axis=vec2(cos(angle),sin(angle));
     // Two opposite beams: the lens flashes when either one points at the eye.
     float sweep=pow(abs(dot(axis,normalize(eye.xy-p.xy))),42.);
-    p.w*=float(night);
+    // Lit at night, in a thunderstorm and from dusk; the beams show less before it is dark.
+    p.w*=harbourDark();
     if(int(surface.a)==M_beaconBeam){
+      p.w*=mix(.4,1.,max(float(night),storm.x));
       float range=fract(surface.a)*512.;
       if(range>=256.){range-=256.;axis=-axis;}
       p.xy+=axis*range;p.z-=range*.007;
@@ -1149,7 +1158,9 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
   stoneShape=vec3(0);
-  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a),a,b,yy,l,m,reach,slope,local);`,
+  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a),a,b,yy,l,m,reach,slope,local);
+  // Planks, panes and discs of the harbour's boats are cut the same way (harbour.js).
+  else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a),a,b,yy,l,m,reach,slope,local);`,
 light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
   // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
   // The first pass shows at once; each further pass darkens the rut a little more.
@@ -1184,7 +1195,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   // Lamps and fire shine by themselves; water, glass and mist only take the colour of the light.
   bool glows=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens||surfaceType==M_headlampReflector
     ||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp||surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow
-    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||(surfaceType==M_wheelDust&&surface.r>1.01);
+    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||(surfaceType==M_wheelDust&&surface.r>1.01)
+    ||(surfaceType==M_harbour&&harbourLamp(surface.a));
   bool liquid=surfaceType==M_seaWater||surfaceType==M_seaFoam||surfaceType==M_surfFoam||surfaceType==M_cliffSurf
     ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank||surfaceType==M_pondWater||surfaceType==M_pondRipple||surfaceType==M_moatWater
     ||surfaceType==M_windowGlassFar||surfaceType==M_windowGlass||surfaceType==M_officeGlassFar||surfaceType==M_officeGlass;
@@ -1379,6 +1391,14 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       }
     }
   }
+  // The harbour's lamps and the lighthouse are lit in a thunderstorm and from dusk too (harbour.js).
+  if(!night&&!sky){
+    float dark=harbourDark();
+    if(dark>.001){
+      if((surfaceType==M_harbour&&harbourLamp(surface.a))||(surfaceType>=M_beaconLamp&&surfaceType<=M_beaconHalo))pigment.rgb=surface.rgb;
+      else pigment.rgb+=color*harbourIllumination(world)*dark*mix(.3,.55,storm.x);
+    }
+  }
   if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_valleyTerrain||surfaceType==M_mountainRoadPaint||batchKind==7)
       &&(pass==0||pass==2||pass==3)){
     vec3 bounced=roadVehicleLight(world);
@@ -1405,6 +1425,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     else if(surfaceType==M_streetlampGlow)gain=1.6;
     else if(night&&(surfaceType==M_windowGlass||surfaceType==M_windowGlassFar||surfaceType==M_officeGlass||surfaceType==M_officeGlassFar))gain=1.5;
     else if(surfaceType==M_beaconLamp)gain=3.;
+    else if(surfaceType==M_harbour&&harbourLamp(surface.a))gain=2.6;
     else if(surfaceType==M_beaconHalo||surfaceType==M_beaconBeam)gain=1.4;
     else if(surfaceType==M_aviationLight)gain=2.;
     else if(batchKind==1&&surfaceType==M_headlampReflector)gain=1.+lamps.x*(dark?2.6:.8);
@@ -2003,6 +2024,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
+    // The lighthouse (layer 10) is lit at night, in a thunderstorm and from dusk (harbourDark in harbour.js).
+    const beaconLit=night||rain>0||(!!route&&settings.sunElevation<10);
     // The supercell is switched on and off apart from the weather (settings.supercell, off by
     // default): switched off it is not drawn and leaves the light, sky and shadows alone.
     const cellShown=!!supercell&&!!settings.supercell;
@@ -2098,7 +2121,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       });
     }
     // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m.
-    for(const g of spans)if((g.layer!==10||night)&&(g.layer!==12||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])<g.r+150)&&seen(g)){
+    for(const g of spans)if((g.layer!==10||beaconLit)&&(g.layer!==12||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])<g.r+150)&&seen(g)){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else add(g.first,g.count);
     }

@@ -267,13 +267,14 @@ float harbourShelter(vec2 p){
 }`;
 
 // ---- Boats and buoys ----
-// kind: fisher (decked, with a wheelhouse), sail (a small sloop), open (an open
-// boat with an outboard) or row (a dinghy). x, y: the middle of the hull on the
-// water; heading: where the bow points (0 = east, counter-clockwise). tie: the
-// unit direction to the quay edge the boat is made fast to, how far away it is,
-// and its height; a boat without one swings at a buoy off its bow.
-const berth=(path,s,edge,side,len,beam,flip=false)=>{
-  const p=path.at(s),gap=beam/2+.42,off=edge+side*gap;
+// kind: trawler (the big one), fisher (decked, with a wheelhouse), sail (a small
+// sloop), open (an open boat with an outboard) or row (a dinghy). x, y: the middle
+// of the hull on the water; heading: where the bow points (0 = east,
+// counter-clockwise). tie: the unit direction to the quay edge the boat is made
+// fast to, how far away it is, and its height; a boat without one swings at a
+// buoy off its bow. out: how far a rafted boat lies outside its neighbour.
+const berth=(path,s,edge,side,len,beam,flip=false,out=0)=>{
+  const p=path.at(s),gap=beam/2+.42+out,off=edge+side*gap;
   return {x:p.x+p.nx*off,y:p.y+p.ny*off,heading:Math.atan2(p.ty,p.tx)+(flip?Math.PI:0),len,beam,tie:{dx:-side*p.nx,dy:-side*p.ny,d:gap}};
 };
 // Alongside a jetty: u metres out from the quay, on its north (+1) or south (-1) side.
@@ -282,56 +283,102 @@ const atJetty=(j,u,side,len,beam,flip=false)=>{
   return {x:p.x+p.nx*u+p.tx*off,y:p.y+p.ny*u+p.ty*off,heading:Math.atan2(p.ny,p.nx)+(flip?Math.PI:0),len,beam,
     tie:{dx:-side*p.tx,dy:-side*p.ty,d:gap}};
 };
+// Faded paint: navy, oxide red, bottle green, off-white, sky blue, ochre, grey.
+const navy='27405f',oxide='8a3a2c',bottle='2f5a48',white='e6e1d4',sky='6d93a8',ochre='c2a14e',grey='7c8587',black='2b2e30';
+const swing=(x,y,heading,len,beam,kind='open')=>({kind,x,y,heading,len,beam});
 export const harbourBoats=[
-  {kind:'fisher',...berth(molePath,86,-mole.half,-1,8.6,2.9),hull:'1d3b63',trim:'efe9dc',accent:'c9a23c',house:'efe9dc',top:moleLevel},
-  {kind:'fisher',...berth(molePath,121,-mole.half,-1,7.4,2.6,true),hull:'a8392c',trim:'f0ead9',accent:'24364f',house:'d9e2e4',top:moleLevel},
-  {kind:'fisher',...berth(molePath,160,-mole.half,-1,8.0,2.8),hull:'2c6a52',trim:'f2edd8',accent:'d9b23a',house:'f2edd8',top:moleLevel},
-  {kind:'sail',...atJetty(jetties[0],14.5,1,6.4,2.15,true),hull:'f1eee6',trim:'2b4f7a',accent:'2b4f7a',top:quayLevel},
-  {kind:'open',...atJetty(jetties[0],8,-1,4.6,1.75),hull:'6fa7c9',trim:'f1ede1',accent:'b3402f',top:quayLevel},
-  {kind:'open',...atJetty(jetties[0],19,-1,5.0,1.85,true),hull:'e0b63c',trim:'2f3d4c',accent:'f1ede1',top:quayLevel},
-  {kind:'sail',...atJetty(jetties[1],14,-1,7.0,2.3),hull:'7e2f33',trim:'efe6cf',accent:'efe6cf',top:quayLevel},
-  {kind:'fisher',...atJetty(jetties[1],12.5,1,6.2,2.3,true),hull:'f0ece2',trim:'e07a2b',accent:'2e5d86',house:'f0ece2',top:quayLevel},
-  {kind:'row',...berth(facePath,27,0,1,3.4,1.35),hull:'3f7d58',trim:'efe9d6',accent:'efe9d6',top:quayLevel},
-  {kind:'open',...berth(facePath,43,0,1,4.4,1.7,true),hull:'c94a3a',trim:'f2eee4',accent:'2d4a66',top:quayLevel},
-  {kind:'sail',x:737,y:33,heading:3.75,len:6.0,beam:2.05,hull:'2f5f8f',trim:'f3efe6',accent:'c8a13b'},
-  {kind:'row',x:723,y:-7,heading:.6,len:3.2,beam:1.3,hull:'e8e2d2',trim:'9b3a30',accent:'9b3a30'},
+  // Along the mole: the big boat, and two fishing boats further out.
+  {kind:'trawler',...berth(molePath,68,-mole.half,-1,11.6,3.9),hull:navy,trim:white,accent:oxide,house:white,top:moleLevel,name:'ESTRELLA DEL MAR',lit:true},
+  {kind:'fisher',...berth(molePath,124,-mole.half,-1,7.4,2.6,true),hull:oxide,trim:white,accent:navy,house:'d9dcd6',top:moleLevel,name:'CARMEN'},
+  {kind:'fisher',...berth(molePath,160,-mole.half,-1,8.0,2.8),hull:bottle,trim:white,accent:ochre,house:white,top:moleLevel,name:'SAN TELMO',lit:true},
+  // At the quay: two rafted pairs, a dinghy, and a fishing boat under the crane.
+  {kind:'row',...berth(facePath,11,0,1,3.4,1.35),hull:bottle,trim:white,accent:white,top:quayLevel},
+  {kind:'open',...berth(facePath,24,0,1,4.8,1.8),hull:sky,trim:white,accent:oxide,top:quayLevel},
+  {kind:'row',...berth(facePath,24.6,0,1,3.3,1.3,true,2.2),hull:white,trim:oxide,accent:oxide,top:quayLevel},
+  {kind:'fisher',...berth(facePath,40,0,1,6.4,2.35,true),hull:white,trim:navy,accent:oxide,house:white,top:quayLevel,name:'LUCIA'},
+  {kind:'open',...berth(facePath,39.3,0,1,4.4,1.7,false,2.75),hull:oxide,trim:white,accent:navy,top:quayLevel},
+  {kind:'fisher',...berth(facePath,109.5,0,1,7.0,2.5),hull:navy,trim:ochre,accent:white,house:white,top:quayLevel,name:'VIRGEN DEL CARMEN',lit:true},
+  // The south jetty.
+  {kind:'open',...atJetty(jetties[0],6.6,1,4.6,1.75),hull:ochre,trim:black,accent:white,top:quayLevel},
+  {kind:'sail',...atJetty(jetties[0],14.4,1,6.4,2.15,true),hull:white,trim:navy,accent:navy,top:quayLevel},
+  {kind:'open',...atJetty(jetties[0],21.6,1,4.4,1.7,true),hull:grey,trim:white,accent:oxide,top:quayLevel},
+  {kind:'open',...atJetty(jetties[0],7.6,-1,5.0,1.85,true),hull:bottle,trim:white,accent:ochre,top:quayLevel},
+  {kind:'sail',...atJetty(jetties[0],16.6,-1,7.0,2.3),hull:oxide,trim:white,accent:white,top:quayLevel},
+  // The north jetty.
+  {kind:'fisher',...atJetty(jetties[1],7.6,1,6.2,2.3,true),hull:white,trim:oxide,accent:navy,house:white,top:quayLevel,name:'PALOMA'},
+  {kind:'open',...atJetty(jetties[1],17.4,1,5.0,1.85),hull:navy,trim:white,accent:white,top:quayLevel},
+  {kind:'row',...atJetty(jetties[1],5.6,-1,3.4,1.35),hull:sky,trim:white,accent:white,top:quayLevel},
+  {kind:'sail',...atJetty(jetties[1],13.2,-1,6.6,2.2,true),hull:navy,trim:white,accent:ochre,top:quayLevel,lit:true},
+  {kind:'open',...atJetty(jetties[1],21,-1,4.2,1.65),hull:white,trim:bottle,accent:bottle,top:quayLevel},
+  // Small boats on moorings in the corner between the quay and the mole; they lie to the wind.
+  {...swing(704,-18,3.62,4.4,1.7),hull:white,trim:navy,accent:navy},
+  {...swing(714.5,-9.5,3.48,3.3,1.3,'row'),hull:oxide,trim:white,accent:white},
+  {...swing(726,-17,3.7,5.0,1.85),hull:bottle,trim:white,accent:oxide},
+  {...swing(736.5,-7.5,3.55,6.0,2.05,'sail'),hull:sky,trim:white,accent:ochre},
+  {...swing(724.5,-1.5,3.42,4.2,1.65),hull:ochre,trim:white,accent:navy},
 ];
 // kind: mooring (a ball), red (a can) and green (a cone) mark the channel to the mouth.
-const bowBuoy=b=>({kind:'mooring',x:b.x+Math.cos(b.heading)*(b.len/2+2.6),y:b.y+Math.sin(b.heading)*(b.len/2+2.6)});
+const bowBuoy=b=>({kind:'mooring',x:b.x+Math.cos(b.heading)*(b.len/2+2.4),y:b.y+Math.sin(b.heading)*(b.len/2+2.4)});
 export const harbourBuoys=[
-  bowBuoy(harbourBoats[10]),bowBuoy(harbourBoats[11]),
-  {kind:'mooring',x:744,y:8},{kind:'mooring',x:726,y:62},
+  ...harbourBoats.filter(b=>!b.tie).map(bowBuoy),
   {kind:'red',x:mouth[0]+.8*26+.6*8,y:mouth[1]+.6*26-.8*8},{kind:'green',x:mouth[0]+.8*26-.6*8,y:mouth[1]+.6*26+.8*8},
 ];
 // The poses the shader moves them by: [x, y, heading, phase]; boats first, then buoys.
 export const harbourFloats=[...harbourBoats,...harbourBuoys].map((b,i)=>[b.x,b.y,b.heading??0,(i*2.399)%6.283]);
 
+// ---- What stands on the quay ----
+// Stations along the quay face, metres back from its edge. The quay from its edge
+// inland: the coping, a working strip of setts with what is in use, a lane of
+// 6.5 m that stays clear, and the sheds along the back.
+export const quayPlan={strip:6,lane:[6.6,13.1],lamps:6.15};
+// The harbour master's hut, the fishermen's stores (a terrace of gabled sheds, their
+// doors to the quay), the open fish hall and the boat hauled out beside the slipway.
+export const harbourHut={s:73,back:17,halfLength:3.2,halfWidth:2.1};
+export const harbourStores={s:[32,36.2,40.4,44.6,48.8],back:18.7,halfWidth:2.1,halfDepth:3,doors:['3f6a8c','8a3a2c','2f5a48','c2a14e','5d6b70']};
+export const harbourHall={s:105,back:18.6,halfLength:7,halfDepth:3.9};
+export const hauledBoat={s:139,back:16,len:7.6,beam:2.7};
+const boxOf=(s,back,halfAlong,halfDeep,height)=>{const p=quayPoint(s,back);return {x:p.x,y:p.y,tx:p.tx,ty:p.ty,nx:p.nx,ny:p.ny,halfAlong,halfDeep,height}};
+// Their footprints (centre, the quay's direction, half sizes along and across it, height above the quay).
+export const harbourBuildings=[
+  {name:'hut',...boxOf(harbourHut.s,harbourHut.back,harbourHut.halfLength,harbourHut.halfWidth,3.9)},
+  ...harbourStores.s.map((s,i)=>({name:'store'+i,...boxOf(s,harbourStores.back,harbourStores.halfWidth,harbourStores.halfDepth,4.1)})),
+  {name:'hall',...boxOf(harbourHall.s,harbourHall.back,harbourHall.halfLength,harbourHall.halfDepth,5.2)},
+];
+
 // ---- Shader ----
-// The splats the shader moves share one material, harbour. Its fraction holds a
-// kind and a payload: (32 kind + payload) / 128, payload 0..32.
-//   0  afloat: a boat or a buoy; the payload is its number in harbourFloats
-//   1  mirror: a piece of what stands by the water, laid on the water where the eye
-//      sees its mirror image; payload 16 and more: a lamp, shown at night in its own colour
-//   2  surf on the rock armour; payload below 16 a surge, from 16 spray; its fraction a seed
-export const harbourCode=(kind,payload)=>(32*kind+payload)/128;
-export const harbourKinds={afloat:0,mirror:1,surf:2};
-// Vertex stage, after the sea and its light (sea.js).
+// The splats the shader moves or lights share one material, harbour. Its fraction
+// holds a kind and a payload: (64 kind + payload) / 512, payload 0..63.
+//   0  afloat: a soft part of a boat or a buoy; the payload is its number in harbourFloats
+//   1  afloat and hard-edged: a plank, a pane, a board (a flat rectangle like a castle stone)
+//   2  mirror: a piece of what stands by the water, laid on the water where the eye sees
+//      its mirror image; payload 16 and more: a piece of a lamp's streak, in its own colour
+//   3  surf on the rock armour; payload below 32 a surge, from 32 spray; its fraction a seed
+//   4  a lamp or a lit window: shown and shining when the lamps are on
+//   5  a lamp afloat (a cabin window, a masthead light); 6 the same, flashing (a buoy)
+//   7  afloat, hard-edged and round (a disc: a buoy's top, a porthole, a life ring's face)
+// Kinds from 2 cast no sun shadow (render.js).
+export const harbourCode=(kind,payload)=>(64*kind+payload)/512;
+export const harbourKinds={afloat:0,plank:1,mirror:2,surf:3,lamp:4,lampAfloat:5,flash:6,disc:7};
 // The lamps: iron posts with a swan neck whose lantern hangs out along (dx, dy).
-// The builder stands them up; the shader lights the stone under them at night.
+// The builder stands them up; the shader lights the stone under them when they are on.
 const lampAt=(x,y,z,dx,dy,h=4.6)=>({x,y,z,dx,dy,h,lx:x+dx*.841,ly:y+dy*.841,lz:z+h+.533});
-export const harbourHut={s:73,back:14.5,halfLength:3.2,halfWidth:2.1};
 export const harbourLamps=[
   ...[14,40,66,92,118,144,170].map(s=>{const p=molePath.at(s),o=mole.half-.45;return lampAt(p.x+p.nx*o,p.y+p.ny*o,moleHeight(s),-p.nx,-p.ny)}),
   ...[20,95].map(deg=>{const a=deg*Math.PI/180,r=mole.head-mole.parapet-.45;return lampAt(lighthouseAt.x+r*Math.cos(a),lighthouseAt.y+r*Math.sin(a),moleLevel,-Math.cos(a),-Math.sin(a))}),
-  ...[22,50,79,108,141].map(s=>{const p=quayPoint(s,8.6);return lampAt(p.x,p.y,quayLevel,p.nx,p.ny)}),
+  ...[20,54,84,116,141].map(s=>{const p=quayPoint(s,quayPlan.lamps);return lampAt(p.x,p.y,quayLevel,p.nx,p.ny)}),
   (()=>{const p=pierPath.at(38),o=pier.half-.4;return lampAt(p.x-p.nx*o,p.y-p.ny*o,quayLevel,p.nx,p.ny,4)})(),
 ];
-// The lamp over the hut's door (no post: the builder hangs it on the wall).
-export const hutLamp=(()=>{const p=quayPoint(harbourHut.s,harbourHut.back),u=-1.2,v=-harbourHut.halfWidth-.22;return {lx:p.x+p.tx*u-p.nx*v,ly:p.y+p.ty*u-p.ny*v,lz:quayLevel+2.4}})();
-const lampLights=[...harbourLamps,hutLamp];
+// Lamps on walls (no post: the builder hangs them): over the hut's door, on the
+// stores and under the roof of the fish hall.
+const wallLamp=(s,back,z)=>{const p=quayPoint(s,back);return {lx:p.x,ly:p.y,lz:quayLevel+z}};
+export const hutLamp=wallLamp(harbourHut.s-1.2,harbourHut.back-harbourHut.halfWidth-.3,2.5);
+export const wallLamps=[hutLamp,wallLamp(harbourStores.s[1]+2.1,harbourStores.back-harbourStores.halfDepth-.3,2.25),
+  wallLamp(harbourStores.s[3]+2.1,harbourStores.back-harbourStores.halfDepth-.3,2.25),
+  wallLamp(harbourHall.s-3.4,harbourHall.back-harbourHall.halfDepth+.6,2.95),wallLamp(harbourHall.s+3.4,harbourHall.back-harbourHall.halfDepth+.6,2.95)];
+const lampLights=[...harbourLamps,...wallLamps];
 export const harbourLighting=`
 const vec3 harbourLamps[${lampLights.length}]=vec3[${lampLights.length}](${lampLights.map(l=>`vec3(${l.lx.toFixed(2)},${l.ly.toFixed(2)},${l.lz.toFixed(2)})`).join(',')});
-// The warm light of the harbour's lamps on what lies under them (night).
+// The warm light of the harbour's lamps on what lies under them.
 vec3 harbourIllumination(vec3 at){
   if(at.x<636.||at.x>792.||at.y< -66.||at.y>124.||at.z>8.)return vec3(0);
   vec3 light=vec3(0);
@@ -339,81 +386,119 @@ vec3 harbourIllumination(vec3 at){
     vec3 r=at-harbourLamps[i];
     float down=-r.z,d2=dot(r.xy,r.xy);
     if(down< -.4||d2>225.)continue;
-    light+=vec3(1.,.79,.52)*exp2(-.012*d2)*smoothstep(-.4,1.8,down)/(1.+d2*.04);
+    light+=vec3(.82,.63,.4)*exp2(-.012*d2)*smoothstep(-.4,1.8,down)/(1.+d2*.04);
   }
   return light;
 }`;
 
 export const harbourShader=`
 const vec4 harbourFloats[${harbourFloats.length}]=vec4[${harbourFloats.length}](${harbourFloats.map(p=>`vec4(${p.map(v=>v.toFixed(3)).join(',')})`).join(',')});
-bool harbourLamp(float code){float c=fract(code);return c>=${f(harbourCode(1,16))}&&c<${f(harbourCode(2,0))};}
+// How far the lamps are on: at night, in a thunderstorm and from dusk.
+float harbourDark(){return max(float(night),max(storm.x,smoothstep(.17,.11,normalize(sunDirection).z)));}
+int harbourKind(float code){return int(fract(code)*512.+.01)/64;}
+// What shines by itself: lamps, lit windows and the streaks of the lamps in the water.
+bool harbourLamp(float code){
+  float c=fract(code)*512.+.01;
+  int kind=int(c)/64;
+  return (kind>=4&&kind<=6)||(kind==2&&c-128.>=16.);
+}
+// The corners of a hard-edged splat (as a castle stone's), or -1 for a soft one.
+float harbourCorners(float code){int kind=harbourKind(code);return kind==1?.93:kind==7?0.:-1.;}
+// Afloat: the hull rides the water under it, leans with its slope and rolls a little
+// by itself; more in a thunderstorm.
+void harbourFloat(inout vec4 p,inout vec4 q,float payload){
+  vec4 pose=harbourFloats[min(int(payload),${harbourFloats.length-1})];
+  vec2 shift;float whitecap;
+  vec4 sea=seaSurface(pose.xy,1.6,shift,whitecap);
+  float lively=1.+1.6*storm.x,t=seconds,ph=pose.w;
+  vec2 bow=vec2(cos(pose.z),sin(pose.z)),beam=vec2(-bow.y,bow.x);
+  float roll=lively*(.032*sin(t*1.21+ph)+.014*sin(t*.67+2.3*ph)),pitch=lively*.012*sin(t*.93+1.7*ph);
+  vec3 axis=vec3(bow*roll+beam*pitch,0.)+.8*vec3(sea.z,-sea.y,0.);
+  float angle=length(axis);
+  vec3 pivot=vec3(pose.xy,.12);
+  if(angle>.00001){
+    vec4 turn=vec4(cos(.5*angle),sin(.5*angle)*axis/angle);
+    p.xyz=pivot+rotateQ(p.xyz-pivot,turn);
+    q=vec4(turn.x*q.x-dot(turn.yzw,q.yzw),turn.x*q.yzw+q.x*turn.yzw+cross(turn.yzw,q.yzw));
+  }
+  p.z+=sea.x+.02*lively*sin(t*1.07+2.9*ph);
+}
 void placeHarbour(inout vec4 p,inout vec4 s,inout vec4 q,float code,inout vec3 color){
-  float c=code*128.+.001;
-  int kind=int(c)/32;
-  float payload=c-32.*float(kind);
-  if(kind==0){
-    // Afloat: the hull rides the water under it, leans with its slope and rolls a little
-    // by itself; more in a thunderstorm.
-    vec4 pose=harbourFloats[min(int(payload),${harbourFloats.length-1})];
-    vec2 shift;float whitecap;
-    vec4 sea=seaSurface(pose.xy,1.6,shift,whitecap);
-    float lively=1.+1.6*storm.x,t=seconds,ph=pose.w;
-    vec2 bow=vec2(cos(pose.z),sin(pose.z)),beam=vec2(-bow.y,bow.x);
-    float roll=lively*(.032*sin(t*1.21+ph)+.014*sin(t*.67+2.3*ph)),pitch=lively*.012*sin(t*.93+1.7*ph);
-    vec3 axis=vec3(bow*roll+beam*pitch,0.)+.8*vec3(sea.z,-sea.y,0.);
-    float angle=length(axis);
-    vec3 pivot=vec3(pose.xy,.12);
-    if(angle>.00001){
-      vec4 turn=vec4(cos(.5*angle),sin(.5*angle)*axis/angle);
-      p.xyz=pivot+rotateQ(p.xyz-pivot,turn);
-      q=vec4(turn.x*q.x-dot(turn.yzw,q.yzw),turn.x*q.yzw+q.x*turn.yzw+cross(turn.yzw,q.yzw));
-    }
-    p.z+=sea.x+.02*lively*sin(t*1.07+2.9*ph);
-  }else if(kind==1){
+  float c=code*512.+.01;
+  int kind=int(c)/64;
+  float payload=c-64.*float(kind);
+  if(kind<=1||kind>=5){
+    harbourFloat(p,q,payload);
+    if(kind==5)p.w*=harbourDark();
+    // A buoy's light: a short flash every two and a half seconds, each in its own time.
+    if(kind==6)p.w*=harbourDark()*step(.78,fract(seconds*.4+.37*payload));
+  }else if(kind==4){
+    p.w*=harbourDark();
+  }else if(kind==2){
     // A mirror image: the point at height h above the water is seen in the water where
     // the sightline to its image below the surface crosses the surface. The splat is laid
     // flat there, drawn out towards the eye as the image of something upright is.
-    float h=p.z,ez=eye.z;
+    bool lamp=payload>=16.;
+    float h=p.z,ez=eye.z,piece=payload-16.;
     if(ez<.3||h<0.){p.w=0.;return;}
+    // Ripples draw a lamp's image out into a long streak: its pieces are the images the
+    // tilted facets of the water show nearer to the eye and further off.
+    if(lamp)h*=.5+.27*piece;
     float t=ez/(ez+h);
     vec2 D=p.xy-eye.xy;
     float reach=max(length(D),.01);
     vec2 at=eye.xy+D*t;
     float cosine=ez/length(vec3(D*t,ez));
-    bool lamp=payload>=16.;
-    float along=clamp(length(vec2(s.x*t,s.z*reach*t/(ez+h)))*(lamp?3.:1.),.04,16.);
+    float along=clamp(length(vec2(s.x*t,s.z*reach*t/(ez+h))),.04,16.);
+    if(lamp)along=clamp(.2*reach*t*ez/(ez+h),.5,7.);
     // Ripples break the image into slices that slide sideways; rain breaks it up more.
     float ripple=sin(at.x*2.3+at.y*1.1+seconds*1.7)*sin(at.y*2.9-at.x*.7+seconds*1.3);
-    at+=vec2(-D.y,D.x)/reach*.07*ripple*(1.+2.5*storm.x);
+    at+=vec2(-D.y,D.x)/reach*(lamp?.16:.07)*ripple*(1.+2.5*storm.x);
     float turnTo=atan(D.y,D.x);
     p.xyz=vec3(at,.035);
     q=vec4(cos(.5*turnTo),0.,0.,sin(.5*turnTo));
     s.xyz=vec3(along,max(s.y*t,.03),.012);
     p.w*=smoothstep(-2.2,-1.2,harbourInside(at))*mix(.95,.42,smoothstep(.08,.7,cosine))*(1.-.55*storm.x)*(.8+.2*ripple);
-    if(lamp)p.w*=float(night);
+    if(lamp){
+      s.y=max(s.y,.09+.012*reach*t);
+      p.w*=harbourDark()*(.45+.55*sin(at.x*5.1+seconds*2.3+piece*2.1)*sin(at.y*4.3-seconds*1.9))*(1.-.12*piece);
+    }
   }else{
     // Surf on the rock armour: each swell wave runs up the rocks as its crest arrives
-    // and drains back (a surge), and throws spray where it hits. The splat's first axis
-    // lies along the armour's foot, with the sea to its right.
-    float seed=fract(payload/16.),offshore=-coastDistance(p.xy),psi=swellPhase(offshore,p.y);
-    float amp=swellAmplitude(offshore,swellGroup(psi,p.y)).x*(1.-harbourShelter(p.xy));
+    // and drains back (a surge), and throws spray where it hits; a thunderstorm drives
+    // white water over the lower rocks and plumes of spray over the wall. The splat's
+    // first axis lies along the armour's foot, with the sea to its right.
+    float seed=fract(payload/32.),offshore=-coastDistance(p.xy),psi=swellPhase(offshore,p.y);
+    float open=1.-harbourShelter(p.xy);
+    float amp=(swellAmplitude(offshore,swellGroup(psi,p.y)).x+.3*storm.x)*open;
     float yaw=2.*atan(q.w,q.x),u=fract(psi/6.2831853);
     vec2 inward=vec2(-sin(yaw),cos(yaw));
     float strength=smoothstep(.03,.18,amp);
-    if(payload<16.){
-      float v=fract(u+.1+.05*seed),run=v<.2?smoothstep(0.,.2,v):1.-smoothstep(.2,.8,v);
-      p.xy+=inward*(.3+1.3*seed)*run;
-      p.z=.1+(.3+1.9*amp)*(.4+.6*seed)*run;
-      p.w*=smoothstep(.05,.3,run)*(.55+.45*seed)*strength;
-      s.xyz*=1.+.8*run;
+    // Lace: every patch of foam comes and goes in its own time.
+    float lace=.72+.28*sin(seconds*(1.1+1.7*seed)+41.*seed+p.x*1.3+p.y*.9);
+    // In a storm the sea is confused: the waves no longer arrive in step along the wall.
+    float apart=mix(.05,.55,storm.x);
+    if(payload<32.){
+      float v=fract(u+.1+apart*seed),run=v<.2?smoothstep(0.,.2,v):1.-smoothstep(.2,.8,v);
+      p.xy+=inward*(.4+1.5*seed+2.*storm.x*seed)*run;
+      p.z=.08+min(.3+1.9*amp,1.3)*(.4+.6*seed)*run;
+      p.w*=smoothstep(.05,.3,run)*(.6+.4*seed)*strength*mix(lace,1.,.5*storm.x)*(1.-.35*storm.x);
+      s.xyz*=1.+(.8+.4*storm.x)*run;
     }else{
-      float tt=fract(u+.03+.06*seed)/.3;
+      // Spray: in fair weather a low puff; in a storm a plume at every wave.
+      float tt=fract(u+.03+(.01+apart)*fract(seed*5.3))/mix(.3,.42,storm.x);
       if(tt>=1.){p.w=0.;return;}
-      p.z+=(.4+3.6*amp)*(.3+.7*seed)*sin(3.1416*min(1.,tt*1.1));
-      p.xy+=inward*.7*tt+vec2(.8*(fract(seed*7.3)-.5),.8*(fract(seed*3.7)-.5))*tt;
-      s.xyz*=1.+3.*tt;
-      p.w*=.85*(1.-tt)*(1.-tt)*smoothstep(0.,.08,tt)*strength;
+      float rise=(.5+3.6*min(amp,.5)+4.6*storm.x*open)*(.3+.7*seed);
+      p.z+=rise*sin(3.1416*min(1.,tt*1.1));
+      p.xy+=inward*(.9+3.4*storm.x)*tt+vec2(fract(seed*7.3)-.5,fract(seed*3.7)-.5)*(.8+2.2*storm.x)*tt;
+      s.xyz*=1.+(2.5+2.5*storm.x)*tt;
+      // A plume stands taller than it is wide.
+      s.z*=1.+.5*storm.x;
+      p.w*=mix(.55,.95,storm.x)*(1.-tt)*(1.-.6*tt)*smoothstep(0.,.08,tt)*strength*mix(lace,1.,storm.x);
+      // Spray has no surface: where the picture takes splats as surfaces (their dense cores
+      // would be hard white ovals) it is a cloud of small flecks.
+      if(pass==1)s.xyz*=.5;
     }
-    color*=1.+.9*storm.x;
+    color*=1.+.45*storm.x;
   }
 }`;

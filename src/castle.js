@@ -205,7 +205,10 @@ void shapeStone(float f,vec3 a,vec3 b,float yy,float l,float m,inout float reach
   stoneFrame=vec4(F[0],F[1]);
   float edge=${stoneEdge}/splatStyle.y,c=edge+2.*pixel;
   stoneShape=vec3(edge,2.+10.*f,pixel);
-  if(exact>0&&pass!=6){
+  // The sun view keeps the engine's quad in the light map (the camera's projection
+  // below would stamp the stone into it at the wrong place); the fragment clips it.
+  if(pass==6)return;
+  if(exact>0){
     // Near by the engine bounds the perspective silhouette of the ellipsoid of
     // \`reach\` sigmas, whose middle is not the stone's: bound the ellipsoid through
     // the stone's corners instead, so a stone seen flat from close by stays whole.
