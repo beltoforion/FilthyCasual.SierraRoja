@@ -21,6 +21,8 @@ import {wheelRadius} from './wheels.js';
 import {shoreline} from './regions.js';
 import {tornadoWind,tornadoSite} from './supercell.js';
 import {rainWind,snowWind} from './weather.js';
+import {greatBridge} from './bridges.js';
+import {bridgePlan} from './suspension-bridge.js';
 
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -32,22 +34,28 @@ export const planeSpec=Object.freeze({
   // Lift: at zero angle of attack, per radian, the stall angle; flaps add lift and drag.
   lift0:.32,liftSlope:4.9,stall:15.5*deg,flapLift:.46,flapStall:-1.5*deg,
   // Drag: parasite, of the flaps, of a sideslip (per rad²); induced drag by aspect ratio and efficiency.
-  drag0:.036,flapDrag:.045,slipDrag:.9,efficiency:.8,
+  drag0:.036,flapDrag:.03,slipDrag:.9,efficiency:.8,
   // Engine and propeller: static thrust (N) and the power the propeller turns into thrust (W).
-  thrust:2050,power:130000,throttleRate:.75,
+  thrust:2300,power:130000,throttleRate:.75,
   // Controls: roll rate (rad/s), how fast the angle of attack follows (1/s), the hardest pull and push (rad).
   rollRate:1.55,rollIn:7,pitchIn:4.2,pull:11*deg,push:9*deg,bankLimit:60*deg,bankLimitFree:80*deg,steepest:38*deg,
   // The assist (auto-level): how fast the path returns to level and the wings come back (1/s).
-  levelPath:1.1,levelBank:1.9,minSpeed:1.25,
+  levelPath:1.1,levelBank:1.9,minSpeed:1.14,
+  // With the assist: the path of the climb-out under power and the heights (m) between which it levels off;
+  // the speed it glides at when the engine does not carry it (share of the stall speed); the bank
+  // it uses to hold its line over the ground against the wind (rad).
+  climbOut:.17,climbTo:[45,70],approach:1.3,lineBank:12*deg,
   // Undercarriage: static deflection of the main gear (m), damping ratio, friction.
   sag:.04,damping:.6,rolling:.035,rollingLoose:.07,brake:.42,sideGrip:.95,
   // Ground handling: tightest taxi turn (m), tail-up speeds (m/s), rotation with the assist (share of stall speed).
-  taxiTurn:6.5,tailUp:[7,13],rotate:.94,
+  taxiTurn:6.5,tailUp:[7,13],rotate:1.1,
   // Landing: sink rate (m/s) a touchdown takes smoothly / at most, slope of the ground (rad),
   // bank against the ground and drift (rad) it survives.
   sink:[2.6,5.5],slope:15*deg,wingStrike:24*deg,drift:16*deg,nose:-11*deg,
-  // The air: ceiling (m above sea level) and the band below it in which the engine runs out of breath.
-  ceiling:560,ceilingBand:90,
+  // The air: ceiling (m above the ground or water below, which the plane follows slowly, so a
+  // cliff's edge does not cut the engine) and the band below it in which the engine runs out of
+  // breath. Set where the world still looks right from above (README, Fliegen).
+  ceiling:280,ceilingBand:70,
   // The world's edges: from the first number on a wind turns the plane back, past the second it is fetched.
   west:[-3700,-4300],east:[1500,2300],south:[-2300,-2900],north:[3200,3800],
   // Seconds a crashed plane tumbles before it stands on the road again as the car.
@@ -74,7 +82,19 @@ export const planeCarSpec=Object.freeze({...defaultCar,wheels:[{x:planeLines.hub
 // Height of the centre of gravity over the main wheels' feet at a pitch attitude of the datum.
 const drop=attitude=>cgAhead*Math.sin(attitude)+cgUp*Math.cos(attitude);
 
-const groundOf=route=>route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):route.surface;
+// The ground the plane meets: the land with its craters and, for wheels that are up on them,
+// the decks of bridges and landings (route.decks); below a deck it is the land or water under it.
+// One function per route, made once; deckFrom is the height the wheels are asked for.
+let groundRoute=null,groundFn=null,deckFrom=0;
+function groundOf(route,wheels=1e6){
+  deckFrom=wheels;
+  if(route!==groundRoute){
+    groundRoute=route;
+    const land=route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):route.surface,decks=route.decks;
+    groundFn=decks?(x,y)=>decks.ground(x,y,land(x,y),deckFrom):land;
+  }
+  return groundFn;
+}
 // Smooth noise in time for gusts: a few sines that never repeat within a flight.
 const gust=(t,k)=>Math.sin(t*1.31+k*2.1)*.5+Math.sin(t*.73+k*5.3)*.3+Math.sin(t*2.9+k*.7)*.2;
 
@@ -104,6 +124,8 @@ export function planeWind(route,x,y,z,time,out=[0,0,0,0]){
 export function newPlaneState(){
   return {flying:false,agl:0,throttle:0,alpha:0,bank:0,bankRate:0,slip:0,flaps:0,airspeed:0,climb:0,stall:0,gearPress:0,
     yawRate:0,pathHold:0,pitchArmed:true,crash:0,planeTime:0,buffet:0,propAngle:0,propSpeed:0,ditched:false,edge:0,ceiling:0,
+    // The ground the ceiling is measured from, and the line over the ground the assist holds: [held, x, y, dx, dy].
+    floorRef:0,floorSet:false,line:new Float64Array(5),
     touchdown:null,wind:[0,0,0,0],attitude:0,invertPitch:false,autoLevel:true,warn:'',wheelSpin:0,cgx:0,cgy:0,cgz:0,slow:0,rising:false,
     // What the control surfaces show (rad): ailerons (roll to the right), elevator (nose down), rudder (nose right).
     controls:new Float32Array(3)};
@@ -111,7 +133,8 @@ export function newPlaneState(){
 // The plane takes over where the car stands or rolls (the form changes meanwhile, plane.js).
 export function launchPlane(v,route){
   const f=v.frame;
-  Object.assign(v,{flying:true,airborne:false,throttle:0,alpha:rest,bank:-(v.roll??0),bankRate:0,slip:0,flaps:0,stall:0,crash:0,
+  v.line[0]=0;
+  Object.assign(v,{flying:true,airborne:false,throttle:0,alpha:rest,bank:-(v.roll??0),bankRate:0,slip:0,flaps:0,stall:0,crash:0,floorSet:false,
     pitchArmed:false,yawRate:0,attitude:rest+(v.pitch??0),ditched:false,touchdown:null,warn:'',wheelSpin:(v.speed??0)/wheelRadius,
     cgx:v.x+f[0]*cg[0]+f[3]*cg[1]+f[6]*cg[2],cgy:v.y+f[1]*cg[0]+f[4]*cg[1]+f[7]*cg[2],cgz:v.z+f[2]*cg[0]+f[5]*cg[1]+f[8]*cg[2]});
   pose(v,route);
@@ -120,7 +143,8 @@ export function launchPlane(v,route){
 // heading `angle`, with bank (right wing down), climb angle and airspeed (m/s).
 export function placePlane(v,route,{x,y,agl=120,angle=0,bank=0,path=0,speed=42,throttle=.6,flaps=0}){
   const ground=groundOf(route);
-  Object.assign(v,{flying:true,airborne:agl>.05,throttle,bank,bankRate:0,slip:0,flaps,stall:0,crash:0,pitchArmed:true,yawRate:0,
+  v.line[0]=0;
+  Object.assign(v,{flying:true,airborne:agl>.05,throttle,bank,bankRate:0,slip:0,flaps,stall:0,crash:0,pitchArmed:true,yawRate:0,floorSet:false,
     ditched:false,touchdown:null,warn:'',angle,pathHold:path,cgx:x,cgy:y,cgz:ground(x,y)+(agl>.05?cgUp:drop(rest))+agl,wheelSpin:0,
     vx:Math.sin(angle)*Math.cos(path)*speed,vy:Math.cos(angle)*Math.cos(path)*speed,vz:Math.sin(path)*speed});
   // The angle of attack that carries the plane at this speed.
@@ -147,7 +171,7 @@ function airAxes(v){
 }
 // Writes the pose the renderer and the camera read, from the centre of gravity and the datum's axes.
 function pose(v,route){
-  const ground=groundOf(route),frame=v.frame;
+  const ground=groundOf(route,v.cgz-cgUp+.9),frame=v.frame;
   if(v.airborne){
     // In the air: the nose stands at the angle of attack to the airflow, in the plane of the lift,
     // and a little across it while the plane slips.
@@ -191,7 +215,7 @@ function crash(v,why){
 // Advances the plane by dt seconds. Returns 'crash' once a crashed plane has come to rest,
 // 'ditch' when it has come down in water, 'lost' far outside the world; else null.
 export function stepPlane(v,input,route,dt,water=null){
-  const ground=groundOf(route);
+  const ground=groundOf(route,v.cgz-cgUp+.9);
   v.waterAt=water;
   v.planeTime+=dt;
   v.spec=planeCarSpec;
@@ -226,9 +250,10 @@ export function stepPlane(v,input,route,dt,water=null){
   // Pitch keys: armed only once they have been let go after leaving the ground (gas held
   // for the take-off run must not push the nose down) and after touching down.
   const up=input.brake?1:0,down=input.gas?1:0;
-  if(!up&&!down)v.pitchArmed=true;
+  if(!v.airborne)v.pitchArmed=false;else if(!up&&!down)v.pitchArmed=true;
   let pitchKey=v.airborne&&v.pitchArmed?(up-down)*(v.invertPitch?-1:1):0;
-  if(!v.airborne&&input.brake&&v.throttle<=0&&V>S.tailUp[0])pitchKey=1;
+  // Braking on the roll-out the stick comes back once the plane is too slow to fly: the tail settles.
+  if(!v.airborne&&input.brake&&v.throttle<=0&&V>S.tailUp[0]&&V<.8*stallSpeed(v.flaps))pitchKey=1;
   let rollKey=clamp(input.steer??0,-1,1);
   v.flaps=clamp(v.flaps+(input.hand&&v.airborne?1:-1)*dt/1.4,0,1);
   // At the world's edges a wind takes hold of the wings and turns the plane back inland.
@@ -238,8 +263,14 @@ export function stepPlane(v,input,route,dt,water=null){
     rollKey=mix(rollKey,clamp(err*1.6,-1,1),clamp(v.edge/2.5,0,1)*smooth(4,30,v.agl));
   }
   const stallAngle=S.stall+S.flapStall*v.flaps,vs=stallSpeed(v.flaps);
-  // Ceiling: the engine runs out of breath in the band below it.
-  const thin=1-smooth(S.ceiling-S.ceilingBand,S.ceiling+20,v.cgz);
+  // Ceiling: the engine runs out of breath in the band below it. It is measured from the ground
+  // or water below, which the plane's measure follows fast where it rises and slowly where it falls.
+  {
+    const wet=water?water(v.cgx,v.cgy):null,under=wet!=null&&wet>g0?wet:g0;
+    if(!v.floorSet){v.floorRef=under;v.floorSet=true}
+    else v.floorRef+=(under-v.floorRef)*Math.min(1,(under>v.floorRef?1.5:.12)*dt);
+  }
+  const over=v.cgz-cgUp-v.floorRef,thin=1-smooth(S.ceiling-S.ceilingBand,S.ceiling+20,over);
   v.ceiling=1-thin;
   const thrust=v.throttle*Math.min(S.thrust,S.power/V)*(.25+.75*thin);
   // The propeller turns with the engine and windmills in the airflow.
@@ -254,6 +285,18 @@ export function stepPlane(v,input,route,dt,water=null){
     const limit=v.autoLevel?S.bankLimit:S.bankLimitFree;
     let rollWant=rollKey*S.rollRate*authority;
     if(!rollKey&&v.autoLevel)rollWant=clamp(-S.levelBank*v.bank,-.9,.9)*authority;
+    // With the assist and no key the plane holds the line over the ground it flew when its wings
+    // came level: the wind does not carry it off the runway's line.
+    const line=v.line;
+    if(v.autoLevel&&!rollKey&&v.edge<=0){
+      const gs=Math.hypot(v.vx,v.vy);
+      if(!line[0]&&Math.abs(v.bank)<6*deg&&gs>8){line[0]=1;line[1]=v.cgx;line[2]=v.cgy;line[3]=v.vx/gs;line[4]=v.vy/gs}
+      if(line[0]){
+        // To the right of the line and drifting right: bank left.
+        const off=(v.cgx-line[1])*line[4]-(v.cgy-line[2])*line[3],drift=v.vx*line[4]-v.vy*line[3];
+        rollWant=clamp(2.2*(clamp(-(.25*off+.9*drift)/gravity,-S.lineBank,S.lineBank)-v.bank),-.9,.9)*authority;
+      }
+    }else line[0]=0;
     // Towards the steepest bank the roll runs out; beyond it the wings come back.
     if(v.bank*rollWant>0)rollWant*=smooth(limit,limit-14*deg,Math.abs(v.bank));
     if(Math.abs(v.bank)>limit)rollWant-=Math.sign(v.bank)*1.2*(Math.abs(v.bank)-limit)*authority;
@@ -265,7 +308,8 @@ export function stepPlane(v,input,route,dt,water=null){
     v.bank=clamp(v.bank+v.bankRate*dt,-limit-.12,limit+.12);
     // Pitch: the angle of attack that holds the path wanted, plus what the keys ask for.
     const cosBank=Math.max(.25,Math.cos(v.bank));
-    let wanted=v.autoLevel?(v.throttle>.7&&v.agl<35?.075*smooth(35,20,v.agl):0):v.pathHold;
+    // Climbing out: under power the plane goes up to a safe height by itself; near the ceiling it noses over.
+    let wanted=v.autoLevel?(v.throttle>.7?S.climbOut*smooth(S.climbTo[1],S.climbTo[0],v.agl):0)-.06*smooth(S.ceiling-.4*S.ceilingBand,S.ceiling,over)-.1*smooth(S.ceiling+10,S.ceiling+90,over):v.pathHold;
     // With the assist the plane climbs over ground that rises ahead of it, as far as its engine can.
     if(v.autoLevel&&!pitchKey&&v.rising&&v.throttle>.3)wanted=Math.max(wanted,.2);
     // Too slow to hold the path: the nose goes down to keep flying speed.
@@ -273,11 +317,22 @@ export function stepPlane(v,input,route,dt,water=null){
     v.slow+=(clamp(((pitchKey>0&&v.throttle>.5?1.42:S.minSpeed)*vs-V)*.075,0,.3)-v.slow)*Math.min(1,dt/1.1);
     // Close to the ground the nose stays level instead: the plane gathers speed over the
     // runway after lifting off, and flares by itself when it glides in.
-    const floorPath=Math.max(.1-1.5*v.slow,-.3*smooth(1.5,14,v.agl));
+    const floorPath=Math.max(S.climbOut+.03-1.5*v.slow,-.3*smooth(1.5,14,v.agl));
     if(v.autoLevel||!pitchKey)wanted=Math.min(wanted,floorPath);
+    if(v.autoLevel){
+      // What the engine does not carry at the approach speed is glided: the path the plane holds
+      // there with this throttle and these flaps, a little steeper while it is slower.
+      const vt=S.approach*vs,qt=.5*air*vt*vt*S.wing,clt=S.mass*gravity/qt;
+      const holds=Math.asin(clamp((v.throttle*Math.min(S.thrust,S.power/vt)*(.25+.75*thin)-qt*(S.drag0+S.flapDrag*v.flaps+induced*clt*clt))/(S.mass*gravity),-.5,.5));
+      wanted=mix(wanted,Math.min(wanted,holds+clamp((V-vt)*.015,-.08,.04)),smooth(1.12*vt,vt,V));
+      // The flare: the lower, the less it may sink (0.5 m/s on the wheels).
+      if(!pitchKey)wanted=Math.max(wanted,-(.5+.42*v.agl)/Math.max(V,12));
+    }
     if(pitchKey)v.pathHold=clamp(path,-.6,.6);
     const lift1=S.mass*(gravity*Math.cos(path)+V*S.levelPath*(wanted-path))/cosBank;
-    let alphaWant=(lift1/Math.max(q,1)-S.lift0-S.flapLift*v.flaps)/S.liftSlope;
+    // (Ground effect: within half a span of the ground the wing carries more and drags less.)
+    const height=Math.max(0,v.agl),near=Math.exp(-3.2*height/S.span);
+    let alphaWant=(lift1/(Math.max(q,1)*(1+.12*near))-S.lift0-S.flapLift*v.flaps)/S.liftSlope;
     // Climbing out: with the assist a plane that has just left the ground under power goes on up.
     alphaWant=clamp(alphaWant,-5*deg,stallAngle-2.2*deg);
     // The steeper the path, the less a pull or push adds: no loops.
@@ -292,9 +347,12 @@ export function stepPlane(v,input,route,dt,water=null){
     v.stall=clamp(Math.max(smooth(stallAngle-3.5*deg,stallAngle+.5*deg,v.alpha),smooth(1.12*vs,1.0*vs,V)),0,1);
     v.buffet=smooth(stallAngle-2.5*deg,stallAngle+1*deg,v.alpha);
     // Slip: adverse yaw as the plane rolls, damped by the fin.
-    v.slip+=(-.06*v.bankRate-v.slip)*Math.min(1,3.5*dt);
-    // Forces. Ground effect: within half a span of the ground the wing drags less and carries more.
-    const height=Math.max(0,v.agl),near=Math.exp(-3.2*height/S.span);
+    // Just above the ground the assist turns the nose from the wind into the way over the ground,
+    // so the wheels touch down rolling straight.
+    let across=0;
+    if(v.autoLevel&&v.agl<5){across=Math.atan2(v.vx,v.vy)-Math.atan2(ax,ay);across=clamp(Math.atan2(Math.sin(across),Math.cos(across)),-.3,.3)*smooth(5,1.5,v.agl)}
+    v.slip+=(across-.06*v.bankRate-v.slip)*Math.min(1,3.5*dt);
+    // Forces.
     const cl=liftAt(v.alpha,v.flaps)*(1+.12*near);
     const cd=S.drag0+S.flapDrag*v.flaps+S.slipDrag*v.slip*v.slip+induced*cl*cl*(1-.45*near)+1.1*Math.sin(Math.max(0,v.alpha-stallAngle))**2;
     airAxes(v);
@@ -338,7 +396,16 @@ export function stepPlane(v,input,route,dt,water=null){
     const forward=v.vx*sinH+v.vy*cosH,sideways=v.vx*cosH-v.vy*sinH;
     // Steering: the tail wheel at a walk, the rudder at speed; a swing dies out.
     const speed=Math.abs(forward);
-    const yawWant=rollKey*Math.min(speed/S.taxiTurn,.95)/(1+(speed/24)**2)*Math.sign(forward||1);
+    let yawWant=rollKey*Math.min(speed/S.taxiTurn,.95)/(1+(speed/24)**2)*Math.sign(forward||1);
+    // With the assist and no key the rolling plane keeps the line it runs on: the take-off run
+    // against a side wind, the roll-out along the line it came down on.
+    const line=v.line;
+    if(v.autoLevel&&!rollKey&&forward>5){
+      if(!line[0]){line[0]=1;line[1]=v.cgx;line[2]=v.cgy;line[3]=sinH;line[4]=cosH}
+      const off=(v.cgx-line[1])*line[4]-(v.cgy-line[2])*line[3];
+      let err=Math.atan2(line[3],line[4])-Math.atan(off/30)-v.angle;err=Math.atan2(Math.sin(err),Math.cos(err));
+      yawWant=clamp(1.6*err,-.6,.6);
+    }else line[0]=0;
     v.yawRate+=(yawWant-v.yawRate)*Math.min(1,(Math.abs(v.yawRate)>1.2?1.6:5.5)*dt);
     v.angle+=v.yawRate*dt;
     // The tail comes up with speed (the elevator needs air), and stays down when the stick is held back;
@@ -372,8 +439,9 @@ export function stepPlane(v,input,route,dt,water=null){
     for(let i=0;i<2;i++){
       v.wheels.rotation[i]=(v.wheels.rotation[i]+v.wheelSpin*dt)%(2*Math.PI);
       v.wheels.steering[i]=0;v.wheels.travel[i]=clamp(-feet,-.045,.09);
-      v.wheels.slip[i]=Math.abs(sideways);// The propeller's wash raises the dust of loose ground behind the wheels (wheel-dust.js reads it as spin).
-      v.wheels.spin[i]=v.throttle*9*loose*(1-lifted*.4);
+      // (The wheels roll free: no spin that would dig the tracks deeper; the dust is emitPlane's.)
+      v.wheels.slip[i]=Math.abs(sideways);
+      v.wheels.spin[i]=0;
       v.load[i]=press/2;v.ground[i]=gw;
     }
     // The tail wheel throws dust only while it is down.
@@ -383,7 +451,7 @@ export function stepPlane(v,input,route,dt,water=null){
     // (At a walk the wheels only leave the ground over a real drop: a car that becomes the
     // plane on a slope stands, it does not fly for a moment and turn into the wind.)
     const clear=v.cgz-drop(v.attitude)-under-S.sag;
-    if(clear>.012&&(V>.75*stallSpeed(v.flaps)||clear>.3)){
+    if(clear>.035&&(V>.75*stallSpeed(v.flaps)||clear>.3)){
       v.airborne=true;v.pathHold=0;
       v.alpha=clamp(v.attitude-Math.atan2(v.vz-wind[2],Math.max(1,Math.hypot(ax,ay))),-4*deg,stallAngle);
       v.slip=clamp(Math.atan2(sideways,Math.max(1,forward)),-.3,.3)*-1;
@@ -432,7 +500,8 @@ function terrainAhead(v,ground,route){
   const boxes=v.agl<90?route.rainShelters:null;
   for(let i=0;i<lookAhead.length;i++){
     const t=lookAhead[i],x=v.cgx+v.vx*t,y=v.cgy+v.vy*t,z=v.cgz-cgUp+v.vz*t;
-    if(i<3&&ground(x,y)+2.5>z)return true;
+    // (Coming in to land over level ground is no warning: throttle back or flaps out, sinking gently.)
+    if(i<3&&ground(x,y)+2.5>z&&!((v.throttle<.35||v.flaps>.5)&&v.vz>-4.5&&ground(x,y)<v.cgz-cgUp-v.agl+2.5))return true;
     // Roofs in the way (route.rainShelters), with a wing's width to spare.
     if(boxes)for(let k=0;k<boxes.length;k++){
       const box=boxes[k];
@@ -440,6 +509,27 @@ function terrainAhead(v,ground,route){
     }
   }
   return false;
+}
+// The Puente de la Ría (suspension-bridge.js) in the plane's way: its towers and their piers,
+// the deck with truss and railings from the side and from below, and the cables with their
+// hangers as a curtain from the deck up to the cable. Under the main span and over the deck
+// between the cables the way is free (the deck is ground for wheels above it, groundOf).
+export function bridgeHit(route,x,y,z){
+  const G=greatBridge,B=bridgePlan;
+  if(!route.decks||Math.abs(x-G.a[0])>40||y>G.a[1]+20||y<G.b[1]-20)return false;
+  const at=G.local(x,y),u=at[0],side=Math.abs(at[1]);
+  if(u<-6||u>B.length+6||side>B.pier.straightV+B.pier.radius+1||route.impacts?.collapsed?.(x,y))return false;
+  for(let i=0;i<2;i++){
+    const d=Math.abs(u-B.towers[i]);
+    // (Between the legs the road runs through the tower, under its first cross girder.)
+    if(d<2.4&&side<B.cableV+1.8&&z<B.towerTop+.5&&(side>B.cableV-1.3||z>B.deckZ(u)+8.5||z<B.deckZ(u)-.25))return true;
+    if(d<B.pier.halfU+.5&&z<B.pierTop+.3)return true;
+  }
+  if(u<0||u>B.length)return false;
+  const road=B.deckZ(u),under=B.trussBottom(u)-.3;
+  if(side<G.half+.5&&z>under&&z<road-.25)return true;
+  if(side>B.railV-.3&&side<G.half+.5&&z>under&&z<road+1.3)return true;
+  return Math.abs(side-B.cableV)<.7&&u>B.anchorU&&u<B.length-B.anchorU&&z>under&&z<B.cableHeight(u)+.6;
 }
 // Whether the plane hits something: the ground with its nose, a wing tip or its tail;
 // a building; a trunk or a rock near the ground.
@@ -450,7 +540,7 @@ function strikes(v,route,ground){
   for(let i=0;i<probes.length;i++){
     const p=probes[i];
     const x=v.x+f[0]*p[0]+f[3]*p[1]+f[6]*p[2],y=v.y+f[1]*p[0]+f[4]*p[1]+f[7]*p[2],z=v.z+f[2]*p[0]+f[5]*p[1]+f[8]*p[2];
-    if(z<ground(x,y)+(v.airborne?.05:-.35))return true;
+    if(z<ground(x,y)+(v.airborne?.05:-.35)||bridgeHit(route,x,y,z))return true;
     // Buildings (route.rainShelters: everything with a roof, as boxes with their top), unless a meteor has brought them down.
     const boxes=v.agl<90?route.rainShelters:null;
     if(boxes)for(let k=0;k<boxes.length;k++){

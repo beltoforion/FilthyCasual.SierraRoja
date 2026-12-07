@@ -142,20 +142,22 @@ main:has(#intro-scene) .title-block :is(p,.view-readout){opacity:0;transition:no
 @media(prefers-reduced-motion:reduce){.play-hint{animation:none}.title-block :is(p,.view-readout),#loading-fill{transition:none}}
 
 /* Flying (flight-hud.js): the flight instruments above the speed gauge, and the key hints of the plane. */
-.flight-keys{display:none}body.aloft .flight-keys{display:flex}body.aloft .drive-keys{display:none}body.aloft .gear-box{visibility:hidden}
-.flight{position:absolute;right:35px;bottom:178px;width:224px;display:grid;grid-template-columns:92px 1fr;gap:4px 12px;align-items:center;color:#f1eee4;pointer-events:none;filter:drop-shadow(0 2px 8px #0007)}
+.flight-keys,.ground-keys{display:none}body.aloft.airborne .flight-keys,body.aloft:not(.airborne) .ground-keys{display:flex}body.aloft .drive-keys{display:none}body.aloft .gear-box{visibility:hidden}
+/* The hint rows of the plane stand on a dark band: they must be read over sand and snow too. */
+.flight-keys,.ground-keys{padding:5px 12px;background:#161b19c9;border:1px solid #eeefdb2e;border-radius:5px}
+.flight{position:absolute;right:35px;bottom:178px;width:224px;box-sizing:border-box;padding:9px 11px 7px;display:grid;grid-template-columns:86px 1fr;gap:4px 10px;align-items:center;color:#f6f3ea;pointer-events:none;background:#161b19c9;border:1px solid #eeefdb33;border-radius:5px}
 .flight[hidden]{display:none}
-.flight .horizon{display:block;width:92px!important;height:92px!important;stroke:none!important;fill:none;overflow:visible}
+.flight .horizon{display:block;width:86px!important;height:86px!important;stroke:none!important;fill:none;overflow:visible}
 .horizon-sky{fill:#5f8fb0}.horizon-ground{fill:#7a5a3e}.horizon-line{stroke:#f6f2e9;stroke-width:1.4}.horizon-rung{stroke:#f6f2e9c0;stroke-width:.9}
 .horizon-rim{fill:none;stroke:#171c19;stroke-width:5}.horizon-tick{stroke:#efece2;stroke-width:1.2}.horizon-pointer{fill:var(--orange)}
 .horizon-plane{fill:none;stroke:#ffb21f;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.horizon-dot{fill:#ffb21f}
 .flight-values{display:grid;gap:1px;font:600 11px var(--mono);font-variant-numeric:tabular-nums}
 .flight-values div{display:grid;grid-template-columns:38px 1fr auto;align-items:baseline;gap:5px}
-.flight-values small{font:650 8.5px Inter,"Segoe UI",Arial,sans-serif;letter-spacing:1.3px;color:#c3c6bd}
-.flight-values b{text-align:right;font-size:14px;font-weight:700}.flight-values i{font-style:normal;font-size:8.5px;color:#c3c6bd;min-width:34px}
+.flight-values small{font:650 8.5px Inter,"Segoe UI",Arial,sans-serif;letter-spacing:1.3px;color:#d9dbd2}
+.flight-values b{text-align:right;font-size:14px;font-weight:700}.flight-values i{font-style:normal;font-size:8.5px;color:#d9dbd2;min-width:34px}
 .flight-warn{grid-column:1/-1;min-height:17px;text-align:center;font:800 11px Inter,"Segoe UI",Arial,sans-serif;letter-spacing:1.6px;color:#1b1512;border-radius:3px}
 .flight-warn:not(:empty){background:#ffb21f;padding:2px 6px;animation:flight-warn .7s steps(2,jump-none) infinite}
 .flight-warn[data-kind=STALL],.flight-warn[data-kind=TERRAIN]{background:#ff5a36;color:#fff}
 @keyframes flight-warn{50%{opacity:.55}}
-@media(max-width:800px){.flight{right:20px;bottom:150px;width:177px;grid-template-columns:70px 1fr}.flight .horizon{width:70px!important;height:70px!important}}
+@media(max-width:800px){.flight{right:20px;bottom:150px;width:177px;padding:6px 7px 5px;grid-template-columns:62px 1fr;gap:3px 6px}.flight .horizon{width:62px!important;height:62px!important}}
 @media(max-height:500px){.flight{bottom:112px;transform:scale(.8);transform-origin:right bottom}}

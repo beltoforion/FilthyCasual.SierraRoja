@@ -64,10 +64,17 @@ export function cameraTarget({vehicle,mode,follow,radius,spawn,route}){
     }else{
       const c=Math.cos(follow),s=Math.sin(follow),motion=Math.min((v.airspeed??0)/55,1);
       const climb=v.airborne?Math.atan2(v.vz??0,Math.max(10,v.groundSpeed??0)):0;
-      const back=10.5+3.5*motion,high=3.0+.9*motion-Math.sin(climb)*back*.55;
+      // The eye looks over the plane at what lies ahead: the plane sits in the lower third of
+      // the picture with its whole tail in the frame, the horizon in the upper third.
+      const back=13+4*motion,high=4.0+1.2*motion-Math.sin(climb)*back*.5;
       pe=[centre[0]-s*back,centre[1]-c*back,centre[2]+high];
-      pt=[centre[0]+s*3,centre[1]+c*3,centre[2]+.45+Math.sin(climb)*1.6];
+      // (Standing and slow the eye looks further down: the tail stays clear of the lower edge.)
+      pt=[centre[0]+s*30,centre[1]+c*30,centre[2]-4.7+1.6*motion+Math.sin(climb)*17];
       pr=.32*bank;
+      // While the car becomes the plane (or the plane the car) the eye swings out to the side
+      // and up a little, so it looks at the seam from the quarter and not into the cut.
+      const change=Math.sin(Math.PI*plane);
+      pe[0]+=c*6.5*change;pe[1]-=s*6.5*change;pe[2]+=.8*change;
     }
     for(let i=0;i<3;i++){eye[i]+=(pe[i]-eye[i])*k;target[i]+=(pt[i]-target[i])*k}
     fov+=(pf-fov)*k;roll=pr*k;

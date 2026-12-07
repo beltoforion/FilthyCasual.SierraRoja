@@ -461,7 +461,8 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
   const dust=makeWheelDust((x,y)=>groundTint(x,y,route));
   const phase=t=>Array.isArray(input)?input.find(p=>t<p.until)??input.at(-1):input;
   const events=[],keys=[...press];
-  let follow=angle,liftOff=null,touchDown=null,ended=null,runStart=null,run=null,crashed=null;
+  let follow=angle,liftOff=null,touchDown=null,ended=null,runStart=null,run=null,crashed=null,warned='';
+  const warns=[];
   const frame=dt=>{
     vehicle.morphLeg=control.step(vehicle).shape.step(dt).leg();
     vehicle.morph=control.involved?control.sportsShare():shape.weight(sports);vehicle.planeShare=control.share();
@@ -473,7 +474,9 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
     vehicle.autoLevel=assist;
     while(keys.length&&t>=keys[0]){keys.shift();events.push([t,control.toggle(vehicle,route)])}
     const was=vehicle.flying&&vehicle.airborne,flew=vehicle.flying;
-    for(let k=0;k<2;k++)stepVehicle(vehicle,phase(t+k/120),route,1/120);
+    // (A phase may carry `down`: the input while the plane is on its wheels, for the roll-out.)
+    for(let k=0;k<2;k++){const p=phase(t+k/120);stepVehicle(vehicle,p.down&&vehicle.flying&&!vehicle.airborne?p.down:p,route,1/120)}
+    if((vehicle.warn??'')!==warned){warned=vehicle.warn??'';if(warned)warns.push([t,warned])}
     if(vehicle.crash>0)crashed??=[t,vehicle.crashWhy,Math.round(vehicle.cgx),Math.round(vehicle.cgy),Math.round(vehicle.agl*10)/10];
     if(flew&&!vehicle.flying&&vehicle.recovered)ended??=[t,vehicle.recovered];
     const now=vehicle.flying&&vehicle.airborne;
@@ -481,7 +484,8 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
     if(now&&!was&&liftOff===null){liftOff=[t,vehicle.airspeed*3.6];if(runStart)run=Math.hypot(vehicle.cgx-runStart[0],vehicle.cgy-runStart[1])}
     if(!now&&was&&vehicle.flying)touchDown=[t,{...vehicle.touchdown}];
     frame(1/60);
-    dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);
+    if(vehicle.flying)dust.emitPlane(vehicle,1/60,renderer.settings.snowCover);else dust.emit(vehicle,1/60,renderer.settings.snowCover);
+    dust.step(1/60);
     benchTracks.roll(vehicle,renderer.settings.snowCover);
     follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60));
   }
@@ -504,8 +508,8 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
   const leg=vehicle.morphLeg,v=vehicle,r=n=>Math.round(n*100)/100;
   return {x:r(v.x),y:r(v.y),z:r(v.z),angle:r(v.angle),flying:!!v.flying,airborne:!!v.airborne,agl:r(v.agl??0),airspeed:r((v.airspeed??0)*3.6),
     groundSpeed:r(v.groundSpeed*3.6),climb:r(v.climb??0),bank:r((v.bank??0)*180/Math.PI),attitude:r((v.attitude??0)*180/Math.PI),throttle:r(v.throttle??0),
-    stall:r(v.stall??0),warn:v.warn,crashed,dirt:r(v.dirt??0),liftOff,run,touchDown,ended,events,leg:{a:leg.a,b:leg.b,t:r(leg.t)},land:model.morph.forms[control.land].name,
-    particles:v.dust.count,submitted:renderer.meta.submitted,kinds:[...(renderer.meta.kinds??[])],eye:target.eye};
+    stall:r(v.stall??0),warn:v.warn,warns,crashed,dirt:r(v.dirt??0),liftOff,run,touchDown,ended,events,leg:{a:leg.a,b:leg.b,t:r(leg.t)},land:model.morph.forms[control.land].name,
+    particles:v.dust?.count??0,submitted:renderer.meta.submitted,kinds:[...(renderer.meta.kinds??[])],eye:target.eye};
 }
 
 window.splatBench={

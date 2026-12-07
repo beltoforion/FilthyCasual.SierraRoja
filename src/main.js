@@ -19,6 +19,7 @@ import {addBoatForm} from './boat-form.js';
 import {makeBoatControl,knots} from './boat.js';
 import {addPlaneForm} from './plane-form.js';
 import {makePlaneControl,roofedAt} from './plane.js';
+import {placePlane} from './plane-physics.js';
 import {makeFlightPanel} from './flight-hud.js';
 import {paceCompiles} from './engine/gl.js';
 import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
@@ -126,7 +127,19 @@ function reset(){
   resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
   follow=spawn.angle;pressed.clear();tell('Vehicle reset');showModel();
 }
+// The plane in the air from the address, for pictures of the flight and its warnings:
+// #aloft=x,y,angle,agl,speed[,throttle] (metres, radians, metres above the ground, m/s);
+// #aloft=x,y,angle alone puts the car there.
+function aloftFromAddress(){
+  const m=/^#aloft=([-\d.,e]+)$/.exec(window.location.hash),a=m?m[1].split(',').map(Number):[];
+  if(a.length<3||!a.every(Number.isFinite))return false;
+  if(a[3]>0)placePlane(vehicle,route,{x:a[0],y:a[1],angle:a[2],agl:a[3],speed:a[4]??40,throttle:a[5]??.6});
+  else resetVehicle(vehicle,route,{x:a[0],y:a[1],angle:a[2]});
+  vehicle.placed=true;follow=a[2];pressed.clear();
+  return true;
+}
 window.addEventListener('hashchange',()=>{
+  if(aloftFromAddress()){travel.finish();wheelDust.clear();tracks.clearPath();return}
   const place=photoLocations.get(window.location.hash);
   if(!place)return;
   travel.finish();
@@ -363,7 +376,7 @@ function camera(now){
   fov=intro.view(eye,target,fov,vehicle);
   return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight,roll);
 }
-let gaugeAfloat=false,gaugeAloft=false;
+let gaugeAfloat=false,gaugeAloft=false,gaugeAirborne=false;
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
 const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -381,6 +394,9 @@ function telemetry(){
   // As the plane it reads the airspeed, and the flight instruments show (flight-hud.js).
   const aloft=!!vehicle.flying;
   if(aloft!==gaugeAloft){gaugeAloft=aloft;el('flight').hidden=!aloft;document.body.classList.toggle('aloft',aloft)}
+  // (On its wheels the plane's keys do other things than in the air: its own row of hints.)
+  const airborne=aloft&&!!vehicle.airborne;
+  if(airborne!==gaugeAirborne){gaugeAirborne=airborne;document.body.classList.toggle('airborne',airborne)}
   if(aloft)flightPanel.update(vehicle);
   const afloat=vehicle.afloat,speed=Math.round(aloft?(vehicle.airborne?vehicle.airspeed:Math.abs(vehicle.speed))*3.6:vehicle.groundSpeed*(afloat?knots:3.6));
   const gear=afloat?(vehicle.throttle>.05?'F':vehicle.throttle<-.05?'R':'N'):speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
@@ -458,6 +474,7 @@ async function start(){
   }
   {const prim=new URLSearchParams(location.search).get('prim');if(primitiveModes.includes(prim))renderer.settings.primitive=prim}
   bindRenderControls(renderer.settings);
+  aloftFromAddress();
   // The shader programs of the first frame, ready before it is drawn: nothing in it waits
   // for the driver, and the bar shows how far the compile has come.
   await loadingStep('Compiling the shaders');
@@ -514,7 +531,7 @@ async function start(){
       carShape.step(dt);travel.step(dt);
       vehicle.morphLeg=travel.leg(carShape.leg());vehicle.swarm=travel.flight;
       vehicle.morph=plane.involved?plane.sportsShare():boat.sportsShare();vehicle.boat=boat.share();vehicle.planeShare=plane.share();
-      if(driving)wheelDust.emit(vehicle,dt,snowCover);
+      if(driving){if(vehicle.flying)wheelDust.emitPlane(vehicle,dt,snowCover);else wheelDust.emit(vehicle,dt,snowCover)}
       if(driving)wheelDust.emitWake(vehicle,dt,waterAt);
       shower.step(vehicle,now/1000);
       meteors.step(dt,now/1000);
