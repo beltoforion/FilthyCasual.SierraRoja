@@ -152,6 +152,8 @@ Die vier Tasten **Sun & clouds**, **Thunderstorm**, **Night** und **Snow** schal
 
 Bei Schneefall wird das Licht unter einem hellen, geschlossenen Himmel weich, und taumelnde Flocken sinken langsam herab. Die Landschaft verschneit dabei nach und nach: Zuerst liegt Schnee fleckig auf flachen, nach oben weisenden Flächen, nach etwa zweieinhalb Minuten ist alles bedeckt. Nadelbäume tragen Schnee auf einem Teil ihrer Büschel, die Straßen bleiben grauer Matsch, Wasser, Glas und Lampen bleiben frei. Nach dem Umschalten taut der Schnee in etwa anderthalb Minuten ab. Die Schneedecke ist reine Färbung der vorhandenen Splats im Shader; die Flocken nutzen die Splats des Regens. Ein neues Spiel startet bei Tageslicht. Bei Schnellreise und Kamerawahl bleibt die Wetterauswahl erhalten. Die erste Eingabe aktiviert den Ton für den Donner.
 
+Sonnenstrahlen entstehen aus dem, was wirklich zwischen Sonne und Luft steht: Ein Nachbearbeitungsdurchgang in halber Auflösung tastet jeden Sehstrahl in 20 Schritten durch die Luft ab und prüft je Schritt mit 7 Bildschirmproben, ob Kronen, Stämme, Mauern, Felswände oder Staub die Sonne verdecken; Wolkenlücken und Tafelberge kommen aus eigenen Schattenkarten. Am stärksten sind die Strahlen bei tiefer Sonne im Gegenlicht. Wüstenstaub, feuchte Wälder und Seeluft streuen verschieden, aufgewirbelter Staub leuchtet im Gegenlicht, im Gewitter fällt Licht nur durch Lücken, bei Schnee bleibt ein kaltes Glimmen und nachts ein schwacher Mondschein. `renderer.settings.godrays` (auf der Messseite `splatBench.godrays(false)`) schaltet sie ab; dann hängen wieder die alten Lichtschacht-Splats unter den Wolken (`src/engine/godrays.js`, `src/godrays.js`, `node tests/godrays.mjs`).
+
 ## Debugoverlay
 
 Mit **F2** lassen sich Transparenz, Splat-Größe, Himmelsrichtung und Höhe der Sonne während der Fahrt verstellen. **Reset to defaults** stellt 0 % Transparenz und 70 % Größe wieder her. „Submitted to GPU“ zählt die Kandidaten aus sichtbaren Kacheln. „In view“ ist eine asynchron gelesene GPU-Stichprobe vor dem Tiefentest, sofern Gleitkomma-Farbpuffer verfügbar sind. Der Weltzähler umfasst instanzierte Baum- und Fahrzeugsplats sowie die möglichen Halme und Bodendetails der geladenen Kacheln.
@@ -239,6 +241,7 @@ Die Zahl sichtbarer Splats ist je Art exakt gleich geblieben. Die Werte „über
 | `splat-shader.js` | Shaderkern: Splat platzieren, verwerfen, Kovarianz projizieren, Gauß-Verlauf je Durchgang ausgeben. Inhalte hängen GLSL an festen Punkten ein. |
 | `shader-family.js` | Aus einer Shaderquelle entstehen spezialisierte Programme je Durchgang und Splat-Art. |
 | `pipeline.js` | Zeichenablauf als Liste von Durchgängen, Referenztiefe, Akkumulation, Composite, Fallback, GPU-Zeit und Splat-Zähler. |
+| `godrays.js` | Lichtstrahlen: Luft entlang jedes Sehstrahls abtasten, Sonnensicht aus der Bildtiefe und dem `sunVisibility(world)` des Inhalts, tiefengewichtet weichzeichnen und im Composite addieren. |
 | `splat-store.js` | GPU-Speicher für Splats und Hilfsdaten mit Seitenumbruch. |
 | `cells.js` | Gestreamter Zellring um die Kamera und Zellgruppen mit Hüllkugel. |
 | `renderer.js` | Fassade: Kontext, Speicher, Programme und Zeichenablauf in einem Objekt (`makeSplatRenderer`). |

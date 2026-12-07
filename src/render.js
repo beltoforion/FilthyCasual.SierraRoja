@@ -25,6 +25,7 @@ import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader} from './castle.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
+import {makeGodrayFeed,godrayVisibility} from './godrays.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -117,6 +118,8 @@ uniform vec3 sunDirection;
 uniform vec3 storm;
 // Realism prototypes: x per-splat variation, y aerial perspective, z sky and sun light.
 uniform vec4 realism;
+// 1 while the light shafts (godrays.js) replace the old sunShaft splats.
+uniform float godrayShafts;
 float snowHash(vec2 p){vec3 h=fract(p.xyx*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
 float snowNoise(vec2 x){
   vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -758,7 +761,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
         float drop=fract(surface.a)*512.;
         p.xyz-=sun*drop/max(.24,sun.z);q=toSun;s.z/=max(.24,sun.z);
         float forwardScatter=.43+.91*pow(max(0.,dot(normalize(p.xyz),sun)),3.);
-        p.w*=forwardScatter*(night?0.:(1.-storm.x)*(1.-snow.y));
+        p.w*=forwardScatter*(night?0.:(1.-storm.x)*(1.-snow.y))*(1.-godrayShafts);
       }else if(surface.a==float(M_cumulus)){
         vec3 normal=rotateQ(vec3(0,0,1),q);
         float direct=smoothstep(-.40,.86,dot(normal,sun));
@@ -1286,7 +1289,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false}],
-      context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer});
+      context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
+      godrays:{visibility:godrayVisibility}});
   }catch(error){
     if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
     throw error;
@@ -1469,7 +1473,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Realism prototypes, each 0 (off) or 1 (on): grade (filmic tone curve and colour grading),
     // occlusion (screen-space ambient occlusion), variation (per-splat colour jitter),
     // aerial (sun-dependent aerial perspective), skylight (hemispheric sky light).
-    realism:{grade:0,occlusion:0,variation:0,aerial:0,skylight:0}};
+    realism:{grade:0,occlusion:0,variation:0,aerial:0,skylight:0},
+    // Light shafts (godrays.js): 0 off, 1 on, 2 the shafts alone.
+    godrays:1};
+  const godrayFeed=makeGodrayFeed(sky,route);
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
     ...(route?.archShadows??[]).map(f=>({...f,arch:true}))];
   const rockBounds=new Float32Array(shadowLimit*4),rockScale=new Float32Array(shadowLimit*4);
@@ -1493,6 +1500,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       splats.uniform4fv(light['rockBounds[0]'],rockBounds);
       splats.uniform4fv(light['rockScale[0]'],rockScale);
     }
+    Object.assign(godrayFeed.rocks,{count,bounds:rockBounds,scale:rockScale});
+    return [sx,sy,sz];
   }
   let groundX=0,groundY=0,loadedCover=0;
   // One switch set per splat kind (kinds run from -3 to 10); the engine keeps the programs.
@@ -1711,7 +1720,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const ocean=route&&cam.eye[0]>180?{first:0,count:80*80,kind:-3,length:1,firstTree:0}:null;
     const all=[...(ocean?[ocean]:[]),terrain,...groundTiles,...survey,...pavement,...details,...batches];
     meta.total=baseCount+loadedCover;meta.submitted=sky.count+all.reduce((n,b)=>n+b.count,0);
-    sunlightAt(cam);
+    const sun=sunlightAt(cam);
+    const godrays=floating?godrayFeed.frame({settings,cam,sun,seconds,vehicle,now:began}):null;
+    splats.uniform1f('godrayShafts',godrays?1:0);
     splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
     splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
     if(poseData.length){splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);splats.uniform4fv(u['trafficWheel[0]'],wheelGeometry)}
@@ -1749,7 +1760,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
     if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
-      post:{grade:settings.realism.grade,occlusion:settings.realism.occlusion},
+      post:{grade:settings.realism.grade,occlusion:settings.realism.occlusion},godrays,
       content:{
         sky:[{pass:0,batches:[background]}],
         background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],

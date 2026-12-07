@@ -13,8 +13,13 @@
 //   depth     depth only, colour masked
 //   blend     blended over, depth-tested against the depth stages
 //   A stage with occluding:false adds no depth to the ambient occlusion of the composite.
+//
+// With options.godrays ({visibility}, see godrays.js) the light shafts are made
+// between the volume and the composite whenever frame.godrays is given; without
+// it no pass of theirs runs.
 import {compileProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
 import {countBins} from './splat-shader.js';
+import {makeGodrays,godrayComposite} from './godrays.js';
 
 // Shader pass numbers of the volume; a game picks its own numbers for stages.
 export const passes={referenceDepth:1,accumulation:2,opaque:3};
@@ -24,13 +29,15 @@ void main(){
   vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
   gl_Position=vec4(p*2.-1.,0.,1.);
 }`;
-const composite=`#version 300 es
+// The composite; with shafts it adds the light shafts of godrays.js (exported for the shader test).
+export const composite=shafts=>`#version 300 es
 precision highp float;
 uniform sampler2D base, accumulation, opticalDepth, stageDepth, volumeDepth;
 // post: x grade (filmic tone curve and grading), y screen-space ambient occlusion, z focal length.
 uniform vec4 post;
 uniform vec2 screen;
 out vec4 result;
+${shafts?godrayComposite:''}
 vec3 colourAt(ivec2 p){
   vec4 sum=texelFetch(accumulation,p,0);
   float transmission=exp(-texelFetch(opticalDepth,p,0).r);
@@ -114,6 +121,7 @@ void main(){
     c=post.y>1.5?vec3(occlusion):c*occlusion;
     if(post.y>2.5)c=vec3(fract(sceneDepth(p)/50.),stage.g,front?1.:0.);
   }
+  ${shafts?'if(godrayTint.w>0.)c=godrayTint.w>1.5?godrayAdd(vec3(0),p):godrayAdd(c,p);':''}
   if(post.x>.5)c=filmic(c);
   result=vec4(c,1.);
 }`;
@@ -122,10 +130,11 @@ const countInterval=850,timerInterval=700;
 // options.stages: [{name,mode}]; options.family: the splat shader family;
 // options.forceFallback renders as if float colour buffers were missing;
 // options.noTimer hides GPU timer queries.
-export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false}){
+export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false,godrays=null}){
   const floating=!forceFallback&&!!gl.getExtension('EXT_color_buffer_float');
-  const compositeProgram=floating?compileProgram(gl,screenVertex,composite):null;
-  const samplers=floating?uniformLocations(gl,compositeProgram,'base accumulation opticalDepth stageDepth volumeDepth post screen'):null;
+  const shafts=floating&&godrays?makeGodrays(gl,godrays):null;
+  const compositeProgram=floating?compileProgram(gl,screenVertex,composite(!!shafts)):null;
+  const samplers=floating?uniformLocations(gl,compositeProgram,'base accumulation opticalDepth stageDepth volumeDepth post screen'+(shafts?' godrayLight godrayDepth godrayTint godrayShade godraySky':'')):null;
   const vao=gl.createVertexArray();
   const timer=noTimer?null:gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const stageNames=new Set(stages.map(s=>s.name));
@@ -187,7 +196,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
   }
 
   // frame: {width,height,clear:[r,g,b],content:{stage:[{pass,batches}]},volume:[batch],
-  //   draw(batch,pass,counting), now (ms), profile (time every stage), count ([batch] or null)}
+  //   draw(batch,pass,counting), now (ms), profile (time every stage), count ([batch] or null),
+  //   godrays (see godrays.js render; tint [r,g,b,strength], strength 2 shows the shafts alone) or null}
   function render(frame){
     const {content,volume,draw,now}=frame;
     for(const name of Object.keys(content))if(!stageNames.has(name))throw Error(`Unbekannter Durchgang: ${name}`);
@@ -250,9 +260,12 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       for(const b of volume)draw(b,passes.accumulation,false);
+      family.release();
+      const light=shafts&&frame.godrays?(phase('godrays'),shafts.render({stageDepth:targets.textures[3],volumeDepth:targets.nearest,
+        opticalDepth:targets.textures[2],width,height},frame.godrays)):null;
       phase('composite');
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-      family.release();gl.useProgram(compositeProgram);
+      gl.useProgram(compositeProgram);
       for(const [i,name] of ['base','accumulation','opticalDepth'].entries()){
         gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,targets.textures[i]);gl.uniform1i(samplers[name],i);
       }
@@ -260,6 +273,11 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);gl.uniform1i(samplers.volumeDepth,4);
       const post=frame.post??{};
       gl.uniform4f(samplers.post,post.grade??0,post.occlusion??0,post.focal??1,0);gl.uniform2f(samplers.screen,width,height);
+      if(shafts){
+        gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,light?.light??null);gl.uniform1i(samplers.godrayLight,5);
+        gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,light?.depth??null);gl.uniform1i(samplers.godrayDepth,6);
+        gl.uniform4fv(samplers.godrayTint,light?frame.godrays.tint:[0,0,0,0]);gl.uniform1f(samplers.godrayShade,frame.godrays?.shade??0);gl.uniform1f(samplers.godraySky,frame.godrays?.sky??1);
+      }
       gl.drawArrays(gl.TRIANGLES,0,3);
     }else{
       phase('opaque');
@@ -295,7 +313,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     if(floating){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,null)}
+    if(shafts){gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,null)}
     gl.activeTexture(gl.TEXTURE0);
   }
-  return {floating,timer:!!timer,render,readProfile,stats};
+  return {floating,timer:!!timer,render,readProfile,stats,godrays:shafts};
 }
