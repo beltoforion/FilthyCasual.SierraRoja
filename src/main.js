@@ -21,6 +21,7 @@ import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
 import {makeHealWave} from './heal.js';
+import {makeWorldFire} from './fire-world.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -30,11 +31,15 @@ const thunder=startThunder();
 const mouseLook=attachCameraLook(canvas);
 const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
-const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>groundTint(x,y,route)),tracks=makeTracks();
+const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>route.fire?route.fire.ashTint(x,y,groundTint(x,y,route)):groundTint(x,y,route)),tracks=makeTracks();
 vehicle.tracks=tracks;
 // Meteor craters: one impact map for the whole world, read by shader and physics.
 route.impacts=makeImpactMap(route);
 const meteors=makeMeteors(route,wheelDust);
+// Wildfire: one fire map for the whole world, its spread, and its flames and smoke (fire.js).
+const fire=route.fire=makeWorldFire(route,{tracks});
+// What the fire is told about the game each frame (fire-world.js).
+const fireGame={weather:'day',supercell:false,foot:null,seconds:0,showers:null,showersOn:true,snowCover:0,sunElevation:45,night:false,eye:[0,0,0]};
 // The tornado travels through the world while the supercell is on, by its own clock
 // (storm time, seconds), and leaves its trail of devastation in the impact map (storm-track.js).
 route.storm=makeStormTrack(route);
@@ -46,14 +51,14 @@ let stormTime=0,stormReady=false;
 // It heals them with a wave that runs out from the car through the whole world
 // (heal.js): what the front passes re-forms. The store is emptied at once, and the
 // storm goes back to where it was born. What is damaged during the wave stays.
-const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}}});
+const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}},fire});
 let pageTime=0,snowMelted=true;
 worldMemory.ready.then(()=>{
   stormTime=worldMemory.stormTime??0;stormDamage.resume(stormTime);stormReady=true;
   // A visit that starts at the tornado watches it where it is now.
   if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
 });
-const healWave=route.heal=makeHealWave([tracks,route.impacts],route.impacts.reach);
+const healWave=route.heal=makeHealWave([tracks,route.impacts,fire],route.impacts.reach);
 // Pressed again while the wave runs: another wave follows it, for what has been damaged since.
 let healAgain=false;
 function healWorld(){
@@ -176,6 +181,16 @@ function dropMeteor(){
   else if(done==='busy')tell('Wait for the meteors in the air to land');
 }
 el('meteor').onclick=dropMeteor;
+// The Fire button: sets the vegetation ahead of the car alight (fire-world.js).
+function lightFire(){
+  if(travel.active)return;
+  const lit=fire.lightAhead(vehicle);
+  if(lit==='snow')tell('No fire: snow covers everything');
+  else if(lit==='wet')tell('No fire: everything here is soaked');
+  else if(lit==='none')tell('Nothing to burn here');
+  else tell('Fire in the '+lit.name+' ahead');
+}
+el('fire').onclick=lightFire;
 el('camera').onclick=changeCamera;el('reset').onclick=reset;
 el('help').onclick=()=>{pressed.clear();mouseLook.reset();dialog.showModal()};
 el('close').onclick=()=>dialog.close();
@@ -198,6 +213,7 @@ window.addEventListener('keydown',e=>{
   if(!e.repeat&&e.code==='KeyT')transform();
   if(!e.repeat&&e.code==='KeyR')reset();
   if(!e.repeat&&e.code==='KeyX')dropMeteor();
+  if(!e.repeat&&e.code==='KeyF')lightFire();
 });
 window.addEventListener('keyup',e=>pressed.delete(e.code));
 window.addEventListener('blur',()=>pressed.clear());
@@ -394,6 +410,8 @@ async function start(){
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();
       if(driving)tracks.roll(vehicle,snowCover);
+      // Where the car has just flattened the plants the fire finds less to burn (a firebreak).
+      if(driving&&(vehicle.dirt??0)>.5)fire.refuel(vehicle.x,vehicle.y,3.5);
       tracks.rollTraffic(traffic.cars,snowCover);
       // While the supercell is on, the storm's clock runs: the tornado moves on and lays
       // its damage into the impact map a few times a second (storm-track.js).
@@ -407,6 +425,15 @@ async function start(){
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
     const cam=camera(now);
+    // The fire burns on, here or far away: spread, light, flames and smoke (fire-world.js).
+    if(!dialog.open&&!atlas.open){
+      fireGame.weather=weatherMode;fireGame.supercell=supercellOn;fireGame.foot=route.stormFoot;fireGame.seconds=now/1000;
+      fireGame.showers=renderer.showers;fireGame.showersOn=renderer.settings.showers;fireGame.snowCover=snowCover;
+      fireGame.sunElevation=renderer.settings.sunElevation;fireGame.night=weatherMode==='night';fireGame.eye=cam.eye;
+      fire.frame(dt,fireGame);
+      // Hook: soot gathers on a car that stands in the flames (vehicle.soot 0..1; nothing draws it yet).
+      fire.soot(vehicle,dt);
+    }
     renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;renderer.settings.stormTime=stormTime;
     // Snow builds up over about two and a half minutes and thaws in one and a half once it stops.
     snowCover=Math.min(1,Math.max(0,snowCover+dt*(weatherMode==='snow'?1/150:-1/90)));
@@ -421,7 +448,8 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);
+      const burning=fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
     if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);

@@ -45,7 +45,8 @@
     <button data-weather="snow" aria-pressed="false">Snow</button>
     <button id="supercell" aria-pressed="false" title="Switch the supercell with its tornado over the Llano del Tornado on or off">Supercell</button>
     <button id="meteor" title="Drop a meteor about 50 m ahead of the car (X)">Meteor</button>
-    <button id="reset-environment" title="Heal the world: a wave runs out from the car and undoes tyre tracks, ruts, flattened plants, meteor craters, collapsed buildings and the tornado's trail">Reset Environment</button>
+    <button id="fire" title="Set the vegetation about 40 m ahead of the car alight (F)">Fire</button>
+    <button id="reset-environment" title="Heal the world: a wave runs out from the car and undoes tyre tracks, ruts, flattened plants, meteor craters, collapsed buildings, the tornado's trail and everything fire has burnt">Reset Environment</button>
   </div>
   <div id="compass" class="compass" role="img" aria-label="Compass" hidden></div>
   <section class="map-card" aria-label="World map">
@@ -65,7 +66,7 @@
   <div id="notice" role="status"></div>
   <div id="loading" role="progressbar" aria-label="Generating splats" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><strong>Generating splats</strong><div class="loading-bar"><i id="loading-fill"></i></div><span id="loading-step">Laying out the roads</span><small id="loading-percent">0 %</small></div>
 </main>
-<footer><span class="live"><i></i> <b id="render-state">LOADING</b></span><span class="foot-divider"></span><span>GAUSSIAN SPLATTING</span><button class="stats" id="show-debug" aria-controls="debug" aria-keyshortcuts="F2" title="Splat metrics (F2)" aria-expanded="false"><strong id="splats">—</strong> SPLATS <span class="foot-divider"></span><strong id="fps">—</strong> FPS <kbd>F2</kbd></button></footer>
+<footer><span class="live"><i></i> <b id="render-state">LOADING</b></span><span class="foot-divider"></span><span>GAUSSIAN SPLATTING</span><span class="fire-status" id="fire-status" role="status" hidden></span><button class="stats" id="show-debug" aria-controls="debug" aria-keyshortcuts="F2" title="Splat metrics (F2)" aria-expanded="false"><strong id="splats">—</strong> SPLATS <span class="foot-divider"></span><strong id="fps">—</strong> FPS <kbd>F2</kbd></button></footer>
 <aside id="debug" hidden aria-label="Renderer debug overlay"><div class="dialog-head"><h2>Splat metrics</h2><button id="close-debug" aria-label="Close metrics">×</button></div>
   <div class="render-controls">
     <label for="transparency">Transparency <output id="transparency-value" for="transparency">0%</output></label>
@@ -87,7 +88,7 @@
 <ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Fast travel</h3><div id="destinations"></div></dialog>
 <dialog id="guide"><div class="dialog-head"><h2>Controls</h2><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div><div><dt>Drop a meteor ahead</dt><dd><kbd>X</kbd></dd></div></dl>
+  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div><div><dt>Drop a meteor ahead</dt><dd><kbd>X</kbd></dd></div><div><dt>Light a fire ahead</dt><dd><kbd>F</kbd></dd></div></dl>
   <p>Hold the left mouse button and drag to look around. Release it to return to the driving view. In orbit view, scroll to zoom.</p>
   <p><a href="src/fahrzeug.html">Open the vehicle model to inspect wheel rotation and steering</a></p>
   <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>

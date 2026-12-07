@@ -8,6 +8,8 @@ import {dustLimit} from './wheel-dust.js';
 import {makeTrackWindow,trackShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
 import {healShader} from './heal.js';
+import {fireShader,makeFireFeed,fireUnit,fireGlowUnit} from './fire-shader.js';
+import {firePoolLimit} from './fire-pool.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
@@ -382,6 +384,7 @@ ${lightingShader}
 ${cliffSurfShader}
 ${pondVertexShader}
 ${supercellShader}
+${fireShader}
 ${moatWaterShader}
 ${masonryBedShader}
 ${masonryStoneVertex}
@@ -969,6 +972,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
   // Meteor craters: one read of the impact map moves, turns and tints the splat.
   impactSplat(p,s,q,surface,color,origin,pavedGrain);
+  // Wildfire (fire-shader.js): what the fire map says has burnt here, burns now or glows.
+  fireSplat(p,s,q,surface,color,origin);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;
@@ -1395,6 +1400,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   if(storm.y>.001)sheen+=vec3(.73,.80,.91)*storm.y*mirror*.8;
   pigment.rgb=pigment.rgb*(1.-mirror)+sheen;
   pigment.rgb=impactLight(pigment.rgb,world,sky);
+  pigment.rgb=fireLight(pigment.rgb,surface.rgb,world,sky,surfaceType,surface.a,delta);
   // Meteor fire glows by itself (its colour is stored above 1).
   if(surfaceType==M_wheelDust&&surface.r>1.01)pigment.rgb=mix(surface.rgb,pigment.rgb,.25);
   if(litSwitch.w>.5){
@@ -1656,7 +1662,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Behind everything: the window of the tyre tracks from before a healing wave (heal.js).
   const trackOldOffset=showerSkyAt*4+Math.ceil((showerSky?.count??0)*4/2048)*2048;
   const renderer=options.engine??makeEngine(canvas,options);
-  renderer.allocate(trackOldOffset+trackTexels);
+  // Last of all: the fire's pool of flame, spark and smoke splats (fire-pool.js), rewritten every frame.
+  const fireOffset=Math.ceil((trackOldOffset+trackTexels)/2048)*2048;
+  renderer.allocate(fireOffset+firePoolLimit*4);
   const {gl,store,pipeline}=renderer,splats=renderer.shader;
   const trackWindow=makeTrackWindow(store,trackOffset,trackOldOffset);
   const textureBytes=store.bytes;
@@ -1814,6 +1822,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   splats.uniform1i('terrainHorizon',terrainShadowUnit);splats.uniform4f('terrainHorizonArea',0,0,1,0);
   splats.uniform1i('carMirror',-1);
   splats.uniform1i('showerMap',showerUnit);
+  // The fire's two maps (fire-shader.js) on their own units; without a fire, empty ones.
+  splats.uniform1i('fireMap',fireUnit);splats.uniform1i('fireGlowMap',fireGlowUnit);
+  const fireFeed=makeFireFeed(gl,route?.fire??null,route?.fire?.pool??null);
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
@@ -2213,7 +2224,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(mapOn){
       // What moves in the still maps: the drawbridge, craters that appear and the tornado's track.
       // While the healing wave runs (heal.js) they are drawn again four times a second.
-      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0},${impacts?.stormVersion??0},${route?.heal?.active?Math.floor(route.heal.time*4):-1}`);
+      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0},${impacts?.stormVersion??0},${route?.heal?.active?Math.floor(route.heal.time*4):-1},${route?.fire?.burning?Math.floor(route.fire.clock/3):route?.fire?.burntCells??0}`);
       sunMap.cascades.forEach((c,k)=>{
         // The cars of a live cascade, in the frame its map has after this frame.
         const view=c.live?sunMap.liveView(k)??plan[k]:null,moving=view?movingCasters(view,cam,vehicle):[];
@@ -2255,6 +2266,11 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       splats.uniform4fv('impactBox',m.box);splats.uniform1i('impactRows',m.rows);
       splats.uniform4fv('impactRecent[0]',m.recent);splats.uniform4fv('impactFlash',flash);
     }else splats.uniform1i('impactOffset',-1);
+    // Wildfire (fire.js): its maps, the frame's uniforms and its pool of flames and smoke.
+    fireFeed.bind();
+    fireFeed.uniforms(splats,route?.fire?.air.wind(cam.eye[0],cam.eye[1]),rain,settings,cam.eye);
+    const firePool=fireFeed.upload(store,fireOffset,cam.eye);
+    if(firePool?.world.count)add(firePool.world.first,firePool.world.count,0,1);
     traffic.cars.forEach((v,n)=>{
       const s=v.sin,c=v.cos,p=v.cp,q=v.sp;
       // The free corners of the matrix carry the roll of the wheels, their steering angle and the type.
@@ -2384,6 +2400,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // The showers' rain shafts and rainbow follow the clouds they hang from, only while there are showers.
     const backdrop=showerPower?[background,{first:showerSkyAt,count:showerSky.count,kind:0,length:1,firstTree:0}]:[background];
     if(showerPower)meta.submitted+=showerSky.count;
+    // The far smoke columns of the fire, drawn with the sky beyond the reach of the world.
+    if(firePool?.sky.count){backdrop.push({first:firePool.sky.first,count:firePool.sky.count,kind:0,length:1,firstTree:0});meta.submitted+=firePool.sky.count}
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
     for(const b of [...backdrop,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
