@@ -832,7 +832,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(surface.a==float(M_barkGrain)||surface.a==float(M_nearFoliage))p.w*=1.-smoothstep(25.,42.,d);
     // Close up, where the fine leaves of the near level are drawn, the leaves of the
     // middle level are a little smaller: the crown breaks into finer leaves with gaps.
-    else if(batchKind==3&&modelIndex>=treeCoarse&&foliageMaterial(int(surface.a)))s.xyz*=mix(.86,1.,smoothstep(25.,42.,d));
+    // The soft sprays of a conifer (type 9 or 10, conifers.js) thin out to the cores of its twigs, which the needle
+    // shoots clothe, and further still within arm's reach, where they would hang before the eye as blurs.
+    else if(batchKind==3&&modelIndex>=treeCoarse&&foliageMaterial(int(surface.a)))s.xyz*=mix(s.w==9.?.62:s.w==10.?.8:.86,1.,smoothstep(25.,42.,d))*(s.w>=9.?mix(.5,1.,smoothstep(2.5,9.,d)):1.);
     if(surface.a==float(M_coniferMass))p.w*=mix(.48,1.,farMix);
     if(batchKind==3&&(surface.a==float(M_foliageMass)||surface.a==float(M_pineCrown)||surface.a==float(M_oliveCrown))){
       // The old distant crowns used to mask the branches in front of the
@@ -1165,7 +1167,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     float snowPress=tracksNear&&distance(world.xy,eye.xy)<70.?snowTrackDepth(world.xy):0.;
     cover*=clamp(1.-snowPress*(1.3-.65*snow.x),0.,1.);
     if(road)color*=1.-.25*snowPress*snow.x;
-    if(foliage)cover*=snowHash(world.xy*3.1+world.z)<.5?.95:.12;
+    // A conifer marks the upper side of its boughs (type 9) and their underside (10); other crowns hold snow in clumps.
+    if(foliage)cover*=s.w==9.?1.:s.w==10.?0.:snowHash(world.xy*3.1+world.z)<.5?.95:.12;
     float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
     vec3 fresh=vec3(.88,.91,.96)*(.80+.20*up)+.05*sparkle;
     fresh*=1.-.13*snowPress;
@@ -1662,6 +1665,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     for(let n=first;n<first+count;n++)texture[(playerAt+n)*16+7]=5+i;
   });
   models.forEach((m,i)=>pack(m.cloud,modelAt[i],0));
+  // Conifers say per splat whether snow settles on it (conifers.js): the mark travels as the splat's type.
+  models.forEach((m,i)=>{
+    if(m.snowMarks)for(let n=0;n<m.cloud.count;n++){const mark=m.cloud.data[15*n+11];if(mark===9||mark===10)texture[(modelAt[i]+n)*16+7]=mark}
+  });
   yield;
   for(const g of rockTiles)texture.set(g.records,g.first*16);
   const groups=makeCellGroups(),group=groups.add;

@@ -10,8 +10,9 @@
 import {TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {laneEdges} from './side-roads.js';
-import {birch,birchLeaves,spruce,alder,brackenFern,bilberry,heather,moorGrass,mossCushion,birchLitter,flyAgarics,boletes,
-  lichenStone,birchSapling,youngSpruce,fallenBirch,birchStump,sedgeTussock,reeds,cottonGrass,sphagnum,cattails,lilyPads} from './birch-flora.js';
+import {birch,birchLeaves,alder,brackenFern,bilberry,heather,moorGrass,mossCushion,birchLitter,flyAgarics,boletes,
+  lichenStone,birchSapling,fallenBirch,birchStump,sedgeTussock,reeds,cottonGrass,sphagnum,cattails,lilyPads} from './birch-flora.js';
+import {swampSpruce,youngSpruce} from './conifers.js';
 
 export const birchWood={name:'Turbera de los Abedules',type:'Birch bog'};
 // The destination: on the track in the birches above the bog, heading uphill to the west.
@@ -141,7 +142,7 @@ const treeKinds={
   birchLeaning:{n:2,make:i=>birch(9301+i*17,{palette:palettes[i*2],crownBase:.48,radius:1.5,weep:1.2,lean:1.6+.5*i})},
   birchClump:{n:2,make:i=>birch(9401+i*17,{palette:palettes[i+1],crownBase:.45,radius:1.6,weep:1,stems:2+i})},
   birchDead:{n:2,make:i=>birch(9501+i*17,{snag:.55+.2*i,girth:.15,lean:.1})},
-  spruce:{n:2,make:i=>spruce(9601+i*17)},
+  spruce:{n:2,make:i=>swampSpruce(9601+i*17,i)},
   alder:{n:2,make:i=>alder(9701+i*17,i+1)}
 };
 // Small plants, logs and stones (natural size); yielding ones bend under a car.

@@ -20,8 +20,9 @@ for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
   // Far to the south-west: open country, away from road, sea and the warm core.
   const c=wilds.cell(ix-80,iy-80);cells++;
   assert.ok(c.big.length<=wildLimits.big&&c.small.length<=wildLimits.small);
-  // Young junipers give way to a car (negative tint); every other large element is solid.
-  assert.equal(c.obstacles.length,c.big.filter(t=>t.tint>0).length,'jedes feste große Element hat einen festen Fuß');
+  // Young junipers and young spruces give way to a car (negative tint); every other large element is solid.
+  // A fallen spruce blocks along its whole trunk: six circles.
+  assert.equal(c.obstacles.length,c.big.filter(t=>t.tint>0).reduce((n,t)=>n+(byModel.get(t.model)==='fallenSpruce'?6:1),0),'jedes feste große Element hat einen festen Fuß');
   if(c.big.length+c.small.length===0)empty++;
   if(c.big.filter(t=>byModel.get(t.model)==='menhir').length>=9)circles++;
   for(const t of [...c.big,...c.small]){
@@ -36,7 +37,7 @@ for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
 assert.equal(empty,0,`${empty} von ${cells} Zellen sind leer`);
 assert.ok(big/cells>3&&small/cells>4,`im Mittel ${(big/cells).toFixed(1)} große und ${(small/cells).toFixed(1)} kleine Elemente je Zelle`);
 assert.ok(circles>=1,'Steinkreise kommen vor');
-for(const name of ['saguaro','outcropRed','acacia','termite','cypress','lavender','pine','fern','cherry','birchGold','birchFlame','mushrooms','snowFir','outcropSnow','goldGrass','boulderRed'])
+for(const name of ['saguaro','outcropRed','acacia','termite','cypress','lavender','pine','fern','cherry','birchGold','birchFlame','mushrooms','spruce','fir','spruceOld','spruceYoung','outcropSnow','goldGrass','boulderRed'])
   assert.ok(used.has(name),name+' kommt nirgends vor');
 
 // Roads and their verges stay as authored, and so do the authored regions.
@@ -54,7 +55,7 @@ assert.equal(closed.cell(-70,-70).big.length+closed.cell(-70,-70).small.length,0
 assert.deepEqual(wilds.soil(500,30,[.5,.4,.3]),[.5,.4,.3]);
 assert.notDeepEqual(wilds.soil(-5000,-5000,[.5,.4,.3]),[.5,.4,.3]);
 // Snow stays away from the warm core but exists far out.
-assert.ok(used.has('snowFir'));
+assert.ok(used.has('spruce')&&used.has('fir'));
 for(let x=-200;x<1200;x+=40)for(let y=-300;y<300;y+=40)assert.notEqual(wilds.place(x,y)?.key,'snow',`Schnee bei ${x},${y}`);
 
 // Physics finds exactly the solid feet near the car.

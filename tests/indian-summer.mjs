@@ -9,7 +9,8 @@ const templates=autumnTemplates();
 for(const [name,list] of Object.entries(templates))for(const m of list){
   const tree=['sugar','red','oak','birch','hemlock'].includes(name),c=m.cloud;
   assert.ok(m.coarse>=2&&m.coarse<=(tree?60:20),`${name}: ${m.coarse} Splats in der Ferne`);
-  assert.ok(c.count>m.coarse&&c.count<=(tree?3500:400),`${name}: ${c.count} Splats`);
+  // The hemlock (conifers.js) carries twigs with needle shoots as near detail, drawn within 42 m only.
+  assert.ok(c.count>m.coarse&&c.count<=(name==='hemlock'?7200:tree?3500:400),`${name}: ${c.count} Splats`);
   // The middle level is what most trees in a view are drawn with: it stays small.
   if(tree)assert.ok(m.medium<=1050,`${name}: ${m.medium} Splats auf mittlere Entfernung`);
   let top=0;

@@ -6,6 +6,7 @@
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
 import {autumnBirch} from './indian-summer.js';
+import {cypressTree,highlandConifers,sugiTree} from './conifers.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
 const leafy=15;   // crown material: lit by the sun as one rounded mass
@@ -382,86 +383,6 @@ export function cherry(seed,petals,weeping=false){
   }
   return treeLods(cloud,coarse,nearFrom);
 }
-function snowFir(seed){
-  const needle=colours(['2f4a3a','39563f','274034']),snow=rgb('f1f5f8'),bark=rgb('4d4037');
-  return template(seed,(cloud,rand)=>{
-    cloud.stroke([0,0,-.2],[0,0,9.2],.2,bark);
-    cloud.turn=rand(0,TAU);
-    for(let k=0;k<8;k++){
-      const z=1.5+k*1.03,r=2.75*(1-k/8.6);
-      cloud.add(0,0,z,r,r*.94,.50,shade(needle[k%3],rand(.9,1.08)),cloud.turn+k,.95,8,0,0,leafy);
-      cloud.add(.05*r,0,z+.36,r*.78,r*.72,.15,snow,cloud.turn+k,.93);
-    }
-    cloud.add(0,0,9.75,.20,.20,.62,needle[0],0,.97,8,0,0,leafy);
-  },(cloud,rand)=>{
-    for(let k=0;k<8;k++){
-      const z=1.5+k*1.03,r=2.75*(1-k/8.6);
-      for(let j=0;j<6;j++){
-        const a=cloud.turn+j*TAU/6+k*.5,p=[Math.cos(a)*r*.95,Math.sin(a)*r*.95,z-.22];
-        cloud.add(...p,r*.30,.19,.15,shade(needle[(j+k)%3],rand(.84,1.12)),a,.95,8,-.3*Math.cos(a),-.3*Math.sin(a),leafy);
-        cloud.add(p[0]*.86,p[1]*.86,z+.10,r*.24,.16,.06,snow,a,.94);
-      }
-    }
-  });
-}
-function cypress(seed){
-  const green=colours(['2c3f2b','3a5234','4a6238','24352a']);
-  const girth=z=>1.05*Math.sin(Math.PI*Math.pow(Math.min(1,z/10.2),.62))+.12;
-  return template(seed,(cloud,rand)=>{
-    for(let z=.7;z<10;z+=1.02){
-      const r=girth(z);
-      cloud.add(0,0,z,r,r,.80,shade(green[Math.floor(z)%4],rand(.92,1.06)),0,.96,8,0,0,leafy);
-    }
-  },(cloud,rand)=>{
-    for(let i=0;i<60;i++){
-      const z=rand(.4,9.8),a=rand(0,TAU),r=girth(z)*.96;
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,z,.07,.15,rand(.3,.55),shade(green[i%4],rand(.82,1.25)),a,.95,8,0,0,leafy);
-    }
-  });
-}
-// Japanese cedar (sugi), modelled 10 m tall: a straight, red-brown fibrous
-// trunk that is bare in its lower third, under a narrow cone of drooping,
-// dark green sprays set in whorls. Planted 16 to 30 m tall in the shrine forest.
-export function sugi(seed){
-  const bark=rgb('7a4a33'),ridge=rgb('9a6447'),crease=rgb('4a2c20');
-  const green=colours(['263c26','31492b','2b4428','4a5c34']);
-  const cloud=new Cloud(900),rand=random(seed),lean=rand(0,TAU),bend=rand(.05,.16);
-  const axis=z=>[Math.cos(lean)*bend*z*z/100,Math.sin(lean)*bend*z*z/100,z];
-  const base=rand(2.6,3.6),girth=z=>1.2*Math.pow(Math.max(0,1-(z-base)/(10.1-base)),.85)+.16;
-  cloud.stroke([0,0,-.25],axis(3.5),.2,bark,.99);cloud.stroke(axis(3.5),axis(7.5),.15,bark,.99);
-  cloud.stroke(axis(7.5),axis(10),.08,bark,.99);
-  // From afar: a stack of dark masses forms the cone.
-  for(let z=base+.4;z<9.9;z+=.95){
-    const r=girth(z);
-    cloud.add(...axis(z),r*.78,r*.74,.72,shade(green[Math.floor(z)%4],rand(.86,.98)),rand(0,TAU),.95,8,0,0,100);
-  }
-  const coarse=cloud.count;
-  barkGrain(cloud,[0,0,-.2],axis(base+.4),.2,rand,ridge,crease,8);
-  for(let i=0;i<4;i++){
-    const a=lean+i*TAU/4+rand(-.4,.4);
-    cloud.stroke(polar([0,0,-.12],a,rand(.5,.75)),polar([0,0,.45],a,.12),.13,shade(bark,.85),.99);
-  }
-  // Whorls of drooping sprays, longer below, each a twig with tufts along it.
-  // Sprays differ in length, so the cone breaks into clumps of foliage.
-  let turn=rand(0,TAU);
-  for(let z=base;z<9.95;z+=.36){
-    const r=girth(z),n=Math.max(4,Math.round(4+r*3.2));
-    turn+=2.4;
-    for(let k=0;k<n;k++){
-      const a=turn+k*TAU/n+rand(-.25,.25),root=axis(z),len=r*rand(.55,1.2);
-      const tip=polar(root,a,len,-len*rand(.18,.38));
-      cloud.stroke(root,polar(root,a,len*.5,-len*.06),.035,shade(bark,.7),.97);
-      for(const t of [.55,.92]){
-        const p=[root[0]+(tip[0]-root[0])*t,root[1]+(tip[1]-root[1])*t,root[2]+(tip[2]-root[2])*t];
-        const size=.13+.17*r*(1.1-t*.4);
-        cloud.add(...p,size*1.3,size*.8,size*.55,shade(green[(k+Math.round(z))%4],rand(.82,1.1)*(.9+.12*t)),a,.95,8,
-          .3*Math.cos(a),.3*Math.sin(a),leafy);
-      }
-    }
-  }
-  cloud.add(...axis(10.05),.12,.12,.4,green[1],0,.96,8,0,0,leafy);
-  return treeLods(cloud,coarse);
-}
 // Japanese maple (momiji), modelled 10 m tall: several slender stems that
 // fan out and carry flat, layered tiers of fine leaves, fresh green or red.
 export function momiji(seed,leaves){
@@ -653,8 +574,9 @@ export function addWildFlora(models){
   // Somei-Yoshino (almost white), Kanzan (deep pink) and a weeping cherry.
   const yoshino=colours(['fbe4ea','f7d2dc','ffffff','f1c4d1']),kanzan=colours(['f0a6bf','f6c1d2','e488a8','fbd6e1']);
   put('cherry',cherry(8701,yoshino),cherry(8702,yoshino),cherry(8703,kanzan),cherry(8704,colours(['f5bccd','fad9e3','efa9c0']),true));
-  put('snowFir',snowFir(8801),snowFir(8802));
-  put('cypress',cypress(8901),cypress(8902));
+  // The conifers of the snowy highland: spruces, firs, young, weathered, dead and fallen trees (conifers.js).
+  for(const [name,made] of Object.entries(highlandConifers()))put(name,...made);
+  put('cypress',cypressTree(8901),cypressTree(8902));
   put('termite',termiteMound(9001));
   put('menhir',menhir(9101),menhir(9102),menhir(9103));
   put('dryShrub',dryShrub(9301,sage),dryShrub(9302,sage));
@@ -667,13 +589,13 @@ export function addWildFlora(models){
   put('fern',fern(9701),fern(9702));
   put('mushrooms',mushrooms(9801));
   // The shrine forest: Japanese cedars and maples in fresh green or red leaf.
-  put('sugi',sugi(8711),sugi(8712),sugi(8713));
+  put('sugi',sugiTree(8711),sugiTree(8712),sugiTree(8713));
   const maple=colours(['7fa83c','94b84a','6a9432','a7c55a']),redMaple=colours(['a8322b','c0432f','8e2a2a','d0603a']);
   put('momiji',momiji(8721,maple),momiji(8722,maple));
   put('momijiRed',momiji(8731,redMaple));
   for(const made of Object.values(index))for(const i of made){
     const c=models[i].cloud;
-    for(const key of Object.keys(c))if(key!=='data'&&key!=='count')delete c[key];
+    for(const key of Object.keys(c))if(key!=='data'&&key!=='count'&&key!=='refined')delete c[key];
   }
   return index;
 }

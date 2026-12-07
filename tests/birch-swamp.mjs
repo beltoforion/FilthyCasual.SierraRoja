@@ -13,7 +13,8 @@ const tallKinds=new Set(['birch','birchSlim','birchLeaning','birchClump','birchD
 for(const [name,list] of Object.entries(birchTemplates()))for(const m of list){
   const tall=tallKinds.has(name),c=m.cloud;
   assert.ok(m.coarse>=1&&m.coarse<=(tall?70:20),`${name}: ${m.coarse} Splats in der Ferne`);
-  assert.ok(c.count>m.coarse&&c.count<=(tall?6000:400),`${name}: ${c.count} Splats`);
+  // The spruces (conifers.js) carry twigs with needle shoots as near detail; a young one is a whole small tree.
+  assert.ok(c.count>m.coarse&&c.count<=(name==='spruce'?6400:tall?6000:name==='youngSpruce'?1000:400),`${name}: ${c.count} Splats`);
   let top=0;
   for(let n=0;n<c.count*15;n++)assert.ok(Number.isFinite(c.data[n]),`${name}: ungültiger Wert`);
   for(let n=0;n<c.count;n++)top=Math.max(top,c.data[n*15+2]);

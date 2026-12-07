@@ -7,6 +7,7 @@
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth,coastRoad} from './regions.js';
 import {barkGrain,treeLods} from './foliage.js';
+import {hemlockTree} from './conifers.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
 export const autumnWood={name:'Bosque de Arces Rojos',type:'Indian Summer'};
@@ -274,42 +275,6 @@ function broadleaf(seed,s){
   return treeLods(cloud,coarse,nearFrom);
 }
 
-// Eastern hemlock, 10 m: a dark cone of drooping, flat sprays on a leaning leader.
-function hemlock(seed){
-  const rand=random(seed),cloud=new Cloud(2000),bark=rgb('5e4535'),furrow=rgb('3d2c22');
-  const green=colours(['1d3124','27412d','2f4b33','3c5b3e']),tipGreen=rgb('557a4a');
-  const lean=rand(0,TAU),nod=rand(.2,.45);
-  const centre=z=>[Math.cos(lean)*nod*(z/10)**3,Math.sin(lean)*nod*(z/10)**3,z];
-  cloud.stroke([0,0,-.15],centre(5),.2,bark,.99);cloud.stroke(centre(5),centre(9.9),.09,bark,.99);
-  const tiers=17,sprays=[];
-  for(let k=0;k<tiers;k++){
-    // The shaded lowest limbs have dropped off; the skirt starts above head height.
-    const z=1.7+k*8.0/tiers,r=2.9*Math.pow(1-(z-1.7)/8.7,.9)+.25,turn=k*.7+rand(0,1);
-    cloud.add(...centre(z-.1),r*.78,r*.74,.42,shade(green[k%4],rand(.88,1.05)),turn,.9,8,0,0,mass);
-    for(let j=0;j<7;j++){
-      const a=turn+j*TAU/7+rand(-.25,.25),reach=r*rand(.8,1.1),root=centre(z);
-      sprays.push([root,a,reach,z,k]);
-    }
-  }
-  const coarse=cloud.count;
-  for(const [root,a,reach] of sprays){
-    const end=polar(root,a,reach,-.28*reach);
-    cloud.stroke(root,end,.032,shade(bark,.9),.97);
-    // Many small flat sprays rather than a few broad plates.
-    for(const t of [.3,.52,.74,.95]){
-      const p=lerp(root,end,t);p[2]+=.12*Math.sin(Math.PI*t);
-      const w=.12+.17*reach*(1.1-t),c=shade(t>.9?tipGreen:green[Math.floor(rand(0,4))],rand(.85,1.12));
-      cloud.add(...p,w,w*.36,.05,c,a,.94,8,-.25*Math.cos(a),-.25*Math.sin(a),leafy);
-      for(let n=0;n<3;n++){
-        const q=polar(p,a+rand(-1.4,1.4),w*rand(.5,1.2),rand(-.08,.04));
-        cloud.add(...q,.13,.035,.02,shade(c,rand(.9,1.25)),a+rand(-.6,.6),.95,8,0,0,leafy);
-      }
-    }
-  }
-  barkGrain(cloud,[0,0,0],centre(5),.2,rand,shade(bark,1.16),furrow,8);
-  return treeLods(cloud,coarse);
-}
-
 // Understory specimens at natural size. They list their far shape first.
 function specimen(seed,far,near){
   const cloud=new Cloud(320),rand=random(seed);
@@ -524,7 +489,7 @@ const species={
 };
 for(const [name,sp] of Object.entries(species)){
   sp.n=sp.variants.length;
-  sp.make=i=>name==='hemlock'?hemlock(sp.seed+i*13):broadleaf(sp.seed+i*13,sp.variants[i][1]);
+  sp.make=i=>name==='hemlock'?hemlockTree(sp.seed+i*13,i):broadleaf(sp.seed+i*13,sp.variants[i][1]);
   // The variant for a draw v in 0..1, by the shares.
   sp.pick=v=>{let i=0;while(i<sp.n-1&&(v-=sp.variants[i][0])>=0)i++;return i};
 }
