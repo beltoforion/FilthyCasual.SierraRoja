@@ -69,6 +69,10 @@ const blade={low:.41,high:.47},band={low:.325,high:.41};
 const faceY=z=>nose-.012-.05*(blade.high-z)/(blade.high-.13);
 const bandY=z=>faceY(band.low)-.022-(z-band.low)*.268;
 export const sportsLamp=[.52,bandY(.3675)+.004,.3675];
+// The pop-up lamp lids on the bonnet; with the lights on they turn up 50
+// degrees about their rear edge (in the shader).
+const lid={x0:.30,x1:.75,y0:1.56,y1:1.74},popupHinge=lid.y0;
+const inLid=p=>Math.abs(p[0])>lid.x0&&Math.abs(p[0])<lid.x1&&p[1]>lid.y0&&p[1]<lid.y1;
 
 // Half sections: [y, centre top, deck edge z, crease x]. The crease is one
 // straight wedge line rising from the nose to the tail; above it the side
@@ -121,7 +125,7 @@ const backBase={y:-.64,z:section(-.64)[0][1]+.005};
 
 // ---- colours ---------------------------------------------------------------------
 const rosso=rgb('a8121a'),sky=rgb('e9b4b4'),steel=rgb('9fb4c8'),satin=rgb('222326');
-const glassBase=rgb('10171c'),glassTop=rgb('5d6d7a'),rubber=rgb('0b0b0c'),void_=rgb('0a0a0a');
+const glassBase=rgb('1c2833'),glassTop=rgb('6f8597'),rubber=rgb('0b0b0c'),void_=rgb('0a0a0a');
 const gold=rgb('b8954a'),goldLight=rgb('d6bb78'),goldDark=rgb('7d6330');
 // Baked clear coat: upright sides about #7a0f14, the lowest parts #5e0c10,
 // the top surfaces #b9141d (the shader adds a broad, clamped gloss).
@@ -132,13 +136,13 @@ const paintFor=n=>scaleC(rosso,.73+.37*Math.max(n[2],0)+.57*Math.min(n[2],0));
 // is a part without a partner in the other car (`orphan`).
 function makeCollector(){
   const out=[];
-  out.orphan=false;
+  out.orphan=false;out.popup=0;
   // One flat splat: centre, tangent axes a, b (with their half sizes) and the
   // normal as third axis, thickness t.
   out.disc=(p,ta,tb,sa,sb,c,material=0,opacity=.98,t=.0035)=>{
     const a=unit(ta);let b=sub(tb,a.map(v=>v*dot(tb,a)));b=unit(b);
     const n=cross(a,b);
-    out.push({p,axes:[a.map(v=>v*sa),b.map(v=>v*sb),n.map(v=>v*t)],c,material,opacity,orphan:out.orphan,kind:out.kind});
+    out.push({p,axes:[a.map(v=>v*sa),b.map(v=>v*sb),n.map(v=>v*t)],c,material,opacity,orphan:out.orphan,kind:out.kind,popup:out.popup});
   };
   return out;
 }
@@ -166,16 +170,20 @@ function patch(out,P,step,colour,{crisp=true,size=1.25,thick=.0035}={}){
     out.disc(p,tu,tv,len(tu)*size*edgeU,len(tv)*size*edgeV,c,material,opacity,thick);
   }
 }
-// A thin line on the surface: one row of splats stretched along it.
-function line(out,points,width,c,material=0,normalAt=null){
+// A thin line on the surface: one row of splats stretched along it, one
+// every `spacing` metres. Lines are drawn over surfaces; they have no partner
+// and grow in place.
+function line(out,points,width,c,material=0,normalAt=null,spacing=.012){
+  const was=out.orphan;out.orphan=true;
   for(let k=0;k+1<points.length;k++){
-    const a=points[k],b=points[k+1],d=sub(b,a),l=len(d),n=Math.max(1,Math.ceil(l/.012));
+    const a=points[k],b=points[k+1],d=sub(b,a),l=len(d),n=Math.max(1,Math.ceil(l/spacing));
     for(let i=0;i<n;i++){
       const p=lerp3(a,b,(i+.5)/n),nn=normalAt?normalAt(p):[0,0,1];
       const across=unit(cross(nn,d));
-      out.disc(p,d,across,Math.max(.008,l/n*1.6),width,c,material,.98,.002);
+      out.disc(p,d,across,Math.max(spacing*.67,l/n*1.6),width,c,material,.98,.002);
     }
   }
+  out.orphan=was;
 }
 // A box of flat splats between two corners (for small solid parts).
 function box(out,lo,hi,step,colour){
@@ -219,6 +227,18 @@ function topAt(y,x){
   return s[4][1];
 }
 
+// Characters of the rear plate on a 5 x 7 grid, read from left to right as
+// seen from behind (the car's +x is on the right then).
+const glyphs={S:['01111','10000','10000','01110','00001','00001','11110'],R:['11110','10001','10001','11110','10100','10010','10001'],
+  8:['01110','10001','10001','01110','10001','10001','01110'],0:['01110','10011','10101','10101','10101','11001','01110'],' ':Array(7).fill('00000')};
+function plateInk(u,v){
+  const text='SR 80',cell=1/(text.length*6+1),x=u/cell-1,row=Math.floor((.88-v)/.76*7);
+  if(row<0||row>6||x<0)return false;
+  const ch=Math.floor(x/6),col=Math.floor(x%6);
+  if(ch>=text.length||col>4)return false;
+  return glyphs[text[ch]][row][col]==='1';
+}
+
 function buildSportsBody(step){
   const out=makeCollector();
   const sides=[-1,1];
@@ -242,15 +262,37 @@ function buildSportsBody(step){
   for(const [y0,y1] of [[nose,screenBase.y],[backBase.y,tail]])patch(out,(u,v)=>{
     const y=mix(y0,y1,u),s=section(y),x=mix(-s[1][0],s[1][0],v);
     return [x,y,mix(s[0][1],s[1][1],Math.abs(x)/Math.max(1e-6,s[1][0]))];
-  },step,(p,n)=>topColour(p,n));
+  },step,(p,n)=>{out.popup=inLid(p)?1:0;return topColour(p,n)});
+  out.popup=0;
   // Over the front tyres the bonnet is only a few centimetres above the
   // tread: a second layer of paint just under it keeps the tyre from showing.
   for(const side of sides)patch(out,(u,v)=>{
     const y=mix(frontAxle+.45,screenBase.y+.03,u),x=mix(.55,edge(y)[0]-.02,v);
-    return [side*x,y,topAt(y,x)-.007];
-  },step,(p,n)=>[paintFor([0,0,1])],{crisp:false});
+    return [side*x,y,topAt(y,x)-.005];
+  },step*.8,(p,n)=>inLid(p)?null:[paintFor([0,0,1])],{crisp:false,size:1.6});
   // The rounded deck edge catches a light line.
   for(const k of [1,2])facet(k,nose,tail,(p,n)=>[mixC(paintFor(n),sky,.22)],(p)=>inArch(p[1],p[2]),{crisp:false});
+  // Crisp silhouette lines: long thin splats (0.3 cm across, twice as dense
+  // as elsewhere) along the deck edges, the roof edges and the top of the tail.
+  const edgeLine=(points,c,normalAt=p=>unit([p[0],0,.8]))=>line(out,points,.003,c,12,normalAt,.006);
+  for(const side of sides)for(const [y0,y1] of [[nose-.01,screenBase.y],[backBase.y,tail+.03]]){
+    const pts=[];
+    for(let k=0;k<=40;k++){const y=mix(y0,y1,k/40),q=section(y)[2];if(!inArch(y,q[1]))pts.push([side*q[0],y,q[1]+.001])}
+    edgeLine(pts,mixC(paintFor([.5,0,.85]),sky,.22));
+  }
+  for(const side of sides){
+    const pts=[];
+    for(let k=0;k<=20;k++){const v=k/20,y=mix(roofFront.y,roofRear.y,v),w=mix(roofFront.x,roofRear.x,v);pts.push([side*w,y,mix(roofFront.z,roofRear.z,v)+.01*Math.sin(Math.PI*v)-.025])}
+    edgeLine(pts,mixC(paintFor([.4,0,.9]),sky,.18));
+  }
+  {
+    const pts=[];
+    for(let k=0;k<=24;k++){const x=mix(-roofFront.x,roofFront.x,k/24);pts.push([x,roofFront.y,roofFront.z-.025*(x/roofFront.x)**2+.002])}
+    edgeLine(pts,mixC(paintFor([0,.4,.9]),sky,.2),()=>[0,.4,.9]);
+    const tailTop=[];
+    for(let k=0;k<=30;k++){const x=mix(-1,1,k/30)*(section(tail+.012)[2][0]-.01);tailTop.push([x,tail+.012,topAt(tail+.012,Math.abs(x))])}
+    edgeLine(tailTop,mixC(paintFor([0,-.6,.8]),sky,.15),()=>[0,-.6,.8]);
+  }
   // The shoulder above the crease, leaning in.
   facet(3,nose,tail,(p,n,u,v)=>[mixC(paintFor(n),sky,.14*smooth(.6,1,v))],(p)=>inArch(p[1],p[2]));
   // The upper flank: a dark horizon line right under the crease.
@@ -269,13 +311,15 @@ function buildSportsBody(step){
     const y=mix(nose-.06,tail+.04,u),s=section(y);
     return [side*mix(s[7][0]-.02,0,v),y,sill];
   },step*2.4,(p)=>Math.abs(p[0])>.55&&arches.some(a=>Math.abs(p[1]-a)<.42)?null:[scaleC(satin,.55),0],{crisp:false});
-  // A thin gold pinstripe along the wedge crease: the car's signature.
-  for(const side of sides){
+  // A gold double coachline just under the wedge crease, the full length:
+  // 1.5 cm, a 1 cm gap, 0.7 cm. The car's signature.
+  for(const side of sides)for(const [below,half,shade] of [[.0085,.0075,1],[.0285,.0035,.88]]){
     let run=[];
-    const flush=()=>{if(run.length>1)line(out,run,.002,rgb('c9a557'),0,sideNormalOf(side));run=[]};
-    for(let y=nose-.02;y>tail+.02;y-=.03){
-      if(inArch(y,crease(y))||inIntake(y,crease(y)+.01)){flush();continue}
-      run.push(sidePoint(side,y,crease(y)+.003,.002));
+    const flush=()=>{if(run.length>1)line(out,run,half,scaleC(rgb('d8ae52'),shade),0,sideNormalOf(side));run=[]};
+    for(let y=nose-.03;y>tail+.03;y-=.03){
+      const z=crease(y)-below;
+      if(inArch(y,z)||inIntake(y,z)){flush();continue}
+      run.push(sidePoint(side,y,z,.0025));
     }
     flush();
   }
@@ -322,18 +366,33 @@ function buildSportsBody(step){
   patch(out,(u,v)=>[mix(-.80,.80,u),mix(faceY(.115)-.04,lipY,v),.115],.014,()=>[rgb('1a1b1d'),0]);
   patch(out,(u,v)=>[mix(-.80,.80,u),lipY,mix(.10,.13,v)],.009,()=>[rgb('2a2b2e'),0]);
   // Closed pop-up lamp lids: flush, only a thin dark outline on the bonnet.
+  // Under each lid a dark well, and hanging from its front edge the lamp
+  // face (dark, a white lamp disc) that shows when the lid is up.
   for(const side of sides){
-    const x0=.30,x1=.75,y0=1.56,y1=1.74,pt=(x,y)=>[side*x,y,topAt(y,x)+.002];
+    const {x0,x1,y0,y1}=lid,pt=(x,y)=>[side*x,y,topAt(y,x)+.002];
     const loop=[];
     for(const [xa,ya,xb,yb] of [[x0,y0,x1,y0],[x1,y0,x1,y1],[x1,y1,x0,y1],[x0,y1,x0,y0]])
       for(let k=0;k<6;k++)loop.push(pt(mix(xa,xb,k/6),mix(ya,yb,k/6)));
     loop.push(loop[0]);
-    line(out,loop,.003,scaleC(rosso,.30),12);
+    out.popup=1;
+    line(out,loop,.003,scaleC(rosso,.30),12,null,.006);
+    out.orphan=true;
+    // The lid is two layers of paint, so nothing below shows through.
+    patch(out,(u,v)=>{const x=mix(x0+.004,x1-.004,u),y=mix(y0+.004,y1-.004,v);return [side*x,y,topAt(y,x)-.005]},.02,(p,n)=>[paintFor([0,0,1])],{crisp:false});
+    out.kind='trim';out.popup=2;
+    const xc=(x0+x1)/2;
+    patch(out,(u,v)=>{const x=mix(x0+.01,x1-.01,u),y=y1-.006;return [side*x,y,topAt(y,x)-.012-.08*v]},.009,(p)=>{
+      const r=Math.hypot(Math.abs(p[0])-xc,p[2]-(topAt(y1,xc)-.045));
+      return r<.032?[rgb('f4f1e8'),2]:[rgb(r<.038?'9a9ea4':'161617'),0];
+    },{crisp:false,thick:.002});
+    out.popup=3;
+    patch(out,(u,v)=>{const x=mix(x0+.01,x1-.01,u),y=mix(y0+.01,y1-.01,v);return [side*x,y,topAt(y,x)-.03]},.02,()=>[rgb('0e0e0f'),0],{crisp:false});
+    out.popup=0;out.orphan=false;
   }
   // Soft halos in front of the lamps; only seen with the lights on.
   out.orphan=true;out.kind='beam';
   for(const side of sides){
-    out.disc([side*sportsLamp[0],sportsLamp[1]+.06,sportsLamp[2]],[1,0,0],[0,0,1],.35,.22,rgb('fff1d8'),3,1,.10);
+    for(const dy of [.05,.07])out.disc([side*sportsLamp[0],sportsLamp[1]+dy,sportsLamp[2]],[1,0,0],[0,0,1],.20,.20,rgb('fff6e0'),3,.75,.10);
     out.disc([side*sportsLamp[0],sportsLamp[1]+.03,sportsLamp[2]],[1,0,0],[0,0,1],.15,.07,rgb('ffffff'),3,1,.04);
   }
   out.orphan=false;
@@ -358,6 +417,13 @@ function buildSportsBody(step){
   patch(out,(u,v)=>[mix(-.26,.26,u),tail+.015,mix(.465,.585,v)],.01,()=>[rgb('0e0e10'),0]);
   for(const z of [.465,.585])patch(out,(u,v)=>[mix(-.26,.26,u),tail+.015*v,z],.008,()=>[rgb('1a1a1c'),0],{crisp:false});
   for(const x of [-.26,.26])patch(out,(u,v)=>[x,tail+.015*v,mix(.465,.585,u)],.008,()=>[rgb('1a1a1c'),0],{crisp:false});
+  // The plate, 52 x 11 cm, cream with dark characters "SR 80".
+  out.orphan=true;
+  patch(out,(u,v)=>[mix(-.255,.255,u),tail+.011,mix(.47,.58,v)],.009,(p,n,u,v)=>{
+    const ink=plateInk(u,v);
+    return [ink?rgb('17181a'):rgb('e8e2cc'),0];
+  },{crisp:false,thick:.0015});
+  out.orphan=false;
   tailFace(.27,.36,()=>[satin,0]);
   // Diffuser: a dark panel rising from the floor to the tail, 14 cm tall.
   const diffuserZ=y=>mix(.27,sill,(y-tail)/.30);
@@ -378,7 +444,7 @@ function buildSportsBody(step){
 
   // ---- the cabin.
   // Windscreen: tinted, lighter at the top, one soft diagonal reflection.
-  const glassColour=(v,streak)=>scaleC(mixC(glassBase,glassTop,smooth(.8,1,v)),1+.12*streak);
+  const glassColour=(v,streak)=>scaleC(mixC(glassBase,glassTop,.40*smooth(.75,1,v)),1+.25*streak);
   out.kind='glass';
   patch(out,(u,v)=>{
     const y=mix(screenBase.y,roofFront.y,v),z=mix(screenBase.z,roofFront.z,v),w=mix(screenBase.x,roofFront.x,v);
@@ -388,10 +454,11 @@ function buildSportsBody(step){
     const w=mix(screenBase.x,roofFront.x,v),edgeIn=Math.min(w-Math.abs(p[0]),v*.92,(1-v)*.92);
     if(edgeIn<.02){out.kind='trim';return [rubber,0]}
     out.kind='glass';
-    return [glassColour(v,Math.exp(-(((p[0]+.25-.5*v)/.125)**2))),13,.85];
+    return [glassColour(v,Math.exp(-(((p[0]+.25-.5*v)/.15)**2))),13,.70];
   });
-  // Roof, slightly crowned, peak at mid-wheelbase.
-  out.kind='paint';
+  // Roof, slightly crowned, peak at mid-wheelbase (it pairs with the rally
+  // car's white roof only).
+  out.kind='roof';
   patch(out,(u,v)=>{
     const y=mix(roofFront.y,roofRear.y,v),w=mix(roofFront.x,roofRear.x,v),x=mix(-w,w,u);
     return [x,y,mix(roofFront.z,roofRear.z,v)+.01*Math.sin(Math.PI*v)-.025*(x/w)**2];
@@ -405,7 +472,7 @@ function buildSportsBody(step){
     const edgeIn=Math.min(backHalf-Math.abs(p[0]),v*.33,(1-v)*.33);
     if(edgeIn<.02){out.kind='trim';return [rubber,0]}
     out.kind='glass';
-    return [glassColour(1-v,Math.exp(-(((p[0]-.15+.3*v)/.125)**2))),13,.85];
+    return [glassColour(1-v,Math.exp(-(((p[0]-.15+.3*v)/.15)**2))),13,.70];
   });
   // Side windows from the beltline up to the roof edge, with the buttress
   // (body colour) behind them sweeping down to the engine deck.
@@ -417,14 +484,14 @@ function buildSportsBody(step){
       const yf=yFront(v),yr=yRear(v),edgeIn=Math.min((yf-p[1])*.8,(p[1]-yr)*.8,v*.30,(1-v)*.30);
       if(edgeIn<.02){out.kind='trim';return [rubber,0]}
       out.kind='glass';
-      return [glassColour(v,Math.exp(-(((p[1]-.25-.45*v)/.125)**2))),14,.85];
+      return [glassColour(v,Math.exp(-(((p[1]-.25-.45*v)/.15)**2))),14,.70];
     });
     // The pillar edges as lines of long splats, so they do not step.
     out.kind='trim';
     const pillar=[],rear=[];
     for(let k=0;k<=12;k++){const h=k/12;pillar.push(add(sideGlassPoint(side,yFront(h)-.006,h),[side*.002,0,0]));rear.push(add(sideGlassPoint(side,yRear(h)+.006,h),[side*.002,0,0]))}
-    line(out,pillar,.009,rubber,0,()=>[side,0,.3]);
-    line(out,rear,.009,rubber,0,()=>[side,0,.3]);
+    line(out,pillar,.006,rubber,0,()=>[side,0,.3],.006);
+    line(out,rear,.006,rubber,0,()=>[side,0,.3],.006);
     out.kind='paint';
     // The buttress: outer face continuing the side glass plane.
     patch(out,(u,v)=>sideGlassPoint(side,mix(yButt(v),yRear(v),u),v),step,(p,n,u,v)=>[mixC(paintFor(n),sky,v>.8?.18:0)]);
@@ -445,10 +512,12 @@ function buildSportsBody(step){
   // A minimal interior seen through the glass: dash top, two headrests and
   // the steering wheel rim (driver on the left).
   out.orphan=true;out.kind='trim';
-  patch(out,(u,v)=>[mix(-.74,.74,u),mix(.58,.92,v),mix(.735,.75,v)],.03,()=>[rgb('121314'),0],{crisp:false});
+  const leather=rgb('8a5a3a');
+  patch(out,(u,v)=>[mix(-.74,.74,u),mix(.58,.92,v),mix(.735,.75,v)],.025,()=>[rgb('2a2a2a'),0],{crisp:false});
   for(const x of [-.36,.36]){
-    box(out,[x-.125,-.40,.80],[x+.125,-.31,1.0],.03,(p,n,c,hi)=>[rgb(c===2&&hi?'2a2b2d':'161718'),0]);
-    box(out,[x-.2,-.30,.42],[x+.2,-.20,.80],.05,()=>[rgb('141516'),0]);
+    box(out,[x-.125,-.40,.80],[x+.125,-.31,1.0],.025,(p,n,c,hi)=>[scaleC(leather,c===2&&hi?1.15:.85),0]);
+    box(out,[x-.2,-.30,.42],[x+.2,-.20,.80],.035,(p,n,c,hi)=>[scaleC(leather,c===1&&hi?1:.75),0]);
+    patch(out,(u,v)=>[x+mix(-.2,.2,u),mix(-.20,.25,v),.43],.04,()=>[scaleC(leather,.8),0],{crisp:false});
   }
   {
     const centre=[-.36,.42,.80],tilt=.45;
@@ -456,7 +525,7 @@ function buildSportsBody(step){
       const a=TAU*i/40,c=Math.cos(a)*.18,s=Math.sin(a)*.18;
       const p=add(centre,[c,s*Math.sin(tilt),s*Math.cos(tilt)]);
       const t=[-Math.sin(a),Math.cos(a)*Math.sin(tilt),Math.cos(a)*Math.cos(tilt)];
-      out.disc(p,t,[0,Math.cos(tilt),-Math.sin(tilt)],.016,.012,rgb('101011'),0,.98,.012);
+      out.disc(p,t,[0,Math.cos(tilt),-Math.sin(tilt)],.016,.012,rgb('2a2a2a'),0,.98,.012);
     }
   }
   out.orphan=false;
@@ -492,16 +561,23 @@ function buildSportsBody(step){
     // door, body colour over a black base.
     out.orphan=true;
     {
-      const [xe,ze]=edge(.70),x0=xe+.005;
-      const wedge=(u,w,h)=>[side*(x0+.03+.15*u),.70-.09*w*(1-.25*h),ze+.05+.07*h];
+      // 16 cm long, 6 cm tall at the front rising to 9 cm at the back, the
+      // outer side rounded; the mirror glass faces backwards.
+      const yM=.84,[xe,ze]=edge(yM),x0=xe+.045,base=ze+.01;
+      const wedge=(u,w,h)=>{
+        const y=yM+.08-.16*w,tall=mix(.06,.09,w),round=Math.sin(Math.PI*h)*.012*u;
+        return [side*(x0+.12*u+round),y,base+tall*h];
+      };
       out.kind='paint';
-      patch(out,(u,w)=>wedge(u,w,1),.012,(p,n)=>[paintFor([0,0,1])],{crisp:false});
-      patch(out,(u,h)=>wedge(u,0,h),.012,(p,n)=>[paintFor([0,.8,.3])],{crisp:false});
-      patch(out,(w,h)=>wedge(1,w,h),.012,(p,n)=>[paintFor([1,0,0])],{crisp:false});
+      patch(out,(u,w)=>wedge(u,w,1),.009,(p,n)=>[paintFor([0,0,1])],{crisp:false});
+      patch(out,(u,h)=>wedge(u,0,h),.009,(p,n)=>[paintFor([0,.8,.3])],{crisp:false});
+      patch(out,(w,h)=>wedge(1,w,h),.009,(p,n)=>[paintFor([1,0,.2])],{crisp:false});
+      patch(out,(w,h)=>wedge(0,w,h),.009,(p,n)=>[scaleC(paintFor([1,0,0]),.8)],{crisp:false});
       out.kind='trim';
-      patch(out,(u,h)=>wedge(u,1,h),.012,()=>[rgb('2a3238'),0],{crisp:false});
-      patch(out,(u,w)=>wedge(u,w,0),.012,()=>[rgb('151617'),0],{crisp:false});
-      line(out,[[side*(xe-.005),.66,ze+.01],[side*(x0+.06),.655,ze+.055]],.012,rgb('151617'),0);
+      patch(out,(u,h)=>wedge(u,1,h),.008,(p,n,u,h)=>[u<.08||u>.92||h<.1||h>.9?rgb('202122'):rgb('1c2833'),0],{crisp:false});
+      patch(out,(u,w)=>wedge(u,w,0),.009,()=>[rgb('1d1e20'),0],{crisp:false});
+      // A thin black stalk, 2 cm thick, from the door top.
+      line(out,[[side*(xe-.01),yM,ze-.005],[side*(x0+.02),yM,base+.01]],.01,rgb('1d1e20'),0,()=>[0,1,0]);
     }
     out.orphan=false;
     // Wheel arches: a crisp lip, then black inside.
@@ -531,43 +607,60 @@ function buildSportsBody(step){
 
 // ---- the wheels ---------------------------------------------------------------------
 // Low-profile tyre with a smooth sidewall and a gold "telephone dial" rim: a
-// flat face with nine round holes, a recessed dark centre and a dark brake
+// flat face with ten rounded slots, a dark centre cap and a dark brake
 // disc behind. Local frame: x outwards, (y,z)=r(cos a, sin a).
-const dialHoles=9,dialRing=.165,dialHole=.042;
+const dialSlots=10,dialRing=.7*rimRadius,slotLong=.03,slotWide=.02;
+// The distance outside the nearest rounded slot (negative inside) and how far
+// in towards its middle, on the dial face at (y, z).
+function dialSlot(y,z){
+  const r=Math.hypot(y,z),a=Math.atan2(z,y),step=TAU/dialSlots;
+  const k=Math.round((a-.2)/step),da=a-.2-k*step;
+  const along=r*Math.sin(da),across=r*Math.cos(da)-dialRing;
+  const qx=Math.max(Math.abs(along)-(slotLong-slotWide),0),dist=Math.hypot(qx,across)-slotWide;
+  return dist;
+}
 function buildSportsWheel(front,step){
   const out=makeCollector(),w=front?tyreHalf.front:tyreHalf.rear,R=wheelRadius;
-  const tyre=rgb('1b1b1d'),wall=rgb('1f1f21');
+  const tread=rgb('1c1c1c'),wall=rgb('262626');
   const at=(x,r,a)=>[x,r*Math.cos(a),r*Math.sin(a)];
   out.kind='tyre';
   // Tread with rounded shoulders, then smooth, slightly bulged sidewalls.
-  patch(out,(u,v)=>{const x=mix(-w,w,v),e=Math.max(0,Math.abs(x)-(w-.03))/.03;return at(x,R-.02*e*e,TAU*u)},step,()=>[tyre,0],{crisp:false});
-  for(const s of [1,-1])patch(out,(u,v)=>{const r=mix(rimRadius+.006,R-.02,v);return at(s*(w+.006*Math.sin(Math.PI*v)),r,TAU*u)},s>0?step:step*1.6,(p,n,u,v)=>[scaleC(wall,.85+.3*v),0],{crisp:false});
+  patch(out,(u,v)=>{const x=mix(-w,w,v),e=Math.max(0,Math.abs(x)-(w-.03))/.03;return at(x,R-.02*e*e,TAU*u)},step,()=>[tread,0],{crisp:false});
+  for(const s of [1,-1])patch(out,(u,v)=>{const r=mix(rimRadius+.006,R-.02,v);return at(s*(w+.006*Math.sin(Math.PI*v)),r,TAU*u)},s>0?step:step*1.6,(p,n,u,v)=>[scaleC(wall,.9+.2*v),0],{crisp:false});
   patch(out,(u,v)=>at(mix(w-.05,-w+.02,v),rimRadius-.012,TAU*u),step*1.8,()=>[rgb('0c0c0d'),0],{crisp:false});
   out.kind='rim';
-  // Rim lip and the short dish down to the dial face.
-  patch(out,(u,v)=>at(w-.004-.010*v,rimRadius-.004*v,TAU*u),step*.6,()=>[goldLight,0],{crisp:false});
-  patch(out,(u,v)=>at(w-.014-.020*v,mix(rimRadius-.006,.245,v),TAU*u),step*.7,(p,n,u,v)=>[mixC(goldLight,gold,v),0],{crisp:false});
-  // The dial face with its holes (black through to the disc).
-  const faceX=w-.036;
-  patch(out,(u,v)=>at(faceX,mix(.045,.247,v),TAU*u),step*.55,(p,n,u,v)=>{
-    const r=Math.hypot(p[1],p[2]),a=Math.atan2(p[2],p[1]);
-    for(let k=0;k<dialHoles;k++){
-      const ha=TAU*k/dialHoles+.2,dy=p[1]-dialRing*Math.cos(ha),dz=p[2]-dialRing*Math.sin(ha);
-      if(dy*dy+dz*dz<dialHole*dialHole)return null;
+  // A polished outer lip 1.5 cm wide and the short dish down to the face.
+  patch(out,(u,v)=>at(w-.004-.006*v,rimRadius-.015*v,TAU*u),step*.5,()=>[rgb('ecd9a0'),0],{crisp:false});
+  patch(out,(u,v)=>at(w-.010-.024*v,mix(rimRadius-.015,.235,v),TAU*u),step*.6,(p,n,u,v)=>[mixC(rgb('d9bd72'),rgb('a8843a'),v),0],{crisp:false});
+  // The dial face, #b8913f (the shader brightens its upper half towards
+  // #e2c47a as the wheel turns), with ten rounded slots.
+  const faceX=w-.036,face=rgb('b8913f');
+  patch(out,(u,v)=>at(faceX,mix(.04,.237,v),TAU*u),step*.5,(p)=>{
+    const d=dialSlot(p[1],p[2]);
+    if(d<.002)return null;
+    return [face,0];
+  },{crisp:false,size:1.5});
+  // Each slot traced by a clean rounded edge of fine splats.
+  for(let k=0;k<dialSlots;k++){
+    const a0=.2+k*TAU/dialSlots,c=Math.cos(a0),s=Math.sin(a0),half=slotLong-slotWide;
+    const ring=[];
+    for(let i=0;i<=40;i++){
+      // A stadium: two straight sides joined by half circles.
+      const f=i/40*TAU,end=Math.cos(f)>=0?1:-1,along=end*half+slotWide*Math.cos(f),across=slotWide*Math.sin(f);
+      ring.push([faceX+.001,(dialRing+across)*c-along*s,(dialRing+across)*s+along*c]);
     }
-    return [mixC(goldDark,gold,smooth(.05,.22,r)),0];
-  },{crisp:false});
-  for(let k=0;k<dialHoles;k++){
-    const ha=TAU*k/dialHoles+.2;
-    for(let i=0;i<14;i++){
-      const a=TAU*i/14,c=[faceX-.004,dialRing*Math.cos(ha)+dialHole*Math.cos(a),dialRing*Math.sin(ha)+dialHole*Math.sin(a)];
-      out.disc(c,[0,-Math.sin(a),Math.cos(a)],[1,0,0],.011,.006,goldDark,0,.98,.002);
-    }
+    line(out,ring,.0022,rgb('8c6d2c'),0,()=>[1,0,0],.004);
   }
-  // Recessed dark centre with a gold nut ring.
-  patch(out,(u,v)=>at(faceX-.015,.042*Math.sqrt(v),TAU*u),step*.5,(p,n,u,v)=>[v>.55&&v<.8?gold:rgb('161617'),0],{crisp:false});
+  // Inside each slot a dark gradient, darkest in the middle.
+  patch(out,(u,v)=>at(faceX-.012,mix(dialRing-slotWide-.002,dialRing+slotWide+.002,v),TAU*u),step*.35,(p)=>{
+    const d=dialSlot(p[1],p[2]);
+    if(d>=.001)return null;
+    return [mixC(rgb('1a1408'),rgb('5a4520'),smooth(-.01,.001,d)),0];
+  },{crisp:false,size:1.1});
+  // Dark centre cap of 8 cm with a small gold dot.
+  patch(out,(u,v)=>at(faceX+.004,.04*Math.sqrt(v),TAU*u),step*.4,(p,n,u,v)=>[v<.12?rgb('d6b866'):rgb('2b2b2b'),0],{crisp:false});
   // Dark brake disc behind the face.
-  patch(out,(u,v)=>at(w-.11,mix(.07,.205,v),TAU*u),step,(p,n,u,v)=>[rgb(v>.15&&v<.9?'2b2c2e':'1c1d1f'),0],{crisp:false});
+  patch(out,(u,v)=>at(w-.11,mix(.07,.205,v),TAU*u),step*1.2,(p,n,u,v)=>[rgb(v>.15&&v<.9?'2b2c2e':'1c1d1f'),0],{crisp:false});
   return {out,w};
 }
 
@@ -612,6 +705,37 @@ function pairShares(A,ia,B,ib){
   }
   return [pairs,leftA,leftB];
 }
+
+// Moves the points ia of A so they spread like the points ib of B: first the
+// distribution along u is matched (quantile to quantile), then, slice by
+// slice along u, the distribution round the section (v). The map is smooth
+// and keeps neighbours together, so the pairs that follow travel alike.
+function rearrange(A,ia,B,ib,slices=64){
+  const M=Float32Array.from(A),na=ia.length,nb=ib.length;
+  if(!na||!nb)return M;
+  const ua=Array.from(ia).sort((x,y)=>A[3*x]-A[3*y]),ub=Float64Array.from(ib,i=>B[3*i]).sort();
+  ua.forEach((i,r)=>{M[3*i]=ub[Math.min(nb-1,Math.floor((r+.5)/na*nb))]});
+  const lo=ub[0],hi=ub[nb-1],bin=u=>Math.min(slices-1,Math.max(0,Math.floor((u-lo)/Math.max(1e-6,hi-lo)*slices)));
+  const aBins=Array.from({length:slices},()=>[]),bBins=Array.from({length:slices},()=>[]);
+  for(const i of ia)aBins[bin(M[3*i])].push(i);
+  for(const i of ib)bBins[bin(B[3*i])].push(B[3*i+1]);
+  for(let k=0;k<slices;k++){
+    const own=aBins[k];if(!own.length)continue;
+    const near=[],vs=[];
+    for(let d=-1;d<=1;d++){if(aBins[k+d])near.push(...aBins[k+d]);if(bBins[k+d])vs.push(...bBins[k+d])}
+    if(!vs.length)continue;
+    vs.sort((x,y)=>x-y);
+    const av=Float64Array.from(near,i=>A[3*i+1]).sort();
+    for(const i of own){
+      // rank of this point among the A points of the window (binary search)
+      let l=0,h=av.length;const v=A[3*i+1];
+      while(l<h){const m=(l+h)>>1;if(av[m]<v)l=m+1;else h=m}
+      M[3*i+1]=vs[Math.min(vs.length-1,Math.floor((l+.5)/av.length*vs.length))];
+    }
+  }
+  return M;
+}
+const pairSurface=(A,ia,B,ib)=>pairShares(rearrange(A,ia,B,ib),ia,B,ib);
 
 // Surface coordinates of a body cloud: u along the length, v the angle round
 // the section (scaled to metres), r the distance from the section centre.
@@ -670,23 +794,42 @@ function axesToSplat(a){
 }
 
 // ---- the targets ------------------------------------------------------------------------
-// Each morph record: the sports splat (16 floats as in splat-format.js, with
-// the type slot holding 1 for a part without partner), then the point on the
-// rally body such a part slides onto and how far that point travels.
+// Each morph record has six texels: the sports splat (16 floats as in
+// splat-format.js, with the type slot holding 1 for a part without partner,
+// 2 for a rally decal, lamp or seat that sinks away early), then two more:
+//   paired splat:    how its rally neighbours travel  | how its sports neighbours travel
+//                    (w 1, or 2 for the door roundel, which fades into the paint by local t 0.3)
+//   without partner: the point on the body it sinks to | how that point travels
+//   wheel splat:     the rally hub                     | the sports hub
+// The w of the fifth texel is the height of the hinge for the pop-up lamp
+// lids (0 elsewhere).
 export const morphTexels=6;
 const morphFloats=morphTexels*4;
-const rallyOrphans=new Set(['roofLamps','seats','floor','spoiler','plate','exhaust','mirror','shut']);
+// Rally parts without a partner: they sink into the body. The livery (the
+// stripes lie on top of the paint) goes too.
+const rallyOrphans=new Set(['roofLamps','seats','floor','spoiler','plate','exhaust','mirror','shut','livery']);
 const rallyKind=(material,lum)=>material===12?'paint':material===13||material===14?'glass':material===2?'lamp':material===1?'tail':'trim';
+// The thinnest axis of a rally splat, turned into the body: its normal.
+function rallyNormal(rally,i){
+  const k=i*16,a=[rally[k+4],rally[k+5],rally[k+6]],m=a[0]<=a[1]&&a[0]<=a[2]?0:a[1]<=a[2]?1:2;
+  const v=[0,0,0];v[m]=1;
+  const w=rally[k+8],u=[rally[k+9],rally[k+10],rally[k+11]];
+  const c1=add(cross(u,v),scale(v,w)),r=add(v,scale(cross(u,c1),2));
+  return outward([rally[k],rally[k+1],rally[k+2]],unit(r));
+}
 
 export function makeSportsTargets(car){
   const count=car.count,out=new Float32Array(count*morphFloats);
   const rally=new Float32Array(count*recordFloats);
   for(let i=0;i<count;i++)packSplat(rally,i,car.data,i,1);
   const rp=i=>[rally[i*16],rally[i*16+1],rally[i*16+2]];
-  const write=(i,s,flag=0,carrier=null)=>{
+  const write=(i,s,flag=0,extra=null)=>{
     const {axes,rotation}=axesToSplat(s.axes);
     out.set([...s.p,s.opacity,...axes,flag,...rotation,...s.c,s.material],i*morphFloats);
-    if(carrier)out.set([...carrier[0],0,...carrier[1],0],i*morphFloats+16);
+    // 1 lid (turns), 2 lamp face (turns, only there while the lid is up),
+    // 3 lamp well (only there while the lid is up).
+    const h=topAt(popupHinge,Math.abs(s.p[0])),hinge=s.popup===1?h:s.popup===2?h+10:s.popup===3?-1:0;
+    if(extra)out.set([...extra[0],hinge,...extra[1],extra[2]??0],i*morphFloats+16);
   };
   const copy=(i,shift)=>{
     out.set(rally.subarray(i*16,i*16+16),i*morphFloats);
@@ -694,7 +837,12 @@ export function makeSportsTargets(car){
     for(let d=0;d<3;d++)out[i*morphFloats+d]+=shift[d];
   };
   // Lamp beams and brake glow keep their own partners.
-  const fixed=new Set(),orphanX=[];
+  // The number roundel is part of the door skin: it stays and fades into
+  // the paint by local t 0.3 instead of leaving a hole.
+  const fixed=new Set(),orphanX=[],sinking=new Set(),decal=new Set();
+  const lum=i=>.3*rally[i*16+12]+.59*rally[i*16+13]+.11*rally[i*16+14];
+  const cabin=car.parts.filter(p=>p.name==='cabin');
+  const inCabin=i=>cabin.some(p=>i>=p.first&&i<p.first+p.count);
   for(const part of car.parts){
     const range=[];for(let i=part.first;i<part.first+part.count;i++)range.push(i);
     if(part.name==='beam'){
@@ -702,43 +850,75 @@ export function makeSportsTargets(car){
       for(const i of range){copy(i,shift);fixed.add(i)}
     }else if(part.name==='brakeGlow'){
       for(const i of range){write(i,{p:[part.side*.45,tail-.03,.67],axes:[[.34,0,0],[0,.03,0],[0,0,.028]],c:rgb('ff2d14'),material:4,opacity:.58});fixed.add(i)}
-    }else if(rallyOrphans.has(part.name))for(const i of range){orphanX.push(i);fixed.add(i)}
+    }else if(rallyOrphans.has(part.name))for(const i of range){orphanX.push(i);fixed.add(i);sinking.add(i)}
+    else if(part.name==='door')for(const i of range)if((rally[i*16+1]-.11)**2+(rally[i*16+2]-.714)**2<.18**2)decal.add(i);
   }
-  // The rally body by kind.
-  const lum=i=>.3*rally[i*16+12]+.59*rally[i*16+13]+.11*rally[i*16+14];
+  // The rally body by kind. Its white roof pairs with the sports roof only,
+  // so it never slides across the glass.
   const rallyIds=[];
   for(let i=0;i<car.body.count;i++)if(!fixed.has(i))rallyIds.push(i);
+  const kindOfRally=i=>{
+    const k=rallyKind(rally[i*16+15],lum(i));
+    return k==='paint'&&inCabin(i)&&rally[i*16+2]>1.05&&lum(i)>.6?'roof':k;
+  };
   // The sports body, built to use most of the splats.
   const body=fitted(buildSportsBody,rallyIds.length+orphanX.length,.0218,'body',.95);
   const sportsIds=[],orphanY=[];
   body.forEach((s,i)=>(s.orphan?orphanY:sportsIds).push(i));
   // Surface coordinates of both bodies, then pairs within each kind.
   const ru=surfaceCoordinates(rp,rallyIds),su=surfaceCoordinates(i=>body[i].p,sportsIds);
-  const rIndex=new Map(rallyIds.map((id,n)=>[id,n])),sIndex=new Map(sportsIds.map((id,n)=>[id,n]));
   const R=new Float32Array(count*3),S=new Float32Array(body.length*3);
   rallyIds.forEach((id,n)=>R.set(ru.subarray(3*n,3*n+3),3*id));
   sportsIds.forEach((id,n)=>S.set(su.subarray(3*n,3*n+3),3*id));
   const byKind=(ids,kindOf)=>{const m=new Map();for(const i of ids){const k=kindOf(i);if(!m.has(k))m.set(k,[]);m.get(k).push(i)}return m};
-  const rKinds=byKind(rallyIds,i=>rallyKind(rally[i*16+15],lum(i))),sKinds=byKind(sportsIds,i=>body[i].kind??'trim');
-  const pairs=new Map();let restR=[],restS=[];
+  const rKinds=byKind(rallyIds,kindOfRally),sKinds=byKind(sportsIds,i=>body[i].kind??'trim');
+  const pairs=new Map(),kindOf=new Map();let restR=[],restS=[];
   for(const [kind,ids] of rKinds){
-    const [p,la,lb]=pairShares(R,Int32Array.from(ids),S,Int32Array.from(sKinds.get(kind)??[]));
-    p.forEach((b,a)=>pairs.set(a,b));restR.push(...la);restS.push(...lb);
+    const [p,la,lb]=pairSurface(R,Int32Array.from(ids),S,Int32Array.from(sKinds.get(kind)??[]));
+    p.forEach((b,a)=>{pairs.set(a,b);kindOf.set(a,kind)});restR.push(...la);restS.push(...lb);
   }
   for(const [kind,ids] of sKinds)if(!rKinds.has(kind))restS.push(...ids);
-  // What is left of each kind pairs across kinds, still by surface position.
-  {
-    const [p,la,lb]=pairShares(R,Int32Array.from(restR),S,Int32Array.from(restS));
-    p.forEach((b,a)=>pairs.set(a,b));restR=la;restS=lb;
+  // What is left of each kind has no partner: it sinks or grows in place.
+  // A pair that travels very unlike its neighbours (over 60 cm off their
+  // mean) would cut through the car: it has no partner either.
+  const kinds=[...rKinds.keys()],cellF=.1;
+  const flowKey=(p,kind,dx=0,dy=0,dz=0)=>(((Math.floor(p[0]/cellF)+dx+64)*128+(Math.floor(p[1]/cellF)+dy+64))*128+(Math.floor(p[2]/cellF)+dz+64))*8+kinds.indexOf(kind);
+  // The mean travel of the neighbours (within 15 cm) at the rally end or at
+  // the sports end of each pair.
+  const flowOf=at=>{
+    const sum=new Map();
+    pairs.forEach((b,a)=>{const k=flowKey(at(a,b),kindOf.get(a)),d=sub(body[b].p,rp(a)),e=sum.get(k)??[0,0,0,0];sum.set(k,[e[0]+d[0],e[1]+d[1],e[2]+d[2],e[3]+1])});
+    const flow=new Map();
+    pairs.forEach((b,a)=>{
+      const e=[0,0,0,0];
+      for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
+        const c=sum.get(flowKey(at(a,b),kindOf.get(a),dx,dy,dz));
+        if(c)for(let j=0;j<4;j++)e[j]+=c[j];
+      }
+      flow.set(a,scale(e,1/e[3]));
+    });
+    return flow;
+  };
+  const atRally=a=>rp(a),atSports=(a,b)=>body[b].p;
+  let flow=flowOf(atRally);
+  for(const [a,b] of [...pairs])if(len(sub(sub(body[b].p,rp(a)),flow.get(a)))>.6){pairs.delete(a);restR.push(a);restS.push(b)}
+  flow=flowOf(atRally);
+  const flowS=flowOf(atSports);
+  if(globalThis.DEV){
+    let clamped=0;
+    pairs.forEach((b,a)=>{const off=Math.abs(dot(sub(sub(body[b].p,rp(a)),flow.get(a)),rallyNormal(rally,a)));if(off>.02)clamped++;globalThis.DEV.push(off)});
+    console.log('pairs',pairs.size,'left',restR.length,restS.length,'named',orphanX.length,'normal offset over 2 cm',clamped);
   }
-  pairs.forEach((b,a)=>write(a,body[b]));
-  // Parts without a partner: the rally part slides onto the nearest paired
-  // rally splat (and travels with it) while it shrinks; the sports part grows
-  // in its place once the change has passed. Matched by place, so a splat
-  // disappears and appears in the same corner of the car.
-  const grid=new Map(),cell=.06,keyOf=(x,y,z)=>`${Math.floor(x/cell)},${Math.floor(y/cell)},${Math.floor(z/cell)}`;
-  pairs.forEach((b,a)=>{const k=keyOf(...rp(a));if(!grid.has(k))grid.set(k,[]);grid.get(k).push(a)});
-  const nearestPaired=p=>{
+  pairs.forEach((b,a)=>write(a,body[b],0,[flow.get(a),flowS.get(a),decal.has(a)?2:1]));
+  // Parts without a partner: the rally part sinks along the body normal onto
+  // the nearest paired rally splat (painted, for decals and lamps) and travels
+  // with it while it shrinks; the sports part grows in its place once the
+  // seam has passed. Matched by place, so a splat disappears and appears in
+  // the same corner of the car.
+  const cell=.06,keyOf=(x,y,z)=>`${Math.floor(x/cell)},${Math.floor(y/cell)},${Math.floor(z/cell)}`;
+  const gridOf=accept=>{const g=new Map();pairs.forEach((b,a)=>{if(!accept(a))return;const k=keyOf(...rp(a));if(!g.has(k))g.set(k,[]);g.get(k).push(a)});return g};
+  const anyGrid=gridOf(()=>true),paintGrid=gridOf(a=>kindOf.get(a)==='paint'||kindOf.get(a)==='roof');
+  const nearestPaired=(p,grid)=>{
     const cx=Math.floor(p[0]/cell),cy=Math.floor(p[1]/cell),cz=Math.floor(p[2]/cell);
     for(let r=0;r<40;r++){
       let best=-1,bestD=Infinity;
@@ -759,10 +939,12 @@ export function makeSportsTargets(car){
   // Any sports part still without a rally splat takes one of the rest.
   ly.forEach((b,n)=>{if(n<lx.length)op.set(lx[n],b)});
   for(const i of X){
-    const a=nearestPaired(rp(i)),carrier=[rp(a),sub(body[pairs.get(a)].p,rp(a))];
+    const p=rp(i),a=nearestPaired(p,sinking.has(i)?paintGrid:anyGrid),n=rallyNormal(rally,a);
+    // Straight down the normal: the foot of p on the body at the carrier.
+    const foot=add(p,scale(n,dot(sub(rp(a),p),n))),travel=sub(body[pairs.get(a)].p,rp(a));
     const b=op.get(i);
-    const target=b===undefined?{p:add(carrier[0],carrier[1]),axes:[[.002,0,0],[0,.002,0],[0,0,.002]],c:[0,0,0],material:0,opacity:0}:body[b];
-    write(i,target,1,carrier);
+    const target=b===undefined?{p:add(foot,travel),axes:[[.002,0,0],[0,.002,0],[0,0,.002]],c:[0,0,0],material:0,opacity:0}:body[b];
+    write(i,target,sinking.has(i)?2:1,[foot,travel]);
   }
   // Wheels: built per axle, paired tyre with tyre and rim with rim in the
   // wheel's own frame, radius measured within each kind.
@@ -773,20 +955,23 @@ export function makeSportsTargets(car){
     const n=wheel.count;
     const local=i=>{const k=(wheel.first+i)*16;return [side*(rally[k]-from[0]),rally[k+1]-from[1],rally[k+2]-from[2]]};
     const rimOf=i=>{const k=(wheel.first+i)*16;return .3*rally[k+12]+.59*rally[k+13]+.11*rally[k+14]>.3?'rim':'tyre'};
-    const polar=(get,ids)=>{
+    // Both rims and tyres are rings: rims pair by radius and angle, tyres by
+    // angle and place across the tread.
+    const polar=(get,ids,kind)=>{
       let r0=Infinity,r1=-Infinity,x0=Infinity,x1=-Infinity;
       for(const i of ids){const p=get(i),r=Math.hypot(p[1],p[2]);r0=Math.min(r0,r);r1=Math.max(r1,r);x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0])}
       const outP=new Float32Array(ids.length*3);
       ids.forEach((i,m)=>{const p=get(i),r=Math.hypot(p[1],p[2]),rr=.05+.3*(r-r0)/Math.max(1e-6,r1-r0),a=Math.atan2(p[2],p[1]);
-        outP.set([rr*Math.cos(a),rr*Math.sin(a),.25*(p[0]-x0)/Math.max(1e-6,x1-x0)],3*m)});
+        const across=(p[0]-x0)/Math.max(1e-6,x1-x0);
+        outP.set(kind==='rim'?[rr*Math.cos(a),rr*Math.sin(a),0]:[.3*Math.cos(a),.3*Math.sin(a),.25*across],3*m)});
       return outP;
     };
     const Aw=new Float32Array(n*3),Bw=new Float32Array(Math.max(built.length,1)*3);
     const aK=new Map(),bK=new Map();
     for(let i=0;i<n;i++){const k=rimOf(i);if(!aK.has(k))aK.set(k,[]);aK.get(k).push(i)}
     built.forEach((s,i)=>{const k=s.kind;if(!bK.has(k))bK.set(k,[]);bK.get(k).push(i)});
-    for(const [k,ids] of aK){const P=polar(local,ids);ids.forEach((i,m)=>Aw.set(P.subarray(3*m,3*m+3),3*i))}
-    for(const [k,ids] of bK){const P=polar(i=>built[i].p,ids);ids.forEach((i,m)=>Bw.set(P.subarray(3*m,3*m+3),3*i))}
+    for(const [k,ids] of aK){const P=polar(local,ids,k);ids.forEach((i,m)=>Aw.set(P.subarray(3*m,3*m+3),3*i))}
+    for(const [k,ids] of bK){const P=polar(i=>built[i].p,ids,k);ids.forEach((i,m)=>Bw.set(P.subarray(3*m,3*m+3),3*i))}
     const wp=new Map();let la=[],lb=[];
     for(const [k,ids] of aK){const [p,a,b]=pairShares(Aw,Int32Array.from(ids),Bw,Int32Array.from(bK.get(k)??[]));p.forEach((b2,a2)=>wp.set(a2,b2));la.push(...a);lb.push(...b)}
     for(const [k,ids] of bK)if(!aK.has(k))lb.push(...ids);
@@ -796,7 +981,8 @@ export function makeSportsTargets(car){
       // Into body space around the sports hub, mirrored for the left wheels.
       const s=b===undefined?{p:[0,0,0],axes:[[.002,0,0],[0,.002,0],[0,0,.002]],c:[0,0,0],material:0,opacity:0}:built[b];
       const p=[to[0]+side*s.p[0],to[1]+s.p[1],to[2]+s.p[2]];
-      write(wheel.first+i,{...s,p,axes:s.axes.map(a=>[side*a[0],a[1],a[2]])});
+      // The extra texels carry both hubs: the shader blends around them.
+      write(wheel.first+i,{...s,p,axes:s.axes.map(a=>[side*a[0],a[1],a[2]])},0,[from,to]);
     }
   });
   return out;
@@ -829,14 +1015,18 @@ export function morphSpec(t){
 }
 
 // The car shader's blend. The rally record is already in p, s, q, surface.
-// A band about half the car long runs from the nose to the tail (its
-// edge wobbles with smooth 15 cm noise); inside it each splat moves from its
-// rally place to its sports place, a little enlarged so the surface stays
-// closed, and glows like metal being re-formed. Wheels change with their hubs.
+// A band about half the car long runs from the nose to the tail (its edge
+// wobbles a few centimetres). Inside it each splat moves from its rally place
+// to its sports place, keeping within 2 cm of the surface its neighbours
+// form; colour, opacity and kind switch on the seam in the middle of the
+// band, where a thin white-hot line runs over the body. Wheels change in their
+// own short window as the seam crosses their axle.
+const doorOrange=rgb('de5218').map(v=>v*.87);
 export const carMorphShader=`
-uniform float carMorph;
+uniform float carMorph,lampLift;
 uniform int morphOffset,morphCount;
-float morphGlow=0.,morphLocal=0.;
+vec3 morphGlow=vec3(0);
+float morphLocal=0.;
 float morphCell(vec3 c){
   uvec3 h=uvec3(ivec3(c)+4096);
   uint n=h.x*73856093u^h.y*19349663u^h.z*83492791u;
@@ -848,47 +1038,107 @@ float morphNoise(vec3 x){
   return mix(mix(mix(morphCell(i),morphCell(i+vec3(1,0,0)),f.x),mix(morphCell(i+vec3(0,1,0)),morphCell(i+vec3(1,1,0)),f.x),f.y),
     mix(mix(morphCell(i+vec3(0,0,1)),morphCell(i+vec3(1,0,1)),f.x),mix(morphCell(i+vec3(0,1,1)),morphCell(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
-float morphWave(vec3 at,float ease){
-  float along=clamp((${nose.toFixed(2)}-at.y)/${(nose-tail).toFixed(2)},0.,1.)+.10*(morphNoise(at/.15)-.5);
-  return smoothstep(0.,1.,clamp((ease*1.6-.05-along)/.5,0.,1.));
+// Where the change stands at a body point: 0 before the band, 1 after it,
+// 0.5 on the seam. The seam wobbles a few centimetres (15 cm noise cells).
+float morphArg(vec3 at,float ease){
+  float along=clamp((${nose.toFixed(2)}-at.y)/${(nose-tail).toFixed(2)},0.,1.)+.024*(morphNoise(at/.15)-.5);
+  return (ease*1.6-.05-along)/.5;
+}
+vec4 morphTurn(vec4 a,vec4 b){return vec4(a.x*b.x-dot(a.yzw,b.yzw),a.x*b.yzw+b.x*a.yzw+cross(a.yzw,b.yzw));}
+// One texel of a record; a record of ${morphTexels} texels may run over the end of a row.
+vec4 morphTexel(int k){return texelFetch(cloud,ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows),0);}
+// The pop-up lamps turn up about the rear edge of their lids.
+void morphHinge(inout vec3 p,inout vec4 q,float z,float angle){
+  vec2 r=p.yz-vec2(${popupHinge.toFixed(3)},z);
+  p.yz=vec2(${popupHinge.toFixed(3)},z)+vec2(cos(angle)*r.x-sin(angle)*r.y,sin(angle)*r.x+cos(angle)*r.y);
+  q=morphTurn(vec4(cos(angle*.5),sin(angle*.5),0,0),q);
 }
 void morphCar(int index,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
   int k=morphOffset+index*${morphTexels};
-  ivec3 uv=ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows);
-  vec4 p2=texelFetch(cloud,uv,0),s2=texelFetch(cloud,uv+ivec3(1,0,0),0);
-  vec4 q2=texelFetch(cloud,uv+ivec3(2,0,0),0),c2=texelFetch(cloud,uv+ivec3(3,0,0),0);
+  vec4 p2=morphTexel(k),s2=morphTexel(k+1),q2=morphTexel(k+2),c2=morphTexel(k+3),e4=morphTexel(k+4),e5=morphTexel(k+5);
   float ease=smoothstep(0.,1.,carMorph);
   if(s.w>=5.){
-    // Wheel splats: the rim and tyre change shape as the hubs move.
-    p=mix(p,p2,ease);s.xyz=mix(s.xyz,s2.xyz,ease);
-    q=normalize(mix(q,dot(q,q2)<0.?-q2:q2,ease));
-    surface.rgb=mix(surface.rgb,c2.rgb,ease);
-    morphLocal=ease;
+    // A wheel changes in about a quarter second as the seam passes its axle
+    // (there the seam crosses about 0.9 of its band in that time), turning an
+    // extra half turn so the spokes become the dial in a spin. Rim pairs with
+    // rim by radius and angle, tyre with tyre by angle and place on the tread.
+    float axle=(ease*1.6-.05-clamp((${nose.toFixed(2)}-e4.y)/${(nose-tail).toFixed(2)},0.,1.))/.5;
+    float tw=smoothstep(.05,.95,axle),turn=3.14159265*tw;
+    vec3 local=mix(p.xyz-e4.xyz,p2.xyz-e5.xyz,tw);
+    local.yz=vec2(cos(turn)*local.y-sin(turn)*local.z,sin(turn)*local.y+cos(turn)*local.z);
+    p.xyz=mix(e4.xyz,e5.xyz,carMorph)+local;p.w=mix(p.w,p2.w,tw);
+    s.xyz=min(max(mix(s.xyz,s2.xyz,tw),max(s.xyz,s2.xyz)*1.15*sin(3.14159265*tw)),max(s.xyz,s2.xyz)*1.15);
+    q=morphTurn(vec4(cos(turn*.5),sin(turn*.5),0,0),normalize(mix(q,dot(q,q2)<0.?-q2:q2,tw)));
+    morphLocal=smoothstep(.45,.55,tw);
+    surface.rgb=mix(surface.rgb,c2.rgb,morphLocal);
     return;
   }
+  // The pop-up lamps: e4.w is the hinge height of a lid (plus 10 for the lamp
+  // face under it, -1 for the dark well, both only there while the lid is up).
+  float hingeZ=e4.w>9.?e4.w-10.:e4.w,popup=e4.w>0.?.8727*lampLift:0.;
   if(s2.w>.5){
-    // A part without partner: the rally part shrinks onto the body and
-    // travels with it, then the sports part grows in its own place.
-    vec4 a=texelFetch(cloud,uv+ivec3(4,0,0),0),d=texelFetch(cloud,uv+ivec3(5,0,0),0);
-    float tx=morphWave(p.xyz,ease),ty=morphWave(p2.xyz,ease);
-    if(tx<.4){
-      float k2=smoothstep(0.,.4,tx);
-      p.xyz=mix(p.xyz,a.xyz,k2)+d.xyz*tx;s.xyz*=1.-k2;
+    // A part without partner. The rally part sinks along the body normal onto
+    // the body (and travels with it) while it shrinks: decals and roof lamps
+    // (type 2) are gone by local t 0.3, the rest by the seam. The sports part
+    // grows in its own place from the seam on.
+    float tx=smoothstep(0.,1.,clamp(morphArg(p.xyz,ease),0.,1.)),ty=smoothstep(0.,1.,clamp(morphArg(p2.xyz,ease),0.,1.));
+    float gone=s2.w>1.5?.3:.5;
+    if(tx<gone){
+      float sink=smoothstep(s2.w>1.5?0.:.3,gone,tx);
+      p.xyz=mix(p.xyz,e4.xyz,sink)+e5.xyz*tx;s.xyz*=1.-sink;
       morphLocal=0.;
-    }else if(ty>.6){
-      p=p2;s.xyz=s2.xyz*smoothstep(.6,1.,ty);q=q2;surface=c2;
+    }else if(ty>.5){
+      p=p2;s.xyz=s2.xyz*smoothstep(.5,.7,ty)*(e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.);q=q2;surface=c2;
       morphLocal=1.;
+      if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.8,1.,ty));
     }else{p.w=0.;s.xyz*=0.;}
     return;
   }
-  float t=morphWave(p.xyz,ease);
-  vec3 grown=max(s.xyz,s2.xyz)*1.15;
-  p=mix(p,p2,t);
-  s.xyz=max(mix(s.xyz,s2.xyz,t),grown*smoothstep(0.,.35,sin(3.14159265*t)));
+  // Shape moves across the broad band; colour, opacity and kind switch on
+  // the seam (local t 0.45 to 0.55), so no mixed tones.
+  // The seam is placed by the middle of each splat's path, so every splat
+  // switches right where the seam runs over the body at that moment.
+  float arg=morphArg(.5*(p.xyz+p2.xyz),ease),t=smoothstep(0.,1.,clamp(arg,0.,1.));
+  float look=smoothstep(.45,.55,t),transit=sin(3.14159265*t);
+  vec3 grown=max(s.xyz,s2.xyz)*1.15,travel=p2.xyz-p.xyz,n=vec3(0,0,1),at=p.xyz+t*travel;
+  float w0=p.w,w1=p2.w;
+  if(e5.w>.5){
+    // e4 and e5: how the splat's neighbours travel on average, at the rally
+    // end and at the sports end. Before the seam the splat keeps within 2 cm
+    // of the surface its rally neighbours form, after it within 2 cm of that
+    // of its sports neighbours (along the blended normal); it changes over
+    // under the hot line.
+    vec3 axis=s.x<=s.y&&s.x<=s.z?vec3(1,0,0):s.y<=s.z?vec3(0,1,0):vec3(0,0,1);
+    vec3 nR=rotateQ(axis,q),nS=rotateQ(vec3(0,0,1),q2);
+    if(dot(nS,nR)<0.)nS=-nS;
+    n=normalize(mix(nR,nS,t)+vec3(0,0,1e-4));
+    float offR=t*dot(travel-e4.xyz,n),offS=(1.-t)*dot(travel-e5.xyz,n);
+    at+=n*mix(clamp(offR,-.02,.02)-offR,offS-clamp(offS,-.02,.02),look);
+  }
+  p.xyz=at;
+  p.w=mix(w0,w1,look);
+  if(min(w0,w1)>.5)p.w=max(p.w,.9*smoothstep(0.,.3,transit));
+  s.xyz=min(max(mix(s.xyz,s2.xyz,t),grown*smoothstep(0.,.35,transit)),grown);
   q=normalize(mix(q,dot(q,q2)<0.?-q2:q2,t));
-  surface.rgb=mix(surface.rgb,c2.rgb,t);
-  if(t>=.5)surface.a=c2.a;
-  morphGlow=.5*clamp(1.-abs(t-.5)*4.,0.,1.);
-  morphLocal=t;
+  if(e5.w>1.5)surface.rgb=mix(surface.rgb,vec3(${doorOrange.map(v=>v.toFixed(3))}),smoothstep(0.,.3,t));
+  surface.rgb=mix(surface.rgb,c2.rgb,look);
+  if(look>=.5)surface.a=c2.a;
+  morphLocal=look;
+  if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.9,1.,t));
+  // The seam: a white-hot core 5 cm wide (#fff2cc), fading over 15 cm each
+  // side to orange (#ff6a1a), nothing beyond 20 cm.
+  float metres=abs(arg-.5)*${(.5*(nose-tail)).toFixed(3)};
+  morphGlow=mix(vec3(1.,.949,.8),vec3(1.,.416,.102),smoothstep(.025,.12,metres))
+    *mix(1.5,.4,smoothstep(.025,.09,metres))*(1.-smoothstep(.12,.2,metres));
+  // About 1.5 % of the seam splats fly off as sparks, 5 to 20 cm out along
+  // the normal and up, and burn out within a quarter second.
+  uint h=uint(index)*2654435761u;h^=h>>15;h*=2246822519u;h^=h>>13;
+  if(float(h&1023u)<15.&&arg>.5&&arg<1.05&&min(w0,w1)>.5){
+    float life=(arg-.5)/.55,lift=.05+.15*float((h>>10)&255u)/255.;
+    p.xyz+=normalize(n+vec3(0,0,.8))*lift*sqrt(life);p.w=1.;
+    s.xyz=vec3(.008)*(1.-life);
+    surface.rgb=vec3(1.,.816,.502);surface.a=0.;
+    morphGlow=vec3(1.,.816,.502)*1.2*(1.-life);
+  }
 }
 `;
