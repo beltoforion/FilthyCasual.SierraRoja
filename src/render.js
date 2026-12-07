@@ -25,6 +25,9 @@ import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader} from './castle.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
+import {makeSunMap,sunMapGLSL,sunMapUnits,sunCascades} from './engine/shadow-map.js';
+import {makeTerrainShadow,terrainShadowGLSL} from './terrain-shadow.js';
+import {connectSunShadow} from './sun-shadow.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -95,7 +98,8 @@ vec3 carShadowAt(vec2 xy){
   vec2 shift=-${sunVector}.xy/${sunVector}.z;
   vec2 body=(transpose(bodyFrame)*vec3(fromCar-shift,0)).xy;
   vec2 outside=max(abs(body)-mix(vec2(.75,1.72),vec2(.82,1.88),carMorph),0.);
-  float bodyShadow=exp(-dot(outside,outside)*23.);
+  // Where the light maps cover the car they draw its body's shadow, long at a low sun.
+  float bodyShadow=exp(-dot(outside,outside)*23.)*(shadowing.z>.5?1.-sunMapCoverage(carPos):1.);
   vec2 localCar=(transpose(bodyFrame)*vec3(fromCar,0)).xy;
   vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.83,1.25),carMorph))/vec2(.31,.44);
   float contact=exp(-dot(tire,tire));
@@ -132,6 +136,22 @@ uniform int roofCount;
 uniform vec4 rainRoofs[24];
 uniform int rockCount, surveyOffset;
 uniform vec4 rockBounds[${shadowLimit}], rockScale[${shadowLimit}];
+// Sun shadows (shadow-map.js, terrain-shadow.js): x strength of the sun's own shadows
+// (0 at night, in storms and snowfall), y the stages leave theirs to the composite
+// (per pixel), z the light maps are valid.
+uniform vec3 shadowing;
+// Colour factor of full shade, applied where no light model takes the shadow itself.
+uniform vec3 shadowTint;
+${sunMapGLSL}
+${terrainShadowGLSL}
+// The sun shadow of the current splat, 0 lit to 1 in full shade, set in the shade hook
+// (terrain, rocks, the light maps). Today the shade hook darkens the colour by
+// mix(1,shadowTint,sunShade). A light model that lights by sun and sky should instead
+// scale its sun term by 1-sunShade (and drop that line). Stage splats (ground, roads)
+// hand their shadow to the composite as stageShade; the composite adds the light maps
+// per pixel and darkens by post.shadowTint, which such a model should set to the share
+// of sky light in full light (sky/(sky+sun), per channel).
+float sunShade=0.;
 uniform mat3 bodyFrame;
 uniform vec2 lamps;
 ${carMorphShader}
@@ -711,6 +731,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       color*=vec3(.96+.09*dry,1.,1.04-.11*dry);
     }
     float d=distance(pos.xy,eye.xy);
+    // The sun view casts with the detail of an instance at least lightDetail metres away.
+    if(pass==6)d=max(d,batchKind==5?95.:lightDetail);
     float farMix=batchKind==8?smoothstep(52.,93.,d):batchKind==5?smoothstep(54.,90.,d):smoothstep(100.,175.,d);
     if(batchKind==8)p.w*=1.-smoothstep(168.,212.,d);
     if(surface.a==float(M_barkGrain)||surface.a==float(M_nearFoliage))p.w*=1.-smoothstep(25.,42.,d);
@@ -823,7 +845,14 @@ visibility:`  if(s.w==4.){
   // otherwise see its broad underside as a floating ellipse against the sky.
   // The sea is exempt: a wave's back seen at a grazing angle must not open a hole.
   if((s.w==3.&&surface.a!=float(M_seaWater)||surface.a==float(M_valleyTerrain))&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
-  if(pass==5&&surface.a!=float(M_asphalt))visible=false;`,
+  if(pass==5&&surface.a!=float(M_asphalt))visible=false;
+  // Water, spray, mist, light and dust cast no sun shadow.
+  if(pass==6){
+    int kind=int(surface.a);
+    if(kind==M_seaWater||kind==M_seaFoam||kind==M_surfFoam||kind==M_cliffSurf||(kind>=M_waterfallRivulet&&kind<=M_waterfallSheet)
+      ||kind==M_mistBank||kind==M_pondWater||kind==M_pondRipple||kind==M_headlampBeam||kind==M_brakeGlow||kind==M_streetlampBulb
+      ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||kind==M_wheelDust)visible=false;
+  }`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
 shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)color*=carShadowAt(world.xy);
   if(batchKind==1&&surfaceType>=M_carPaint&&surfaceType<=M_sideGlass){
@@ -913,10 +942,27 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
     float glint=pow(max(0.,dot(mirrored,sun)),220.);
     color=mix(color,environment*tint,fresnel)+vec3(1.,.95,.84)*(2.4*glint+.10*pow(max(0.,dot(mirrored,sun)),12.));
   }
-  if(!sky&&pass!=1&&pass!=4){
+  if(!sky&&pass!=1&&pass!=4&&pass!=5&&pass!=6){
     float shadow=surveyShadow(world);
-    if(rockCount>0)shadow=max(shadow,rockShade(world));
-    color*=mix(vec3(1),vec3(.50,.55,.63),shadow);
+    // Where a light map covers the ground its casters include the rocks themselves.
+    float mapped=shadowing.z>.5?sunMapCoverage(world):0.;
+    if(rockCount>0)shadow=max(shadow,rockShade(world)*(1.-mapped));
+    // The stages leave the light maps to the composite, which reads them per pixel.
+    bool composite=pass==0&&shadowing.y>.5;
+    if(shadowing.x>0.){
+      float thrown=terrainShade(world);
+      if(mapped>0.&&!composite){
+        // The splat's own half-thickness along the light keeps it from shading itself (it is a
+        // caster too, and so are its neighbours of the same pebble or tuft); a broad flat disc
+        // lying in the sun is thin along it, but still needs part of its width.
+        vec3 along=rotateQ(rigid?transpose(orientation)*sunDirection:sunDirection,vec4(q.x,-q.yzw))/max(.0001,length(sunDirection));
+        thrown=max(thrown,1.-sunMapVisibility(world,max(.5*length(s.xyz*along),.3*max(s.x,max(s.y,s.z))),0.));
+      }
+      shadow=max(shadow,thrown*shadowing.x);
+    }
+    sunShade=shadow;
+    if(composite)stageShade=shadow;
+    else color*=mix(vec3(1),shadowTint,shadow);
   }
   vec3 headlightGlow=vec3(0);
   if(batchKind!=1&&batchKind!=6&&!sky&&lamps.x>.5){
@@ -1019,6 +1065,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     }
   }
   float mist=sky?0.:1.-exp(-.00175*max(0.,z-12.));
+  // Haze lies in front of a shadow: the stages' shadow darkens only what the haze lets through.
+  stageShade*=1.-mist;
   if(surface.a==float(M_seaWater))mist=min(.47,mist*.61);
   if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))mist*=mix(.57,1.,smoothstep(80.,275.,z));
   pigment.rgb=mix(color,vec3(.75,.78,.80),mist);
@@ -1201,6 +1249,8 @@ groundDepth:`      depth=groundOcclusion(depth);
       if(pondHole(depth))discard;`,
 fragmentClip:`  if(mirrorIndex>=0)pondClip(depth);`,
 };
+// For the shader tests: the game's hooks of the splat shader.
+export const splatHooks=hooks;
 
 // Whole tiles are tested on the CPU; nothing beyond 550 m is drawn.
 const tileVisible=(cam,hf,vf,x,y,z,r)=>sphereVisible(cam,hf,vf,x,y,z,r,550);
@@ -1278,11 +1328,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const pondMirror=route?.ponds?.length?makePondMirror(route.ponds,{instances:[{list:forest.trees,kind:3},{list:understory,kind:8}],
     modelCount:models.length,extentOf,spanOf:(kind,model)=>wildSpan(kind,model)}):null;
   const mirrorOffset=impactOffset+impactRows*2048,mirrorRows=pondMirror?.rows??0;
+  // Then the instances chosen as casters of the sun's light maps, one block per cascade.
+  const casterOffsets=sunCascades.map((_,k)=>mirrorOffset+mirrorRows*2048+k*chosenRows*2048);
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:mirrorOffset+mirrorRows*2048,
+      texels:mirrorOffset+mirrorRows*2048+sunCascades.length*chosenRows*2048,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false}],
@@ -1405,6 +1457,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // draws one batch per kind, template and level.
   const chosen=makeInstanceSelector(Math.max(1,instanceTotal),9*models.length);
   const chosenRecords=new Float32Array(chosenRows*2048*4),chosenFirst=(chosenOffset*4-4*poseOffset)/instanceFloats;
+  // The same for the casters of each light map.
+  const casterChoice=sunCascades.map((_,k)=>({selector:makeInstanceSelector(Math.max(1,instanceTotal),9*models.length),
+    records:new Float32Array(chosenRows*2048*4),first:(casterOffsets[k]*4-4*poseOffset)/instanceFloats}));
   const bucketSpan=new Array(9*models.length);
   for(const g of treeSpans)bucketSpan[g.bucket]=g;
   const wildRing=wilds?makeCellRing(wildSide,wildCell):null,wildCells=new Array(wildSide*wildSide),wildFirst=pose;
@@ -1423,6 +1478,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   if(morphCount)texture.set(car.morph,morphOffset*4);
   store.commit();
   if(pondMirror){pondMirror.place(mirrorOffset,poseOffset);pondMirror.uniforms(splats)}
+  // Sun shadows: light maps from the splats and the terrain's horizon (only with a composite).
+  const sunMap=route&&pipeline.floating?makeSunMap(gl,splats):null;
+  const terrainShadow=route&&pipeline.floating?makeTerrainShadow(gl,store):null;
+  if(sunMap)connectSunShadow(sunMap,terrainShadow);
+  sunMapUnits.forEach((unit,i)=>splats.uniform1i('sunMap'+i,unit));
+  splats.uniform3f('shadowing',0,0,0);splats.uniform3f('shadowTint',.50,.55,.63);
+  splats.uniform4f('terrainHorizonArea',0,0,1,0);
   splats.uniform1i('carMirror',-1);
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
@@ -1469,7 +1531,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Realism prototypes, each 0 (off) or 1 (on): grade (filmic tone curve and colour grading),
     // occlusion (screen-space ambient occlusion), variation (per-splat colour jitter),
     // aerial (sun-dependent aerial perspective), skylight (hemispheric sky light).
-    realism:{grade:0,occlusion:0,variation:0,aerial:0,skylight:0}};
+    // Switched on: occlusion (half resolution, blurred), sunShadows (light maps of the splats:
+    // trees, houses, rocks and traffic cast shadows) and terrainShadows (hills shade the land).
+    realism:{grade:0,occlusion:1,variation:0,aerial:0,skylight:0,sunShadows:1,terrainShadows:1}};
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
     ...(route?.archShadows??[]).map(f=>({...f,arch:true}))];
   const rockBounds=new Float32Array(shadowLimit*4),rockScale=new Float32Array(shadowLimit*4);
@@ -1505,6 +1569,93 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(this.kind===3||this.kind===5||this.kind===8)shader.uniform1i(u.treeCoarse,this.coarse);
     if(this.fade)shader.uniform4fv(u.coverFade,this.fade);
   }
+  // The casters of a light map: everything in its square that throws a sun shadow (trees,
+  // understory near the camera, facades, rock tiles, built objects, traffic and the player's
+  // car near the camera). The car's tyre contact stays in carShadowAt. Water, lights and dust
+  // are dropped by the shader. Instances cast at the detail level they would show at
+  // `detail` metres from the eye or farther (the shader's sun view judges their fades by the
+  // same distance), rock patches with fewer samples. A cascade draws at most `budget` splats
+  // per refresh: the player's car and traffic first, then built objects, rocks and plants.
+  function chooseCasters(k,view,cam,near,vehicle){
+    const {selector,records,first}=casterChoice[k],ex=cam.eye[0],ey=cam.eye[1],{detail,budget}=sunCascades[k];
+    let out=[];
+    const inside=(x,y,z,r)=>sunMap.covers(view,x,y,z,r);
+    const push=(first,count,kind,length=1,firstTree=0,coarse=0)=>out.push({first,count,kind,length,firstTree,fade:null,coarse});
+    const larger=Math.max(1,settings.size);
+    if(near&&route&&inside(vehicle.x,vehicle.y,vehicle.z+1,4))push(playerAt,car.count,1);
+    if(near)traffic.cars.forEach((v,n)=>{
+      if(!inside(v.x,v.y,v.z+1,4))return;
+      const far=Math.hypot(v.x-cam.eye[0],v.y-cam.eye[1],v.z-cam.eye[2]),type=trafficTypes[(v.type??0)%trafficTypes.length];
+      if(far>550)return;
+      const level=type.levels[far<trafficReach[0]?0:far<trafficReach[1]?1:2];
+      push(trafficAt+level.first,level.count,2,level.count,n);
+    });
+    for(const g of spans){
+      if(g.layer<8||g.layer===10||(g.layer===12&&!near))continue;
+      if(Math.hypot(g.x-ex,g.y-ey)-g.r>550||!inside(g.x,g.y,g.z,g.r))continue;
+      push(g.first,g.count,0);
+    }
+    for(const g of rockTiles){
+      const distance=Math.hypot(g.x-ex,g.y-ey)-g.r;
+      if(distance>=223||!inside(g.x,g.y,g.z,g.r))continue;
+      // Rock patches cast without flakes, and with their fewest samples beyond 40 m.
+      const samples=near&&distance<40?g.samples/2:4;
+      push(g.first,g.count*samples,9,samples);
+    }
+    selector.begin();
+    for(const g of treeSpans){
+      if(g.kind===8&&!near)continue;
+      const reach=Math.hypot(g.x-ex,g.y-ey)-g.r;
+      if(reach>(g.kind===8?212:550)||!inside(g.x,g.y,g.z,g.r))continue;
+      const e=g.extent,members=g.members;
+      for(let i=0;i<members.length;i++){
+        const t=members[i],d=Math.hypot(t.x-ex,t.y-ey);
+        if(d>=(g.kind===8?212.01:550))continue;
+        const hit=g.kind===8?inside(t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+1)
+          :inside(t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+1);
+        if(!hit)continue;
+        // Facades cast with their far stand-ins, the closed volumes of the buildings.
+        const seen=Math.max(d,g.kind===5?facadeDetail:detail),own=seen>=g.far+.01?2:seen>=42.01&&e.fineFades?1:0;
+        selector.keep(g.bucket+own,g.firstTree+i);
+      }
+    }
+    if(wildRing)for(let slot=0;slot<wildCells.length;slot++){
+      const c=wildCells[slot];
+      if(!c||wildRing.slots[slot]===undefined)continue;
+      const base=wildFirst+slot*wildRoom;
+      for(let i=0;i<c.big.length;i++){
+        const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,d=Math.hypot(t.x-ex,t.y-ey),seen=Math.max(d,detail);
+        if(d>550||!inside(t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*larger+1))continue;
+        selector.keep(g.bucket+(seen>=g.far+.01?2:seen>=42.01&&e.fineFades?1:0),base+i);
+      }
+      if(near)for(let i=0;i<c.small.length;i++){
+        const t=c.small[i],d=Math.hypot(t.x-ex,t.y-ey),seen=Math.max(d,detail);
+        if(d>=212.01)continue;
+        const g=wildSpan(8,t.model),e=g.extent;
+        if(!inside(t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+1))continue;
+        selector.keep(g.bucket+(seen>=g.far+.01?2:seen>=42.01&&e.fineFades?1:0),base+wildLimits.big+i);
+      }
+    }
+    const kept=selector.finish(instanceRecords,records);
+    if(kept)store.uploadRows(casterOffsets[k]/2048,Math.ceil(2*kept/2048),records);
+    // Buildings before trees before understory, should the budget run out.
+    for(const kind of [5,3,8])for(let b=0;b<bucketSpan.length;b++){
+      const g=bucketSpan[b-b%3],count=selector.count(b);
+      if(!count||g.kind!==kind)continue;
+      const n=b%3===0?g.fine:b%3===1?g.medium:g.coarse;
+      push(g.first,n*count,g.kind,n,first+selector.first(b),g.coarse);
+    }
+    // The fixed budget: whatever lies beyond it is left out of this refresh.
+    let sum=0;
+    out=out.filter(b=>(sum+=b.count)<=budget);
+    for(const b of out){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
+    return out;
+  }
+  // Distance whose detail facades cast with: beyond the fade-in of their stand-ins.
+  const facadeDetail=95;
+  // Splats each light map drew in its last refresh (for the bench page).
+  const casterCounts=sunCascades.map(()=>0);
+  const casterKinds=sunCascades.map(()=>({}));
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
@@ -1522,6 +1673,14 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     gl.activeTexture(gl.TEXTURE0);store.bind();
     const snap=groundLattice.snap,cx=Math.round(cam.eye[0]/snap)*snap,cy=Math.round(cam.eye[1]/snap)*snap;
     if(route&&(cx!==groundX||cy!==groundY)){pack(makeGround(cx,cy,route),0,3);upload(0,ground.count);groundX=cx;groundY=cy}
+    // The sun and how much of its own shadow it casts: none at night, in a storm or snowfall.
+    const azimuth=settings.sunAzimuth/deg,altitude=settings.sunElevation/deg;
+    const sun=[Math.sin(azimuth)*Math.cos(altitude),Math.cos(azimuth)*Math.cos(altitude),Math.sin(altitude)];
+    const sunStrength=night||rain||snowing?0:Math.min(1,Math.max(0,(settings.sunElevation-.5)/2.5));
+    const realismSwitches=settings.realism;
+    const terrainOn=!!terrainShadow&&realismSwitches.terrainShadows>0&&sunStrength>0;
+    if(terrainOn)terrainShadow.update(groundX,groundY,sun,cam.eye[2]);
+    if(terrainShadow)terrainShadow.uniforms(splats,terrainOn);
     const terrain={first:0,count:ground.count,kind:-1,length:1,firstTree:0};
     const tileSeen=(x,y,z,r)=>tileVisible(cam,hf,vf,x,y,z,r);
     for(let level=0;level<levels.length;level++){
@@ -1666,6 +1825,18 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       const n=b%3===0?g.fine:b%3===1?g.medium:g.coarse;
       add(g.first,n*count,g.kind,n,chosenFirst+chosen.first(b),null,g.coarse);
     }
+    // Light maps of the sun: choose casters for each cascade whose refresh starts now.
+    const mapOn=!!sunMap&&realismSwitches.sunShadows>0&&sunStrength>0;
+    if(mapOn){
+      sunMap.plan(cam.eye,cam.forward,sun).forEach((view,k)=>{
+        if(!view)return;
+        const list=chooseCasters(k,view,cam,k===0,vehicle);
+        sunMap.setCasters(k,list);
+        casterCounts[k]=list.reduce((n,b)=>n+b.count,0);
+        casterKinds[k]={};for(const b of list)casterKinds[k][b.kind]=(casterKinds[k][b.kind]??0)+b.count;
+      });
+    }else if(sunMap){sunMap.reset();casterCounts.fill(0)}
+    meta.casters=casterCounts;meta.casterKinds=casterKinds;
     add(playerAt,car.count,1);
     if(pondMirror)batches.push(...pondMirror.frame(splats,store,cam,hf,vf,vehicle,{first:playerAt,count:car.count,kind:1,length:1,firstTree:0}));
     if(rain>.001||snowing)add(0,rainInstances,10,1);
@@ -1724,6 +1895,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     const realism=settings.realism;
     splats.uniform4f('realism',realism.variation,realism.aerial,realism.skylight,0);
+    splats.uniform3f('shadowing',terrainOn||mapOn?sunStrength:0,Number(mapOn),Number(mapOn));
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));
@@ -1749,7 +1921,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
     if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
-      post:{grade:settings.realism.grade,occlusion:settings.realism.occlusion},
+      post:{grade:settings.realism.grade,occlusion:settings.realism.occlusion,stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12]},
+      sunMap:mapOn?sunMap:null,
       content:{
         sky:[{pass:0,batches:[background]}],
         background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],
@@ -1771,5 +1944,5 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     meta.gpuMs=pipeline.stats.gpuMs;
     meta.cpuMs=performance.now()-began;
   }
-  return {draw,readProfile:pipeline.readProfile,modelCount:baseCount,meta,settings,floating,timer:pipeline.timer};
+  return {draw,readProfile:pipeline.readProfile,modelCount:baseCount,meta,settings,floating,timer:pipeline.timer,passNames:pipeline.passNames};
 }

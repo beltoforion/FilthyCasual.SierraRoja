@@ -231,6 +231,8 @@ window.splatBench={
   place:name=>{const p=places.get(name);return p&&{x:p.x,y:p.y,angle:p.angle,weather:p.weather??'day'}},
   // Switches of the realism prototypes (render.js, settings.realism).
   realism:switches=>Object.assign(renderer.settings.realism,switches),
+  // Passes of the last frame and the splats each sun light map drew in its last refresh.
+  frameInfo:()=>({passes:[...renderer.passNames],casters:[...renderer.meta.casters],kinds:renderer.meta.casterKinds,submitted:renderer.meta.submitted}),
   // Sun azimuth and elevation in degrees for the next pictures; no arguments restore the default sun.
   sun:(azimuth,elevation)=>{
     const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];
