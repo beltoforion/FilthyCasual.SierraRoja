@@ -1,7 +1,7 @@
 // The sports car is a second record for every splat of the rally car: same
 // count, valid records, wheels around their hubs, body clear of the tyres.
 import assert from 'node:assert/strict';
-import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,morphTexels} from '../src/sports-car.js';
+import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,morphTexels,carMorphShader} from '../src/sports-car.js';
 import {makeRallyCar} from '../src/rally.js';
 import {wheelLayout,wheelbase,wheelRadius,writeWheelPoses} from '../src/wheels.js';
 import {defaultCar} from '../src/vehicle-model.js';
@@ -77,6 +77,36 @@ assert.ok(share([13,14],[13,14])>.75,'glass pairs with glass');
 assert.ok(share([12],[12])>.6,'paint pairs with paint as far as the sports car has paint');
 const roof=car.parts.find(p=>p.name==='roofLamps');
 for(let i=roof.first;i<roof.first+roof.count;i++)assert.ok(m[i*F+7]>.5,'roof lamps have no partner');
+
+// Round 3: paired body splats carry the mean travel of their neighbours at
+// both ends (flag 1, or 2 for the door roundel that fades into the paint);
+// rally decals and roof lamps sink early (type 2); the roof lamps sink straight
+// down the normal onto the painted body, not across the glass.
+let paired=0,flows=0,sinking=0;
+for(let i=0;i<car.body.count;i++){
+  const k=i*F;
+  if(m[k+7]===0&&m[k+23]>.5){paired++;if(m[k+23]===1||m[k+23]===2)flows++}
+  if(m[k+7]===2)sinking++;
+}
+assert.ok(paired>car.body.count*.4,'most of the body travels with its neighbours');
+assert.equal(flows,paired);
+let straight=0;
+for(let i=roof.first;i<roof.first+roof.count;i++){
+  const k=i*F;
+  assert.equal(m[k+7],2,'roof lamps sink early');
+  // The point it sinks to lies below it, not off to the side.
+  const d=[m[k+16]-rally[i*16],m[k+17]-rally[i*16+1],m[k+18]-rally[i*16+2]];
+  if(d[2]<=1e-6&&Math.hypot(d[0],d[1])<Math.abs(d[2])+.05)straight++;
+}
+assert.ok(straight>.99*roof.count,'roof lamps sink straight into the roof');
+assert.ok(sinking>=roof.count);
+// The pop-up lids: some sports splats turn about a hinge on the bonnet; the
+// lamp faces and wells under them are marked to show only with the lights.
+let lids=0,faces=0,wells=0;
+for(let i=0;i<car.body.count;i++){const h=m[i*F+19];if(h>9)faces++;else if(h>0)lids++;else if(h<0)wells++}
+assert.ok(lids>100&&faces>50&&wells>20,`pop-up lamps ${lids} ${faces} ${wells}`);
+// Records run over texture rows: the shader fetches every texel on its own.
+assert.ok(carMorphShader.includes('morphTexel(k+5)')&&!carMorphShader.includes('uv+ivec3(5'));
 
 // The driving model follows the shape.
 assert.equal(morphSpec(0),defaultCar);
