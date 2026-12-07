@@ -3,12 +3,20 @@ import {facadeData} from './assets/facade-splats.js';
 
 export const stucco=['cc8765','e4c59c','b9c9b8','d3a462','d2b79e','76a9a4'].map(rgb);
 
+// The houses are hollow and the fit has no reveals: seen along the wall, the step between
+// the masonry and a recessed door or window would open a slit into the house. A dark back
+// wall behind the deepest recess closes it, as the shadow inside the reveal.
+const backDepth=.5,backColour=[.085,.075,.068],backing=[];
+for(let j=0;j<7;j++)for(let i=0;i<6;i++)backing.push([-1.2+.48*i,.24+.47*j]);
+
 export function makeFacades(){
   const models=[];
   for(const [type,[coarse,data]] of facadeData.entries()){
     const bytes=atob(data),count=bytes.length/8;
     for(const paint of stucco){
-      const cloud=new Cloud(count);
+      const cloud=new Cloud(count+2*backing.length);
+      // The far level's share of the back wall comes first, with the coarse samples.
+      for(const [x,z] of backing)cloud.add(x,backDepth,z,.42,.05,.42,backColour,0,.98,8,0,0,9);
       for(let i=0;i<bytes.length;i+=8){
         const x=(bytes.charCodeAt(i)/256-.5)*3.3,z=bytes.charCodeAt(i+1)/256*3.3;
         const spacing=bytes.charCodeAt(i+2)/256*3.3,relief=(bytes.charCodeAt(i+3)-128)/250;
@@ -25,7 +33,8 @@ export function makeFacades(){
         const material=glass?(coarseSample?88:89):coarseSample?9:0;
         cloud.add(x,-relief,z,spacing*.85,Math.min(.095,spacing*.42),spacing*.85,c,0,.98,8,0,0,material);
       }
-      models.push({cloud,coarse});
+      for(const [x,z] of backing)cloud.add(x,backDepth,z,.42,.05,.42,backColour,0,.98,8,0,0,0);
+      models.push({cloud,coarse:coarse+backing.length});
     }
   }
   return {models,instances:[]};

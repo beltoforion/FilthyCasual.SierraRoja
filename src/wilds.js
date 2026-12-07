@@ -28,13 +28,15 @@ const recipes={
     small:[['daisies',.13,.8,1.5],['bluebells',.09,.8,1.4],['fern',.03,.7,1.2]]},
   autumn:{big:[['birchGold',.075,7,14],['birchFlame',.045,7,13],['oak',.015,6,10],['deadTree',.005,3,6],['boulderBasalt',.014,.5,2.2]],
     small:[['mushrooms',.05,.35,.55],['fern',.09,.8,1.5]]},
-  snow:{big:[['snowFir',.075,6,15],['boulderSnow',.04,.6,3],['outcropSnow',.014,1.2,3.6]],
+  // Spruces and firs of every age, with weathered, dead and fallen ones between them (conifers.js).
+  snow:{big:[['spruce',.030,7,16],['fir',.018,6,15],['spruceOld',.007,13,21],['spruceWorn',.006,7,14],['spruceYoung',.009,2.2,5],['snag',.003,5,12],['fallenSpruce',.002,6,10],
+      ['boulderSnow',.04,.6,3],['outcropSnow',.014,1.2,3.6]],
     small:[['dryShrub',.02,.5,1]]},
   coast:{big:[['palm',.02,6,10],['palmFan',.02,3,6],['boulderGranite',.006,.5,1.4]],
     small:[['duneGrass',.16,.7,1.3]]},
 };
 // Templates modelled 10 m tall are scaled by their height.
-const tall=new Set(['saguaro','deadTree','acacia','birchGold','birchFlame','cherry','snowFir','cypress','termite','menhir',
+const tall=new Set(['saguaro','deadTree','acacia','birchGold','birchFlame','cherry','spruce','spruceOld','fir','spruceWorn','spruceYoung','snag','fallenSpruce','cypress','termite','menhir',
   'pine','umbrella','olive','palm','palmFan','oak','juniper','ocotillo']);
 // Radius of the solid foot as a share of the size, for collisions.
 const foot={saguaro:.055,cholla:.22,ocotillo:.02,termite:.2,menhir:.12,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
@@ -143,14 +145,23 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     function put(list,name,x,y,size,isSmall){
       const made=models[name];
       if(!made||laneEdge&&laneEdge(x,y)<(isSmall?.25:1.6+size*(foot[name]??.1)))return;
-      const a=rand(0,TAU),scale=tall.has(name)?size/10:size;
-      // Small plants and young junipers give way to a car: a negative tint lets
-      // the shader bend them over where one has driven (see trackBend).
-      const yielding=isSmall||(name==='juniper'&&size<3.2);
+      let a=rand(0,TAU);
+      const scale=tall.has(name)?size/10:size,log=name==='fallenSpruce';
+      if(log){
+        // A fallen trunk lies across the slope, so that both its ends rest on the ground.
+        const [gx,gy]=slopes(x,y);
+        if(Math.hypot(gx,gy)>.02)a=Math.atan2(gx,-gy)+(a>Math.PI?Math.PI:0);
+      }
+      // Small plants, young junipers and young spruces give way to a car: a negative tint
+      // lets the shader bend them over where one has driven (see trackBend).
+      const yielding=isSmall||((name==='juniper'||name==='spruceYoung')&&size<3.2);
       const t={model:made[Math.floor(rand(0,made.length))],x,y,z:surface(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.10)*(yielding?-1:1)};
       if(isSmall){
         const [gx,gy]=slopes(x,y);
         t.grade=Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
+      }else if(log){
+        // Solid along its whole length: the root plate and the trunk (modelled 10 m, lying along its own x).
+        for(const d of [.03,.2,.34,.48,.62,.76])obstacles.push({x:x+t.c*d*size,y:y+t.s*d*size,r:(d<.1?.55:.3)*scale});
       }else if(!yielding)obstacles.push({x,y,r:size*(foot[name]??.03)});
       list.push(t);
     }

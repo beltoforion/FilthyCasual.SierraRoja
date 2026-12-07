@@ -11,23 +11,29 @@ for(const name of names)for(const i of index[name]){
   const m=models[i],c=m.cloud;
   assert.ok(i>0&&m,name);
   // A far silhouette of a few splats, and more detail behind it.
-  assert.ok(m.coarse>=2&&m.coarse<=40,`${name}: ${m.coarse} Splats in der Ferne`);
+  // The conifers (conifers.js) are built bough by bough; their far level is a spiral of soft masses round the trunk.
+  const conifer=['spruce','spruceOld','fir','spruceWorn','spruceYoung','snag','fallenSpruce','cypress','sugi'].includes(name);
+  assert.ok(m.coarse>=2&&m.coarse<=(conifer?60:40),`${name}: ${m.coarse} Splats in der Ferne`);
   // Saguaros are landmarks and carry more detail. Flowering cherries are dense
   // blossom clouds whose single flowers are near detail only; the middle level
   // stays bounded. The shrine's cedars and maples are slender trees. Outcrops are
   // faceted ledges (rock-facets.js): each face is filled and lined along its edges.
   // The autumn birches are trees of twigs and small leaves (indian-summer.js); their
   // leaves are near detail, and the middle level stays small.
-  const limit={saguaro:620,cherry:5200,birchGold:2000,birchFlame:2000,sugi:480,momiji:420,momijiRed:420,outcropRed:300,outcropGranite:300,outcropSnow:300}[name]??280;
+  // The conifers carry twigs with needle shoots as near detail (drawn within 42 m); their middle level stays bounded.
+  const limit={saguaro:620,cherry:5200,birchGold:2000,birchFlame:2000,sugi:3400,momiji:420,momijiRed:420,outcropRed:300,outcropGranite:300,outcropSnow:300,
+    spruce:5600,spruceOld:5600,fir:5600,spruceWorn:5600,spruceYoung:2800,snag:600,fallenSpruce:450,cypress:7200}[name]??280;
   assert.ok(c.count>m.coarse&&c.count<=limit,`${name}: ${c.count} Splats`);
   if(name==='cherry')assert.ok(m.medium<=3100,`${name}: ${m.medium} Splats in mittlerer Entfernung`);
   if(name.startsWith('birch'))assert.ok(m.medium<=560,`${name}: ${m.medium} Splats in mittlerer Entfernung`);
+  if(conifer)assert.ok(m.medium<=1100,`${name}: ${m.medium} Splats in mittlerer Entfernung`);
   for(let k=0;k<c.count*15;k++)assert.ok(Number.isFinite(c.data[k]),`${name}: Wert ${k}`);
   for(let n=0;n<c.count;n++){
     const d=c.data.subarray(n*15,n*15+15);
     assert.ok(d[3]>0&&d[4]>0&&d[5]>0,`${name}: Splat ${n} ohne Ausdehnung`);
     assert.ok(d[2]>-.5&&d[2]<11,`${name}: Splat ${n} in Höhe ${d[2]}`);
-    assert.ok(Math.hypot(d[0],d[1])<7.5,`${name}: Splat ${n} liegt ${Math.hypot(d[0],d[1]).toFixed(1)} m neben dem Fuß`);
+    // A fallen spruce lies along the ground, its root plate at the foot.
+    assert.ok(Math.hypot(d[0],d[1])<(name==='fallenSpruce'?9.5:7.5),`${name}: Splat ${n} liegt ${Math.hypot(d[0],d[1]).toFixed(1)} m neben dem Fuß`);
     for(let k=6;k<9;k++)assert.ok(d[k]>=0&&d[k]<=1,`${name}: Farbe`);
   }
   splats+=c.count;

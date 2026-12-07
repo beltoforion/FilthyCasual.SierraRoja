@@ -7,7 +7,7 @@ import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
-const H=10,leafy=15,mass=100,conifer=16;
+const H=10,leafy=15,mass=100;
 const colours=list=>list.map(rgb);
 const polar=(p,a,r,h=0)=>[p[0]+Math.cos(a)*r,p[1]+Math.sin(a)*r,p[2]+h];
 const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
@@ -160,40 +160,6 @@ export function birch(seed,o){
     }
     barkGrain(cloud,t.axis(0),t.axis(1.5),r(t,.6)*.82,rand,shade(birchBark.fissure,1.1),birchBark.dark,7);
   }
-  return treeLods(cloud,coarse);
-}
-
-// Norway spruce, 10 m: a dark spire whose branches sweep down and turn up at the
-// tips, with curtains of hanging shoots.
-export function spruce(seed){
-  const rand=random(seed),cloud=new Cloud(2400),bark=rgb('5c4638'),dark=rgb('3e2f26');
-  const green=colours(['16291b','1d3322','243d28','2d4a2f']),tip=rgb('4a6a3c');
-  const lean=rand(0,TAU),nod=rand(.05,.2);
-  const centre=z=>[Math.cos(lean)*nod*(z/H)**2,Math.sin(lean)*nod*(z/H)**2,z];
-  cloud.stroke([0,0,-.15],centre(4),.17,bark,.99);cloud.stroke(centre(4),centre(8),.11,bark,.99);cloud.stroke(centre(8),centre(10),.05,bark,.98);
-  const tiers=20,branches=[];
-  for(let k=0;k<tiers;k++){
-    const z=1.3+k*8.5/tiers,f=(z-1.3)/8.7,r=2.5*Math.pow(1-f,1.05)+.2,turn=k*.9+rand(0,1);
-    cloud.add(...centre(z-.15),r*.78,r*.74,.5,shade(green[k%4],rand(.85,1.02)),turn,.9,8,0,0,conifer);
-    for(let j=0;j<6;j++)branches.push([centre(z),turn+j*TAU/6+rand(-.25,.25),r*rand(.82,1.08)]);
-  }
-  cloud.add(...centre(9.8),.25,.25,.5,green[2],0,.92,8,0,0,conifer);
-  const coarse=cloud.count;
-  for(const [root,a,reach] of branches){
-    const mid=polar(root,a,reach*.55,-.32*reach),end=polar(root,a,reach,-.28*reach+.12);
-    cloud.stroke(root,mid,.03,shade(bark,.85),.97);cloud.stroke(mid,end,.022,shade(bark,.85),.96);
-    for(const t of [.3,.55,.78,.97]){
-      const p=t<.55?lerp(root,mid,t/.55):lerp(mid,end,(t-.55)/.45),w=.11+.16*reach*(1.1-t);
-      const c=shade(t>.9?tip:green[Math.floor(rand(0,4))],rand(.85,1.12));
-      cloud.add(...p,w,w*.4,.06,c,a,.94,8,-.2*Math.cos(a),-.2*Math.sin(a),leafy);
-      // Hanging shoots under the branch.
-      if(t>.4&&t<.95)for(let n=0;n<2;n++){
-        const q=polar(p,a+rand(-1.4,1.4),w*rand(.3,.8),-rand(.1,.3));
-        cloud.add(...q,.04,.04,.15,shade(c,rand(.9,1.2)),a,.94,8,0,0,leafy);
-      }
-    }
-  }
-  barkGrain(cloud,[0,0,0],centre(3.5),.16,rand,shade(bark,1.15),dark,8);
   return treeLods(cloud,coarse);
 }
 
@@ -429,25 +395,6 @@ export function birchSapling(seed,palette){
     for(const tip of [...cloud.tips,cloud.top])for(let k=0;k<7;k++){
       const p=polar(tip,rand(0,TAU),rand(.05,.3),rand(-.3,.1));
       cloud.add(...p,.06,.04,.01,shade(palette[Math.floor(rand(1,5))],rand(.85,1.2)),rand(0,TAU),.94,8,rand(-1,1),rand(-1,1),leafy);
-    }
-  });
-}
-// A young spruce, 1 to 2.2 m.
-export function youngSpruce(seed){
-  const green=colours(['1d3322','27402a','30502f']);
-  return specimen(seed,(cloud,rand)=>{
-    const h=rand(1.1,2.2);cloud.h=h;
-    cloud.stroke([0,0,-.05],[0,0,h],.03,rgb('5c4638'),.98);
-    for(let k=0;k<4;k++)cloud.add(0,0,h*(.18+.22*k),.55*(1-.22*k)*h/1.6,.5*(1-.22*k)*h/1.6,.18,shade(green[k%3],rand(.85,1)),k,.88,8,0,0,conifer);
-  },(cloud,rand)=>{
-    const h=cloud.h;
-    for(let k=0;k<7;k++){
-      const z=h*(.12+.12*k),r=.6*(1-z/h)*h/1.6+.06;
-      for(let j=0;j<5;j++){
-        const a=k*.8+j*TAU/5+rand(-.2,.2),end=polar([0,0,z],a,r,-.05);
-        cloud.stroke([0,0,z],end,.008,rgb('5c4638'),.93);
-        for(const t of [.4,.75,1])cloud.add(...lerp([0,0,z],end,t),.07,.03,.03,shade(green[Math.floor(rand(0,3))],rand(.9,1.15)),a,.94,8,0,0,leafy);
-      }
     }
   });
 }
