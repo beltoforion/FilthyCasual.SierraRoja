@@ -3,6 +3,7 @@
 import {programVersion} from './version.js';
 import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
+import {makePlayerCar} from './sports-car.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {resetVehicle,stepVehicle} from './physics.js';
@@ -96,7 +97,7 @@ function gpuName(){
 
 const ready=(async()=>{
   await frameReady();
-  renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),makeRallyCar(),traffic,makeTrafficFleet(),route,
+  renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),params.has('morph')?makePlayerCar():makeRallyCar(),traffic,makeTrafficFleet(),route,
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
   // Bring the GPU to its working clock before the first measured station.
   const first=view(stations[0]),started=performance.now();
@@ -121,7 +122,8 @@ async function census(id,only=[-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10]){
 async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=null,seconds=12){
   await ready;
   const spawn={x,y,angle};
-  vehicle={headlights:true,tracks:benchTracks};
+  // ?morph=0..1 shows the player's car part or all the way to the sports car.
+  vehicle={headlights:true,tracks:benchTracks,morph:Number(params.get('morph')??0)};
   resetVehicle(vehicle,route,spawn);
   renderer.settings.weather=weather;
   const target=cameraTarget({vehicle,mode:stations[0].mode,follow:angle,radius:5.8,spawn,route});

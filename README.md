@@ -26,6 +26,8 @@ Spiel und Fahrzeugansicht zeigen dieselbe Programmversion. Der Server gleicht be
 
 Das [isolierte Rallyefahrzeug](http://127.0.0.1:8173/src/fahrzeug.html) lässt sich drehen und zoomen. Mit den Reglern können beide Lenkrichtungen und die Raddrehung vorwärts und rückwärts betrachtet werden. Die [PLY-Datei in Grundstellung](models/rallye-07.ply) enthält die Karosserie als Teil 0 sowie die vier Räder als Teile 1 bis 4. Die Radnaben und Achsen stehen im PLY-Header, die Zuordnung jedes Splats im Feld `part_id`. Das Spiel bewegt die Splats dieser Gruppen auf der GPU. Die Modellansicht kann die PLY-Datei jederzeit neu exportieren.
 
+Mit **T** oder der Taste „Sports car“ verwandelt sich das Rallyeauto in rund zwei Sekunden in einen flachen roten Sportwagen (Radstand 2,75 statt 2,60 m, breitere Hinterachse, Heckflügel aus den Dachscheinwerfern) und zurück: Jeder der 75.655 Splats hat im Sportwagen ein Gegenstück mit eigener Lage, Größe, Drehung und Farbe, das der Shader per `carMorph` überblendet (`src/sports-car.js`, `node tests/sports-car.mjs`); die Wahl bleibt gespeichert.
+
 ## Distribution
 
 Die fertige Demo liegt im Ordner `dist/sierra roja/` und lässt sich über dessen `index.html` direkt im Browser öffnen. Zum Veröffentlichen den Inhalt dieses Ordners auf einen statischen Webserver kopieren. Die relativen Asset-Pfade funktionieren auch in einem Unterverzeichnis.

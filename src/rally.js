@@ -57,8 +57,17 @@ function appendWheel(cloud,wheel){
   surface(.142,.226,3.98,.009,.023,.012,lip);
 }
 
+// Body sections (station y, half width, height) and the cabin over them.
+export const rallyProfile={
+  body:[[-2.08,.72,.69],[-1.95,.93,.84],[-1.56,1,.91],[-1.02,1.015,.95],
+    [-.48,.96,1],[.52,.94,1],[1.23,.99,.94],[1.82,.91,.86],[2.06,.72,.72]],
+  roof:[[-1.43,.67,.91],[-1.34,.73,.975],[-.66,.649,1.46],[-.43,.626,1.51],
+    [.27,.616,1.5],[.4,.63,1.46],[.92,.74,1.025],[.97,.735,.985]]};
+
 export function makeRallyCar() {
   const car = new Cloud(68000), rand = random(7);
+  // Named runs of splats, so a second shape can give each part its own target.
+  const parts=[],mark=(name,side=0)=>parts.push({name,side,first:car.count});
   const orange=rgb('de5218'), white=rgb('efe7d9'), black=rgb('201e21');
   const glass=rgb('36464b'), metal=rgb('c1b6a1');
   function dot(x,y,z,sx,sy,sz,color,light=1,material=color===orange||color===white?12:0) {
@@ -68,8 +77,7 @@ export function makeRallyCar() {
     const d=b.map((v,i)=>v-a[i]), n=Math.max(1,Math.ceil(Math.hypot(...d)/(1.25*r)));
     for(let i=0;i<=n;i++)dot(a[0]+d[0]*i/n,a[1]+d[1]*i/n,a[2]+d[2]*i/n,r,r,r,color);
   }
-  const body=[[-2.08,.72,.69],[-1.95,.93,.84],[-1.56,1,.91],[-1.02,1.015,.95],
-    [-.48,.96,1],[.52,.94,1],[1.23,.99,.94],[1.82,.91,.86],[2.06,.72,.72]];
+  const {body,roof}=rallyProfile;
   const doorRear=z=>-.565-.145*(z-.53);
   const seam=rgb('7a422d');
   function flank(y,z){
@@ -79,6 +87,7 @@ export function makeRallyCar() {
   }
   const stripe=x=>Math.abs(x)<.245||(Math.abs(x)>.283&&Math.abs(x)<.31);
   // Cross-sections are placement functions. Samples have no edges or connectivity.
+  mark('shell');
   for(let i=0;i<126;i++){
     const y=-2.08+4.14*i/125, w=interpolate(body,y,1),h=interpolate(body,y,2);
     for(let j=0;j<104;j++){
@@ -105,6 +114,7 @@ export function makeRallyCar() {
   // curved panel and stay parallel even where the bonnet flares near its nose.
   const stripeBands=[[-.525,-.314,orange],[-.314,-.290,white],[-.290,-.247,orange],
     [-.247,.247,white],[.247,.290,orange],[.290,.314,white],[.314,.525,orange]];
+  mark('livery');
   for(const [back,front] of [[-2.081,-.72],[.64,2.060]]){
     const rows=Math.ceil((front-back)/.025);
     for(let i=0;i<=rows;i++){
@@ -120,6 +130,7 @@ export function makeRallyCar() {
       }
     }
   }
+  mark('ends');
   for(const [y,w,h] of [[-2.081,.72,.69],[2.061,.72,.72]]){
     for(let j=0;j<66;j++)for(let k=0;k<16;k++){
       const x=w*.98*(2*j/65-1);
@@ -131,6 +142,7 @@ export function makeRallyCar() {
   }
   // The pressed nose folds back into the intake. The radiator and its
   // protective bars sit behind the curved painted opening as on the real panel.
+  mark('nose');
   for(let i=0;i<79;i++)for(let j=0;j<15;j++){
     const x=(i/78-.5)*.995,z=.492+j*.0084;
     const end=Math.abs(x)/.499,mid=.553;
@@ -140,8 +152,7 @@ export function makeRallyCar() {
     if(j===4||j===8||j===11)dot(x,2.039,z,.011,.009,.005,rgb('68655d'),.93);
     if(i%12===3)dot(x,2.027,z,.004,.009,.007,black,.79);
   }
-  const roof=[[-1.43,.67,.91],[-1.34,.73,.975],[-.66,.649,1.46],[-.43,.626,1.51],
-    [.27,.616,1.5],[.4,.63,1.46],[.92,.74,1.025],[.97,.735,.985]];
+  mark('cabin');
   for(let i=0;i<83;i++){
     const y=-1.43+2.4*i/82,w=interpolate(roof,y,1),h=interpolate(roof,y,2);
     const rear=y>-1.34&&y<-.66, front=y>.41&&y<.91;
@@ -176,6 +187,7 @@ export function makeRallyCar() {
     }
   }
   // Rear lighting, rally plate, slatted engine cover and raised lip.
+  mark('tailPanel');
   for(let j=0;j<107;j++)for(let k=0;k<17;k++){
     const x=.802*(j/53-1),z=.485+.228*k/16,a=Math.abs(x);
     let c=black;
@@ -185,11 +197,13 @@ export function makeRallyCar() {
     dot(x,-2.116+.018*(a/.802)**4,z,.017,.009,.017,c,1,a>.428&&a<.673&&z>.556&&z<.689?1:0);
   }
   const letters=['111100111001111','110101110101101','111101101101111','111001010010010'];
+  mark('plate');
   letters.forEach((g,n)=>[...g].forEach((bit,j)=>{
     if(bit==='1')dot(-.123+n*.071+j%3*.015,-2.133,.599-Math.floor(j/3)*.014,.009,.005,.009,black);
   }));
   // The intake is pressed into the engine lid. Each vane terminates under a
   // rounded perimeter bead rather than projecting over the livery.
+  mark('lid');
   for(let j=0;j<34;j++)for(let i=0;i<64;i++){
     const x=(i/63-.5)*.636,y=-1.829+j*.0098,z=interpolate(body,y,2);
     const outer=Math.abs(x)>.300||j<3||j>30;
@@ -199,10 +213,12 @@ export function makeRallyCar() {
       dot(x,y+.006,z+.016,.008,.004,.004,rgb('938b78'));
     }
   }
+  mark('spoiler');
   for(let j=0;j<8;j++)for(let k=0;k<80;k++){
     const y=-1.995+.125*j/7,x=.89*(2*k/79-1);
     dot(x,y,.867+(-1.87-y)*.34-.022*(Math.abs(x)/.89)**5,.023,.016,.018,stripe(x)?white:orange);
   }
+  mark('valance');
   // Close the inclined valance between the lower edge of the spoiler and the
   // rear lamp panel. Its steep slope needs its own samples across the seam.
   for(let j=0;j<=31;j++){
@@ -213,12 +229,14 @@ export function makeRallyCar() {
       dot(x,y+.010*(x/w)**4,z-.020*(x/w)**6,.010,.008,.010,stripe(x)?white:orange,.91);
     }
   }
+  mark('bumpers');
   line([-.88,-2,.904],[.88,-2,.904],.014,rgb('44322a'));
   for(const y of [-2.129,2.073]){
     line([-.80,y,.445],[.80,y,.445],.056,black);
     line([-.79,y*1.008,.465],[.79,y*1.008,.465],.018,metal);
   }
   for(const s of [-1,1]){
+    mark('arches',s);
     for(const y of [-1.29,1.31]){
       for(let j=0;j<60;j++){
         const a=.12+(Math.PI-.24)*j/59,c=Math.cos(a),q=Math.sin(a);
@@ -230,6 +248,7 @@ export function makeRallyCar() {
       }
     }
     // Both number and shut line are paint on the same curved exterior skin.
+    mark('door',s);
     // Resampling this panel avoids coplanar decals appearing as broken strips.
     for(let i=0;i<=106;i++)for(let j=0;j<=40;j++){
       const y=-.757+i*.0151,z=.480+j*.0118,x=flank(y,z);
@@ -242,23 +261,29 @@ export function makeRallyCar() {
       dot(s*x,y,z,.011,.012,.010,c,round?1:(.87-.065*s+.09*(z-.48)),round&&!seven?12:c===orange?12:0);
     }
     // Continue the same rear edge over the shoulder and up the inclined post.
+    mark('shut',s);
     for(let i=0;i<=33;i++){
       const z=.94+i*.015,y=doorRear(z),w=interpolate(roof,y,1),h=interpolate(roof,y,2),t=(z-.94)/(h-.94);
       if(t>1)break;
       dot(s*((1-t)*.825+t*w+.019),y,z,.014,.019,.017,t<.13?seam:black);
     }
+    mark('sill',s);
     for(let j=0;j<=91;j++){
       const y=-.85+1.70*j/91,x=flank(y,.49);
       dot(s*(x+.004),y,.49,.010,.018,.010,white,.88);
       dot(s*(x-.013),y,.470,.019,.018,.012,rgb('724734'));
     }
+    mark('mirror',s);
     line([s*.967,-.36,.903],[s*.967,-.18,.903],.021,metal);
     line([s*.81,.48,1.055],[s*1.015,.48,1.065],.028,metal);
     dot(s*1.012,.495,1.09,.07,.095,.052,orange);
+    mark('headlamp',s);
     addHeadlight(car,s,orange);
   }
   for(const side of [-1,1]){
+    mark('brakeGlow',side);
     car.add(side*.55,-2.14,.623,.14,.037,.056,rgb('ff2d14'),0,.58,8,0,0,4);
+    mark('beam',side);
     // Overlapping volumes widen along the optical axis. The forward falloff
     // remains continuous even when viewed across the beam in the orbit camera.
     for(let i=0;i<32;i++){
@@ -268,14 +293,18 @@ export function makeRallyCar() {
     }
     car.add(side*lampMount.x,lampMount.y+.021,lampMount.z,.119,.024,.116,drivingLight.color,0,.25,8,0,0,3);
   }
+  mark('roofLamps');
   addRoofLights(car);
+  mark('seats');
   for(const x of [-.38,.38]){
     const upholstery=rgb('383a37');
     car.add(x,-.09,.998,.19,.09,.15,upholstery);
     for(const offset of [-.065,.065])car.stroke([x+offset,-.127,1.127],[x+offset,-.127,1.257],.010,metal);
     car.add(x,-.139,1.291,.119,.060,.062,upholstery);
   }
+  mark('floor');
   car.add(0,0,.32,.54,1.15,.095,black);
+  mark('exhaust');
   // Weld the silencer under the engine deck and turn two short, hollow tips
   // out below the bumper. The outlet stays dark even in the isolated viewer.
   car.stroke([-.49,-1.69,.359],[-.49,-1.95,.365],.072,rgb('4c4941'));
@@ -289,6 +318,7 @@ export function makeRallyCar() {
     dot(x,-2.130,.383,.024,.007,.018,rgb('262722'));
   }
   car.body={name:'body',first:0,count:car.count};
+  car.parts=parts.map((p,i)=>({...p,count:(parts[i+1]?.first??car.count)-p.first}));
   car.wheels=wheelLayout.map(wheel=>{
     const first=car.count;
     appendWheel(car,wheel);

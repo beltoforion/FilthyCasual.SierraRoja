@@ -18,6 +18,7 @@ import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
+import {carMorphShader,sportsLamp,morphPivots} from './sports-car.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 
@@ -89,10 +90,10 @@ vec3 carShadowAt(vec2 xy){
   if(dot(fromCar,fromCar)>23.)return vec3(1);
   vec2 shift=-${sunVector}.xy/${sunVector}.z;
   vec2 body=(transpose(bodyFrame)*vec3(fromCar-shift,0)).xy;
-  vec2 outside=max(abs(body)-vec2(.75,1.72),0.);
+  vec2 outside=max(abs(body)-mix(vec2(.75,1.72),vec2(.79,1.92),carMorph),0.);
   float bodyShadow=exp(-dot(outside,outside)*23.);
   vec2 localCar=(transpose(bodyFrame)*vec3(fromCar,0)).xy;
-  vec2 tire=(abs(localCar)-vec2(.91,1.30))/vec2(.31,.44);
+  vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.93,1.375),carMorph))/vec2(.31,.44);
   float contact=exp(-dot(tire,tire));
   return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact);
 }`;
@@ -126,6 +127,7 @@ uniform int rockCount, surveyOffset;
 uniform vec4 rockBounds[${shadowLimit}], rockScale[${shadowLimit}];
 uniform mat3 bodyFrame;
 uniform vec2 lamps;
+${carMorphShader}
 
 flat out vec3 groundCenter;
 
@@ -488,6 +490,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   groundCenter=vec3(p.xy,s.x);
   q=texelFetch(cloud,uv+ivec3(2,0,0),0);
   surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
+  // The player's car blends into its second shape (sports-car.js).
+  if(batchKind==1&&carMorph>0.&&modelIndex<morphCount)morphCar(modelIndex,p,s,q,surface);
   if(batchKind==-3){
     // A distant sheet of world-locked marine Gaussians reaches the visible
     // horizon. The ordinary terrain levels provide the near, shallow water.
@@ -592,8 +596,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     // Project the stepped silhouette of the chassis, bonnet and cabin onto
     // the local wheel contact plane. Each sample has its own soft footprint.
     int row=instance/9,col=instance%9;
-    vec2 sampleXY=vec2(float(col-4)*.205,float(row-9)*.206);
-    float h=.74+.67*(1.-smoothstep(.76,1.21,abs(sampleXY.y)));
+    vec2 sampleXY=vec2(float(col-4)*.205,float(row-9)*.206)*vec2(1.+.06*carMorph,1.+.10*carMorph);
+    float h=mix(.74,.70,carMorph)+mix(.67,.42,carMorph)*(1.-smoothstep(.76,1.21,abs(sampleXY.y)));
     vec3 incoming=transpose(bodyFrame)*normalize(${sunVector});
     vec2 projected=sampleXY-incoming.xy/max(.25,incoming.z)*h;
     p=vec4(projected,.025,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x)));
@@ -808,6 +812,8 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         vec3 size=part==0?vec3(.205,.101,.161):part==1?vec3(.129,.066,.068):vec3(.011,.013,.072);
         vec3 center=part==0?vec3(cx,-.09,.998):part==1?vec3(cx,-.139,1.291):
           vec3(cx+(part==2?.065:-.065),-.127,1.194);
+        // The sports car's seats sit lower and further back.
+        center+=carMorph*vec3(0,-.06,-.055-.36*(center.z-.998));
         vec3 origin=(p.xyz-center)/size,ray=localView/size;
         float nearest=max(0.,dot(origin,ray)/dot(ray,ray));
         float shell=length(origin-nearest*ray);
@@ -857,18 +863,19 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
   vec3 headlightGlow=vec3(0);
   if(batchKind!=1&&batchKind!=6&&!sky&&lamps.x>.5){
     vec3 carLocal=transpose(bodyFrame)*(world-carPos);
-    float d=carLocal.y-${lampMount.y};
+    vec3 mount=mix(vec3(${[lampMount.x,lampMount.y,lampMount.z]}),vec3(${sportsLamp.map(v=>v.toFixed(3))}),carMorph);
+    float d=carLocal.y-mount.y;
     if(d>0. && d<${drivingLight.range}.){
       // The main lamps spread across both verges. Four roof spots overlap
       // nearer the horizon; all six share physical mount points with the car.
       float spread=.64+.215*d,height=.35+.095*d;
-      vec2 offsets=(carLocal.x-vec2(-${lampMount.x},${lampMount.x}))/spread;
-      float v=(carLocal.z-${lampMount.z}+.050*d)/height;
+      vec2 offsets=(carLocal.x-vec2(-mount.x,mount.x))/spread;
+      float v=(carLocal.z-mount.z+.050*d)/height;
       float mainPower=dot(exp(-.5*offsets*offsets),vec2(1.))*exp(-.5*v*v-d/49.)*(1.-smoothstep(66.,92.,d));
       float r=carLocal.y-${rallyLights.y},width=.33+.098*r;
       vec4 roofOffsets=(carLocal.x-vec4(${rallyLights.x.join(',')})-r*vec4(-.057,-.016,.016,.057))/width;
       float rv=(carLocal.z-${rallyLights.z}+.026*r)/(.28+.066*r);
-      float roofPower=dot(exp(-.5*roofOffsets*roofOffsets),vec4(.25))*exp(-.5*rv*rv-r/100.)*(1.-smoothstep(115.,${drivingLight.range}.,d));
+      float roofPower=(1.-carMorph)*dot(exp(-.5*roofOffsets*roofOffsets),vec4(.25))*exp(-.5*rv*rv-r/100.)*(1.-smoothstep(115.,${drivingLight.range}.,d));
       vec3 receiver=vec3(.18)+.82*clamp(color,vec3(0),vec3(1));
       headlightGlow=vec3(${drivingLight.color.map(v=>v.toFixed(2)).join(',')})*receiver*(.205*mainPower+.58*roofPower);
       if(!night)color+=headlightGlow*.31;
@@ -1119,7 +1126,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // The instances chosen for a frame are written behind everything else, from a row start.
   // Open country is streamed: a ring of cells around the eye, each with room
   // for the most elements a cell can hold.
-  const wilds=route.wilds,wildSide=21,wildReach=640,wildRoom=wildLimits.big+wildLimits.small;
+  const wilds=route?.wilds,wildSide=21,wildReach=640,wildRoom=wildLimits.big+wildLimits.small;
   const instanceTotal=forest.trees.length+understory.length+facades.instances.length+(wilds?wildSide*wildSide*wildRoom:0);
   const chosenOffset=Math.ceil((surveyOffset+Math.ceil((land.valleyHeights?.length??0)/4))/2048)*2048;
   const chosenRows=Math.ceil(2*instanceTotal/2048);
@@ -1130,11 +1137,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // Then the light of lit windows on the pavement, baked once, whole rows.
   const windowLight=bakeWindowLight(facades.instances);
   const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
+  // Last, the second shape of the player's car: one record per car splat.
+  const morphOffset=windowOffset+windowRows*2048,morphCount=car.morph?car.count:0;
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:windowOffset+windowRows*2048,
+      texels:morphOffset+morphCount*4,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
@@ -1272,6 +1281,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     return bucketSpan[bucket];
   }
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
+  if(morphCount)texture.set(car.morph,morphOffset*4);
   store.commit();
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
@@ -1286,6 +1296,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform4f('windowLightBox',windowLight.x0,windowLight.y0,windowLight.nx,windowLight.ny);
     splats.uniform1i('windowLightOffset',windowOffset);
   }
+  splats.uniform1i('morphOffset',morphOffset);splats.uniform1i('morphCount',morphCount);
   if(route?.streetlights){
     splats.uniform4fv(weather['streetlights[0]'],route.streetlights);
     let highest=-Infinity;
@@ -1303,7 +1314,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   }
   const poseData=new Float32Array(16*traffic.cars.length);
   const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
-  const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64);
+  const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64),pivots=morphPivots(0);
   const wheelGeometry=new Float32Array(32);
   (trafficCloud.types??[]).forEach((t,i)=>wheelGeometry.set([t.hub.front,t.hub.rear,t.hub.R,t.hub.x],4*i));
   const trafficTypes=trafficCloud.types??[{levels:Array(3).fill({first:0,count:trafficCloud.count})}];
@@ -1549,7 +1560,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     if(poseData.length){splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);splats.uniform4fv(u['trafficWheel[0]'],wheelGeometry)}
     nearbyTrafficLights(traffic.cars,cam.eye,localLightCars,lightDistances);
     splats.uniform4fv(u.nearbyLightCars,localLightCars);
-    writeWheelPoses(wheelData,vehicle.wheels);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
+    const morph=morphCount?Math.min(1,Math.max(0,vehicle.morph??0)):0;
+    splats.uniform1f('carMorph',morph);
+    writeWheelPoses(wheelData,vehicle.wheels,morph?morphPivots(morph,pivots):null);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
     splats.uniform1f(u.seconds,seconds);
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     const strike=lightning(seconds,...cam.eye);
