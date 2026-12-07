@@ -72,7 +72,7 @@ try{
   let previous=performance.now();
   function draw(now){
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000));previous=now;
-    vehicle.morph+=Math.max(-dt/2.2,Math.min(dt/2.2,morphGoal-vehicle.morph));
+    vehicle.morph+=Math.max(-dt/1.2,Math.min(dt/1.2,morphGoal-vehicle.morph));
     const curvature=Math.tan(turn.valueAsNumber*Math.PI/180)/(wheelbase+(sportsWheelbase-wheelbase)*vehicle.morph);
     const travel=spin.valueAsNumber*(2*Math.PI/60)*wheelRadius*dt;
     advanceWheels(wheels,travel,0,travel*curvature,curvature);

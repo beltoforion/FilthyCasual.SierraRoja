@@ -19,7 +19,7 @@ import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
-import {carMorphShader,sportsLamp,morphPivots} from './sports-car.js';
+import {carMorphShader,sportsLamp,morphPivots,morphTexels} from './sports-car.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
@@ -837,11 +837,12 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         .18+top*(1.-side*.91)));
     }
     // The sports car's flat splats carry their surface normal as third axis.
-    if(carMorph>0.){
+    if(morphLocal>0.){
       vec3 flatNormal=rotateQ(vec3(0,0,1),q);
       if(dot(flatNormal,p.xyz-vec3(0,clamp(p.y,-1.3,1.5),.48))<0.)flatNormal=-flatNormal;
-      n=normalize(mix(n,flatNormal,carMorph));
+      n=normalize(mix(n,flatNormal,morphLocal));
     }
+    vec3 own=color;
     vec3 refl=bodyFrame*reflect(-localView,n);
     vec3 sun=normalize(${sunVector});
     float fresnel=pow(1.-clamp(dot(n,localView),0.,1.),4.);
@@ -850,7 +851,11 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
     if(surfaceType==M_carPaint){
       color*=.78+.22*max(0.,dot(bodyFrame*n,sun));
       float sheen=pow(max(0.,dot(refl,sun)),10.);
-      color=mix(color,environment,.05+.25*fresnel)+vec3(1.,.92,.76)*(.55*gloss+.07*sheen);
+      vec3 highlight=vec3(1.,.92,.76)*(.55*gloss+.07*sheen);
+      // The sports car's clear coat: a broad, soft highlight that never burns out.
+      highlight=mix(highlight,vec3(.42,.26,.24)*pow(max(0.,dot(refl,sun)),9.),morphLocal);
+      color=mix(color,environment,.05+.25*fresnel)+highlight;
+      color=min(color,mix(vec3(8.),vec3(.94,.72,.72),morphLocal));
     }else{
       // Trace the two headrests, shoulder bolsters and their steel posts
       // through each pane so the cabin retains depth from any angle.
@@ -882,8 +887,12 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
         float wire=1.-smoothstep(.045,.15,abs(fract((p.y+1.33)*10.)-.5));
         color=mix(color,vec3(.34,.32,.28),.24*wire*(1.-carMorph));
       }
+      // The sports car's glass carries its own tint and reflection streak.
+      color=mix(color,own+vec3(.40*gloss)+.12*fresnel*environment,morphLocal);
     }
   }
+  // The seam of the morph glows like metal being re-formed.
+  if(batchKind==1)color+=morphGlow*vec3(1.,.69,.44);
   if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)){
     // Curtain walls mirror the sky. Each pane sits a little out of plane, so
     // neighbouring panes catch different parts of the sky and the sun.
@@ -1263,7 +1272,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // Last, the second shape of the player's car: one record per car splat.
   const morphOffset=windowOffset+windowRows*2048,morphCount=car.morph?car.count:0;
   // Then the world-wide map of meteor impacts (meteor.js), whole rows.
-  const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+morphCount*4)/2048)*2048,impactRows=impacts?.rows??0;
+  const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+morphCount*morphTexels)/2048)*2048,impactRows=impacts?.rows??0;
   // Then the copies of the trees and plants that still pools mirror (pond-water.js), whole rows.
   const ownExtent=new Map(),extentOf=model=>{let e=ownExtent.get(model);if(!e)ownExtent.set(model,e=templateExtent(models[model]));return e};
   const pondMirror=route?.ponds?.length?makePondMirror(route.ponds,{instances:[{list:forest.trees,kind:3},{list:understory,kind:8}],

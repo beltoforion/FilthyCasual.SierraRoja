@@ -1,14 +1,14 @@
 // The sports car is a second record for every splat of the rally car: same
 // count, valid records, wheels around their hubs, body clear of the tyres.
 import assert from 'node:assert/strict';
-import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp} from '../src/sports-car.js';
+import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,morphTexels} from '../src/sports-car.js';
 import {makeRallyCar} from '../src/rally.js';
 import {wheelLayout,wheelbase,wheelRadius,writeWheelPoses} from '../src/wheels.js';
 import {defaultCar} from '../src/vehicle-model.js';
 import {packSplat} from '../src/engine/splat-format.js';
 
-const car=makePlayerCar(),m=car.morph;
-assert.equal(m.length,car.count*16,'one target record per rally splat');
+const car=makePlayerCar(),m=car.morph,F=morphTexels*4;
+assert.equal(m.length,car.count*F,'one target record per rally splat');
 assert.equal(car.count,makeRallyCar().count,'the rally car keeps its splats');
 const parts=car.parts.reduce((n,p)=>n+p.count,0);
 assert.equal(parts,car.body.count,'the named parts cover the body');
@@ -16,8 +16,8 @@ assert.equal(parts,car.body.count,'the named parts cover the body');
 // Every record is valid: finite, positive axes, unit rotation, opacity and colour in range.
 const materials=new Map();
 for(let i=0;i<car.count;i++){
-  const k=i*16;
-  for(let j=0;j<16;j++)assert.ok(Number.isFinite(m[k+j]),`splat ${i} field ${j}`);
+  const k=i*F;
+  for(let j=0;j<F;j++)assert.ok(Number.isFinite(m[k+j]),`splat ${i} field ${j}`);
   assert.ok(m[k+3]>=0&&m[k+3]<=1,`opacity of ${i}`);
   for(let j=4;j<7;j++)assert.ok(m[k+j]>0&&m[k+j]<25,`axis of ${i}`);
   assert.ok(Math.abs(Math.hypot(m[k+8],m[k+9],m[k+10],m[k+11])-1)<1e-4,`rotation of ${i}`);
@@ -47,7 +47,7 @@ for(let i=0;i<car.count;i++)packSplat(rally,i,car.data,i,1);
 car.wheels.forEach((w,i)=>{
   const to=sportsWheelLayout[i].pivot;
   for(let n=w.first;n<w.first+w.count;n++){
-    const k=n*16;
+    const k=n*F;
     assert.ok(Math.hypot(m[k+1]-to[1],m[k+2]-to[2])<wheelRadius+.01,'wheel splat inside the tyre');
     assert.ok(Math.abs(m[k]-to[0])<.2,'wheel splat within the tyre width');
   }
@@ -60,7 +60,7 @@ for(const p of car.parts.filter(p=>p.name==='arches'))for(let i=p.first;i<p.firs
   assert.ok(Math.hypot(y-hub.pivot[1],z-hub.pivot[2])>wheelRadius+.02,'rally arch clear of the tyre');
 }
 for(let i=0;i<car.body.count;i++){
-  const k=i*16;
+  const k=i*F;
   if(m[k+3]<.05||m[k+15]===3||m[k+15]===4)continue;
   for(const w of sportsWheelLayout){
     const [x,y,z]=w.pivot;
@@ -68,6 +68,15 @@ for(let i=0;i<car.body.count;i++){
     assert.ok(Math.hypot(m[k+1]-y,m[k+2]-z)>wheelRadius+.015,`sports body splat ${i} clear of the tyre`);
   }
 }
+
+// Like pairs with like: rally glass becomes sports glass, rally paint sports
+// paint; the roof lamps have no partner and only shrink away.
+const share=(from,to)=>{let n=0,hit=0;for(let i=0;i<car.body.count;i++){const k=i*F;
+  if(m[k+7]>.5||!from.includes(rally[i*16+15]))continue;n++;if(to.includes(m[k+15]))hit++}return hit/n};
+assert.ok(share([13,14],[13,14])>.75,'glass pairs with glass');
+assert.ok(share([12],[12])>.6,'paint pairs with paint as far as the sports car has paint');
+const roof=car.parts.find(p=>p.name==='roofLamps');
+for(let i=roof.first;i<roof.first+roof.count;i++)assert.ok(m[i*F+7]>.5,'roof lamps have no partner');
 
 // The driving model follows the shape.
 assert.equal(morphSpec(0),defaultCar);
