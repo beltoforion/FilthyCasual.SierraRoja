@@ -115,6 +115,8 @@ An der Küste stehen Palmen und Dünengras, selten ein Steinkreis. Eine Zelle mi
 
 Über dem Valle de los Cerezos liegt ein Shintō-Schrein (`src/shrine.js`): Eine schmale Zufahrt zweigt mit einem Torii von der nördlichen Küstenstraße ab, führt durch eine Kirschallee und ein zinnoberrotes Torii auf einen Kiesplatz mit Steinlaternen, Gebetshalle und fünfstöckiger Pagode (24 m), umgeben von dichtem Wald aus Sicheltannen (Sugi), Ahorn und Kirschen.
 
+Auf dem Hügel der Campos de Lavanda steht das Castillo del Espliego (`src/castle.js`), eine Burg aus Bruchsteinquadern mit Graben, zinnenbewehrter Ringmauer, sechs Türmen, Torhaus mit Pechnasen und Fallgitter, Bergfried, Palas, Kapelle und Stall; das Camino del Castillo führt von der Pista de Poniente zur Zugbrücke, die sich an ihren Ketten senkt, sobald das Auto näher als 70 m kommt, und sich wieder hebt, wenn es weiterfährt.
+
 Das Geländeraster in der Ferne wird beim Weiterfahren nicht mehr ganz neu berechnet, sondern nur der neue Randstreifen (rund 7 statt 37 ms alle 96 m).
 
 ## Topografie

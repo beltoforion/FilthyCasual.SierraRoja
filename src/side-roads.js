@@ -43,7 +43,9 @@ const plans=[
     [466,1268],[517,1298],[536,1300],[552,1293],[567,1278],[600,1215]]},
   {name:'Carretera de las Piedras',kind:'paved',from:'road',points:[[150,-754],[120,-809],[-42,-963],[-121,-1017],[-177,-1043],[-199,-1044],
     [-229,-1038],[-381,-969],[-403,-967],[-475,-974],[-555,-948],[-621,-944],[-696,-928],[-727,-930]]},
-  {name:'Senda del Acantilado',kind:'track',from:'road',points:[[538,-721],[542,-771],[558,-811],[558,-899],[589,-971],[596,-1000],[590,-1150]]}
+  {name:'Senda del Acantilado',kind:'track',from:'road',points:[[538,-721],[542,-771],[558,-811],[558,-899],[589,-971],[596,-1000],[590,-1150]]},
+  // Up the gentle hill to the drawbridge of the Castillo del Espliego (castle.js); it ends before the moat.
+  {name:'Camino del Castillo',kind:'gravel',from:'Pista de Poniente',points:[[-2580,24],[-2535,31],[-2501.3,35.1],[-2467,42.1]]}
 ];
 
 // The nearest point on any of the paths, exactly on its centre line.
