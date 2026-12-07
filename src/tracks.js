@@ -7,12 +7,21 @@
 // The same grid records where the body of the car has pushed through plants
 // and in which direction: crops and shrubs standing there are drawn bent over.
 // Nothing is added: the existing splats of the plants are turned in the shader.
+//
+// "Reset Environment" (heal.js) does not wipe the map at once: the tiles as they
+// were go aside as the old tiles, which the shader fades away behind the front of
+// the healing wave, and driving goes on in fresh tiles: what is pressed during the
+// wave is new and stays. Once the wave is over the old tiles are dropped.
+import {healTimes} from './heal.js';
 export const trackCell=.25,trackTile=64,trackSlots=8;
 export const tileSpan=trackCell*trackTile;
 
 export function makeTracks(){
   // dirty: tiles the GPU window must upload again; changed: tiles to store.
   const tiles=new Map(),dirty=new Set(),changed=new Set();
+  // The tiles from before the healing wave, while it runs (never changed, never stored).
+  const old=new Map();
+  let healing=0;
   const touch=(k,t)=>{dirty.add(k);changed.add(k);t.touched=Date.now()};
   // Per vehicle and wheel: last contact point and the cells it pressed recently,
   // so one pass presses a cell once however slowly the wheel crosses it.
@@ -163,19 +172,33 @@ export function makeTracks(){
   }
   function clearAll(){
     for(const k of tiles.keys()){dirty.add(k);changed.add(k)}
-    tiles.clear();vehicles.clear();
+    tiles.clear();vehicles.clear();endHeal();
   }
-  return {roll,rollTraffic,fill,melt,scour,tiles,dirty,takeChanges,restore,release,clearAll,
-    tileAt:(tx,ty)=>tiles.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
+  // The healing wave starts: everything pressed so far becomes the old tiles, which
+  // only the shader still reads; the map itself is empty and takes what comes now.
+  // The tiles count as deleted for the store (which is emptied anyway).
+  function beginHeal(){
+    old.clear();
+    for(const [k,t] of tiles){old.set(k,t);dirty.add(k);changed.add(k)}
+    tiles.clear();healing++;
+  }
+  // The wave is over: the old tiles are gone.
+  function endHeal(){old.clear()}
+  return {roll,rollTraffic,fill,melt,scour,tiles,dirty,takeChanges,restore,release,clearAll,beginHeal,endHeal,old,
+    // Counts the healing waves, so the GPU window knows which old tiles it holds.
+    get healing(){return healing},
+    tileAt:(tx,ty)=>tiles.get(key(tx,ty)),oldAt:(tx,ty)=>old.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
 }
 
 // Keeps a 128 m window of the tracks around the camera in the splat store, behind
 // the splats: 64 tiles of 2048 texels (four values each): first the packed
 // press, bend and direction of each cell, then how far its snow is pushed aside. The window wraps around
 // (each tile has a fixed slot), so moving only rewrites the tiles that came into view.
+// The old tiles of a healing wave have a second window of the same size and layout
+// (oldOffset), written only while a wave runs.
 export const trackTexels=trackSlots*trackSlots*trackTile*trackTile/2;
-export function makeTrackWindow(store,offset){
-  const owner=new Array(trackSlots*trackSlots).fill(null);
+export function makeTrackWindow(store,offset,oldOffset=-1){
+  const owner=new Array(trackSlots*trackSlots).fill(null),oldOwner=owner.slice();
   const values=new Float32Array(2*trackTile*trackTile),zero=new Float32Array(2*trackTile*trackTile),cells=trackTile*trackTile;
   // Returns the first tile of the window, which the shader needs to know what is inside.
   function update(tracks,x,y){
@@ -190,6 +213,16 @@ export function makeTrackWindow(store,offset){
       store.uploadTexels(offset+slot*cells/2,cells/2,t?values:zero);
       owner[slot]=k;tracks?.dirty.delete(k);
     }
+    // The old tiles do not change: each slot is written once per wave and tile, and
+    // emptied when a tile without old tracks takes a slot that held some.
+    if(oldOffset>=0&&tracks?.old?.size)for(let ty=cy;ty<cy+trackSlots;ty++)for(let tx=cx;tx<cx+trackSlots;tx++){
+      const sx=((tx%trackSlots)+trackSlots)%trackSlots,sy=((ty%trackSlots)+trackSlots)%trackSlots,slot=sy*trackSlots+sx;
+      const t=tracks.oldAt(tx,ty),k=t?tx+','+ty+','+tracks.healing:null;
+      if(oldOwner[slot]===k)continue;
+      if(t)for(let i=0;i<cells;i++){values[i]=t.data[i]+256*t.bend[i]+65536*t.dir[i];values[cells+i]=t.snow[i]}
+      store.uploadTexels(oldOffset+slot*cells/2,cells/2,t?values:zero);
+      oldOwner[slot]=k;
+    }
     return [cx,cy];
   }
   return {update};
@@ -201,30 +234,60 @@ export const trackShader=`
 uniform vec2 trackWindow;
 uniform int trackOffset;
 uniform bool tracksNear;
+// The window of the tiles from before the healing wave (heal.js); below 0: none.
+uniform int trackOldOffset;
 // layer 0: packed press, bend and direction; layer 1: snow pushed aside.
-float trackLayerAt(ivec2 c,int layer){
+float trackTexelAt(ivec2 c,int layer,int offset){
   ivec2 tile=ivec2(floor(vec2(c)/${trackTile}.));
   ivec2 t=tile-ivec2(trackWindow);
   if(any(lessThan(t,ivec2(0)))||any(greaterThanEqual(t,ivec2(${trackSlots}))))return 0.;
   ivec2 slot=((tile%${trackSlots})+${trackSlots})%${trackSlots},local=c-tile*${trackTile};
   int index=layer*${trackTile*trackTile}+local.y*${trackTile}+local.x;
-  int texel=trackOffset+(slot.y*${trackSlots}+slot.x)*${trackTile*trackTile/2}+index/4;
+  int texel=offset+(slot.y*${trackSlots}+slot.x)*${trackTile*trackTile/2}+index/4;
   return texelFetch(cloud,ivec3(texel%2048,(texel/2048)%cloudRows,texel/2048/cloudRows),0)[index%4];
 }
+float trackLayerAt(ivec2 c,int layer){return trackTexelAt(c,layer,trackOffset);}
 float trackCellAt(ivec2 c){return trackLayerAt(c,0);}
-float trackPressAt(ivec2 c,int layer){return layer==0?mod(trackLayerAt(c,0),256.)/255.:trackLayerAt(c,1)/255.;}
-float trackLayerDepth(vec2 xy,int layer){
+float trackPressAt(ivec2 c,int layer,int offset){return layer==0?mod(trackTexelAt(c,0,offset),256.)/255.:trackTexelAt(c,1,offset)/255.;}
+float trackWindowDepth(vec2 xy,int layer,int offset){
   vec2 g=xy/${trackCell}-.5;
   ivec2 c=ivec2(floor(g));vec2 f=fract(g);
-  return mix(mix(trackPressAt(c,layer),trackPressAt(c+ivec2(1,0),layer),f.x),mix(trackPressAt(c+ivec2(0,1),layer),trackPressAt(c+ivec2(1,1),layer),f.x),f.y);
+  return mix(mix(trackPressAt(c,layer,offset),trackPressAt(c+ivec2(1,0),layer,offset),f.x),
+    mix(trackPressAt(c+ivec2(0,1),layer,offset),trackPressAt(c+ivec2(1,1),layer,offset),f.x),f.y);
+}
+// The tracks pressed since, and on top what is left of the old ones behind the
+// front of the healing wave: ruts fill and pushed-away snow returns.
+float trackLayerDepth(vec2 xy,int layer){
+  float depth=trackWindowDepth(xy,layer,trackOffset);
+  if(trackOldOffset>=0){
+    float age=healAge(xy);
+    if(age<${healTimes.tracks.toFixed(2)}){
+      float was=trackWindowDepth(xy,layer,trackOldOffset);
+      depth=min(1.,depth+was*healKeep(age,${healTimes.tracks.toFixed(2)}));
+      healHot=max(healHot,was*healHeat(age));
+    }
+  }
+  return depth;
 }
 // How deep the ruts in the ground are, and how far the snow is pushed aside.
 float trackDepth(vec2 xy){return trackLayerDepth(xy,0);}
 float snowTrackDepth(vec2 xy){return trackLayerDepth(xy,1);}
 // x: how far bent (0 upright, 1 flat), y: the direction it lies towards (radians from +X).
 vec2 trackBend(vec2 xy){
-  float v=trackCellAt(ivec2(floor(xy/${trackCell})));
-  return vec2(mod(floor(v/256.),256.)/255.,floor(v/65536.)*6.2831853/256.);
+  ivec2 c=ivec2(floor(xy/${trackCell}));
+  float v=trackCellAt(c);
+  vec2 bend=vec2(mod(floor(v/256.),256.)/255.,floor(v/65536.)*6.2831853/256.);
+  if(trackOldOffset>=0){
+    // Plants laid flat before the healing wave stand up behind its front, each at
+    // its own moment, swing a little past upright (they then lean the other way) and settle.
+    float age=healAge(xy)-${healTimes.delay.toFixed(2)}*fract(sin(dot(vec2(c),vec2(12.9898,78.233)))*43758.5453);
+    if(age<${healTimes.settle.toFixed(2)}){
+      float o=trackTexelAt(c,0,trackOldOffset);
+      float left=mod(floor(o/256.),256.)/255.*(healKeep(age,${healTimes.stand.toFixed(2)})+.22*healSwing(age));
+      if(abs(left)>bend.x)bend=vec2(abs(left),floor(o/65536.)*6.2831853/256.+(left<0.?3.1415927:0.));
+    }
+  }
+  return bend;
 }
 // A small plant pressed down (by a car or a blast): its splats are sheared by
 // v -> v + v.z*bendShear in the plant's own frame, positions and shapes alike

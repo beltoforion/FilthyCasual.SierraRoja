@@ -7,6 +7,7 @@ import {packSplat} from './engine/splat-format.js';
 import {dustLimit} from './wheel-dust.js';
 import {makeTrackWindow,trackShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
+import {healShader} from './heal.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
@@ -365,6 +366,7 @@ vec4 tilt(vec2 gradient,float angle){
 ${groundGridShader}
 ${showerShader}
 ${rainShader}
+${healShader}
 ${trackShader}
 ${impactShader}
 // How deeply the current splat is pressed by tyre tracks (set in the source hook).
@@ -1641,10 +1643,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Last, the showers' sky splats: a block of their own, so that no other splat's number moves
   // (rocks and plants seed their detail with it).
   const showerSkyAt=(casterStart+sunCascades.length*chosenRows*2048)/4;
+  // Behind everything: the window of the tyre tracks from before a healing wave (heal.js).
+  const trackOldOffset=showerSkyAt*4+Math.ceil((showerSky?.count??0)*4/2048)*2048;
   const renderer=options.engine??makeEngine(canvas,options);
-  renderer.allocate(showerSkyAt*4+Math.ceil((showerSky?.count??0)*4/2048)*2048);
+  renderer.allocate(trackOldOffset+trackTexels);
   const {gl,store,pipeline}=renderer,splats=renderer.shader;
-  const trackWindow=makeTrackWindow(store,trackOffset);
+  const trackWindow=makeTrackWindow(store,trackOffset,trackOldOffset);
   const textureBytes=store.bytes;
   let texture=store.staging;
   function packOne(data,n,i,kind){
@@ -2194,7 +2198,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(sunMap)sunMap.resize(0,tier.nearMap);
     if(mapOn){
       // What moves in the still maps: the drawbridge, craters that appear and the tornado's track.
-      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0},${impacts?.stormVersion??0}`);
+      // While the healing wave runs (heal.js) they are drawn again four times a second.
+      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0},${impacts?.stormVersion??0},${route?.heal?.active?Math.floor(route.heal.time*4):-1}`);
       sunMap.cascades.forEach((c,k)=>{
         // The cars of a live cascade, in the frame its map has after this frame.
         const view=c.live?sunMap.liveView(k)??plan[k]:null,moving=view?movingCasters(view,cam,vehicle):[];
@@ -2222,8 +2227,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(route){
       const tracks=vehicle.tracks,[tx,ty]=trackWindow.update(tracks,cam.eye[0],cam.eye[1]);
       splats.uniform2f('trackWindow',tx,ty);splats.uniform1i('trackOffset',trackOffset);
-      splats.uniform1i('tracksNear',Number((tracks?.tiles.size??0)>0));
+      // The tracks from before the healing wave are read while it runs (heal.js).
+      const old=(tracks?.old?.size??0)>0;
+      splats.uniform1i('tracksNear',Number((tracks?.tiles.size??0)>0||old));
+      splats.uniform1i('trackOldOffset',old?trackOldOffset:-1);
     }
+    splats.uniform3f('healWave',...(route?.heal?.uniform??[0,0,-1]));
     if(impacts){
       const m=impacts.uniforms(seconds),flash=impacts.flash??[0,0,0,0];
       impacts.upload(store,impactOffset);

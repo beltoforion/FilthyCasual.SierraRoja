@@ -17,6 +17,7 @@ import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {showerCells} from './showers.js';
+import {makeHealWave} from './heal.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');
@@ -27,6 +28,8 @@ route.impacts=makeImpactMap(route);
 // The tornado's way and its damage (storm-track.js); the bench sets the storm's clock itself.
 route.storm=makeStormTrack(route);
 const stormDamage=makeStormDamage(route.impacts,route.storm);
+// The healing wave of "Reset Environment" (heal.js); the bench sets its clock itself.
+const healWave=route.heal=makeHealWave([benchTracks,route.impacts],route.impacts.reach);
 // Particles of the last meteor() call, shown by the next look() only.
 let meteorDust=null,meteorFlash=null;
 const {locations,photoLocations}=makeLocations(route);
@@ -305,8 +308,18 @@ window.splatBench={
   quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
   content:switches=>Object.assign(renderer.settings.content,switches),
-  // The same reset as the game's "Reset Environment" button.
-  clearTracks:()=>benchTracks.clearAll(),
+  // Wipes the tracks at once, without the healing wave.
+  clearTracks:()=>{healWave.finish();benchTracks.clearAll()},
+  // The game's "Reset Environment" button: starts the healing wave at (x,y) (heal.js).
+  // It stands still at its start until healAt(seconds) sets its clock: the next
+  // pictures show the world that many seconds into the wave. Past `duration` the wave
+  // is over and the old damage is gone from the maps. Tracks, craters and the storm's
+  // trail made after heal() are new damage and stay. The storm's clock is not touched.
+  heal(x,y){healWave.start(x,y);return {duration:healWave.duration}},
+  healAt(seconds){const running=healWave.set(seconds);return {running,time:healWave.time,radius:healWave.radius}},
+  // What the maps hold: tiles of tracks (new, and old ones still healing), craters, cells of the storm's trail.
+  damage:()=>({tiles:benchTracks.tiles.size,oldTiles:benchTracks.old.size,impacts:route.impacts.impacts.length,
+    stormCells:route.impacts.stormCells,healing:route.impacts.healing}),
   // Drops a meteor at (x,y) at shader time 0; it strikes at 1.3 s. The fireball,
   // dust and flash `after` seconds from the drop are shown by the next look(),
   // which should then be given seconds=after. Craters stay until clearImpacts().
@@ -322,7 +335,7 @@ window.splatBench={
     meteorDust=dust.pack();
     return {impact:route.impacts.impacts.at(-1),height:route.impacts.height(x,y,after),particles:meteorDust.count};
   },
-  clearImpacts:()=>{route.impacts.clear();route.impacts.flash=null;stormDamage.reset()},
+  clearImpacts:()=>{healWave.finish();route.impacts.clear();route.impacts.flash=null;stormDamage.reset()},
   // The storm's clock for the next pictures (storm-track.js): where the tornado is then and,
   // with damage (default), the trail it has laid up to then. Returns its place and the
   // place to watch it from.

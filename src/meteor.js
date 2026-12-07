@@ -10,6 +10,7 @@
 // reads the same map on the CPU, so the car drives into the bowl it sees.
 // Fireball, smoke and the dust of the blast are particles of the wheel-dust pool.
 import {shoreline} from './regions.js';
+import {healTimes,healKeep} from './heal.js';
 
 export const impactCell=3,recentLimit=4;
 // Seconds the meteor falls, and the radius of a crater [m].
@@ -72,6 +73,14 @@ export const stormFells=190,stormFellsTree=170;
 // there leaves its floors, as any further one does). A building whose centre
 // takes the full wind collapses as a whole, as from a crater. The storm's
 // changes are uploaded as runs of texels, never as the whole map.
+//
+// "Reset Environment" (heal.js) heals the map with a wave. While it runs the map
+// keeps the damage from before, and every splat lets it fade as the front passes
+// its place; nothing is rewritten for that. A cell written during the wave is new
+// damage: it is emptied of the old first and marked (renewed), and it goes to the
+// GPU with its four floats negated, by which the shader knows to leave it as it
+// is. The physics scales the old damage the same way. When the wave is over, all
+// cells that are not marked are emptied, and the marks are dropped.
 // The rectangle of the world the map covers: the road network with a margin.
 export function mapBox(route,{cell=impactCell,margin=260}={}){
   const pts=route.roads.flatMap(r=>r.points);
@@ -88,6 +97,9 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // The storm: the strongest wind, its direction (256 steps from +X) and how bare the ground is.
   const gust=new Uint8Array(cells),gustDir=new Uint8Array(cells),bare=new Uint8Array(cells);
   const ground=new Map();
+  // The healing wave while it runs, and the cells written since it began.
+  const renewed=new Uint8Array(cells);
+  let wave=null;
   const texels=new Float32Array(rows*rowTexels*4);
   // spans: per map row, the run of cells the storm changed since the last upload;
   // blocks: the storm's blocks changed since they were last stored.
@@ -118,6 +130,63 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     texels[4*c+3]=low+65536*flags[c];
     if(rows)touch(c);else mark(c);
   }
+  // New damage reaches a cell that still holds damage from before the healing wave:
+  // the old goes at once (in that cell) and the cell counts as new from now on.
+  // A ruin that is struck again (struck) before the front has reached it stays down;
+  // otherwise a building whose ruin loses a cell stands again as a whole.
+  const PENDINGS=15*PENDING;
+  function renew(c,struck=false){
+    if(!wave||renewed[c])return;
+    renewed[c]=1;
+    const had=flags[c],i=c%nx,j=(c-i)/nx;
+    const keep=struck&&had&COLLAPSED&&wave.age(x0+(i+.5)*cell,y0+(j+.5)*cell)<0?COLLAPSED:0;
+    if(had&STORM){gust[c]=gustDir[c]=bare[c]=0;map.stormCells--}
+    floorBlast[c]=floorScorch[c]=0;texels[4*c+1]=texels[4*c+2]=0;
+    flags[c]=had&(STRUCTURE|PENDINGS|keep);
+    if(h[c]){
+      h[c]=0;
+      for(const [a,b] of [[i,j],[i-1,j],[i+1,j],[i,j-1],[i,j+1]])if(a>=0&&b>=0&&a<nx&&b<ny)packHeight(a,b);
+    }
+    packFlags(c);
+    if(had&COLLAPSED&&!keep)for(const box of shelters??[]){
+      let inside=false;
+      footprint(box,k=>{if(k===c)inside=true});
+      if(inside)footprint(box,k=>{if(!renewed[k]&&flags[k]&COLLAPSED){flags[k]&=~COLLAPSED;packFlags(k)}});
+    }
+  }
+  // What is left of the damage from before the wave in cell c, seen from (x,y), if it heals in `seconds`.
+  const left=(c,x,y,seconds)=>!wave||renewed[c]?1:healKeep(wave.age(x,y),seconds);
+  // The wave starts. Impacts that have struck are old damage, their shock over or
+  // not; meteors still falling are new and are stored again (the store is emptied).
+  function beginHeal(w){
+    endHeal();
+    for(let n=pending.length-1;n>=0;n--){
+      const {impact,slot:k}=pending[n];
+      if(impact.t>map.time)continue;
+      pending.splice(n,1);settleOne(impact);strike(impact,0,PENDING<<k);
+    }
+    for(const impact of impacts)impact.old=impact.settled;
+    fresh.length=0;blocks.clear();
+    for(const p of pending)fresh.push(p.impact);
+    wave=w;
+  }
+  // The wave is over: what is left of the old damage is dropped from the map, and
+  // the marks of the new go (their cells are uploaded again as they are).
+  function endHeal(){
+    if(!wave)return;
+    wave=null;
+    for(let c=0;c<cells;c++){
+      if(renewed[c]){renewed[c]=0;touch(c);continue}
+      if(!h[c]&&!texels[4*c+1]&&!texels[4*c+2]&&!floorBlast[c]&&!floorScorch[c]&&!(flags[c]&~(STRUCTURE|PENDINGS)))continue;
+      if(flags[c]&STORM){gust[c]=gustDir[c]=bare[c]=0;map.stormCells--}
+      h[c]=0;floorBlast[c]=floorScorch[c]=0;texels[4*c+1]=texels[4*c+2]=0;
+      flags[c]&=STRUCTURE|PENDINGS;
+      packFlags(c);
+    }
+    for(let j=0,c=0;j<ny;j++)for(let i=0;i<nx;i++,c++)if(texels[4*c])packHeight(i,j);
+    for(let n=impacts.length-1;n>=0;n--)if(impacts[n].old)impacts.splice(n,1);
+    map.stormVersion++;
+  }
   // Crater slot k (0, 1) of a cell as the shader decodes it.
   function slot(c,k){
     if(k===1&&flags[c]&STORM)return null;
@@ -135,6 +204,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
       const px=x0+(i+.5)*cell,py=y0+(j+.5)*cell,s=craterAt(px,py,x,y,r);
       if(s.u>craterReach+.15)continue;
       const c=index(i,j);
+      renew(c);
       h[c]=Math.max(-127,Math.min(127,h[c]+Math.round(s.height*r/.05)));
       // The two craters nearest in radii stay exact; any further one leaves its floors.
       const older=flags[c]&OLDER,list=[];
@@ -168,6 +238,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // direction it blew then (256 steps), and how bare the ground is scoured.
   // Only ever adds. The first time, the cell's second crater gives way to it.
   function stormCell(c,wind,dir,scour){
+    if(wind||scour)renew(c);
     let changed=false;
     if(wind>gust[c]){gust[c]=wind;gustDir[c]=dir&255;changed=true}
     if(scour>bare[c]){bare[c]=scour;changed=true}
@@ -206,14 +277,15 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
       const cx=(box[0]+box[2])/2,cy=(box[1]+box[3])/2;
       if(Math.abs(cx-x)>reach+40||Math.abs(cy-y)>reach+40)continue;
       const c=at(cx,cy);
-      if(c<0||gust[c]<stormFells||flags[c]&COLLAPSED)continue;
-      footprint(box,k=>{flags[k]|=COLLAPSED;packFlags(k,false)});
+      // During the healing wave only the wind that has blown since counts.
+      if(c<0||gust[c]<stormFells||flags[c]&COLLAPSED||wave&&!renewed[c])continue;
+      footprint(box,k=>{renew(k,true);flags[k]|=COLLAPSED;packFlags(k,false)});
     }
   }
   // The storm's damage at (x,y): wind 0..1, the direction it blew [radians], scour 0..1.
   function gustAt(x,y){
     const c=at(x,y);
-    return c<0?{wind:0,dir:0,scour:0}:{wind:gust[c]/255,dir:gustDir[c]*Math.PI/128,scour:bare[c]/255};
+    return c<0?{wind:0,dir:0,scour:0}:{wind:gust[c]/255*left(c,x,y,healTimes.stand),dir:gustDir[c]*Math.PI/128,scour:bare[c]/255*left(c,x,y,healTimes.ground)};
   }
   // The storm's blocks changed since the last call, for storing.
   function takeStorm(){
@@ -224,6 +296,8 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
         const i=bi*stormBlock+u,j=bj*stormBlock+v;
         if(i>=nx||j>=ny)continue;
         const c=index(i,j),n=v*stormBlock+u;
+        // During the healing wave the old damage is no longer stored.
+        if(wave&&!renewed[c])continue;
         wind[n]=gust[c];dir[n]=gustDir[c];scour[n]=bare[c];
       }
       out.push({key:k,bi,bj,wind,dir,scour});
@@ -248,7 +322,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   }
   const falls=(box,impact)=>craterAt((box[0]+box[2])/2,(box[1]+box[3])/2,impact.x,impact.y,impact.r).blast>=.5;
   function strike(impact,set,clear=0){
-    for(const box of shelters??[])if(falls(box,impact))footprint(box,c=>{flags[c]=flags[c]&~clear|set;packFlags(c)});
+    for(const box of shelters??[])if(falls(box,impact))footprint(box,c=>{renew(c,true);flags[c]=flags[c]&~clear|set;packFlags(c)});
   }
   // Marks the cells under the buildings once they are there (and again when
   // more are built), with the lowest ground under each cell for the rubble.
@@ -263,7 +337,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
       if(flags[c]&STRUCTURE)low=Math.min(low,ground.get(c));
       ground.set(c,low);flags[c]|=STRUCTURE;packFlags(c);
     });
-    for(const impact of impacts)if(impact.settled)strike(impact,COLLAPSED);
+    for(const impact of impacts)if(impact.settled&&!(wave&&impact.old))strike(impact,COLLAPSED);
     for(const p of pending)strike(p.impact,PENDING<<p.slot);
     if(map.stormCells)stormFalls(0,0);
   }
@@ -307,7 +381,11 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     const gx=(x-x0)/cell-.5,gy=(y-y0)/cell-.5,i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j;
     if(i>=0&&j>=0&&i+1<nx&&j+1<ny){
       const c=index(i,j);
-      v=.05*((h[c]*(1-fx)+h[c+1]*fx)*(1-fy)+(h[c+nx]*(1-fx)+h[c+nx+1]*fx)*fy);
+      if(wave){
+        // Behind the front of the healing wave the old craters close.
+        const keep=healKeep(wave.age(x,y),healTimes.ground),of=c=>h[c]*(renewed[c]?1:keep);
+        v=.05*((of(c)*(1-fx)+of(c+1)*fx)*(1-fy)+(of(c+nx)*(1-fx)+of(c+nx+1)*fx)*fy);
+      }else v=.05*((h[c]*(1-fx)+h[c+1]*fx)*(1-fy)+(h[c+nx]*(1-fx)+h[c+nx+1]*fx)*fy);
     }
     for(const {impact:p} of pending){
       const k=shock(p,x,y,now,.35);
@@ -318,18 +396,20 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // The crater slot k of the cell under (x,y), as the shader decodes it.
   const craterOf=(x,y,k=0)=>{const c=at(x,y);return c<0?null:slot(c,k)};
   // Blast 0..1 at a place from the craters in the map (as the shader works it out).
-  function blastAt(x,y){
+  function blastAt(x,y,healed=true){
     const c=at(x,y);
     if(c<0)return 0;
     let b=flags[c]&STRUCTURE?0:floorBlast[c]/255;
     for(const k of [0,1]){const o=slot(c,k);if(o)b=Math.max(b,craterAt(x,y,o.x,o.y,o.r).blast)}
-    return b;
+    return healed?b*left(c,x,y,healTimes.stand):b;
   }
+  // Whether what fell at (x,y) before the healing wave (cell c) is still down for the physics.
+  const down=(c,x,y)=>left(c,x,y,healTimes.build)>.5;
   // Blast and how far a collapse has got at (x,y) at time `now`, with the
   // impacts in their shock, as the shader works them out for a building.
   function damage(x,y,now=map.time){
     const c=at(x,y),structure=c>=0&&flags[c]&STRUCTURE,settled=blastAt(x,y);
-    let blast=settled,fall=(structure?flags[c]&COLLAPSED:settled>=.5)?1:0;
+    let blast=settled,fall=(structure?flags[c]&COLLAPSED:blastAt(x,y,false)>=.5)?left(c,x,y,healTimes.build):0;
     for(const {impact:p,slot:k} of pending){
       const e=craterAt(x,y,p.x,p.y,p.r);
       blast=Math.max(blast,settled+shock(p,x,y,now,1.7)*Math.max(0,e.blast-settled));
@@ -338,7 +418,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     return {blast,fall};
   }
   // Whether the cell under (x,y) holds a building that has collapsed.
-  const collapsed=(x,y)=>{const c=at(x,y);return c>=0&&!!(flags[c]&COLLAPSED)};
+  const collapsed=(x,y)=>{const c=at(x,y);return c>=0&&!!(flags[c]&COLLAPSED)&&down(c,x,y)};
   // Whether an obstacle at (x,y) has been knocked down: the walls of a collapsed
   // building, trees and posts in a blast of one half or more.
   function clears(x,y,now=map.time){
@@ -346,7 +426,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     const c=at(x,y);
     if(c<0)return false;
     const structure=flags[c]&STRUCTURE;
-    if(structure?flags[c]&COLLAPSED:blastAt(x,y)>=.5||gust[c]>=stormFellsTree)return true;
+    if((structure?flags[c]&COLLAPSED:blastAt(x,y,false)>=.5||gust[c]>=stormFellsTree)&&down(c,x,y))return true;
     for(const {impact:p,slot:k} of pending){
       const down=structure?flags[c]&(PENDING<<k):craterAt(x,y,p.x,p.y,p.r).blast>=.5;
       if(down&&shock(p,x,y,now,1)>.3)return true;
@@ -354,18 +434,30 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     return false;
   }
   // Writes the rows that changed into the splat store, from row `offset` (in texels).
+  // During the healing wave the cells of new damage go up negated (the shader tells
+  // them from the old by that); the map itself always holds them as they are.
+  const signed=new Float32Array(rowTexels*4);
+  function send(store,offset,c,n){
+    if(!wave)return store.uploadTexels(offset+c,n,texels.subarray(4*c,4*(c+n)));
+    for(let k=0;k<n;k++){
+      const sign=renewed[c+k]?-1:1;
+      for(let m=0;m<4;m++)signed[4*k+m]=sign*texels[4*(c+k)+m];
+    }
+    store.uploadTexels(offset+c,n,signed.subarray(0,4*n));
+  }
   function upload(store,offset){
     // The storm's runs of cells, each split where a row of the store ends.
     for(const [j,[i0,i1]] of spans){
       for(let c=j*nx+i0,end=j*nx+i1+1;c<end;){
         const n=Math.min(end-c,rowTexels-(offset+c)%rowTexels);
-        store.uploadTexels(offset+c,n,texels.subarray(4*c,4*(c+n)));
+        send(store,offset,c,n);
         c+=n;
       }
     }
     spans.clear();
     if(!dirty.size)return;
     const list=[...dirty].sort((a,b)=>a-b);dirty.clear();
+    if(wave){for(const row of list)send(store,offset,row*rowTexels,rowTexels);return}
     for(let n=0;n<list.length;){
       let m=n;while(m+1<list.length&&list[m+1]===list[m]+1)m++;
       const first=list[n],count=list[m]-first+1;
@@ -385,7 +477,10 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   }
   // The impacts still falling or in their shock.
   const recent=()=>pending.map(p=>p.impact);
+  // How far the furthest corner of the map lies from (x,y).
+  const reach=(x,y)=>Math.hypot(Math.max(x-x0,x0+nx*cell-x),Math.max(y-y0,y0+ny*cell-y));
   function clear(){
+    wave=null;renewed.fill(0);
     h.fill(0);floorBlast.fill(0);floorScorch.fill(0);flags.fill(0);texels.fill(0);ground.clear();
     gust.fill(0);gustDir.fill(0);bare.fill(0);spans.clear();blocks.clear();map.stormCells=0;map.stormVersion++;
     impacts.length=0;fresh.length=0;pending.length=0;shelters=null;shelterCount=0;
@@ -394,7 +489,8 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // Impacts since the last call, for storing.
   const takeNew=()=>fresh.splice(0);
   Object.assign(map,{stamp,settle,syncStructures,recent,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew,
-    storm,gustAt,takeStorm,restoreStorm});
+    storm,gustAt,takeStorm,restoreStorm,beginHeal,endHeal,reach});
+  Object.defineProperty(map,'healing',{get:()=>!!wave});
   // Whether the shader has anything to read: craters or the storm's track.
   return Object.defineProperty(map,'active',{get:()=>impacts.length>0||map.stormCells>0});
 }
@@ -490,6 +586,11 @@ float impactHeight=0.,impactBlast=0.,impactDir=0.,impactScorch=0.,impactEjecta=0
 // the place has taken (0..1), the direction it blew [radians] and how bare it is scoured.
 float stormWind=0.,stormDir=0.,stormScour=0.;
 vec2 impactSlope=vec2(0);
+// The healing wave (heal.js): how late the current splat starts to heal [s], and how
+// far a plant that has come back up swings past upright (in shares of its swing).
+float healDelay=0.,healSway=0.;
+// Whether the current splat belongs to the world the wave runs through (not sky, cars, water or weather).
+bool healLit=false;
 // Height change and slope at the centre of a ground splat, for the ground-depth test.
 flat out vec3 impactPlane;
 float impactProfile(float u){return u<1.?-.2+.275*u*u:.075/(u*u*u)*(1.-smoothstep(1.7,2.7,u));}
@@ -506,7 +607,7 @@ vec4 impactCrater(vec2 xy,vec2 centre,float r,inout float u,inout float dir){
 // lag: seconds a change takes once the shock front has passed.
 bool impactAt(vec2 xy,float lag){
   if(impactOffset<0)return false;
-  bool found=false;
+  bool found=false,renewed=false;
   int flags=0;
   // The blast of the crater the direction comes from: once something has been
   // thrown down (one third), a later crater does not turn it round.
@@ -517,6 +618,9 @@ bool impactAt(vec2 xy,float lag){
   if(c.x>=0&&c.y>=0&&c.x<nx&&c.y<impactRows){
     int texel=impactOffset+c.y*nx+c.x;
     vec4 v=texelFetch(cloud,ivec3(texel%2048,(texel/2048)%cloudRows,texel/2048/cloudRows),0);
+    // A cell written during the healing wave comes negated: new damage, which stays.
+    renewed=any(lessThan(v,vec4(0)));
+    v=abs(v);
     if(v!=vec4(0)){
       found=true;
       vec2 centre=(vec2(c)+.5)/impactBox.z+impactBox.xy;
@@ -547,6 +651,22 @@ bool impactAt(vec2 xy,float lag){
   bool structure=(flags&4)!=0;
   // A building falls as a whole (its cells say so), anything else where the blast reaches one half.
   impactFall=(structure?(flags&2)!=0:impactBlast>=.5)?1.:0.;
+  // Behind the front of the healing wave the damage from before goes: the ground
+  // closes, plants and trees stand up, and what fell runs its collapse backwards.
+  // Once everything is back the cell counts as empty.
+  if(found&&!renewed&&healWave.z>=0.){
+    float age=healAge(xy)-healDelay;
+    if(age>0.){
+      float ground=healKeep(age,${healTimes.ground.toFixed(2)}),stand=healKeep(age,${healTimes.stand.toFixed(2)});
+      float was=max(max(impactBlast,stormWind),max(impactScorch,impactDust));
+      healHot=max(healHot,max(impactFall,min(1.,was+abs(impactHeight)))*healHeat(age));
+      healSway=healSwing(age)*smoothstep(.1,.5,max(impactBlast,stormWind));
+      impactHeight*=ground;impactSlope*=ground;impactScorch*=ground;impactEjecta*=ground;impactCore*=ground;impactDust*=ground;
+      stormScour*=ground;impactBlast*=stand;stormWind*=stand;
+      impactFall*=healKeep(age,${healTimes.build.toFixed(2)});
+      if(age>=${healTimes.settle.toFixed(2)})found=false;
+    }
+  }
   // The impacts in their shock: the ground sinks with them, and every kind of
   // damage only grows from what the map already holds.
   float blast=impactBlast,scorch=impactScorch,ejecta=impactEjecta,core=impactCore,dust=impactDust;
@@ -673,12 +793,16 @@ void stormFall(vec4 p,vec3 origin,vec3 foot,inout float angle,inout float headin
 // grain: a gravel grain on the road.
 void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 color,inout vec3 origin,bool grain){
   impactPlane=vec3(0);
-  if(impactOffset<0||s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
+  if(s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
   int m=int(surface.a);
   if(m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_wheelDust||m==M_mistBank||m==M_rainDrop)return;
+  healLit=true;
+  if(impactOffset<0)return;
   bool placed=batchKind==3||batchKind==5||batchKind==8;
   vec3 foot=batchKind==8?vec3(p.xy,0.):vec3(0);
   vec2 at=placed?origin.xy+(orientation*foot).xy:p.xy;
+  // Plants and trees come back up behind the healing wave each at its own moment.
+  healDelay=batchKind==3||batchKind==8?${healTimes.delay.toFixed(2)}*impactHash(vec3(floor(at*4.),.5)):0.;
   if(!impactAt(at,batchKind==5?1.7:batchKind==3?1.1:batchKind==8?.5:.35))return;
   vec3 scorched=vec3(.09,.07,.06),away=vec3(cos(impactDir),sin(impactDir),0.);
   // Where the storm was stronger than any blast, things fall the way its wind blew.
@@ -771,8 +895,10 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   vec3 hinge=foot;
   // The tornado: where its wind was stronger, things lie its way instead (stormFall).
   if(stormWind>.01)stormFall(p,origin,foot,angle,heading,hinge,strip);
-  if(batchKind==8&&angle>.001)p.xyz=pressFlat(p.xyz,orientation,angle,heading);
-  else if(angle>.001){
+  // Back up behind the healing wave, it swings past upright and settles.
+  angle+=(batchKind==3?.09:.24)*healSway*(batchKind==8?smoothstep(.04,.22,p.z):1.);
+  if(batchKind==8&&abs(angle)>.001)p.xyz=pressFlat(p.xyz,orientation,angle,heading);
+  else if(abs(angle)>.001){
     mat3 lay=inverse(orientation)*bendOver(angle,heading)*orientation;
     p.xyz=hinge+lay*(p.xyz-hinge);
     q=impactTurn(angle,normalize(inverse(orientation)*vec3(-sin(heading),cos(heading),0.)),q);
@@ -796,5 +922,7 @@ vec3 impactLight(vec3 pigment,vec3 world,bool sky){
   if(impactFlash.w>.001)pigment+=vec3(1.,.78,.52)*impactFlash.w*(sky?.3:exp(-distance(world,impactFlash.xyz)*.011));
   pigment+=vec3(1.4,.45,.08)*impactGlow;
   if(night&&impactRuin>0.)pigment*=1.-.85*impactRuin;
+  // The healing wave (heal.js): the seam at its front, and what heals behind it glows and cools.
+  if(healLit&&healWave.z>=0.)pigment+=healSeam(world)+vec3(1.,.5,.16)*.4*healHot;
   return pigment;
 }`;
