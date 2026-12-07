@@ -118,7 +118,8 @@ export function makeLighting(){
       // dark all over and keep their shade; the curve would only crush it.
       grading:night?[.08,1.04,.02,.13]:storm?[.16,1.02,.025,.14]:[.28,1.08,.035,.16],
       // Uniforms of the composite's aerial perspective (hazeShader); null when it is off.
-      atmosphere:aerial?{hazeSun:sun,hazeLevel:haze,skyZenith:zenith,skyHorizon:horizon,skyGlow:glow,skyAnti:anti,skyHalo:halo}:null};
+      atmosphere:aerial?{hazeSun:sun,hazeLevel:haze,skyZenith:zenith,skyHorizon:horizon,skyGlow:glow,skyAnti:anti,skyHalo:halo,
+        hazeGloom:[0,0,0,0],hazeGloomTone:[1,1,1,1]}:null};
   }
   return {update,get wetness(){return wetness}};
 }
@@ -153,6 +154,10 @@ export const hazeShader=`
 uniform vec3 hazeSun;
 // x, y, z extinction per metre for red, green and blue; w the height over which the haze thins.
 uniform vec4 hazeLevel;
+// A storm that shades the air below it (supercell.js): xy the centre of its dark, z how strongly
+// it darkens the haze (0 none), w the radius of its full dark; hazeGloomTone: rgb the share of
+// the light left in the air there, w the distance over which the dark fades out.
+uniform vec4 hazeGloom,hazeGloomTone;
 ${skyDomeShader}
 void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter){
   // The first 12 metres stay clear.
@@ -165,6 +170,17 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
   transmittance=max(exp(-hazeLevel.rgb*path),vec3(.38));
   // Less of the sun's halo than in the sky itself, or towards a low sun the land would vanish.
   vec3 tone=skyDome(normalize(vec3(ray.xy,.02+.3*max(ray.z,0.))),hazeSun,.55);
+  if(hazeGloom.z>0.){
+    // Under the storm the air is in its shade: the haze there is dark and greenish grey, as the
+    // land the storm darkens, not the bright horizon. Four samples along the sight line.
+    float g=0.,reach=min(d,4000.);
+    for(int i=0;i<4;i++){
+      vec2 at=start.xy+ray.xy*reach*(float(i)+.5)*.25;
+      float r=max(0.,length(at-hazeGloom.xy)-hazeGloom.w);
+      g+=.25*exp(-r*r/(hazeGloomTone.w*hazeGloomTone.w));
+    }
+    tone=mix(tone,mix(tone,vec3(dot(tone,vec3(.27,.58,.15))),.4)*hazeGloomTone.rgb,clamp(g*hazeGloom.z,0.,1.));
+  }
   inscatter=tone*(1.-transmittance);
 }
 `;

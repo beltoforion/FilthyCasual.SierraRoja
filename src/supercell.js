@@ -17,6 +17,7 @@
 // Within 60 m of the tornado the wind pushes the car (tornadoWind, physics.js),
 // and the tornado lays plants flat and scours the ground in a ring around its
 // foot in the track map, which the world remembers (scarGround, tracks.js).
+// All of it only while the Supercell button is on (renderer.settings.supercell, route.supercell).
 import {random} from './cloud.js';
 
 // The tornado's foot, and the storm's frame: forward is where the storm moves
@@ -157,7 +158,7 @@ export function makeSupercell(surface){
     list.sort((a,b)=>far(b)-far(a));
     list.forEach((r,i)=>data.set(r,16*(s.first+i)));
   }
-  const grey=(v,tint=[1,1,1])=>tint.map(c=>Math.min(.99,c*v));
+  const grey=(v,tint=[1,1,1])=>tint.map(c=>Math.min(.99,c*v)),scaled=(c,k)=>c.map(v=>v*k);
   const z0=groundZ,H=cellHeights;
   const cyan=[.94,1.02,1.0],storm=[.95,1.03,1.03],green=[.90,1.04,.98];
   const meso=mesoCentre,wall=wallCentre;
@@ -294,8 +295,10 @@ export function makeSupercell(surface){
     const a=rand(0,6.3),r=930*Math.sqrt(rand(0,1)),x=meso[0]+r*Math.cos(a),y=meso[1]+r*Math.sin(a);
     if(Math.hypot(x-wall[0],y-wall[1])<130)continue;
     const spiral=.74+.45*Math.pow(.5+.5*Math.sin(3*a+4.5*Math.log(1+r/60)),2),edge=r/930,s=rand(110,160);
-    put(x,y,z0+H.base-8*edge+rand(-6,6),s*1.3,s,rand(14,20),parts.mesocyclone,-.95,yaw(a+Math.PI/2+.5),
-      grey(.19*rand(.95,1.05)*spiral,storm),.7*(1-.45*edge*edge*edge));
+    // Soft, rounded lumps hanging at slightly different heights: their flanks catch a little
+    // more of the light from the side than their dark bellies.
+    put(x,y,z0+H.base-8*edge+rand(-16,8),s*1.3,s,rand(22,36),parts.mesocyclone,rand(-.95,-.6),yaw(a+Math.PI/2+.5),
+      grey(.19*rand(.85,1.15)*spiral,storm),.7*(1-.45*edge*edge*edge));
   }
   // ---- Wall cloud: a lowered, faster turning block under the updraft ----
   begin('wallCloud',[wall[0],wall[1],z0+(H.wall+H.base)/2]);
@@ -339,24 +342,32 @@ export function makeSupercell(surface){
   }
   // ---- The funnel: a coarse cone for distant eyes, then the fine funnel near ----
   const funnelAnchor=[tornadoSite.x+topOffset[0]/2,tornadoSite.y+topOffset[1]/2,z0+funnel.height/2];
+  // The condensation funnel takes the grey of the storm above it; from about a third of its
+  // height down it turns earthy brown-grey with the soil it draws up from the savanna.
+  // The fine funnel has a dense core, a shell and a thin, ragged sheath that softens its edge.
+  const soil=[.42,.35,.26];
   const funnelSplats=(n,fine)=>{
     for(let i=0;i<n;i++){
       // Splats store (height fraction, angle, radius fraction) and sizes relative to the local radius.
-      const h=rand(0,1),shell=fine&&rand(0,1)<.55,rr=shell?rand(.9,1.04):rand(0,.85);
-      const dusty=Math.max(0,1-h/.2),v=(shell?rand(.36,.46):fine?rand(.24,.32):rand(.2,.27))*(1+.2*h);
-      const rgb=[v*(1-.15*dusty)+.20*dusty,v*(1-.18*dusty)+.15*dusty,v*(1-.25*dusty)+.08*dusty].map(c=>Math.min(.95,c));
-      const size=fine?(shell?[.4,.14,.3]:[.45,.4,.36]):[.75,.6,.6];
-      raw([h,rand(0,6.2832),rr,fine?(shell?rand(.5,.65):rand(.75,.88)):.85,...size,parts.funnel+.5,1,0,0,0,...rgb,rand(0,.999)]);
+      const h=rand(0,1),k=rand(0,1),sheath=fine&&k<.22,shell=fine&&!sheath&&k<.62;
+      const rr=sheath?rand(1.02,1.3):shell?rand(.88,1.03):rand(0,.85);
+      const dusty=Math.pow(Math.max(0,1-h/.32),1.4)*rand(.8,1.05),v=(sheath?rand(.23,.29):shell?rand(.21,.27):fine?rand(.15,.20):rand(.16,.21))*(1+.15*h);
+      const tone=grey(v,storm),earth=scaled(soil,rand(.75,1)*(sheath?.95:.8));
+      const rgb=tone.map((c,j)=>Math.min(.95,c+(earth[j]-c)*Math.min(.9,dusty)));
+      const size=fine?(sheath?[.55,.3,.5]:shell?[.42,.16,.32]:[.45,.4,.36]):[.75,.6,.6];
+      const alpha=fine?(sheath?rand(.16,.26):shell?rand(.42,.55):rand(.7,.82)):.85;
+      raw([h,rand(0,6.2832),rr,alpha,...size.map(c=>c*rand(.85,1.15)),parts.funnel+.5,1,0,0,0,...rgb,rand(0,.999)]);
     }
     segment.radius=Math.max(segment.radius,funnel.height/2+funnel.crown*1.3+60);
   };
-  // The dust whirled round the foot: soil colours, rising, spreading and thinning out.
+  // The dust whirled round the foot: brown-grey soil in the storm's light, rising, spreading
+  // and thinning out into the funnel's dusty foot.
   const dustSplats=(n,big)=>{
     for(let i=0;i<n;i++){
-      const soil=rand(0,1),dark=rand(0,1)<.3;
-      const rgb=dark?[.30,.26,.21].map(c=>c*rand(.88,1.12)):[.52,.45,.36].map(c=>c*rand(.88,1.1)*(.86+.14*soil));
-      const s=big?rand(6,10):rand(4,7);
-      raw([rand(0,1),rand(0,6.2832),Math.pow(rand(0,1),.7)*(big?.75:1.15)+.06,big?rand(.32,.45):rand(.35,.55),s,s*rand(.8,1.1),s*rand(.6,.9),parts.debrisCloud+.5,1,0,0,0,...rgb,rand(0,.999)]);
+      const dark=rand(0,1)<.35,mud=dark?[.28,.25,.21]:[.42,.37,.30];
+      const ash=rand(.2,.45),bright=rand(.88,1.1),rgb=mud.map(c=>(c+(.26-c)*ash)*bright);
+      const s=big?rand(6,11):rand(4,8);
+      raw([rand(0,1),rand(0,6.2832),Math.pow(rand(0,1),.7)*(big?.75:1.15)+.06,big?rand(.24,.34):rand(.16,.32),s,s*rand(.8,1.1),s*rand(.6,.9),parts.debrisCloud+.5,1,0,0,0,...rgb,rand(0,.999)]);
     }
     segment.radius=170;
   };
@@ -511,14 +522,17 @@ void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
     at=c+vec3(cos(th),sin(th),0.)*R*rr;
     s.xyz*=R;
     q=cellYaw(th+1.5708,.4);
-    surface.rgb*=.78+.34*(.5+.5*sin(40.*h-2.4*t+seed*2.+3.*rr));
+    // Bands of cloud running up it, and ragged, turbulent patches that turn with the air.
+    surface.rgb*=(.80+.30*(.5+.5*sin(40.*h-2.4*t+seed*2.+3.*rr)))
+      *(.84+.32*(.5+.5*sin(3.*th+17.*h+seed*9.))*(.5+.5*sin(5.*th-23.*h+1.7*t)));
     p.w*=smoothstep(0.,.04,h)*(1.-smoothstep(.9,1.,h));
     axis=c.xy;up=0.;
   }else if(part==6){
     // The debris cloud: soil whirled round the foot, faster near the core, rising and
     // spreading, then gone.
     float rate=.06+.06*seed,ph=fract(p.x+rate*t);
-    float r=p.z*28.*(.55+.8*ph),z=pow(ph,1.4)*(10.+28.*fract(seed*7.));
+    // Ragged: each splat its own height and reach, the low ones spreading wide over the ground.
+    float r=p.z*28.*(.6+.9*ph)*(.8+.5*fract(seed*13.)),z=pow(ph,1.6)*(8.+30.*fract(seed*7.));
     vec2 c=cellAxis(min(.2,z/${f(funnel.height)}),t).xy;
     float th=p.y+22./(r+5.)*t+2.*ph;
     at=vec3(c+vec2(cos(th),sin(th))*r,cellZ+z+1.5);
@@ -556,6 +570,10 @@ void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
   if(part==6||part==7)p.w*=smoothstep(1.2,3.5,d/max(s.x,.5))*(part==7?smoothstep(12.,30.,d):1.);
   float near=1.-smoothstep(${cellSplit-50}.,${cellSplit+50}.,d);
   p.w*=pass==0?1.-near:near;
+  // Cloud, rain and dust have no surface: they stay out of the reference depth of the volume.
+  // As a surface their dense cores would cut hard-edged ovals into the soft blend, and the
+  // composite would haze and shade those ovals by their depth (cellColour hazes the storm).
+  if(pass==1)p.w=0.;
   p.xyz=pass==0?at-eye:at;
   s.w=pass==0?2.:0.;
   surface.a=0.;
@@ -566,7 +584,14 @@ vec3 cellColour(vec3 albedo,vec3 lamp){
   if(cellPart>=8)return albedo*1.6;
   vec3 sun=normalize(sunDirection);
   float direct=max(0.,dot(cellNormal,sun))*cellSunlit,skylight=.5+.5*cellNormal.z;
-  vec3 c=albedo*(vec3(.36,.39,.40)+vec3(.24,.27,.29)*skylight+vec3(1.,.95,.86)*direct)*cellLight.x*(cellPart==6?.75:1.);
+  // With the light model on, in the light of the hour (lighting.js): at a low sun the storm
+  // darkens with the land and its sunlit tops take the sun's colour; at noon as before.
+  vec3 ambient=vec3(1),sunlight=vec3(1.,.95,.86);
+  if(litSwitch.x>.5&&!night){
+    ambient=pow(max(litSky+litSun*max(sun.z,0.),vec3(0))/max(.01,litLevel.x),vec3(1./2.2));
+    sunlight=pow(max(litSun,vec3(0))/max(.01,litLevel.x),vec3(1./2.2));
+  }
+  vec3 c=albedo*((vec3(.36,.39,.40)+vec3(.24,.27,.29)*skylight)*ambient+sunlight*direct)*cellLight.x*(cellPart==6?.75:1.);
   if(night)c=albedo*vec3(.030,.038,.052);
   float d=distance(cellWorld,eye);
   c=mix(c,cellHaze,(1.-exp(-d/14000.))*(cellPart>=5?.5:1.));

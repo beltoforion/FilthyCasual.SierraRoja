@@ -26,7 +26,7 @@ import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader,moatWaterShader,masonryBedShader,masonryStoneVertex,masonryStoneFragment} from './castle.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 import {lightingShader,hazeShader,makeLighting} from './lighting.js';
-import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon} from './supercell.js';
+import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon,gloomCentre,gloomInner,gloomFade} from './supercell.js';
 import {makeSunMap,sunMapGLSL,sunMapUnits,sunCascades} from './engine/shadow-map.js';
 import {makeTerrainShadow,terrainShadowGLSL} from './terrain-shadow.js';
 import {connectSunShadow} from './sun-shadow.js';
@@ -1489,8 +1489,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       // The stages that prepare the opaque world, in drawing order.
       // The body of the supercell (anvil, tower, cloud base) is large and soft: its many layers
       // are filled at half resolution. Rain, bolts and the funnel stay sharp, in their order.
+      // The storm never adds to the depth of the frame (occluding:false): it hazes itself
+      // (cellColour), and as depth its veils would make the composite haze the land behind
+      // them as if it lay kilometres away. Its foot, seen from afar, is painted after the
+      // distant land (stormLate).
       stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'storm',mode:'backdrop',occluding:false,half:true},
-        {name:'stormFront',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
+        {name:'stormFront',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'stormLate',mode:'backdrop',occluding:false},
+        {name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
         {name:'lowClouds',mode:'blend',occluding:false}],
       context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
@@ -1688,7 +1693,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const meta={unique:end-levels.reduce((n,l)=>n+l.ring.slots.length*64,0),total:baseCount,textureBytes,visible:null,submitted:0,
     skyVisible:null,carVisible:null,trafficVisible:null,cpuMs:0,gpuMs:null,trees:forest.trees.length};
   const deg=180/Math.PI;
-  const settings={opacity:1,size:.70,weather:'day',snowCover:0,sunAzimuth:(360+deg*Math.atan2(sunlight[0],sunlight[1]))%360,
+  const settings={opacity:1,size:.70,weather:'day',supercell:false,snowCover:0,sunAzimuth:(360+deg*Math.atan2(sunlight[0],sunlight[1]))%360,
     sunElevation:deg*Math.atan2(sunlight[2],Math.hypot(sunlight[0],sunlight[1])),
     // Realism switches, each 0 (off) or 1 (on): grade (half-float frame, filmic tone curve and
     // colour grade), bloom (glow of what is brighter than white), skylight (sun, sky and ground light
@@ -1851,6 +1856,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
+    // The supercell is switched on and off apart from the weather (settings.supercell, off by
+    // default): switched off it is not drawn and leaves the light, sky and shadows alone.
+    const cellShown=!!supercell&&!!settings.supercell;
     const snowing=Number(!!route&&settings.weather==='snow'),snowCover=route?settings.snowCover??0:0;
     const scale=Math.min(devicePixelRatio,1.35,1500/canvas.clientWidth);
     const w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.max(1,Math.round(canvas.clientHeight*scale));
@@ -1870,7 +1878,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const azimuth=settings.sunAzimuth/deg,altitude=settings.sunElevation/deg;
     const sun=[Math.sin(azimuth)*Math.cos(altitude),Math.cos(azimuth)*Math.cos(altitude),Math.sin(altitude)];
     // The same gloom as cellGloom gives the land under the eye; its light edge keeps the shadows.
-    const anvil=700/Math.max(.3,sun[2]),gloom=supercell?Math.max(gloomAt(cam.eye[0],cam.eye[1]),
+    const anvil=700/Math.max(.3,sun[2]),gloom=cellShown?Math.max(gloomAt(cam.eye[0],cam.eye[1]),
       .85*gloomAt(cam.eye[0]+sun[0]*anvil,cam.eye[1]+sun[1]*anvil)):0;
     const sunStrength=night||rain||snowing?0:Math.min(1,Math.max(0,(settings.sunElevation-.5)/2.5))*(1-(t=>t*t*(3-2*t))(Math.min(1,Math.max(0,(gloom-.2)/.6))));
     const realismSwitches=settings.realism;
@@ -2083,12 +2091,15 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // cellSky: the storm painted as sky, in its painting order: the parts reaching the ground
     // before its body (cellBack), the body (cellBody, half resolution), those after it (cellFront).
     const cellBack=[],cellBody=[],cellFront=[],cellSky=[],cellLate=[];
-    if(supercell){
+    let cellHaze=null;
+    if(cellShown){
       const ridge=cellHorizon(cam.eye);
       splats.uniform1fv('cellRidge[0]',ridge.values);splats.uniform3f('cellRidgeSpan',...ridge.span);
       const c=supercellUniforms(seconds,cam.eye,route?settings.weather:'day',supercell.groundZ);
       splats.uniform4f('cellLight',...c.light);splats.uniform4f('cellFlash',...c.flash);
       splats.uniform3f('cellHaze',...c.haze);splats.uniform3f('cellSky',...c.sky);splats.uniform1i('cellOn',Number(c.on));
+      // The composite's haze turns dark in the storm's shade as well (lighting.js, hazeGloom).
+      if(c.on)cellHaze={hazeGloom:[...gloomCentre,c.light[1],gloomInner],hazeGloomTone:[.34,.40,.37,gloomFade]};
       for(const g of supercell.segments){
         const [x,y,z]=g.anchor,d=Math.hypot(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2]);
         if(d-g.radius>g.reach||d<g.beyond||!sphereVisible(cam,hf,vf,x,y,z,g.radius))continue;
@@ -2111,7 +2122,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       kind:-2,length:1,firstTree:level})).reverse();
     const ocean=route&&cam.eye[0]>180?{first:0,count:80*80,kind:-3,length:1,firstTree:0}:null;
     const all=[...(ocean?[ocean]:[]),terrain,...groundTiles,...survey,...pavement,...details,...batches];
-    meta.total=baseCount+loadedCover+(supercell?.count??0);meta.submitted=sky.count+[...cellSky,...cellLate,...all].reduce((n,b)=>n+b.count,0);
+    meta.total=baseCount+loadedCover+(cellShown?supercell.count:0);meta.submitted=sky.count+[...cellSky,...cellLate,...all].reduce((n,b)=>n+b.count,0);
     const sunAt=sunlightAt(cam);
     const godrays=floating?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began}):null;
     if(godrays&&tier.godrays)Object.assign(godrays,tier.godrays);
@@ -2164,7 +2175,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
     for(const b of [background,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
-    if(supercell){const g=gloomAt(cam.eye[0],cam.eye[1])*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
+    if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1])*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
     const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
@@ -2174,7 +2185,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const cloudsInWorld=(settings.cloudHeight??1)<.999;
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       post:{grade:realism.grade,occlusion:tier.occlusion?realism.occlusion:0,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
-        grading:lit.grading,atmosphere:floating?lit.atmosphere:null,
+        grading:lit.grading,atmosphere:floating&&lit.atmosphere?{...lit.atmosphere,...cellHaze}:null,
         // Sun shadows of the stages: with the light model the composite takes out the sun's
         // share in the colour of the hour, else it darkens by the fixed tint.
         stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12],
@@ -2183,7 +2194,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       content:{
         sky:cloudsInWorld?[{pass:0,batches:cellBack}]:[{pass:0,batches:[background,...cellBack]}],
         storm:[{pass:0,batches:cellBody}],stormFront:[{pass:0,batches:cellFront}],
-        background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles,...cellLate]}],
+        background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],
+        stormLate:[{pass:0,batches:cellLate}],
         groundDepth:[{pass:4,batches:[terrain,...groundTiles]},{pass:1,batches:survey}],
         pavement:[{pass:0,batches:[...survey,...pavement]}],
         // Opaque asphalt also owns depth. A neighbouring rock seen through the

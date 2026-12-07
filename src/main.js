@@ -48,6 +48,15 @@ function selectWeather(value){
 }
 for(const button of weatherButtons)button.onclick=()=>selectWeather(button.dataset.weather);
 selectWeather(weatherMode);
+// The supercell with its tornado (supercell.js): on or off whatever the weather, off at the start.
+// Off, it is not drawn, darkens nothing, its wind does not blow and it scours no ground.
+let supercellOn=false;
+function showSupercell(on){
+  supercellOn=on;route.supercell=on;
+  el('supercell').setAttribute('aria-pressed',String(on));
+}
+el('supercell').onclick=()=>showSupercell(!supercellOn);
+showSupercell(!!spawn.supercell);
 resetVehicle(vehicle,route,spawn);
 const numbers=new Intl.NumberFormat('en-US');
 let mode=spawn.mode??0,radius=5.8,follow=spawn.angle,noticeTimer;
@@ -75,6 +84,7 @@ window.addEventListener('hashchange',()=>{
   const place=photoLocations.get(window.location.hash);
   if(!place)return;
   if(place.weather)selectWeather(place.weather);
+  if(place.supercell)showSupercell(true);
   spawn=place;mode=place.mode??mode;
   el('camera-label').textContent=modes[mode];
   if(atlas.open)atlas.close();
@@ -151,6 +161,7 @@ const map=setupAtlas(route,locations,p=>{
   const distance=vehicle.distance;
   mouseLook.reset();
   if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
+  if(p.supercell)showSupercell(true);
   spawn=p;resetVehicle(vehicle,route,p);wheelDust.clear();tracks.clearPath();
   vehicle.distance=distance;follow=p.angle;pressed.clear();atlas.close();tell(p.name);
 });
@@ -293,14 +304,14 @@ async function start(){
       vehicle.dust=wheelDust.pack();
       tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
       // The tornado lays the savanna flat round its foot; the track map keeps it (supercell.js).
-      if(!scarred&&Math.hypot(vehicle.x-tornadoSite.x,vehicle.y-tornadoSite.y)<300){scarGround(tracks);scarred=true}
+      if(supercellOn&&!scarred&&Math.hypot(vehicle.x-tornadoSite.x,vehicle.y-tornadoSite.y)<300){scarGround(tracks);scarred=true}
       if(weatherMode==='snow')tracks.fill(dt);
       else if(snowCover<.01&&!snowMelted){tracks.melt();snowMelted=true}
       if(snowCover>=.04)snowMelted=false;
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
     const cam=camera(now);
-    renderer.settings.weather=weatherMode;
+    renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;
     // Snow builds up over about two and a half minutes and thaws in one and a half once it stops.
     snowCover=Math.min(1,Math.max(0,snowCover+dt*(weatherMode==='snow'?1/150:-1/90)));
     renderer.settings.snowCover=snowCover;

@@ -11,8 +11,6 @@ import {makeWheelDust} from './wheel-dust.js';
 import {makeTracks} from './tracks.js';
 // Tracks stay between drives, so repeated passes over the same ground can be checked.
 const benchTracks=makeTracks();
-// The ground the tornado has scoured round its foot (supercell.js).
-scarGround(benchTracks);
 import {makeRenderer} from './render.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
@@ -45,6 +43,9 @@ for(const name of ['gewitter','waldkurve'])
   for(const seconds of [0,5.85])list.push(station(name,0,'storm',seconds));
 const stations=[...new Map(list.map(s=>[s.id,s])).values()];
 
+// The supercell as the game's Supercell button: stations at the tornado switch it on, as
+// travelling there does; switched on, the tornado scours the ground round its foot.
+function showSupercell(on){renderer.settings.supercell=on;route.supercell=on;if(on)scarGround(benchTracks)}
 const frameReady=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));
 let renderer,vehicle;
 function view(s){
@@ -52,7 +53,7 @@ function view(s){
   if(!spawn)throw Error('Unbekannter Standort '+s.place);
   vehicle={headlights:true};
   resetVehicle(vehicle,route,spawn);
-  renderer.settings.weather=s.weather;
+  renderer.settings.weather=s.weather;showSupercell(!!spawn.supercell);
   const target=cameraTarget({vehicle,mode:s.mode,follow:spawn.angle,radius:5.8,spawn,route});
   return cameraFrame(target.eye,target.target,target.fov,false);
 }
@@ -120,7 +121,7 @@ const ready=(async()=>{
 async function sweep(id,{speed=25,frames=180,turn=0,picture=false}={}){
   await ready;
   const s=stations.find(x=>x.id===id),spawn=places.get(s.place);
-  renderer.settings.weather=s.weather;
+  renderer.settings.weather=s.weather;showSupercell(!!spawn.supercell);
   let angle=spawn.angle,x=spawn.x,y=spawn.y;
   const cpu=[],gpu=[],gl=canvas.getContext('webgl2'),pixel=new Uint8Array(4);
   let started=0,cam=null,seconds=0;
@@ -261,13 +262,15 @@ window.splatBench={
   // How much snow lies on the land in the next pictures (0 to 1).
   snow:cover=>{renderer.settings.snowCover=cover},
   // Position of a photo or map place by its name (without '#'), for look().
-  place:name=>{const p=places.get(name);return p&&{x:p.x,y:p.y,angle:p.angle,weather:p.weather??'day'}},
+  place:name=>{const p=places.get(name);return p&&{x:p.x,y:p.y,angle:p.angle,weather:p.weather??'day',supercell:!!p.supercell}},
   // Switches of the realism prototypes (render.js, settings.realism).
   realism:switches=>Object.assign(renderer.settings.realism,switches),
   // Cloud height as a share of the built height above the ground (1 = as built, 0 = on the ground).
   clouds:share=>{renderer.settings.cloudHeight=share??1},
   // Passes of the last frame and the splats each sun light map drew in its last refresh.
   frameInfo:()=>({passes:[...renderer.passNames],casters:[...renderer.meta.casters],kinds:renderer.meta.casterKinds,submitted:renderer.meta.submitted}),
+  // The supercell with its tornado for the next pictures, off by default as in the game.
+  supercell:on=>showSupercell(!!on),
   // Light shafts: true or 1 on (default), false or 0 off, 2 the shafts alone.
   godrays:on=>{renderer.settings.godrays=on===true?1:Number(on)||0},
   // Sun azimuth and elevation in degrees for the next pictures; no arguments restore the default sun.

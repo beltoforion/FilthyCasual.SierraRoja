@@ -21,7 +21,8 @@ export function makeLocations(route){
   const birches={...birchWood,...birchView,color:'#d6b84a'};
   // The tornado: from the end of the Camino de la Sabana the car looks across the
   // savanna at the funnel, about 400 m away, with the rain core behind it.
-  const tornado={name:stormZone.name,type:stormZone.type,...stormView(route),color:stormZone.color};
+  // Travelling there switches the supercell on (supercell:true), as do its photo places.
+  const tornado={name:stormZone.name,type:stormZone.type,...stormView(route),color:stormZone.color,supercell:true};
   const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
@@ -74,8 +75,8 @@ export function makeLocations(route){
   ['#cabo-leitplanke',{x:664.6,y:900,angle:11.5*Math.PI/180}],
   ['#castillo',{x:castle.x,y:castle.y,angle:castle.angle}],
   ['#castillo-noche',{x:castle.x,y:castle.y,angle:castle.angle,weather:'night'}],
-  ['#tornado',{x:tornado.x,y:tornado.y,angle:tornado.angle}],
-  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night'}]
+  ['#tornado',{x:tornado.x,y:tornado.y,angle:tornado.angle,supercell:true}],
+  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night',supercell:true}]
 ]);
   return {locations,photoLocations};
 }

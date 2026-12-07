@@ -102,6 +102,27 @@ assert.ok(strongest>3&&strongest<=windPush+1e-9,`stärkster Schub ${strongest.to
 const [ax,ay]=tornadoWind(tx+12,ty);
 assert.ok(ay>0&&ax<0,'der Wind dreht gegen den Uhrzeigersinn und zieht nach innen');
 
+// The supercell is off unless switched on (the Supercell button): then its wind does not blow.
+// The same drive past the core ends elsewhere with the wind than without it.
+{
+  const drive=on=>{
+    route.supercell=on;
+    const car={headlights:false};
+    resetVehicle(car,route,{x:tx+8,y:ty-90,angle:0});
+    let windy=0;
+    for(let i=0;i<120*6;i++){
+      stepVehicle(car,{gas:true,brake:false,hand:false,steer:0},route,1/120);
+      if(on&&Math.hypot(...tornadoWind(car.x,car.y))>0)windy++;
+    }
+    return {x:car.x,y:car.y,windy};
+  };
+  const calm=drive(false),windy=drive(true);
+  assert.ok(windy.windy>0&&Math.hypot(calm.x-windy.x,calm.y-windy.y)>1,
+    `ohne Superzelle kein Wind (${Math.hypot(calm.x-windy.x,calm.y-windy.y).toFixed(1)} m Unterschied)`);
+}
+assert.ok(locations.find(l=>l.name===zone.name).supercell&&photoLocations.get('#tornado').supercell&&photoLocations.get('#tornado-noche').supercell,
+  'Reiseziel und Fotoplätze schalten die Superzelle ein');
+route.supercell=true;
 // A car driven past the core is thrown off its line but keeps going and stays on its wheels.
 for(const side of [8,-8,20]){
   const car={headlights:false};
