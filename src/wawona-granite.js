@@ -18,9 +18,16 @@ export function graniteColour(x,y,z){
 export function addApproachRocks(land,route,detail){
   const rand=random(981732),entry=makePath(wawonaApproach),traces=[entry,wawonaMain];
   const grey=rgb('93928b');
+  // Loose blocks only rest where the ground is not steeper than their talus;
+  // on the cut faces they hung in the air as dark, smoky lumps.
+  function resting(x,y,r){
+    const e=Math.max(.5,r);
+    const gx=(route.surface(x+e,y)-route.surface(x-e,y))/(2*e),gy=(route.surface(x,y+e)-route.surface(x,y-e))/(2*e);
+    return Math.hypot(gx,gy)<.72;
+  }
   function block(x,y,long,wide,high,dir,shadeFactor){
     const near=route.nearest(x,y);
-    if(near.d<6.4+long||route.yosemitePaved(x,y)>.01)return;
+    if(near.d<6.4+long||route.yosemitePaved(x,y)>.01||!resting(x,y,long))return;
     const z=route.surface(x,y,near)-.16*high;
     const col=shade(graniteColour(x,y,z),shadeFactor),c=Math.cos(dir),s=Math.sin(dir);
     // Fused slabs have separate caps and side faces. A bevel along the joint
@@ -54,7 +61,7 @@ export function addApproachRocks(land,route,detail){
       for(let k=0;k<15;k++){
         const run=rand(1.3,10),x=cx-run*hx/norm+rand(-4.5,4.5),y=cy-run*hy/norm+rand(-4.5,4.5);
         const r=rand(.13,.74)*shelf;
-        if(route.nearest(x,y).d<6.4+r||route.yosemitePaved(x,y)>.01)continue;
+        if(route.nearest(x,y).d<6.4+r||route.yosemitePaved(x,y)>.01||!resting(x,y,r))continue;
         const z=route.surface(x,y),dir=a+rand(-.94,.94);
         land.add(x,y,z+r*.23,r,r*.75,r*.46,shade(k%6?grey:lichens,rand(.79,1.08)),dir,.985,8,0,0,32);
         if(k%3===0)detail.clast(x,y,z-.02,r*1.1,r*.73,r*.73,dir,grey,48);
