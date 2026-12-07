@@ -17,19 +17,36 @@
 //   axes        may replace the world axes ax, ay, az
 //   medium      may set `thick` (integrate density along the sightline) and
 //               `coverageThroughPath`
+//   shape       an experiment: may set `shape` to draw the splat as a hard, opaque body instead
+//               of a Gaussian (1 a box, 2 an ellipsoid, see "Hard shapes" below), with
+//               `shapeSize` (its half extents in half axes), `shapeShift` (its place beside
+//               the splat's centre, in the world) and `shapeLayer`; p.w is then its opacity
 //   exactness   may override `exact` (0 linear footprint, 1 ray-exact,
 //               2 ray-exact with the surface check of the fragment hook)
 //   light       colour passes only: fog, weather and lamps on `pigment`; may set
 //               `blendWeight` (default 1), which scales the splat's share of the
 //               colour in the volume against surfaces near it; may set `stageShade`
-//               (0..1), the sun shadow the colour pass of a stage hands to the composite
+//               (0..1), the sun shadow the colour pass of a stage hands to the composite;
+//               may set `faceTone`, the colour factors of a hard shape's three faces
 // Fragment hooks:
 //   fragmentDeclarations
 //   fragmentClip  every pass: may discard a fragment of the footprint; sees depth
 //   surfaceCheck  colour pass of exact==2 splats; may adjust `depth` or discard
 //   groundDepth   ground depth pass; may adjust `depth` or discard
+//   shapeTint     accumulation of a hard shape: may change its colour `tint` per pixel;
+//                 sees depth, stageShade and shapeFrame.w (the shape's layer)
 //
 // Switches every program gets: pass (see passes) and countOnly.
+//
+// Hard shapes (shape hook; for comparing primitives, every program can draw them): the
+// fragment shader meets the sight line with the splat's box or ellipsoid, the unit cube
+// or sphere of its frame, so every visible face has its true depth. Eight sight lines per
+// pixel give the coverage of its outline. A shape that covers a pixel by half and is
+// opaque owns it: it writes the depth passes without bias, and in the accumulation only
+// the shapes at the nearest depth keep their colour (the nearest wins); where two faces
+// cross, the farther one fades out within a pixel. Shapes that cover less, or are not
+// opaque, are blended by their coverage in front of the nearest. census (uniform) counts
+// fragments instead of drawing: 1 every fragment of a footprint, 2 those that are kept.
 // The far plane lies at 2400 world units.
 //
 // The sun view (pass 6) draws the splats orthographically into a light map
@@ -69,6 +86,10 @@ flat out float viewDepth;
 flat out float opticalPath;
 flat out float blendWeight;
 flat out float stageShade;
+// Hard shapes: colour factors of the faces across the three axes, the relative length of
+// those axes (for the ellipsoid's normal) and the layer a shape belongs to.
+flat out mat3 faceTone;
+flat out vec4 shapeFrame;
 // Frame of the rigid group the current splat belongs to.
 mat3 orientation;
 vec3 rotateQ(vec3 v, vec4 q) {
@@ -91,6 +112,7 @@ void main() {
   vec3 color,origin=vec3(0);
   bool rigid=false,viewCentred=false;
   blendWeight=1.;stageShade=0.;
+  faceTone=mat3(1.,1.,1.,1.,1.,1.,1.,1.,1.);shapeFrame=vec4(1.,1.,1.,0.);
 ${hook('source')}
   s.xyz*=splatStyle.y;p.w*=splatStyle.x;
   vec3 world=worldDir(p.xyz,rigid)+(rigid?origin:vec3(0));
@@ -129,6 +151,16 @@ ${hook('axes')}
   opticalPath=0.;
   bool thick=false,coverageThroughPath=false;
 ${hook('medium')}
+  int shape=0;float shapeSize=1.5,shapeLayer=0.;vec3 shapeShift=vec3(0);
+${hook('shape')}
+  if(pass==6)shape=0;
+  if(shape>0){
+    // A hard shape has no density to integrate. It may lie beside the splat's centre.
+    thick=false;
+    delta+=shapeShift;z=dot(delta,forwardDir);viewDepth=z;
+    slope=vec2(dot(delta,rightDir),dot(delta,upDir))/max(z,.08);
+    jx=(rightDir-slope.x*forwardDir)*focal/max(z,.08);jy=(upDir-slope.y*forwardDir)*focal/max(z,.08);
+  }
   // A grazing sightline crosses a longer column of a thick medium. Integrate its
   // density for colour while leaving depth passes on their calibrated coverage.
   if(thick){
@@ -143,13 +175,20 @@ ${hook('medium')}
   float kernelCoverage=sqrt(clamp(dot(cross(a,b),cross(a,b))/max(.000001,xx*yy-xy*xy),0.,1.));
   // Integrate the subpixel filter in optical depth for dense samples.
   // Attenuating their peak alpha first would make a distant wall translucent.
-  if(coverageThroughPath)opticalPath*=kernelCoverage;
+  if(shape>0)opticalPath=0.;
+  else if(coverageThroughPath)opticalPath*=kernelCoverage;
   else p.w*=kernelCoverage;
   // A depth pass keeps a fragment only where the Gaussian reaches its opacity
   // threshold. Bound the quad to that core instead of the full 2.8 sigma tail.
   float reach=2.8;
   if(pass==6)reach=min(2.8,sqrt(2.*log(max(1.0001,p.w/.004))));
-  if(pass==1||pass==4||pass==5){
+  if(shape>0){
+    // Only an opaque shape owns depth, and only where it covers half a pixel: its outline
+    // must hold at least that area (the box's from its three projected faces).
+    vec3 faces=abs(cross(a,b));
+    float area=shapeSize*shapeSize*(shape==1?4.*(faces.x+faces.y+faces.z):3.1416*length(faces));
+    if((pass==1||pass==4||pass==5)&&(p.w<.999||area<.45)){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
+  }else if(pass==1||pass==4||pass==5){
     float threshold=pass==4?.23:.32;
     float peak=opticalPath>0.?log(max(.002,1.-p.w))*opticalPath/log(1.-threshold):p.w/threshold;
     if(!(peak>1.)){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
@@ -166,6 +205,12 @@ ${hook('medium')}
   exact=z<14.*max(s.x,max(s.y,s.z))?1:0;
 ${hook('exactness')}
   if(pass==6)exact=0;
+  if(shape>0){
+    // The quad bounds the ellipsoid, or the ellipsoid around the box.
+    exact=2+shape;reach=shape==1?1.7321*shapeSize:shapeSize;
+    vec3 lengths=vec3(length(ax),length(ay),length(az));
+    shapeFrame=vec4(min(lengths.x,min(lengths.y,lengths.z))/max(lengths,vec3(.0000001)),shapeLayer);
+  }
   rayDirection=vec3(0);rayOrigin=vec3(0);
   if(pass==6){
     // Depth along the light across the footprint: the conditional mean of the
@@ -187,9 +232,24 @@ ${hook('exactness')}
       vec2 halfWidth=sqrt(max(vec2(0),mid*mid-(center*center-vec2(dot(rw,rw),dot(uw,uw)))/zz));
       nd=clamp((mid+nd*halfWidth)*2.*focal/viewport,-1.,1.);
     }
+    if(shape>0){
+      // A box in front of the eye is bounded by its eight projected corners. Then a pixel for the outline.
+      if(shape==1&&z-dot(abs(fw),vec3(1))/1.7321>.1){
+        vec2 low=vec2(1e9),high=vec2(-1e9);
+        for(int i=0;i<8;i++){
+          vec3 corner=delta+shapeSize*(ax*float((i&1)*2-1)+ay*float((i&2)-1)+az*float((i&4)/2-1));
+          vec2 seen=vec2(dot(corner,rightDir),dot(corner,upDir))/dot(corner,forwardDir);
+          low=min(low,seen);high=max(high,seen);
+        }
+        nd=mix(low,high,step(0.,local))*2.*focal/viewport;
+      }
+      nd=clamp(nd+sign(local)*2./viewport,-1.,1.);
+    }
     gl_Position=vec4(nd,0,1);
     vec3 ray=forwardDir+(rightDir*nd.x*viewport.x+upDir*nd.y*viewport.y)/focal*.5;
     mat3 inverseAxes=transpose(mat3(ax/(s.x*s.x),ay/(s.y*s.y),az/(s.z*s.z)));
+    // The frame in which the shape is the unit cube or sphere.
+    if(shape>0)inverseAxes=inverse(mat3(ax,ay,az)*shapeSize);
     rayOrigin=inverseAxes*(-delta);rayDirection=inverseAxes*ray;
   }
   // Depth-only passes consume Gaussian density and projected depth. Their colour
@@ -209,6 +269,9 @@ flat in float viewDepth;
 flat in float opticalPath;
 flat in float blendWeight;
 flat in float stageShade;
+flat in mat3 faceTone;
+flat in vec4 shapeFrame;
+uniform int census;
 uniform vec3 eye,rightDir,upDir,forwardDir;
 uniform vec2 viewport;
 uniform float focal;
@@ -224,8 +287,52 @@ layout(location=1) out vec4 thickness;
 ${hook('fragmentDeclarations')}
 void main(){
   if(countOnly){gl_FragDepth=.5;pixel=counter;thickness=vec4(0);return;}
-  float r=dot(local,local),depth=viewDepth;
-  if(exact>0){
+  if(census==1){gl_FragDepth=.5;pixel=vec4(1.);thickness=vec4(0);return;}
+  float r=dot(local,local),depth=viewDepth,cover=1.;
+  vec3 tint=pigment.rgb;
+  vec2 depthSlope=vec2(0);
+  if(exact>2){
+    // A hard shape: where the sight line enters the unit cube or sphere of the splat's frame.
+    // "inside" is positive within the outline; its slope across the pixels tells how far.
+    vec3 weights;float inside;
+    if(exact==3){
+      vec3 side=mix(vec3(-1),vec3(1),step(0.,rayDirection)),d=side*max(abs(rayDirection),1e-9);
+      vec3 t1=(-side-rayOrigin)/d,t2=(side-rayOrigin)/d;
+      depth=max(t1.x,max(t1.y,t1.z));inside=min(t2.x,min(t2.y,t2.z))-depth;
+      weights=vec3(equal(t1,vec3(depth)));
+    }else{
+      float a=dot(rayDirection,rayDirection),b=dot(rayOrigin,rayDirection);
+      inside=b*b-a*(dot(rayOrigin,rayOrigin)-1.);
+      depth=(-b-sqrt(max(inside,0.)))/a;
+      weights=(rayOrigin+depth*rayDirection)*shapeFrame.xyz;weights*=weights;
+    }
+    vec3 dx=dFdx(rayDirection),dy=dFdy(rayDirection);
+    float margin=inside/max(1e-12,length(vec2(dFdx(inside),dFdy(inside))));
+    depthSlope=vec2(dFdx(depth),dFdy(depth));
+    if(!(depth>0.)||margin<-1.5)discard;
+    if(margin<1.5){
+      // Near the outline: eight sight lines through the pixel.
+      const vec2 taps[8]=vec2[8](vec2(.0625,-.1875),vec2(-.0625,.1875),vec2(.3125,.0625),vec2(-.1875,-.3125),
+        vec2(-.3125,.3125),vec2(-.4375,-.0625),vec2(.1875,.4375),vec2(.4375,-.4375));
+      float hits=0.;
+      for(int i=0;i<8;i++){
+        vec3 d=rayDirection+dx*taps[i].x+dy*taps[i].y;
+        if(exact==3){
+          vec3 side=mix(vec3(-1),vec3(1),step(0.,d));d=side*max(abs(d),1e-9);
+          vec3 t1=(-side-rayOrigin)/d,t2=(side-rayOrigin)/d;
+          float near=max(t1.x,max(t1.y,t1.z));
+          if(near<=min(t2.x,min(t2.y,t2.z))&&near>0.)hits+=1.;
+        }else{
+          float a=dot(d,d),b=dot(rayOrigin,d);
+          if(b<0.&&b*b-a*(dot(rayOrigin,rayOrigin)-1.)>=0.)hits+=1.;
+        }
+      }
+      if(hits<.5)discard;
+      cover=hits*.125;
+    }
+    r=0.;
+    tint*=faceTone*(weights/max(.000001,weights.x+weights.y+weights.z));
+  }else if(exact>0){
     if(dot(rayOrigin,rayDirection)>=0.) discard;
     depth=-dot(rayOrigin,rayDirection)/dot(rayDirection,rayDirection);
     vec3 perp=cross(rayOrigin,rayDirection);
@@ -238,6 +345,7 @@ ${hook('surfaceCheck')}
   }
   float radial=exp(-.5*r);
   float alpha=radial*pigment.a;
+  if(exact>2)alpha*=cover;
   if(opticalPath>0.){
     float extinction=-log(max(.002,1.-pigment.a));
     alpha=1.-exp(-extinction*opticalPath*radial);
@@ -245,16 +353,18 @@ ${hook('surfaceCheck')}
   gl_FragDepth=clamp(depth/2400.,0.,1.);
   thickness=vec4(0);
   if(pass==0){
-    pixel=vec4(pigment.rgb*alpha,alpha);
+    pixel=vec4(tint*alpha,alpha);
     // Coverage-weighted depth for the ambient occlusion of the composite (second target of the stages).
     // Its third channel carries the sun shadow the splat leaves to the composite.
     thickness=vec4(depth*alpha,alpha,stageShade*alpha,alpha);
   }else if(pass==1||pass==4||pass==5){
-    if(alpha<(pass==4?.23:.32))discard;
-    if(pass==4){
+    if(alpha<(exact>2?.5:pass==4?.23:.32))discard;
+    if(pass==4&&exact<3){
 ${hook('groundDepth')}
     }
     float bias=pass==5?.16+.010*depth:pass==4?1.4+.065*depth:(.09+.004*depth)*(-log(alpha));
+    // A hard shape that owns the pixel stands at its true depth.
+    if(exact>2&&pass==1)bias=0.;
     gl_FragDepth=clamp((depth+bias)/2400.,0.,1.);
     pixel=vec4(0.,0.,0.,1.);
   }else if(pass==6){
@@ -264,20 +374,46 @@ ${hook('groundDepth')}
     float tau=-log(max(.02,1.-alpha));
     pixel=vec4(tau,tau*along*.01,0.,alpha>.25?along:60000.);
   }else if(pass==2){
-    float nearest=texelFetch(nearestSurface,ivec2(gl_FragCoord.xy),0).r*2400.;
+    ivec2 at=ivec2(gl_FragCoord.xy);
+    float nearest=texelFetch(nearestSurface,at,0).r*2400.;
+    if(exact>2){
+      // The nearest shape wins. One behind it keeps a share only within a pixel of the line
+      // where its face crosses the nearest one: there the gap between the two closes at the
+      // rate their slopes differ. The slope of the nearest surface is taken from the side
+      // on which it is smoother, so that the outline of something in front does not count.
+      float gap=depth-nearest-(.0005+.00015*depth),share=1.;
+      if(gap>0.){
+        float l=texelFetch(nearestSurface,at-ivec2(1,0),0).r*2400.,r1=texelFetch(nearestSurface,at+ivec2(1,0),0).r*2400.;
+        float d=texelFetch(nearestSurface,at-ivec2(0,1),0).r*2400.,u=texelFetch(nearestSurface,at+ivec2(0,1),0).r*2400.;
+        vec2 front=vec2(abs(r1-nearest)<abs(nearest-l)?r1-nearest:nearest-l,abs(u-nearest)<abs(nearest-d)?u-nearest:nearest-d);
+        share=1.-gap/max(.000001,length(depthSlope-front));
+        if(share<=0.)discard;
+      }
+      // A shape that owns the pixel is opaque; one that covers less, or is translucent, is
+      // blended by its coverage in front of the owner.
+${hook('shapeTint')}
+      bool owner=cover>=.5&&pigment.a>=.999;
+      float solid=owner?1.:min(alpha,.96);
+      float weight=clamp(4./(1.+.04*max(nearest<2399.?nearest:depth,0.)),.08,4.)*3.25*share*(owner?1.:1./(1.-solid));
+      pixel=vec4(tint,1.)*solid*weight;
+      thickness.r=-log(max(.001,1.-solid));
+      if(census==2)pixel=vec4(1.);
+      return;
+    }
     // Depth changes the colour weight only. Scaling the coverage here would
     // reveal the background through an opaque surface wherever a soft foreground tail overlaps it.
     float tolerance=.042+.005*max(0.,nearest);
     float proximity=max(.00001,exp(-max(0.,depth-nearest)/tolerance));
     float weight=proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*(.25+3.*alpha*alpha)*blendWeight;
-    pixel=vec4(pigment.rgb,1.)*alpha*weight;
+    pixel=vec4(tint,1.)*alpha*weight;
     thickness.r=-log(max(.001,1.-alpha));
   }else{
     // Screen-door transparency on hardware without renderable floating point textures.
     float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))+viewDepth*.031));
     if(alpha<=noise)discard;
-    pixel=vec4(pigment.rgb,1.);
+    pixel=vec4(tint,1.);
   }
+  if(census==2)pixel=vec4(1.);
 }`;
   return {vertex,fragment};
 }

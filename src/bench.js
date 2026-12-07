@@ -15,6 +15,7 @@ import {makeTracks} from './tracks.js';
 // Tracks stay between drives, so repeated passes over the same ground can be checked.
 const benchTracks=makeTracks();
 import {makeRenderer} from './render.js';
+import {primitiveModes} from './primitive.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
@@ -78,6 +79,9 @@ const formNumber=f=>{
   return k;
 };
 let renderer,vehicle;
+// Camera and shader time of the last look(), for fragments().
+let lastLook=null;
+const solidMaps=new Map();
 function view(s){
   const spawn=places.get(s.place);
   if(!spawn)throw Error('Unbekannter Standort '+s.place);
@@ -140,6 +144,8 @@ const ready=(async()=>{
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
   // The fixed stations keep their fair weather without rain showers; showers(true) brings them in.
   renderer.settings.showers=false;
+  // ?prim=box|hard|hybrid|allbox draws the world with another primitive (primitive.js).
+  if(primitiveModes.includes(params.get('prim')))renderer.settings.primitive=params.get('prim');
   // Bring the GPU to its working clock before the first measured station.
   const first=view(stations[0]),started=performance.now();
   while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
@@ -206,6 +212,7 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   const cam=cameraFrame(target.eye,target.target,target.fov,false);
   for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds});
+  lastLook={cam,seconds};
   const probe=document.createElement('canvas');probe.width=canvas.width;probe.height=canvas.height;
   const ink=probe.getContext('2d');ink.drawImage(canvas,0,0);
   // Mean colour of each requested rectangle [x,y,w,h], in canvas pixels of the finished frame.
@@ -391,6 +398,37 @@ window.splatBench={
   showerTime:(x,y,from=0)=>renderer.showers.passage(x,y,from),
   // Rain (0..1), wetness of the ground (0..1) and the shower's deck at a place and shader time.
   showerAt:(x,y,seconds=0)=>({rain:renderer.showers.rain(x,y,seconds),wetness:renderer.showers.wetness(x,y,seconds),deck:renderer.showers.deck(x,y,seconds)}),
+  // The primitive of the next pictures (primitive.js): 'gauss' (default), 'box', 'hard', 'hybrid'
+  // or 'allbox'; size is the shapes' size in half axes (null: the mode's own).
+  primitive(name='gauss',size=null){
+    if(!primitiveModes.includes(name))throw Error('Unbekanntes Primitiv '+name);
+    renderer.settings.primitive=name;renderer.settings.boxSize=size;
+    return {primitive:name,size};
+  },
+  // Fragment work and holes of the view the last look() left (engine/pipeline.js takeCensus):
+  // fragments per pass (all: every fragment of a footprint, kept: those not discarded), their
+  // sum per pixel, and how much of the picture is not covered by anything solid (the sky
+  // shows): open counts pixels covered less than half, leak is the mean uncovered share.
+  // keep stores the coverage under a name; against compares with a stored one: of the
+  // pixels solid there (covered 99 %), how many are open here.
+  fragments({keep=null,against=null,kind=null}={}){
+    // kind: count only the batches of one splat kind (batchKind in render.js).
+    const census=kind==null?{}:{only:b=>b.kind===kind};
+    renderer.draw(lastLook.cam,vehicle,false,{seconds:lastLook.seconds,census});
+    const r=census.result,pixels=r.width*r.height,solid=r.solid;
+    let all=0,kept=0,open=0,leak=0;
+    for(const p of Object.values(r.passes)){all+=p.all;kept+=p.kept}
+    for(let i=0;i<pixels;i++){if(solid[i]<.5)open++;leak+=1-solid[i]}
+    const out={passes:r.passes,all,kept,perPixel:all/pixels,keptPerPixel:kept/pixels,open:open/pixels,leak:leak/pixels,submitted:renderer.meta.submitted};
+    if(keep)solidMaps.set(keep,solid);
+    const base=against&&solidMaps.get(against);
+    if(base){
+      let was=0,holes=0,thin=0;
+      for(let i=0;i<pixels;i++)if(base[i]>=.99){was++;if(solid[i]<.5)holes++;thin+=1-solid[i]}
+      out.against={solidThere:was/pixels,openHere:was?holes/was:0,leakHere:was?thin/was:0};
+    }
+    return out;
+  },
   // Quality setting: 'hoch' (default) or 'mittel' (render.js, qualityLevels).
   quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
