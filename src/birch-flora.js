@@ -5,6 +5,7 @@
 // lists its far silhouette first (`coarse` splats), then the detail nearby.
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
+import {facetRock,rockBody,rockCore} from './rock-facets.js';
 
 const H=10,leafy=15,mass=100,conifer=16;
 const colours=list=>list.map(rgb);
@@ -394,27 +395,19 @@ export function boletes(seed){
 }
 // A granite boulder, angular, crusted with grey-green and yellow lichen and moss on top.
 export function lichenStone(seed){
-  const grey=colours(['8a877f','9a978e','7a776f','a8a59b']),lichen=colours(['b4bca0','a8b08c','c8c49a','d0b050']),moss=colours(['4e6a2e','5e7a34']);
+  const grey=colours(['8a877f','9a978e','7a776f','a8a59b']),lichen=colours(['a9b090','9ea684','b8b48c','b49a48']),moss=colours(['4e6a2e','5e7a34']);
   return specimen(seed,(cloud,rand)=>{
     const w=rand(.55,.9),h=rand(.35,.6),a=rand(0,TAU);
-    cloud.w=w;cloud.h=h;cloud.a=a;
-    cloud.add(0,0,h*.42,w*.78,w*.6,h*.5,grey[0],a,.995);
+    cloud.body=rockBody(rand,{rx:w*.95,ry:w*.75,rz:h*1.15,z:-.08,base:.06,cuts:9,turn:a});
+    rockCore(cloud,rand,cloud.body,grey[0]);
   },(cloud,rand)=>{
-    const {w,h,a}=cloud,facets=[rand(0,TAU),rand(0,TAU),rand(0,TAU)];
-    // Flat facets on a blocky body: the outline has corners, not a round bulge.
-    for(let i=0;i<70;i++){
-      const up=(i+.5)/70,t=i*2.39996+rand(-.15,.15),ring=Math.sqrt(1-up*up);
-      const block=1+.16*Math.sign(Math.sin(2*t+facets[0]))*Math.abs(Math.sin(2*t+facets[0]))**.3+.07*Math.cos(3*t+facets[1]);
-      const x=w*.95*ring*block*Math.cos(t),y=w*.75*ring*block*Math.sin(t),z=h*(.06+.92*up);
-      const nx=x/(w*w),ny=y/(w*w*.6),nz=Math.max(.2,(z-h*.06)/(h*h)),steep=Math.min(2.4,Math.hypot(nx,ny)/nz),tilt=steep/Math.max(1e-6,Math.hypot(nx,ny));
-      const top=up>.7,size=w*rand(.12,.18);
-      const c=top&&i%3===0?moss[i%2]:i%5===0?lichen[Math.floor(rand(0,4))]:grey[Math.floor(rand(0,4))];
-      cloud.add(x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),z,size,size*rand(.7,1),.025,
-        shade(c,(.7+.35*up)*rand(.92,1.06)),t+a+Math.PI/2,.985,8,-nx*tilt*Math.cos(a)+ny*tilt*Math.sin(a),-nx*tilt*Math.sin(a)-ny*tilt*Math.cos(a));
-    }
+    // Flat facets on a blocky body with sharp edges (rock-facets.js), lichen and moss on top.
+    const body=cloud.body;
+    facetRock(cloud,rand,body,{grain:.16,palette:grey,lichen,cracks:1});
     for(let i=0;i<8;i++){
-      const t=rand(0,TAU),r=rand(.2,.6)*w;
-      cloud.add(Math.cos(t)*r,Math.sin(t)*r*.7,h*rand(.85,1),.03,.022,.006,shade(rgb('d8b040'),rand(.85,1.1)),rand(0,TAU),.95);
+      const t=rand(0,TAU),r=rand(.1,.45)*body.rx;
+      cloud.add(body.c[0]+Math.cos(t)*r,body.c[1]+Math.sin(t)*r*.7,body.c[2]+body.rz*.47,.05,.04,.012,
+        shade(i%3?moss[i%2]:rgb('d8b040'),rand(.85,1.1)),rand(0,TAU),.95);
     }
   },true);
 }

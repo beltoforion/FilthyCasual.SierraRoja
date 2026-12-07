@@ -1,4 +1,4 @@
-import {Cloud,TAU,random,rgb,shade} from './cloud.js';
+import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 
 // A closed bark shell on a limb. Shorter offset fibres catch light along the
 // actual branch, including its underside when seen from the driver's seat.
@@ -111,4 +111,143 @@ export function makeEvergreenOak(seed){
     }
   }
   return treeLods(cloud,coarse);
+}
+
+// ---- Crowns that read as foliage, not as cut-out cards (realism review, item 4) ----
+// One generic pass over every finished template that carries leaves:
+//  1. leaves gather into clumps around scattered centres, so gaps open between
+//     them where the sky shows through;
+//  2. leaf splats vary in size, turn and tilt;
+//  3. each leaf is darkened by the foliage between it and the sky, measured
+//     upwards and outwards through a density grid of the crown: leaves deep
+//     inside and underneath are darker and cooler, the sunlit shell warmer;
+//  4. close up, a share of the leaves gains a smaller leaf beside it. These are
+//     near detail (nearFoliage, drawn within 42 m only) behind the existing levels,
+//     so far views cost what they did.
+// Templates keep their detail levels; nothing changes while driving.
+export const crownMaterials=new Set([15,16,70,71,72,73,100,102]);
+export const extraLeafShare=.14;
+export function refineCrown(model,seed=1,{clumps=true}={}){
+  const cloud=model.cloud,d=cloud.data;
+  if(!d||cloud.refined||cloud.count>20000)return 0;
+  cloud.refined=true;
+  const count=cloud.count,coarse=model.coarse??0,rand=random(seed>>>0);
+  const leaves=[];
+  for(let i=0;i<count;i++)if(crownMaterials.has(d[15*i+14]))leaves.push(i);
+  if(leaves.length<40)return 0;
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for(const i of leaves)for(let k=0;k<3;k++){
+    const r=Math.max(d[15*i+3],d[15*i+4],d[15*i+5]);
+    lo[k]=Math.min(lo[k],d[15*i+k]-r);hi[k]=Math.max(hi[k],d[15*i+k]+r);
+  }
+  const extent=Math.max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
+  // 1. Clumps: each leaf moves part of the way to the nearest of some jittered centres.
+  const clump=Math.min(1.8,Math.max(.45,extent/6.5)),salt=Math.floor(rand(0,1e6));
+  const hash=(a,b,c,k)=>{
+    let h=Math.imul(a,73856093)^Math.imul(b,19349663)^Math.imul(c,83492791)^Math.imul(k+salt,2654435761);
+    h=Math.imul(h^(h>>>15),2246822519);h=Math.imul(h^(h>>>13),3266489917);
+    return ((h^(h>>>16))>>>0)/4294967296;
+  };
+  const centre=(a,b,c)=>[(a+.5+.75*(hash(a,b,c,1)-.5))*clump,(b+.5+.75*(hash(a,b,c,2)-.5))*clump,(c+.5+.75*(hash(a,b,c,3)-.5))*clump];
+  // Crowns built of fronds, whorls or blossom clouds keep their own structure.
+  if(clumps)for(const i of leaves){
+    if(i<coarse)continue;
+    const k=15*i,p=[d[k],d[k+1],d[k+2]],cell=p.map(v=>Math.floor(v/clump));
+    let best=null,bestD=Infinity,sparse=false;
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++){
+      const q=centre(cell[0]+a,cell[1]+b,cell[2]+c),dd=(q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2;
+      if(dd<bestD){bestD=dd;best=q;sparse=hash(cell[0]+a,cell[1]+b,cell[2]+c,4)<.2}
+    }
+    const pull=Math.min(.30,.38*clump/Math.max(1e-6,Math.sqrt(bestD)));
+    for(let n=0;n<3;n++)d[k+n]+=(best[n]-p[n])*pull;
+    // 2. Varied leaves: size, turn and tilt; a few clumps stay thin.
+    const grow=rand(.72,1.26)*(sparse?.62:1);
+    d[k+3]*=grow*rand(.88,1.12);d[k+4]*=grow*rand(.88,1.12);d[k+5]*=grow*rand(.88,1.12);
+    d[k+9]+=rand(-.45,.45);
+    if(Math.min(d[k+3],d[k+4],d[k+5])<.5*Math.max(d[k+3],d[k+4],d[k+5])){d[k+12]+=rand(-.4,.4);d[k+13]+=rand(-.4,.4)}
+    if(sparse)d[k+10]*=.85;
+  }
+  // 3. Light inside the crown: optical depth of the leaves towards the sky and outwards.
+  const cell=Math.max(extent/24,.1),size=[0,1,2].map(k=>Math.max(2,Math.ceil((hi[k]-lo[k])/cell)+1));
+  const grid=new Float32Array(size[0]*size[1]*size[2]);
+  const at=(x,y,z)=>{
+    const i=Math.floor((x-lo[0])/cell),j=Math.floor((y-lo[1])/cell),k=Math.floor((z-lo[2])/cell);
+    return i<0||j<0||k<0||i>=size[0]||j>=size[1]||k>=size[2]?-1:i+size[0]*(j+size[1]*k);
+  };
+  for(const i of leaves){
+    const k=15*i,sx=d[k+3],sy=d[k+4],sz=d[k+5],reach=Math.max(cell*.5,Math.cbrt(sx*sy*sz));
+    const weight=d[k+10]*(i<coarse?.5:1)*Math.min(8*sx*sy*sz/cell**3,40),cells=[];
+    const steps=Math.ceil(reach/cell);
+    for(let a=-steps;a<=steps;a++)for(let b=-steps;b<=steps;b++)for(let c=-steps;c<=steps;c++){
+      if((a*a+b*b+c*c)*cell*cell>reach*reach+1e-9)continue;
+      const v=at(d[k]+a*cell,d[k+1]+b*cell,d[k+2]+c*cell);if(v>=0)cells.push(v);
+    }
+    if(!cells.length){const v=at(d[k],d[k+1],d[k+2]);if(v>=0)cells.push(v)}
+    for(const v of cells)grid[v]+=weight/cells.length;
+  }
+  const turn=rand(0,TAU),rays=[[0,0,1]];
+  for(let r=0;r<6;r++){const a=turn+r*TAU/6;rays.push([.82*Math.cos(a),.82*Math.sin(a),.57])}
+  const depths=new Float32Array(leaves.length*rays.length);
+  leaves.forEach((i,n)=>{
+    const k=15*i;
+    rays.forEach((ray,r)=>{
+      let sum=0;
+      for(let t=cell*1.2;;t+=cell*.8){
+        const v=at(d[k]+ray[0]*t,d[k+1]+ray[1]*t,d[k+2]+ray[2]*t);
+        if(v<0)break;
+        sum+=grid[v];
+      }
+      depths[n*rays.length+r]=sum;
+    });
+  });
+  const sorted=Float32Array.from(depths).sort(),median=Math.max(1e-6,sorted[sorted.length>>1]);
+  const fall=.75/median,light=new Float32Array(leaves.length);
+  let mean=0;
+  leaves.forEach((i,n)=>{
+    let t=0;
+    for(let r=0;r<rays.length;r++)t+=(r?.6/6:.4)*Math.exp(-fall*depths[n*rays.length+r]);
+    light[n]=t;mean+=t;
+  });
+  mean/=leaves.length;
+  // Pale crowns (blossom, autumn gold) stay pale inside: light scatters through them.
+  let luma=0;
+  for(const i of leaves)luma+=.3*d[15*i+6]+.59*d[15*i+7]+.11*d[15*i+8];
+  const depth=luma/leaves.length>.5?.45:1;
+  leaves.forEach((i,n)=>{
+    const k=15*i,t=light[n];
+    // Relative to the crown's mean, so the tree as a whole keeps its brightness.
+    let f=1+depth*(Math.min(1.08,Math.max(.42,(.32+.80*t)/(.32+.80*mean)))-1);
+    if(i<coarse)f=1+(f-1)*.5;
+    const cool=Math.max(0,1-t/Math.max(mean,1e-3)),warm=Math.max(0,t-mean);
+    const tint=[1-depth*(.025*cool-.02*warm),1,1+depth*(.03*cool-.03*warm)];
+    for(let c=0;c<3;c++)d[k+6+c]=clamp(d[k+6+c]*f*tint[c],.005,.995);
+  });
+  // 4. Smaller leaves beside a share of the leaves, near detail only.
+  const eligible=leaves.filter(i=>i>=coarse&&Math.max(d[15*i+3],d[15*i+4])>=.07);
+  const budget=Math.round(count*extraLeafShare),chance=eligible.length?Math.min(1,budget/eligible.length):0;
+  if(model.medium===undefined)model.medium=count;
+  // Some templates are plain {data,count} records: append to them the same way.
+  const append=(...v)=>{
+    const angle=v[7],values=[v[0],v[1],v[2],v[3],v[4],v[5],...v[6],angle,v[8],v[9],v[10],v[11],v[12]];
+    if((cloud.count+1)*15>cloud.data.length){const larger=new Float32Array(Math.max(cloud.data.length*2,(cloud.count+64)*15));larger.set(cloud.data);cloud.data=larger}
+    cloud.data.set(values,15*cloud.count++);
+  };
+  let added=0;
+  for(const i of eligible){
+    if(added>=budget||rand(0,1)>=chance)continue;
+    const k=15*i,yaw=d[k+9],c=Math.cos(yaw),s=Math.sin(yaw);
+    const u=rand(-.8,.8)*d[k+3],v=rand(-.8,.8)*d[k+4],w=rand(-.6,.4)*d[k+5];
+    const small=rand(.30,.48),bright=rand(.9,1.2);
+    const colour=[0,1,2].map(n=>clamp(d[k+6+n]*bright*(n===2?.97:1),.005,.995));
+    append(d[k]+c*u-s*v,d[k+1]+s*u+c*v,d[k+2]+w,d[k+3]*small,d[k+4]*small*rand(.8,1.2),Math.max(.008,d[k+5]*small*.7),
+      colour,yaw+rand(-1.2,1.2),.95,8,rand(-.8,.8),rand(-.8,.8),102);
+    added++;
+  }
+  return added;
+}
+// Refines every template of a list once; returns how many near leaves were added.
+export function refineTemplates(models,{keepShape=new Set()}={}){
+  let added=0;
+  models.forEach((m,i)=>{added+=refineCrown(m,0x51ed+977*i,{clumps:!keepShape.has(i)})});
+  return added;
 }

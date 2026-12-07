@@ -31,6 +31,7 @@ import {makeSunMap,sunMapGLSL,sunMapUnits,sunCascades} from './engine/shadow-map
 import {makeTerrainShadow,terrainShadowGLSL} from './terrain-shadow.js';
 import {connectSunShadow} from './sun-shadow.js';
 import {makeGodrayFeed,godrayVisibility} from './godrays.js';
+import {contentDetailShader} from './realism-detail.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -165,6 +166,7 @@ float sunShade=0.;
 uniform mat3 bodyFrame;
 uniform vec2 lamps;
 ${carMorphShader}
+${contentDetailShader}
 
 flat out vec3 groundCenter;
 
@@ -258,9 +260,9 @@ uint scramble(uint n){
 }
 float noise(uint seed,uint salt){return float(scramble(seed+salt)>>8u)/16777216.;}
 void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
-  vec3 u=axes.xyz,v=rotation.xyz;
+  vec3 u=axes.xyz,v=rotation.xyz,u0=u,v0=v,c0=p.xyz;
   int side=modelLength<=8?2:4,count=side*side;
-  bool debris=axes.w>.5,flake=id>=count;
+  bool debris=axes.w>.5,flake=id>=count,tri=axes.w>1.5;
   uint seed=scramble(41u*patchId+uint(id));
   vec2 ij=vec2(id%side,(id%count)/side)+.5+.48*(vec2(noise(seed,1u),noise(seed,2u))-.5);
   vec2 st=ij/float(side)-.5;
@@ -290,17 +292,55 @@ void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotati
   float a=length(u)/float(side),b=length(v)/float(side);
   axes=vec4(max(.012,.93*(a+abs(dot(tangent,v))/float(side))),max(.012,.90*abs(dot(bitangent,v))/float(side)),
     max(.016,min(.11,.18*min(a,b))),0.);
+  // Loose blocks keep tighter outlines, so their edges read sharp, not as cushions.
+  // With the edge liners drawn (a full set of samples) the fill can be tighter still.
+  if(debris)axes.xy*=modelLength==8||modelLength==32?.72:.86;
+  // The sampling grid would show as rows of equal pebbles (on cliff faces, rims and
+  // mesa caps): every sample gets its own size and turn about the normal.
+  if(!granite||debris){
+    float turn=6.2831853*noise(seed,5u),grow=mix(.78,1.24,noise(seed,6u));
+    vec3 t2=cos(turn)*tangent+sin(turn)*bitangent;
+    rockFrame=mat3(t2,cross(normal,t2),normal);
+    axes.xy*=vec2(grow,mix(.85,1.15,noise(seed,7u))*grow);
+  }
   rotation=vec4(1,0,0,0);
   float d=distance(p.xyz,eye),fade=1.-smoothstep(186.,223.,d);
   if(flake){axes.xyz*=vec3(.66,.38,.72);fade*=1.-smoothstep(48.,68.,d);}
   p.w=.97*fade;
-  float light=(.93+.13*chip)*(1.-(debris?.19:.25)*recess)+.058*smoothstep(.72,.93,seam);
-  if(flake)light*=.70+.55*chip+.12*abs(dot(normal,sunDirection));
+  // Neighbouring samples of a wall differ only a little, so the wall does not read as
+  // a pavement of separate stones; loose blocks keep their chipped look.
+  float light=(debris?.93+.13*chip:.955+.07*chip)*(1.-(debris?.19:.25)*recess)+.058*smoothstep(.72,.93,seam);
+  if(debris&&flake){
+    // On loose blocks the second half of the samples lines the edges of the face:
+    // narrow splats along each side, set in by their width, give it a sharp outline.
+    int k=id-count,e=k%4,pieces=count/4;
+    float piece=(float(k/4)+.5)/float(pieces);
+    vec3 n=normalize(cross(u0,v0));
+    if(tri&&n.z<0.)n=-n;
+    vec3 a,b,g;
+    if(tri){
+      vec3 A=c0-.5*v0,B=c0+.5*v0-.5*u0,C=c0+.5*v0+.5*u0;g=(A+B+C)/3.;
+      if(e==0){a=B;b=C;}else if(e==1){a=A;b=B;}else if(e==2){a=A;b=C;}else{a=g;b=(B+C)*.5;}
+    }else{
+      g=c0;
+      if(e==0){a=c0-.5*v0-.5*u0;b=a+u0;}else if(e==1){a=c0+.5*v0-.5*u0;b=a+u0;}
+      else if(e==2){a=c0-.5*u0-.5*v0;b=a+v0;}else{a=c0+.5*u0-.5*v0;b=a+v0;}
+    }
+    vec3 dir=b-a;float len=max(.001,length(dir));dir/=len;
+    float w=.09*min(length(u0),length(v0));
+    vec3 mid=mix(a,b,piece),inward=g-mid;inward-=dir*dot(inward,dir);
+    inward=length(inward)>.0001?normalize(inward):vec3(0);
+    bool fill=tri&&e==3;
+    p.xyz=mid+inward*w*1.1+n*.004;
+    rockFrame=mat3(dir,cross(n,dir),n);
+    axes=fill?vec4(.30*len/float(pieces),.30*len/float(pieces),.012,0.):vec4(.42*len/float(pieces),w*.65,.012,0.);
+    light*=1.02;
+  }else if(flake)light*=.84+.26*chip+.08*abs(dot(normal,sunDirection));
   if(granite){
     float ridge=.50+.50*sin(.43*at.x-.31*at.y+.74*at.z+.58*cos(.58*at.y));
     float streak=pow(.5+.5*sin(.83*at.x-.57*at.y+.6*sin(.11*at.z)),8.)*(.55+.45*sin(.05*at.z+.3*at.x));
     light=(.77+.15*max(0.,dot(normal,sunDirection))+.11*ridge-.38*recess)*(.92+.11*chip)*(1.-.17*streak);
-    if(flake){light*=.87+.09*chip;p.w*=.68;}
+    if(flake&&!debris){light*=.87+.09*chip;p.w*=.68;}
   }
   surface.rgb*=light;
 }
@@ -749,12 +789,17 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       color*=mix(vec3(.71,.74,.72),olive?vec3(1.13,1.11,1.03):vec3(1.24,1.15,.84),light);
       color*=vec3(.96+.09*dry,1.,1.04-.11*dry);
     }
+    // Siblings of one template differ in tint, crown shape and lean (realism-detail.js).
+    if(batchKind!=5)instanceVariety(p,q,color,pos.xyz,pos.w,batchKind==3,surface.a);
     float d=distance(pos.xy,eye.xy);
     // The sun view casts with the detail of an instance at least lightDetail metres away.
     if(pass==6)d=max(d,batchKind==5?95.:lightDetail);
     float farMix=batchKind==8?smoothstep(52.,93.,d):batchKind==5?smoothstep(54.,90.,d):smoothstep(100.,175.,d);
     if(batchKind==8)p.w*=1.-smoothstep(168.,212.,d);
     if(surface.a==float(M_barkGrain)||surface.a==float(M_nearFoliage))p.w*=1.-smoothstep(25.,42.,d);
+    // Close up, where the fine leaves of the near level are drawn, the leaves of the
+    // middle level are a little smaller: the crown breaks into finer leaves with gaps.
+    else if(batchKind==3&&modelIndex>=treeCoarse&&foliageMaterial(int(surface.a)))s.xyz*=mix(.86,1.,smoothstep(25.,42.,d));
     if(surface.a==float(M_coniferMass))p.w*=mix(.48,1.,farMix);
     if(batchKind==3&&(surface.a==float(M_foliageMass)||surface.a==float(M_pineCrown)||surface.a==float(M_oliveCrown))){
       // The old distant crowns used to mask the branches in front of the
@@ -1083,21 +1128,29 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     sheen=groundSheen(color,world,normalize(eye-world),paved,night||storm.x>.5,mirror);
   // At night the mirrored sky is black: a full mirror would swallow the pools of lamps and headlights.
   if(night)mirror*=.55;
+  vec3 sunAt=normalize(sunDirection);
+  if(!sky&&batchKind!=6&&batchKind!=10&&!glows&&!liquid&&realism.x>.5&&!vehicle){
+    // Per-splat variation and material detail on the albedo, before the light, seeded by the
+    // world place (realism-detail.js). It belongs to the surface, so it stays at night too.
+    vec3 lens=vec3(length(ax),length(ay),length(az));
+    vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
+    vec3 n=length(thin)>.000001?normalize(thin):vec3(0,0,1);
+    if(n.z<0.)n=-n;
+    color=surfaceDetail(color,world,n,max(lens.x,max(lens.y,lens.z)),z,surfaceType,batchKind);
+  }
   if(!sky&&!night&&batchKind!=6&&batchKind!=10&&!glows){
-    if(realism.x>.5&&!vehicle&&!liquid){
-      // Per-splat variation: each Gaussian a little lighter or darker, warmer or cooler,
-      // over a broad mottling of a few metres. Seeded by its world place, so it never swims.
-      float grain=snowHash(world.xy*13.7+world.z*3.1)-.5,hue=snowHash(world.yx*7.3-world.z*5.9+11.)-.5;
-      float broad=snowNoise(world.xy*.11+world.z*.05)-.5,medium=snowNoise(world.xy*.73+world.z*.4+5.)-.5;
-      // Grain only on small splats: on a broad facade splat it would read as a tile.
-      float size=max(length(ax),max(length(ay),length(az)));
-      color*=(1.+.20*grain*(1.-smoothstep(.15,.6,size))+.20*broad+.12*medium)*vec3(1.+.08*hue,1.,1.-.08*hue);
-    }
     // Sun, sky and ground light by the splat's normal, in the colour of the hour.
     // Crowns and leaves glow when the sun shines through them (foliageBacklight, wild-flora hooks).
     bool backlit=soft&&!vehicle&&batchKind!=4&&surfaceType!=M_grass;
     float wrap=soft&&!vehicle?.45:0.;
     if(litSwitch.x>.5){
+      // Light through leaves: the light model's sun term takes realism-detail.js's
+      // translucency in the leaf's own glow colour (leafLight); its plain backlight stays
+      // only as the fallback with settings.content.backlight off. sunShadow shades both.
+      if(backlit&&contentDetail.x>.5){
+        leafLight=leafTranslucency(delta,sunAt,z)*leafGlow(color)/max(color,vec3(.05))*2.;
+        backlit=false;
+      }
       color=litColour(color,normal,wrap,!soft&&!ownLight&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
         normalize(delta),backlit);
       // A stage hands the composite the direct sun it still receives; the light maps take it there.
@@ -1620,10 +1673,12 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // colour grade), bloom (glow of what is brighter than white), skylight (sun, sky and ground light
     // by the splat's normal and the sky by the time of day), aerial (haze in the colour of the horizon),
     // wet (wet and glossy roads in and after rain), occlusion (screen-space ambient occlusion at
-    // half resolution, blurred), variation (per-splat colour jitter), sunShadows (light maps of
+    // half resolution, blurred), variation (per-splat colour jitter and material detail, realism-detail.js), sunShadows (light maps of
     // the splats: trees, houses, rocks and traffic cast shadows) and terrainShadows (hills shade
     // the land). See lighting.js, engine/post.js, engine/shadow-map.js and terrain-shadow.js.
-    realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1,occlusion:1,variation:0,sunShadows:1,terrainShadows:1},
+    realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1,occlusion:1,variation:1,sunShadows:1,terrainShadows:1},
+    // Content detail (realism-detail.js): leaf backlight and per-instance variety, 0 or 1.
+    content:{backlight:1,variety:1},
     // How wet the roads are, 0 to 1; null follows the weather (lighting.js).
     wetness:null,
     // Cloud height as a share of the built height above the ground under the eye (debug slider).
@@ -2034,6 +2089,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform4f('skyGlow',...lit.glow);splats.uniform4f('skyAnti',...lit.anti);splats.uniform4f('skyHalo',...lit.halo);
     splats.uniform2f('cloudLift',settings.cloudHeight??1,route?route.surface(cam.eye[0],cam.eye[1]):0);
     splats.uniform3f('shadowing',terrainOn||mapOn?sunStrength:0,Number(mapOn),Number(mapOn));
+    splats.uniform2f('contentDetail',settings.content.backlight,settings.content.variety);
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));

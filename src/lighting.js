@@ -188,6 +188,10 @@ float skyOcclusion=1.;
 // foliageBacklight: how much sunlight shines through a leaf towards the eye (1 a thin leaf at
 //   the edge of the crown .. 0 deep inside); scales the backlight of soft splats in litColour.
 float foliageBacklight=1.;
+// leafLight: sunlight shining through a leaf towards the eye, per channel, as a share of litSun
+//   (render.js sets it from leafTranslucency and leafGlow of realism-detail.js). It joins the
+//   sun's term, so sunShadow takes it away as well.
+vec3 leafLight=vec3(0);
 // The splat's normal: its shortest axis, turned up for level discs and towards the eye for
 // walls. Round splats (flatness 0) count as facing up.
 vec3 splatNormal(vec3 ax,vec3 ay,vec3 az,vec3 toEye,out float flatness){
@@ -222,6 +226,7 @@ vec3 litColour(vec3 color,vec3 n,float wrap,bool baked,vec3 view,bool backlit){
     float through=pow(max(dot(view,normalize(sunDirection)),0.),4.);
     light+=litSun*(.55*through*foliageBacklight*(1.-sunShadow));
   }
+  light+=litSun*leafLight*(1.-sunShadow);
   return color*pow(light/max(.01,litLevel.x),vec3(1./2.2));
 }
 // The clear sky in direction d (display colour, skyDomeShader). The overcast and night skies have no glow.

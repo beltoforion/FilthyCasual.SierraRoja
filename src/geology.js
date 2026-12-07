@@ -35,11 +35,15 @@ export function makeRockDetail(){
     const c=Math.cos(a),s=Math.sin(a);
     const phase=x*.71+y*.37,top=[x+.14*c*rx,y+.14*s*rx,z+1.02*rz];
     const foot=[],rim=[];
+    // Corners at irregular angles and distances, and a top that slopes its own way:
+    // no two blocks alike.
+    const hash=k=>{const h=Math.sin(phase*12.9898+k*78.233)*43758.5453;return h-Math.floor(h)};
+    const slope=TAU*hash(9),tip=.18+.22*hash(10);
     for(let i=0;i<6;i++){
-      const b=TAU*(i+.13*Math.sin(phase+2*i))/6,shape=.96+.13*Math.sin(phase*1.3+3*i);
+      const b=TAU*(i+.13*Math.sin(phase+2*i)+.22*(hash(i)-.5))/6,shape=.84+.28*hash(i+20);
       const u=Math.cos(b)*rx*shape,v=Math.sin(b)*ry*shape,dx=c*u-s*v,dy=s*u+c*v;
-      const inward=.70+.14*Math.sin(i+phase);
-      foot.push([x+dx,y+dy,z-.17*rz]);rim.push([top[0]+dx*inward,top[1]+dy*inward,top[2]+(.19*Math.cos(b)-.29*Math.sin(b))*rz]);
+      const inward=.62+.26*hash(i+40);
+      foot.push([x+dx,y+dy,z-.17*rz]);rim.push([top[0]+dx*inward,top[1]+dy*inward,top[2]+(tip*Math.cos(b-slope)-.10*Math.sin(b))*rz]);
     }
     for(let i=0;i<6;i++){
       const j=(i+1)%6,A=foot[i],B=foot[j],C=rim[i],D=rim[j];

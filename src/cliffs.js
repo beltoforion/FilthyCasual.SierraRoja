@@ -389,19 +389,24 @@ export function addCliffRock(land,route,{height,detail}){
       const r=(rubble(.22,.62)+1.15*smooth(dd/Math.max(w.foot,1))*rubble(0,1)**2)*(dd<0?.85:1)*(w.foot>14&&dd<w.foot-5?.5:1);
       const z=Math.max(height(x,y),-.7),a=rubble(0,TAU);
       const col=shade(hardRock[n%4].map((v,k)=>v+(wetRock[k]-v)*(dd<1.5?.55:.15)),rubble(.72,1.02));
-      if(r>.7&&rubble(0,1)<.55){
-        detail.clast(x,y,z-.15*r,r*1.35,r*1.05,r*.8,a,col,near);
-        land.add(x,y,z+.25*r,r*1.25,r*.95,r*.65,col,a,.99,8,0,0,far);
+      // Above the surf the blocks keep their broken faces (rock patches, geology.js);
+      // in the surf they are worn round. Each has its own proportions.
+      const long=rubble(.9,1.5),flat=rubble(.5,.95);
+      if(dd>=1.5&&(r>.7&&rubble(0,1)<.55||r>.3)){
+        detail.clast(x,y,z-.15*r,r*1.35*long/1.2,r*1.05,r*.8*flat/.72,a,col,near);
+        land.add(x,y,z+.25*r,r*1.25*long/1.2,r*.95,r*.65*flat/.72,col,a,.99,8,0,0,far);
       }else{
-        land.add(x,y,z+.3*r,r*1.2,r*.9,r*.62,col,a,.99,8);
-        land.add(x+.25*r*Math.cos(a),y+.25*r*Math.sin(a),z+.55*r,r*.75,r*.6,r*.4,shade(col,1.08),a+.6,.98,8);
+        land.add(x,y,z+.3*r*flat/.72,r*1.2*long/1.2,r*.9,r*.62*flat/.72,col,a,.99,8,rubble(-.25,.25),rubble(-.25,.25));
+        land.add(x+.25*r*Math.cos(a),y+.25*r*Math.sin(a),z+.55*r*flat/.72,r*.75,r*.6,r*.4*flat/.72,shade(col,rubble(1.0,1.12)),a+rubble(.3,1.2),.98,8);
       }
     }
     if(w.foot>9){
       // The pebble beach of the cove.
       for(let n=0;n<Math.round(w.foot*2.2);n++){
-        const dd=rubble(.5,w.foot-1),y=st.y+rubble(-.7,.7),x=shoreline(y)-dd,r=rubble(.05,.2);
-        land.add(x,y,height(x,y)+r*.35,r*1.3,r,r*.6,shade(hardRock[n%4],rubble(.75,1.1)),rubble(0,TAU),.98,8);
+        // Sizes spread over a factor of five, most of them small; flat or round, tipped.
+        const dd=rubble(.5,w.foot-1),y=st.y+rubble(-.7,.7),x=shoreline(y)-dd,r=.04*Math.exp(rubble(0,1)**1.5*1.6);
+        const flat=rubble(.35,.8),col=hardRock[Math.floor(rubble(0,4))].map((v,k)=>v+(wetRock[k]-v)*(dd<2?.5:0));
+        land.add(x,y,height(x,y)+r*flat*.6,r*rubble(1.05,1.6),r,r*flat,shade(col,rubble(.7,1.15)),rubble(0,TAU),.98,8,rubble(-.3,.3),rubble(-.3,.3));
       }
     }
   }
@@ -770,15 +775,34 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   const stone=['8c8273','7a7266','9a907e','6f675c'].map(rgb);
   for(const lane of lanes){
     if(lane===road)continue;
+    // Flat field stones of every length, laid in uneven courses: no two alike and no
+    // pattern of equal stones in rows. A dark core behind them closes the joints.
+    const place=(s,off,h)=>{
+      const p=lane.at(s),side=p.nx>0?1:-1,o=side*(lane.lane.half+.55+off);
+      const x=p.x+p.nx*o,y=p.y+p.ny*o;
+      return {x,y,z:surface(x,y)+h,along:Math.atan2(p.ny,p.nx)+Math.PI/2};
+    };
     for(let s=1.5;s<=lane.length-1.5;s+=.42){
-      const p=lane.at(s),side=p.nx>0?1:-1,off=side*(lane.lane.half+.55),x=p.x+p.nx*off,y=p.y+p.ny*off,z=surface(x,y);
-      const along=Math.atan2(p.ny,p.nx)+Math.PI/2;
-      for(let course=0;course<3;course++){
-        const shift=(course%2)*.21;
-        land.add(x+Math.cos(along)*shift,y+Math.sin(along)*shift,z+.13+course*.2,rand(.19,.25),rand(.2,.26),rand(.12,.15),shade(stone[(course+Math.round(s*3))%4],rand(.8,1.08)),along+rand(-.2,.2),.99,8);
+      const c=place(s,0,.36);
+      land.add(c.x,c.y,c.z,.26,.17,.30,shade(stone[3],.55),c.along,.99,8);
+      if(Math.round(s/.42)%2===0)obstacle(c.x,c.y,.3);
+    }
+    let level=.06;
+    for(let course=0;course<4;course++){
+      const high=rand(.12,.19);
+      for(let s=1.5+rand(0,.3);s<=lane.length-1.5;){
+        const len=rand(.22,.52),c=place(s+len/2,rand(-.03,.03),level+high*.5+rand(-.025,.025));
+        land.add(c.x,c.y,c.z,len*.52,rand(.17,.22),high*rand(.42,.55),shade(stone[Math.floor(rand(0,4))],rand(.74,1.1)),
+          c.along+rand(-.08,.08),.99,8,rand(-.12,.12),rand(-.12,.12));
+        s+=len*rand(.92,1.02);
       }
-      land.add(x,y,z+.7,.24,.27,.06,shade(stone[2],rand(.95,1.1)),along,.99,8);
-      if(Math.round(s/.42)%2===0)obstacle(x,y,.3);
+      level+=high;
+    }
+    // Cap stones set on edge and flat.
+    for(let s=1.5;s<=lane.length-1.5;){
+      const len=rand(.2,.36),c=place(s+len/2,0,level+.05);
+      land.add(c.x,c.y,c.z,len*.55,rand(.22,.27),rand(.05,.08),shade(stone[Math.floor(rand(0,4))],rand(.9,1.12)),c.along+rand(-.12,.12),.99,8);
+      s+=len;
     }
   }
 }
