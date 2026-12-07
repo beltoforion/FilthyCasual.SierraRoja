@@ -157,10 +157,9 @@ uniform vec2 waterTexel;
 uniform vec4 waterLamps[${waterLampLimit}];
 uniform int waterLampCount;
 uniform vec3 sunDirection;
-uniform bool night;
 uniform vec2 snow;
-uniform vec3 litSun,litSky;
-uniform vec4 litLevel,litSwitch;
+// (night, litSun, litSky and litSwitch are declared before this by primitive.js.)
+uniform vec4 litLevel;
 ${skyDomeShader}
 float waterHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float waterNoise(vec2 p){

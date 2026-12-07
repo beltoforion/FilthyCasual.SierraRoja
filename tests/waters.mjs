@@ -224,7 +224,8 @@ for(const road of route.roads){
   let was=false,before=null;
   for(let s=0;s<=road.length;s+=2){
     const p=road.at(s),ground=elevation(p.x,p.y),deck=bridgeDeck(p.x,p.y),w=inlandWater(p.x,p.y,ground);
-    const height=deck??ground;
+    // (The harbour's lane runs on the stone of its quay and mole.)
+    const quay=route.harbour?.deck(p.x,p.y),height=deck??(quay!=null&&quay>ground?quay:ground);
     // The road is continuous: no step between the ground and a deck or anywhere else.
     if(before!==null&&Math.abs(height-before)>.5)fail(`${name}: Stufe in der Fahrbahn`,`bei ${s} m (${p.x.toFixed(0)}, ${p.y.toFixed(0)})`,before,'→',height);
     before=height;
