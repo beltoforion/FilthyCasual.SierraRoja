@@ -14,6 +14,8 @@ import {startRenderer,rendererSteps} from './render.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
+import {addBoatForm} from './boat-form.js';
+import {makeBoatControl,knots} from './boat.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
@@ -132,16 +134,21 @@ const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}cat
 // about 1.2 seconds per change.
 const carShape=makeMorphState({form:savedModel==='sports'?sportsForm:0,seconds:1.2});
 vehicle.morph=carShape.weight(sportsForm);
+// In the sea the car becomes a boat and on a beach a car again (boat.js). Afloat, the
+// button and key T choose the car it turns back into.
+const boat=makeBoatControl(carShape,{sports:sportsForm});
 function showModel(){
-  const sports=carShape.goal===sportsForm;
+  const sports=(boat.boating?boat.land:carShape.goal)===sportsForm;
   el('transform').setAttribute('aria-pressed',String(sports));
   el('transform-label').textContent=sports?'Rally car':'Sports car';
 }
 function transform(){
-  const sports=carShape.goal!==sportsForm;
-  carShape.goTo(sports?sportsForm:0);showModel();
+  const afloat=boat.boating,sports=afloat?boat.choose()===sportsForm:carShape.goal!==sportsForm;
+  if(!afloat)carShape.goTo(sports?sportsForm:0);
+  showModel();
   try{localStorage.setItem('splatdrive-vehicle',sports?'sports':'rally')}catch{}
-  tell(sports?'Transforming into the sports car':'Transforming into the rally car');
+  tell(afloat?(sports?'Ashore the boat becomes the sports car':'Ashore the boat becomes the rally car')
+    :sports?'Transforming into the sports car':'Transforming into the rally car');
 }
 showModel();
 el('transform').onclick=transform;
@@ -259,6 +266,7 @@ function camera(now){
   if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
   return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight);
 }
+let gaugeAfloat=false;
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
 const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -272,7 +280,10 @@ function locationText(cam){
     'Heading '+pos(yaw)+'° '+compass+' · Pitch '+pos(pitch)+'°'];
 }
 function telemetry(){
-  const speed=Math.round(vehicle.groundSpeed*3.6),gear=speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
+  // Afloat the gauge reads knots and ahead (F), neutral or astern (R).
+  const afloat=vehicle.afloat,speed=Math.round(vehicle.groundSpeed*(afloat?knots:3.6));
+  const gear=afloat?(vehicle.throttle>.05?'F':vehicle.throttle<-.05?'R':'N'):speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
+  if(afloat!==gaugeAfloat){gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H'}
   el('speed').textContent=String(speed).padStart(3,'0');el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
   const n=speed>0?Math.round(vehicle.rpm/6550*22):3;
@@ -320,6 +331,8 @@ async function start(){
   await loadingStep('Sky, car and traffic');
   const sky=makeSky();await breathe();
   const car=makePlayerCar();await breathe();
+  boat.attach(addBoatForm(car));await breathe();
+  const waterAt=boat.level(route);
   const fleet=makeTrafficFleet();
   await loadingStep('Uploading the splats to the GPU');
   const building=rendererSteps(canvas,sky,step.value,car,traffic,fleet,route,{engine});
@@ -357,15 +370,20 @@ async function start(){
       traffic.step(dt,vehicle);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
-      vehicle.morphLeg=carShape.step(dt).leg();
-      vehicle.morph=carShape.weight(sportsForm);
+      boat.sea(route,now*.001,weatherMode);
+      const wasAfloat=vehicle.afloat;
       vehicle.spec=morphSpec(vehicle.morph);
       accumulator+=dt;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
+      // The shape follows the water: the boat afloat, the car on land (boat.js).
+      if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat: the car becomes a boat':'Ashore: the boat becomes the car again');showModel()}
+      vehicle.morphLeg=boat.step(vehicle).shape.step(dt).leg();
+      vehicle.morph=boat.sportsShare();vehicle.boat=boat.share();
       wheelDust.emit(vehicle,dt,snowCover);
+      wheelDust.emitWake(vehicle,dt,waterAt);
       meteors.step(dt,now/1000);
-      wheelDust.step(dt);
+      wheelDust.step(dt,waterAt);
       vehicle.dust=wheelDust.pack();
       tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
       // While the supercell is on, the storm's clock runs: the tornado moves on and lays
@@ -394,7 +412,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(vehicle.afloat?'Afloat · ':'')+zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
     if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);

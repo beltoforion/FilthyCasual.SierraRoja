@@ -10,6 +10,8 @@
 // A wave grows as it shoals (Green's law) until it is 0.78 times as high as the water
 // is deep; there it breaks, and the white bore runs in and up the beach.
 // The functions below mirror the GLSL for the tests and for the CPU.
+import {shoreline} from './regions.js';
+
 export const sea={
   gravity:9.81,floorSlope:.03,
   period:[8.5,10.5],        // swell period, calm and in a thunderstorm (s)
@@ -50,6 +52,39 @@ export function swash(y,t,rough){
 // storm, or up to the top of the swash.
 const stormCrest=sea.gravity*sea.floorSlope*(3*Math.PI/swellOmega(1))**2;
 export const surfTravel=Math.ceil(Math.max(stormCrest-sea.surfRest,sea.surfRest+sea.reach[1]))+2;
+
+// The sea's surface on the CPU, for what floats on it: the height of the water at the
+// world place (x, y) at shader time t, as the shader draws it with splats of standard
+// deviation sigma (seaSurface below; a parcel is first followed back to where it rests).
+// 0 inland of the shoreline. With `out` ([height, slope x, slope y]) the slope is given too.
+const windSea=[[-.958,.287,21,.070],[-.912,-.410,12.5,.045],[-.622,.783,7.3,.025]];
+const parcel=[0,0,0,0,0];
+function seaParcel(x,y,t,rough,sigma){
+  const offshore=x-shoreline(y),w=swellOmega(rough);
+  const psi=swellPhase(offshore,y,t,rough),group=swellGroup(psi,y),swell=swellAmplitude(offshore,group,rough);
+  const k=w/Math.sqrt(sea.gravity*sea.floorSlope*Math.max(offshore,.5));
+  const coastTurn=26/129*Math.cos(y/129)+10/52*Math.cos(y/52),alongTurn=.011+1.3/97*Math.cos(y/97)+.6/41*Math.cos(y/41+1);
+  const gx=k,gy=alongTurn-k*coastTurn,kk=Math.hypot(gx,gy);
+  const a=swell.height*Math.exp(-.5*kk*kk*sigma*sigma),qa=Math.min(mix(.55,.92,swell.breaking)*a,.92/kk);
+  const c=Math.cos(psi),sn=Math.sin(psi),steep=-a*sn/Math.max(.08,1-qa*kk*c);
+  let height=a*c,sx=steep*gx,sy=steep*gy,shiftX=-qa*sn*gx/kk,shiftY=-qa*sn*gy/kk;
+  const chop=mix(1,3.2,rough)*step01(2,26,offshore);
+  for(let i=0;i<3;i++){
+    const [dx,dy,length,amp]=windSea[i],kw=2*Math.PI/length,theta=kw*(dx*x+dy*y)-Math.sqrt(sea.gravity*kw)*t+2.1*i;
+    const f=amp*chop*Math.exp(-.5*kw*kw*sigma*sigma),cw=Math.cos(theta),sw=Math.sin(theta);
+    height+=f*cw;sx-=f*kw*sw*dx;sy-=f*kw*sw*dy;shiftX-=.6*f*sw*dx;shiftY-=.6*f*sw*dy;
+  }
+  parcel[0]=height;parcel[1]=sx;parcel[2]=sy;parcel[3]=shiftX;parcel[4]=shiftY;
+  return parcel;
+}
+export function seaHeight(x,y,t,rough=0,sigma=2.25,out=null){
+  if(x<=shoreline(y)){if(out){out[0]=0;out[1]=0;out[2]=0}return 0}
+  // The parcel that stands at (x, y) now rests a little towards the trough.
+  let p=seaParcel(x,y,t,rough,sigma);
+  p=seaParcel(x-p[3],y-p[4],t,rough,sigma);
+  if(out){out[0]=p[0];out[1]=p[1];out[2]=p[2]}
+  return p[0];
+}
 
 // Shared by the vertex and fragment stages; needs the uniforms seconds and storm and
 // coastDistance(). Sizes are standard deviations.

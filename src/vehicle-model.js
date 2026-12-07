@@ -60,7 +60,7 @@ export function newCar(spec=defaultCar){
 }
 
 // Column-major body axes (right, forward, up) in world coordinates.
-function bodyAxes(heading,pitch,roll){
+export function bodyAxes(heading,pitch,roll){
   const c=Math.cos(heading),s=Math.sin(heading),p=Math.cos(pitch),q=Math.sin(pitch);
   const u=Math.cos(roll),v=Math.sin(roll);
   return [c*u-s*q*v,-s*u-c*q*v,p*v,s*p,c*p,q,-c*v-s*q*u,s*v-c*q*u,p*u];

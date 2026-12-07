@@ -1,6 +1,7 @@
 import {clamp} from './cloud.js';
 import {makePlayerCar,sportsWheelbase,sportsForm} from './sports-car.js';
-import {makeMorphState} from './engine/morph.js';
+import {makeMorphState,reverseWave} from './engine/morph.js';
+import {addBoatForm,boatWave} from './boat-form.js';
 import {newWheelState,advanceWheels,wheelRadius,wheelbase} from './wheels.js';
 import {exportRallyPly} from './rally-ply.js';
 import {makeVehicleRenderer} from './render.js';
@@ -10,21 +11,40 @@ const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
 const canvas=el('model'),turn=el('steering'),spin=el('spin');
 const model=makePlayerCar(),wheels=newWheelState();
+// The boat the car becomes in the sea (boat-form.js): a further form, by its own button
+// or with ?form=boat in the address.
+const boatForm=addBoatForm(model);
+let landForm=0;
 const vehicle={x:0,y:0,z:0,frame:[1,0,0,0,1,0,0,0,1],wheels,headlights:false,brakeLights:false,morph:0};
 // The rally car flows into the sports car and back (sports-car.js).
 // Its shape: the form it has, the one it heads for and the way between (engine/morph.js).
 // While `held`, the blend stands still where setMorph has put it (picture checks).
 const shape=makeMorphState({form:0,seconds:1.2});
-let held=false;
+let held=false,formWave=null;
 function showMorphGoal(){
   const sports=held?shape.t>=.5:shape.goal===sportsForm;
   el('transform').setAttribute('aria-pressed',String(sports));
   el('transform').textContent=sports?'Rally car':'Sports car';
+  const boat=shape.goal===boatForm;
+  el('boat').setAttribute('aria-pressed',String(boat));
+  el('boat').textContent=boat?'Car':'Boat';
 }
 el('transform').onclick=()=>{
   const sports=held?shape.t>=.5:shape.goal===sportsForm;
   held=false;shape.goTo(sports?0:sportsForm);showMorphGoal();
 };
+// Into the boat from whichever car is shown, and back into that car; both from the bow.
+el('boat').onclick=()=>{
+  const boat=shape.goal===boatForm;
+  held=false;
+  if(boat)shape.goTo(landForm,{seconds:1.3,wave:reverseWave(boatWave)});
+  else{landForm=shape.goal;shape.goTo(boatForm,{seconds:1.4,wave:boatWave})}
+  showMorphGoal();
+};
+{
+  const wanted=model.morph.index(new URLSearchParams(location.search).get('form')??'');
+  if(wanted>0){shape.set(wanted);showMorphGoal()}
+}
 let azimuth=.98,elevation=.24,distance=5.5,drag=null;
 function orbit(dx,dy){
   azimuth+=dx;elevation=clamp(elevation+dy,-1.15,1.43);
@@ -75,6 +95,13 @@ try{
   window.vehicleViewer={
     view(a,e,d){azimuth=a;elevation=e;distance=d},
     setMorph(t){held=true;shape.set(0,sportsForm,t);showMorphGoal();spin.value=0;readouts()},
+    // The same between any two forms by name ('rally', 'sports', 'boat'), with the boat's wave where it takes part.
+    setForm(from,to=from,t=0){
+      const a=model.morph.index(from),b=model.morph.index(to);
+      held=true;shape.set(a,b,t);formWave=a===boatForm||b===boatForm?(a===boatForm?reverseWave(boatWave):boatWave):null;
+      showMorphGoal();spin.value=0;readouts();
+    },
+    forms:()=>model.morph.forms.map(f=>f.name),
     lights(on){vehicle.headlights=on;el('headlights').setAttribute('aria-pressed',String(on));el('headlights').textContent=on?'Headlights on':'Headlights off'},
   };
   let previous=performance.now();
@@ -82,6 +109,7 @@ try{
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000));previous=now;
     if(!held)shape.step(dt);
     vehicle.morphLeg=shape.leg();
+    if(held&&formWave)vehicle.morphLeg.wave=formWave;
     vehicle.morph=shape.weight(sportsForm);
     const curvature=Math.tan(turn.valueAsNumber*Math.PI/180)/(wheelbase+(sportsWheelbase-wheelbase)*vehicle.morph);
     const travel=spin.valueAsNumber*(2*Math.PI/60)*wheelRadius*dt;

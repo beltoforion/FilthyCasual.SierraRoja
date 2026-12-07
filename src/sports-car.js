@@ -1122,6 +1122,23 @@ special:`  bool sportsLeg=hinted&&morphFormA==0&&morphFormB==${sportsForm};
       else if(mark<-1.5)p.w*=beamUp;
       if(mark>0.)morphHinge(p.xyz,q,mark>9.?mark-10.:mark,${popupAngle.toFixed(4)}*lampLift);
     }
+  }
+  if(!sportsLeg){
+    // A wheel that is no wheel in the other form leaves its hub: it is set into the body's
+    // frame as it stands (steered, turned, sprung), so nothing jumps where the seam
+    // changes its kind. wheelHubs: the hubs of form A (0 to 3) and of form B (4 to 7).
+    bool wheelA=s.w>=5.,wheelB=typeB>=5.;
+    if(wheelA!=wheelB){
+      int w=int(wheelA?s.w:typeB)-5;
+      mat4 pose=wheelPose[w];
+      float steer=atan(-pose[0][1],pose[0][0]),roll=atan(-pose[1][2],pose[2][2]);
+      vec4 turn=morphTurn(vec4(cos(steer*.5),0,0,-sin(steer*.5)),vec4(cos(roll*.5),-sin(roll*.5),0,0));
+      vec3 hub=wheelHubs[wheelA?w:4+w],spring=vec3(0,0,pose[3].w);
+      if(wheelA){p.xyz=hub+spring+mat3(pose)*(p.xyz-hub);q=morphTurn(turn,q);s.w=1.;}
+      else{p2.xyz=hub+spring+mat3(pose)*(p2.xyz-hub);q2=morphTurn(turn,q2);typeB=1.;}
+    }
+    // Into the boat and out of it every splat travels to its partner (boat-form.js).
+    if(morphFormA==boatForm||morphFormB==boatForm){modeA=0.;modeB=0.;}
   }`,
 grown:`      if(sportsLeg){
         s.xyz*=e4.w<-1.5?beamUp:e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.;
@@ -1138,4 +1155,11 @@ uniform float carMorph,lampLift;
 // The sports car's share in a splat's look is sportsLook.x+sportsLook.y*morphLocal.
 uniform vec2 sportsLook;
 float sportsLocal=0.;
+// The boat (boat-form.js): the number of its form (-1: none), its share in the car's
+// shape and, as for the sports car, in a splat's look: boatLook.x+boatLook.y*morphLocal.
+uniform int boatForm;
+uniform float boatMorph;
+uniform vec2 boatLook;
+float boatLocal=0.;
+uniform vec3 wheelHubs[8];
 ${morphShader(carHooks)}`;

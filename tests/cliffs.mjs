@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,elevation} from '../src/world.js';
 import {shoreline} from '../src/regions.js';
-import {cliffAt,cliffRoadName,cliffView} from '../src/cliffs.js';
+import {cliffAt,cliffRoadName,cliffView,cliffRescue} from '../src/cliffs.js';
 import {resetVehicle,stepVehicle} from '../src/physics.js';
 import {zoneAt} from '../src/zones.js';
 import {M} from '../src/materials.js';
@@ -101,13 +101,31 @@ for(let s=120;s<road.length-80&&!fall;s+=3){
 assert.ok(fall,'eine Stelle ohne Leitplanke');
 const car={};resetVehicle(car,route,{x:fall.x,y:fall.y,angle:Math.PI/2});
 let message=null,lowest=Infinity;
-for(let i=0;i<120*20&&!message;i++){
+for(let i=0;i<120*20&&!message&&!car.afloat;i++){
   stepVehicle(car,{gas:true,brake:false,steer:0,hand:false},route,1/120);
   lowest=Math.min(lowest,car.z);
   if(car.recovered){message=car.recovered;car.recovered=false}
 }
-assert.equal(message,'Vehicle recovered to the cliff road',`kein Sturz (tiefster Punkt ${lowest.toFixed(1)} m)`);
-assert.ok(onLane(car.x,car.y,0),'zurück auf der Straße');
+// With full throttle the car flies out over the rocks into the sea: there it floats as
+// a boat (boat-physics.js, tests/boat.mjs) and nobody fetches it back.
+assert.ok(car.afloat||message==='Vehicle recovered to the cliff road',`kein Sturz (tiefster Punkt ${lowest.toFixed(1)} m)`);
+if(car.afloat){
+  assert.ok(car.x>shoreline(car.y)+3&&lowest<1,'es landet im Wasser vor dem Klippenfuß');
+  assert.equal(message,null,'und wird nicht zurückgesetzt');
+}else assert.ok(onLane(car.x,car.y,0),'zurück auf der Straße');
+// A car that comes down on the rocks at the foot is put back on the cliff road.
+{
+  let foot=null;
+  for(let off=3;off<16&&!foot;off+=1){
+    const x=shoreline(fall.y)-off,z=route.surface(x,fall.y);
+    if(z>.4&&cliffRescue(x,fall.y,z+.6))foot={x,y:fall.y};
+  }
+  assert.ok(foot,'der Klippenfuß liegt trocken');
+  const down={};resetVehicle(down,route,{...foot,angle:Math.PI/2});
+  stepVehicle(down,{gas:false,brake:false,steer:0,hand:false},route,1/120);
+  assert.equal(down.recovered,'Vehicle recovered to the cliff road');
+  assert.ok(!down.afloat&&onLane(down.x,down.y,0),'zurück auf der Straße');
+}
 // Behind a rail the car stays on top.
 const [a,b]=rails[0];
 let railS=0,best=1e9;

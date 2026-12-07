@@ -1,0 +1,197 @@
+// The car afloat: where there is water, and how the boat moves on it.
+//
+// Water is asked of the sea itself (sea.js: the surface the shader draws, swell and wind sea
+// at the frame's clock) and of the ground under it; nothing here knows a region by its
+// coordinates. A further water body (a harbour basin, say) joins by pushing a function
+// (x,y) => level or null onto route.waters.
+//   route.seaClock   shader time of the frame (seconds), set by the game every frame
+//   route.seaRough   0 calm, 1 thunderstorm
+//
+// The boat is a rigid hull on that surface: it heaves, pitches and rolls after the water
+// under bow, stern and both sides, with the lag of a spring; out of the water it falls. It
+// is pushed by its propeller and steered by its rudder, so it has way to lose, drifts
+// sideways through a turn, turns wider the faster it goes, lifts its bow as it climbs onto
+// the plane and leans into a turn. Where the water is shallower than its draught the keel
+// drags on the ground; it never climbs dry land.
+import {seaHeight} from './sea.js';
+import {shoreline} from './regions.js';
+import {bodyAxes} from './vehicle-model.js';
+import {wheelRadius} from './wheels.js';
+
+const gravity=9.81;
+const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+const approach=(value,target,step)=>value+clamp(target-value,-step,step);
+const smoothstep=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
+
+// The hull in the car's body coordinates (z = 0 is the plane the wheels stand on): where
+// its waterline lies, how deep keel, forefoot and stern reach, and where bow, stern and the
+// sides are probed. boat-form.js builds the hull to these numbers.
+export const boatHull=Object.freeze({waterline:.38,keel:.10,bowKeel:.20,sternKeel:.125,bow:2.1,stern:-2.2,half:.70,
+  // Deeper than this a car floats up and becomes the boat (about the height of its hubs).
+  launchDepth:.38,
+  // The open sea ends here: metres offshore and along the coast where a current sets in
+  // that brings the boat back, and where it is fetched back at the latest.
+  offshore:[1400,2400],south:[-2400,-2900],north:[3300,3800]});
+export const boatSpec=Object.freeze({
+  thrust:3.6,thrustSpeed:40,astern:1.1,crashStop:2.2,throttleRate:1.7,
+  drag:[.08,.0045],planeRelief:.45,asternDrag:3,sideDrag:[1.8,.9],
+  plane:[4.5,9],turnRadius:5.5,turnSpread:.14,propWalk:.32,yawRate:2.6,steerIn:2.6,steerOut:3.2,
+  heave:30,heaveDamp:6.2,pitch:17.6,pitchDamp:4.2,roll:25,rollDamp:4,
+  hump:.10,humpSpeed:5.2,humpWidth:2.6,trim:.035,planeLift:.10,lean:.045,
+  groundGrip:.9,groundDepth:.22,climb:.40,landSpeed:1.2,landHold:.6});
+
+const groundOf=route=>route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y);
+// The height of the water's surface at a place, wherever that is (0 inland of the sea).
+export function waterLevel(route,x,y){
+  if(route.waters)for(const body of route.waters){const level=body(x,y);if(level!=null)return level}
+  return seaHeight(x,y,route.seaClock??0,route.seaRough??0);
+}
+// Metres of water over the ground at a place; 0 or less on dry land.
+export function waterDepth(route,x,y){
+  let level=null;
+  if(route.waters)for(const body of route.waters){level=body(x,y);if(level!=null)break}
+  if(level==null){
+    // The sea reaches as far as its shoreline; a hollow further inland is no water.
+    if(x<shoreline(y)-2)return 0;
+    level=seaHeight(x,y,route.seaClock??0,route.seaRough??0);
+  }
+  return level-groundOf(route)(x,y);
+}
+
+// Sets the boat afloat at spawn = {x,y,angle}, at rest on the water as it is now.
+export function placeBoat(v,route,spawn){
+  Object.assign(v,{x:spawn.x,y:spawn.y,angle:spawn.angle,vx:0,vy:0,vz:0,yawRate:0,pitchRate:0,rollRate:0,
+    steer:0,steerAngle:0,speed:0,groundSpeed:0,reverseDelay:0,brakeLights:false,airborne:false});
+  launchBoat(v);
+  const s=Math.sin(v.angle),c=Math.cos(v.angle),H=boatHull;
+  const hb=waterLevel(route,v.x+s*H.bow,v.y+c*H.bow),hs=waterLevel(route,v.x+s*H.stern,v.y+c*H.stern);
+  const hp=waterLevel(route,v.x-c*H.half,v.y+s*H.half),hr=waterLevel(route,v.x+c*H.half,v.y-s*H.half);
+  v.z=(hb+hs+hp+hr+2*waterLevel(route,v.x,v.y))/6-H.waterline;
+  v.pitch=Math.atan((hb-hs)/(H.bow-H.stern));v.roll=Math.atan((hr-hp)/(2*H.half));
+  v.frame=bodyAxes(v.angle,v.pitch,v.roll);
+  v.slam=0;
+  return v;
+}
+// The car floats up: from now on stepBoat moves it. Its speed and pose carry over.
+export function launchBoat(v,splash=0){
+  v.afloat=true;v.throttle=0;v.aground=0;v.landHold=0;v.wet=true;v.plane=0;v.bowDip=0;
+  v.slam=Math.max(v.slam??0,splash);
+  v.load?.fill(0);
+  if(v.wheels){v.wheels.slip.fill(0);v.wheels.spin.fill(0)}
+}
+
+// Advances the boat by dt seconds. Returns 'land' when the keel has run onto a beach with
+// way on (or the helmsman keeps the throttle open aground): the caller lets the car drive on.
+export function stepBoat(v,input,route,dt,canLand=()=>true){
+  const H=boatHull,B=boatSpec,ground=groundOf(route);
+  const s=Math.sin(v.angle),c=Math.cos(v.angle);
+  const hb=waterLevel(route,v.x+s*H.bow,v.y+c*H.bow),hs=waterLevel(route,v.x+s*H.stern,v.y+c*H.stern);
+  const hp=waterLevel(route,v.x-c*H.half,v.y+s*H.half),hr=waterLevel(route,v.x+c*H.half,v.y-s*H.half);
+  const sea=(hb+hs+hp+hr+2*waterLevel(route,v.x,v.y))/6;
+  let vf=v.vx*s+v.vy*c,vr=v.vx*c-v.vy*s;
+  const plane=smoothstep(B.plane[0],B.plane[1],vf),float=sea-H.waterline+B.planeLift*plane;
+  v.plane=plane;
+
+  // The ground under forefoot, keel and stern: how far it carries the hull above where it floats.
+  const gb=ground(v.x+s*H.bow,v.y+c*H.bow),g0=ground(v.x,v.y),gs=ground(v.x+s*H.stern,v.y+c*H.stern),sp=Math.sin(v.pitch);
+  const support=Math.max(g0-H.keel,gb-H.bowKeel-H.bow*sp,gs-H.sternKeel-H.stern*sp);
+  const lifted=support-float,aground=clamp(lifted/B.groundDepth,0,1);
+  v.aground=aground;
+  const wet=v.z-float<.30;
+  if(wet&&!v.wet&&v.vz<-1.2)v.slam=Math.max(v.slam??0,Math.min(1,-v.vz/5));
+  v.wet=wet;v.airborne=!wet;
+
+  // Helm and throttle. Braking is the engine going astern; the space bar closes the throttle.
+  // input.power (-1 to 1) sets the lever anywhere between (a gamepad, the bench).
+  const want=input.hand?0:input.power!=null?clamp(input.power,-1,1):input.gas&&!input.brake?1:input.brake&&!input.gas?-1:0;
+  v.throttle=approach(v.throttle??0,want,(want===0?1.5:1)*B.throttleRate*dt);
+  const steer=clamp(input.steer||0,-1,1);
+  v.steer=approach(v.steer,steer,(steer===0?B.steerOut:B.steerIn)*dt);
+  let af=0,ar=0;
+  if(wet){
+    const t=v.throttle,bite=1-aground;
+    af=bite*(t>0?B.thrust*t*clamp(1-vf/B.thrustSpeed,.2,1):t*(vf>.5?B.crashStop:B.astern));
+    const speed=Math.abs(vf),resist=(B.drag[0]*speed+B.drag[1]*speed*speed*(1-B.planeRelief*plane))*(vf<0?B.asternDrag:1)*(input.hand?2.2:1);
+    af-=Math.sign(vf)*resist;
+    ar=-(B.sideDrag[0]*vr+B.sideDrag[1]*vr*Math.abs(vr))*(1-.3*plane);
+    // The rudder turns the boat by its way through the water, and a little by the propeller's wash.
+    const slow=1-smoothstep(0,3,Math.abs(vf));
+    const yawGoal=v.steer*(vf/(B.turnRadius+B.turnSpread*vf*vf)+B.propWalk*slow*(t>0?t:.45*t)*bite);
+    v.yawRate+=(yawGoal-v.yawRate)*(1-Math.exp(-B.yawRate*dt));
+  }
+  v.vx+=(af*s+ar*c)*dt;v.vy+=(af*c-ar*s)*dt;
+
+  // Heave, pitch and roll after the water, with the lag and overshoot of a floating body.
+  const high=v.z-float;
+  let az=-gravity;
+  if(wet){
+    az=clamp(-B.heave*high,-gravity,45)-B.heaveDamp*v.vz;
+    // Pushed under, the hull meets the water's resistance.
+    if(high<0&&v.vz<0)az+=5*v.vz*v.vz;
+  }
+  v.vz+=az*dt;v.z+=v.vz*dt;
+  const hump=vf>0?B.hump*Math.exp(-(((vf-B.humpSpeed)/B.humpWidth)**2)):0;
+  const pitchGoal=Math.atan((hb-hs)/(H.bow-H.stern))+hump+B.trim*plane+.010*clamp(af,-3,3);
+  const rollGoal=Math.atan((hr-hp)/(2*H.half))-clamp(B.lean*v.yawRate*vf,-.4,.4)*(.4+.6*plane);
+  const hold=wet?1:.15;
+  v.pitchRate+=(hold*B.pitch*(pitchGoal-v.pitch)-B.pitchDamp*v.pitchRate)*dt;
+  v.rollRate+=(hold*B.roll*(rollGoal-v.roll)-B.rollDamp*v.rollRate)*dt;
+  v.pitch+=v.pitchRate*dt;v.roll+=v.rollRate*dt;
+  v.x+=v.vx*dt;v.y+=v.vy*dt;v.angle+=v.yawRate*dt;
+  // How deep the bow digs into the water ahead: spray in waves.
+  v.bowDip=clamp(hb-H.waterline-(v.z+H.bow*Math.sin(v.pitch))-.05,0,.5);
+
+  // Aground: the keel rests on the sand, which takes the boat's way softly, the more the
+  // higher the hull is carried.
+  let landed=false;
+  if(aground>0){
+    if(v.z<support){v.z=support;if(v.vz<0)v.vz=0}
+    const speed=Math.hypot(v.vx,v.vy);
+    if(speed>0){
+      const loss=Math.min(speed,(B.groundGrip*gravity*aground+1.5*aground*speed)*dt);
+      v.vx*=1-loss/speed;v.vy*=1-loss/speed;
+    }
+    v.yawRate*=Math.exp(-5*aground*dt);
+    const gx=(ground(v.x+.6,v.y)-ground(v.x-.6,v.y))/1.2,gy=(ground(v.x,v.y+.6)-ground(v.x,v.y-.6))/1.2,slope=Math.hypot(gx,gy);
+    const uphill=slope>1e-4?(v.vx*gx+v.vy*gy)/slope:0;
+    const beach=slope<.45&&canLand(v);
+    // With way on, the hull runs up the beach and the wheels take over; so they do when
+    // the throttle stays open aground.
+    v.landHold=aground>.25&&want>0?(v.landHold??0)+dt:0;
+    if(beach&&((aground>.3&&vf>B.landSpeed&&uphill>0)||v.landHold>B.landHold))landed=true;
+    else if(slope>1e-4){
+      // No boat climbs dry land: what would lift it further stops it and sets it back.
+      if(lifted>B.climb){
+        if(uphill>0){v.vx-=uphill*gx/slope;v.vy-=uphill*gy/slope}
+        const back=Math.min(.06,(lifted-B.climb)/Math.max(slope,.05));
+        v.x-=gx/slope*back;v.y-=gy/slope*back;
+      }
+      // Where it cannot land, any throttle works it free towards deeper water.
+      if(!beach&&aground>.25&&v.throttle!==0){v.vx-=1.5*gx/slope*dt;v.vy-=1.5*gy/slope*dt}
+    }
+  }else v.landHold=0;
+  // Far out a current sets back towards the coast.
+  const out=v.x-shoreline(v.y);
+  if(out>H.offshore[0])v.vx-=Math.min(3,(out-H.offshore[0])/100)*dt;
+  if(v.y>H.north[0])v.vy-=Math.min(3,(v.y-H.north[0])/100)*dt;
+  if(v.y<H.south[0])v.vy+=Math.min(3,(H.south[0]-v.y)/100)*dt;
+
+  // The wheels hang free under the hull while they are still there.
+  const w=v.wheels;
+  if(w)for(let i=0;i<w.rotation.length;i++){
+    w.rotation[i]=(w.rotation[i]+vf*dt/wheelRadius)%(2*Math.PI);
+    w.steering[i]=v.spec?.wheels[i]?.steers?approach(w.steering[i],.35*v.steer,2*dt):0;
+    w.travel[i]=approach(w.travel[i],-.07,.5*dt);w.slip[i]=0;w.spin[i]=0;
+    v.load[i]=0;v.ground[i]=sea;
+  }
+  v.steerAngle=.35*v.steer;v.brakeLights=false;
+  v.speed=v.vx*Math.sin(v.angle)+v.vy*Math.cos(v.angle)+0;
+  v.groundSpeed=Math.hypot(v.vx,v.vy);
+  v.frame=bodyAxes(v.angle,v.pitch,v.roll);
+  return landed?'land':null;
+}
+// Whether the boat has left the sea for good and must be fetched back.
+export function boatLost(v){
+  const H=boatHull;
+  return v.x-shoreline(v.y)>H.offshore[1]||v.y>H.north[1]||v.y<H.south[1];
+}
