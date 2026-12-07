@@ -16,7 +16,7 @@ import {makePlayerCar,morphSpec} from './sports-car.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
-import {tornadoSite,scarGround} from './supercell.js';
+import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
 
 const el=id=>document.getElementById(id);
@@ -32,12 +32,26 @@ vehicle.tracks=tracks;
 // Meteor craters: one impact map for the whole world, read by shader and physics.
 route.impacts=makeImpactMap(route);
 const meteors=makeMeteors(route,wheelDust);
-// Tracks and flattened plants outlast the visit. "Reset Environment" undoes
-// everything driving has changed in the splats: ruts, pushed snow, bent plants,
-// meteor craters and the dust still in the air; the store is emptied as well.
-const worldMemory=rememberTracks(tracks,{impacts:route.impacts});
-let pageTime=0,snowMelted=true,scarred=false;
-document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear();meteors.clear();scarred=false});
+// The tornado travels through the world while the supercell is on, by its own clock
+// (storm time, seconds), and leaves its trail of devastation in the impact map (storm-track.js).
+route.storm=makeStormTrack(route);
+const stormDamage=makeStormDamage(route.impacts,route.storm);
+let stormTime=0,stormReady=false;
+// Tracks and flattened plants outlast the visit, and so do the storm's place and its
+// track. "Reset Environment" undoes everything driving and the storm have changed in
+// the splats: ruts, pushed snow, bent plants, meteor craters, the storm's damage and
+// the dust still in the air, and sends the storm back to where it was born; the store
+// is emptied as well.
+const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}}});
+let pageTime=0,snowMelted=true;
+worldMemory.ready.then(()=>{
+  stormTime=worldMemory.stormTime??0;stormDamage.resume(stormTime);stormReady=true;
+  // A visit that starts at the tornado watches it where it is now.
+  if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
+});
+document.getElementById('reset-environment')?.addEventListener('click',()=>{
+  worldMemory.clear();wheelDust.clear();meteors.clear();stormTime=0;stormDamage.reset();
+});
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -57,6 +71,9 @@ function showSupercell(on){
   el('supercell').setAttribute('aria-pressed',String(on));
 }
 el('supercell').onclick=()=>showSupercell(!supercellOn);
+// Places at the tornado (storm: true) are where it can be watched now: on a road about
+// 600 m in front of it, facing it (storm-track.js).
+const atStorm=p=>p.storm?{...p,...stormView(route,route.storm,stormTime)}:p;
 showSupercell(!!spawn.supercell);
 resetVehicle(vehicle,route,spawn);
 const numbers=new Intl.NumberFormat('en-US');
@@ -86,7 +103,7 @@ window.addEventListener('hashchange',()=>{
   if(!place)return;
   if(place.weather)selectWeather(place.weather);
   if(place.supercell)showSupercell(true);
-  spawn=place;mode=place.mode??mode;
+  spawn=atStorm(place);mode=place.mode??mode;
   el('camera-label').textContent=modes[mode];
   if(atlas.open)atlas.close();
   if(dialog.open)dialog.close();
@@ -163,8 +180,8 @@ const map=setupAtlas(route,locations,p=>{
   mouseLook.reset();
   if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
   if(p.supercell)showSupercell(true);
-  spawn=p;resetVehicle(vehicle,route,p);wheelDust.clear();tracks.clearPath();
-  vehicle.distance=distance;follow=p.angle;pressed.clear();atlas.close();tell(p.name);
+  spawn=atStorm(p);resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
+  vehicle.distance=distance;follow=spawn.angle;pressed.clear();atlas.close();tell(p.name);
 });
 el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
 function toggleDebug(){
@@ -306,15 +323,17 @@ async function start(){
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();
       tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
-      // The tornado lays the savanna flat round its foot; the track map keeps it (supercell.js).
-      if(supercellOn&&!scarred&&Math.hypot(vehicle.x-tornadoSite.x,vehicle.y-tornadoSite.y)<300){scarGround(tracks);scarred=true}
+      // While the supercell is on, the storm's clock runs: the tornado moves on and lays
+      // its damage into the impact map a few times a second (storm-track.js).
+      if(supercellOn&&stormReady){stormTime+=dt;stormDamage.advance(stormTime)}
+      route.stormFoot=supercellOn?route.storm.at(stormTime):null;
       if(weatherMode==='snow')tracks.fill(dt);
       else if(snowCover<.01&&!snowMelted){tracks.melt();snowMelted=true}
       if(snowCover>=.04)snowMelted=false;
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
     const cam=camera(now);
-    renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;
+    renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;renderer.settings.stormTime=stormTime;
     // Snow builds up over about two and a half minutes and thaws in one and a half once it stops.
     snowCover=Math.min(1,Math.max(0,snowCover+dt*(weatherMode==='snow'?1/150:-1/90)));
     renderer.settings.snowCover=snowCover;
@@ -328,7 +347,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y));el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=zoneText(vehicle.x,vehicle.y,route.wilds);uiTime=now}
     if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);

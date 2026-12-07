@@ -45,8 +45,13 @@ const centreStep=.375;
 export const settleAge=2.6;
 // Bits of the flags byte of a cell: the older of its two craters is the second;
 // a building stands on it; it has collapsed; it falls to the impact in slot n
-// (PENDING<<n) whose shock is still running.
-const OLDER=1,COLLAPSED=2,STRUCTURE=4,PENDING=8;
+// (PENDING<<n) whose shock is still running; the tornado has passed it (STORM):
+// its second crater slot then holds the storm's damage (storm-track.js).
+const OLDER=1,COLLAPSED=2,STRUCTURE=4,PENDING=8,STORM=128;
+// The storm's damage is stored in square blocks of this many cells a side.
+export const stormBlock=64;
+// The wind (0..255) at a building's centre that brings it down, and at a tree that fells it.
+export const stormFells=190,stormFellsTree=170;
 
 // The impact map. The world rectangle comes from the road network with a margin.
 // One texel of the splat store per 3 m cell, four floats of three exact bytes:
@@ -60,20 +65,45 @@ const OLDER=1,COLLAPSED=2,STRUCTURE=4,PENDING=8;
 // building that has collapsed stays down, and a tree keeps the direction it fell.
 // A building (route.rainShelters: everything with a roof) collapses as a whole
 // when the blast at its centre reaches one half, or stays standing as it is.
-export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
+//
+// The tornado (storm-track.js) writes into the same map: for every cell it has
+// passed, the strongest wind so far, the direction it blew then and how bare it
+// scoured the ground, in the place of the cell's second crater (a second crater
+// there leaves its floors, as any further one does). A building whose centre
+// takes the full wind collapses as a whole, as from a crater. The storm's
+// changes are uploaded as runs of texels, never as the whole map.
+// The rectangle of the world the map covers: the road network with a margin.
+export function mapBox(route,{cell=impactCell,margin=260}={}){
   const pts=route.roads.flatMap(r=>r.points);
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
   for(const [x,y] of pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   x0=Math.floor((x0-margin)/cell)*cell;y0=Math.floor((y0-margin)/cell)*cell;
   const nx=Math.ceil((x1+margin-x0)/cell),ny=Math.ceil((y1+margin-y0)/cell);
+  return {x0,y0,nx,ny,x1:x0+nx*cell,y1:y0+ny*cell};
+}
+export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
+  const {x0,y0,nx,ny}=mapBox(route,{cell,margin});
   const cells=nx*ny,rowTexels=2048,rows=Math.ceil(cells/rowTexels);
   const h=new Int16Array(cells),floorBlast=new Uint8Array(cells),floorScorch=new Uint8Array(cells),flags=new Uint8Array(cells);
+  // The storm: the strongest wind, its direction (256 steps from +X) and how bare the ground is.
+  const gust=new Uint8Array(cells),gustDir=new Uint8Array(cells),bare=new Uint8Array(cells);
   const ground=new Map();
   const texels=new Float32Array(rows*rowTexels*4);
-  const dirty=new Set(),impacts=[],fresh=[],pending=[];
-  const map={x0,y0,nx,ny,cell,rows,texels,impacts,pending,dirty,time:0,bytes:texels.byteLength};
-  const index=(i,j)=>j*nx+i;
+  // spans: per map row, the run of cells the storm changed since the last upload;
+  // blocks: the storm's blocks changed since they were last stored.
+  const dirty=new Set(),impacts=[],fresh=[],pending=[],spans=new Map(),blocks=new Set();
+  const map={x0,y0,nx,ny,cell,rows,texels,impacts,pending,dirty,spans,time:0,bytes:texels.byteLength,stormCells:0,stormVersion:0};
+  const index=(i,j)=>j*nx+i,corner=cell*Math.SQRT1_2;
   const touch=c=>dirty.add(Math.floor(c/rowTexels));
+  // A cell the storm changed: its run for the upload, its block for storing, and now and
+  // then a new version, which has the sun's still light maps drawn again.
+  let stormChanged=0;
+  function mark(c){
+    const i=c%nx,j=(c-i)/nx,run=spans.get(j);
+    if(run){run[0]=Math.min(run[0],i);run[1]=Math.max(run[1],i)}else spans.set(j,[i,i]);
+    blocks.add(Math.floor(i/stormBlock)+','+Math.floor(j/stormBlock));
+    if(++stormChanged>=20000){stormChanged=0;map.stormVersion++}
+  }
   function packHeight(i,j){
     const c=index(i,j),hl=h[Math.max(0,i-1)+j*nx],hr=h[Math.min(nx-1,i+1)+j*nx];
     const hd=h[i+Math.max(0,j-1)*nx],hu=h[i+Math.min(ny-1,j+1)*nx];
@@ -83,13 +113,14 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     texels[4*c]=hq||gx||gy?(hq+128)+256*(gx+128)+65536*(gy+128):0;
     touch(c);
   }
-  function packFlags(c){
+  function packFlags(c,rows=true){
     const low=flags[c]&STRUCTURE?Math.max(0,Math.min(65535,Math.round((ground.get(c)+200)*10))):floorBlast[c]+256*floorScorch[c];
     texels[4*c+3]=low+65536*flags[c];
-    touch(c);
+    if(rows)touch(c);else mark(c);
   }
   // Crater slot k (0, 1) of a cell as the shader decodes it.
   function slot(c,k){
+    if(k===1&&flags[c]&STORM)return null;
     const b=texels[4*c+1+k];
     if(!b)return null;
     const i=c%nx,j=(c-i)/nx;
@@ -97,7 +128,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   }
   // Writes one crater whose shock is over into the cells around it.
   function settleCrater({x,y,r}){
-    const reach=Math.min(craterReach*r*1.08,127*centreStep),corner=cell*Math.SQRT1_2;
+    const reach=Math.min(craterReach*r*1.08,127*centreStep);
     const i0=Math.max(0,Math.floor((x-reach-x0)/cell)),i1=Math.min(nx-1,Math.floor((x+reach-x0)/cell));
     const j0=Math.max(0,Math.floor((y-reach-y0)/cell)),j1=Math.min(ny-1,Math.floor((y+reach-y0)/cell));
     for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
@@ -114,16 +145,99 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
       const dx=Math.round((x-px)/centreStep),dy=Math.round((y-py)/centreStep);
       list.push({b:(dx+128)+256*(dy+128)+65536*Math.round(r*10),r,u:s.u,age:2});
       list.sort((a,b)=>a.u-b.u);
-      for(const k of list.slice(2)){
-        const near=craterShape(Math.max(0,k.u-corner/(k.r*.92)));
-        floorBlast[c]=Math.max(floorBlast[c],Math.ceil(255*near.blast));
-        floorScorch[c]=Math.max(floorScorch[c],Math.ceil(255*near.scorch));
+      // Where the storm has passed, its damage holds the second slot: one crater stays exact.
+      const kept=flags[c]&STORM?1:2;
+      for(const k of list.slice(kept))floors(c,k.u,k.r);
+      texels[4*c+1]=list[0].b;
+      if(kept===2){
+        texels[4*c+2]=list[1]?.b??0;
+        flags[c]=flags[c]&~OLDER|(list[1]&&list[1].age<list[0].age?OLDER:0);
       }
-      texels[4*c+1]=list[0].b;texels[4*c+2]=list[1]?.b??0;
-      flags[c]=flags[c]&~OLDER|(list[1]&&list[1].age<list[0].age?OLDER:0);
       packFlags(c);
     }
     for(let j=Math.max(0,j0-1);j<=Math.min(ny-1,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(nx-1,i1+1);i++)packHeight(i,j);
+  }
+  // A crater no longer kept exactly in a cell leaves its floors of blast and scorch
+  // (worked out for the corner of the cell nearest to it, so they never fall short).
+  function floors(c,u,r){
+    const near=craterShape(Math.max(0,u-corner/(r*.92)));
+    floorBlast[c]=Math.max(floorBlast[c],Math.ceil(255*near.blast));
+    floorScorch[c]=Math.max(floorScorch[c],Math.ceil(255*near.scorch));
+  }
+  // Lays the storm's damage into cell c: the strongest wind (0..255) with the
+  // direction it blew then (256 steps), and how bare the ground is scoured.
+  // Only ever adds. The first time, the cell's second crater gives way to it.
+  function stormCell(c,wind,dir,scour){
+    let changed=false;
+    if(wind>gust[c]){gust[c]=wind;gustDir[c]=dir&255;changed=true}
+    if(scour>bare[c]){bare[c]=scour;changed=true}
+    if(!changed)return false;
+    if(!(flags[c]&STORM)){
+      const o=slot(c,1);
+      if(o){const i=c%nx,j=(c-i)/nx;floors(c,craterAt(x0+(i+.5)*cell,y0+(j+.5)*cell,o.x,o.y,o.r).u,o.r)}
+      flags[c]=flags[c]&~OLDER|STORM;map.stormCells++;
+    }
+    texels[4*c+2]=gust[c]+256*gustDir[c]+65536*bare[c];
+    packFlags(c,false);
+    return true;
+  }
+  // The storm's damage in a disc of radius `reach` around (x,y): shape(px,py) gives
+  // {wind,dir,scour} (bytes) for a cell centre, or null. A building whose centre has
+  // taken a wind of stormFells comes down. Returns the number of cells changed.
+  function storm(x,y,reach,shape){
+    const i0=Math.max(0,Math.floor((x-reach-x0)/cell)),i1=Math.min(nx-1,Math.floor((x+reach-x0)/cell));
+    const j0=Math.max(0,Math.floor((y-reach-y0)/cell)),j1=Math.min(ny-1,Math.floor((y+reach-y0)/cell));
+    let n=0;
+    for(let j=j0;j<=j1;j++){
+      const py=y0+(j+.5)*cell;
+      for(let i=i0;i<=i1;i++){
+        const px=x0+(i+.5)*cell;
+        if((px-x)*(px-x)+(py-y)*(py-y)>reach*reach)continue;
+        const d=shape(px,py);
+        if(d&&stormCell(index(i,j),d.wind|0,d.dir|0,d.scour|0))n++;
+      }
+    }
+    if(n)stormFalls(x,y,reach);
+    return n;
+  }
+  // Buildings near (x,y) whose centre the storm has hit hard enough collapse as a whole.
+  function stormFalls(x,y,reach=Infinity){
+    for(const box of shelters??[]){
+      const cx=(box[0]+box[2])/2,cy=(box[1]+box[3])/2;
+      if(Math.abs(cx-x)>reach+40||Math.abs(cy-y)>reach+40)continue;
+      const c=at(cx,cy);
+      if(c<0||gust[c]<stormFells||flags[c]&COLLAPSED)continue;
+      footprint(box,k=>{flags[k]|=COLLAPSED;packFlags(k,false)});
+    }
+  }
+  // The storm's damage at (x,y): wind 0..1, the direction it blew [radians], scour 0..1.
+  function gustAt(x,y){
+    const c=at(x,y);
+    return c<0?{wind:0,dir:0,scour:0}:{wind:gust[c]/255,dir:gustDir[c]*Math.PI/128,scour:bare[c]/255};
+  }
+  // The storm's blocks changed since the last call, for storing.
+  function takeStorm(){
+    const out=[];
+    for(const k of blocks){
+      const [bi,bj]=k.split(',').map(Number),wind=new Uint8Array(stormBlock*stormBlock),dir=wind.slice(),scour=wind.slice();
+      for(let v=0;v<stormBlock;v++)for(let u=0;u<stormBlock;u++){
+        const i=bi*stormBlock+u,j=bj*stormBlock+v;
+        if(i>=nx||j>=ny)continue;
+        const c=index(i,j),n=v*stormBlock+u;
+        wind[n]=gust[c];dir[n]=gustDir[c];scour[n]=bare[c];
+      }
+      out.push({key:k,bi,bj,wind,dir,scour});
+    }
+    blocks.clear();
+    return out;
+  }
+  // Brings back a stored block; whatever the storm has done since stays.
+  function restoreStorm(r){
+    for(let v=0;v<stormBlock;v++)for(let u=0;u<stormBlock;u++){
+      const i=r.bi*stormBlock+u,j=r.bj*stormBlock+v,n=v*stormBlock+u;
+      if(i<nx&&j<ny&&(r.wind[n]||r.scour[n]))stormCell(index(i,j),r.wind[n],r.dir[n],r.scour[n]);
+    }
+    stormFalls(0,0);
   }
   // The buildings, with the cells under them.
   let shelters=null,shelterCount=0;
@@ -151,6 +265,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     });
     for(const impact of impacts)if(impact.settled)strike(impact,COLLAPSED);
     for(const p of pending)strike(p.impact,PENDING<<p.slot);
+    if(map.stormCells)stormFalls(0,0);
   }
   // Records one impact. t: its time in seconds on the renderer's clock, before
   // which nothing changes. An impact older than settleAge goes straight into the
@@ -227,11 +342,11 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // Whether an obstacle at (x,y) has been knocked down: the walls of a collapsed
   // building, trees and posts in a blast of one half or more.
   function clears(x,y,now=map.time){
-    if(!impacts.length)return false;
+    if(!impacts.length&&!map.stormCells)return false;
     const c=at(x,y);
     if(c<0)return false;
     const structure=flags[c]&STRUCTURE;
-    if(structure?flags[c]&COLLAPSED:blastAt(x,y)>=.5)return true;
+    if(structure?flags[c]&COLLAPSED:blastAt(x,y)>=.5||gust[c]>=stormFellsTree)return true;
     for(const {impact:p,slot:k} of pending){
       const down=structure?flags[c]&(PENDING<<k):craterAt(x,y,p.x,p.y,p.r).blast>=.5;
       if(down&&shock(p,x,y,now,1)>.3)return true;
@@ -240,6 +355,15 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   }
   // Writes the rows that changed into the splat store, from row `offset` (in texels).
   function upload(store,offset){
+    // The storm's runs of cells, each split where a row of the store ends.
+    for(const [j,[i0,i1]] of spans){
+      for(let c=j*nx+i0,end=j*nx+i1+1;c<end;){
+        const n=Math.min(end-c,rowTexels-(offset+c)%rowTexels);
+        store.uploadTexels(offset+c,n,texels.subarray(4*c,4*(c+n)));
+        c+=n;
+      }
+    }
+    spans.clear();
     if(!dirty.size)return;
     const list=[...dirty].sort((a,b)=>a-b);dirty.clear();
     for(let n=0;n<list.length;){
@@ -263,12 +387,16 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   const recent=()=>pending.map(p=>p.impact);
   function clear(){
     h.fill(0);floorBlast.fill(0);floorScorch.fill(0);flags.fill(0);texels.fill(0);ground.clear();
+    gust.fill(0);gustDir.fill(0);bare.fill(0);spans.clear();blocks.clear();map.stormCells=0;map.stormVersion++;
     impacts.length=0;fresh.length=0;pending.length=0;shelters=null;shelterCount=0;
     for(let r=0;r<rows;r++)dirty.add(r);
   }
   // Impacts since the last call, for storing.
   const takeNew=()=>fresh.splice(0);
-  return Object.assign(map,{stamp,settle,syncStructures,recent,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew});
+  Object.assign(map,{stamp,settle,syncStructures,recent,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew,
+    storm,gustAt,takeStorm,restoreStorm});
+  // Whether the shader has anything to read: craters or the storm's track.
+  return Object.defineProperty(map,'active',{get:()=>impacts.length>0||map.stormCells>0});
 }
 
 // The falling meteors and their blast, drawn with the particles of the wheel dust.
@@ -358,6 +486,9 @@ uniform vec4 impactFlash;
 // a building (-1e4 where none stands); how broken a road is.
 float impactHeight=0.,impactBlast=0.,impactDir=0.,impactScorch=0.,impactEjecta=0.,impactCore=0.,impactDust=0.,
   impactGlow=0.,impactRuin=0.,impactFall=0.,impactFloor=-1e4,impactWreck=0.;
+// The tornado's track (storm-track.js), read from the same texel: the strongest wind
+// the place has taken (0..1), the direction it blew [radians] and how bare it is scoured.
+float stormWind=0.,stormDir=0.,stormScour=0.;
 vec2 impactSlope=vec2(0);
 // Height change and slope at the centre of a ground splat, for the ground-depth test.
 flat out vec3 impactPlane;
@@ -397,10 +528,13 @@ bool impactAt(vec2 xy,float lag){
       float low=mod(v.w,65536.);
       if((flags&4)!=0)impactFloor=low*.1-200.;
       else{impactBlast=mod(low,256.)/255.;impactScorch=floor(low/256.)/255.;}
+      // Where the tornado has passed, the second slot holds its damage.
+      bool stormed=(flags&128)!=0;
+      if(stormed){stormWind=mod(v.z,256.)/255.;stormDir=mod(floor(v.z/256.),256.)*.024543693;stormScour=floor(v.z/65536.)/255.;}
       // The two craters the cell keeps, the older first.
       for(int k=0;k<2;k++){
         float b=(k==0)==((flags&1)!=0)?v.z:v.y;
-        if(b<=0.)continue;
+        if(b<=0.||stormed&&k==1)continue;
         vec2 crater=centre+(vec2(mod(b,256.),mod(floor(b/256.),256.))-128.)*${centreStep};
         float u=0.,dir=0.;
         vec4 e=impactCrater(xy,crater,floor(b/65536.)*.1,u,dir);
@@ -476,6 +610,63 @@ float impactCollapse(inout vec4 p,inout vec4 q,inout vec4 s,inout vec3 color,flo
   impactRuin=max(impactRuin,e);
   return e;
 }
+// The tornado's track (storm-track.js). A post, sign, fence or lamp bends over about
+// the ground under it, the way the wind blew; not what stands higher than 12 m.
+void stormBend(inout vec4 p,inout vec4 q,float ground){
+  float h=p.z-ground;
+  if(stormWind<.4||h>12.)return;
+  float a=1.35*smoothstep(.42,.9,stormWind);
+  p.xyz=vec3(p.xy,ground)+bendOver(a,stormDir)*vec3(0,0,h);
+  q=impactTurn(a,vec3(-sin(stormDir),cos(stormDir),0.),q);
+}
+// The ground it crossed: scoured to bare, wet soil in its streaks (the map's scour,
+// broken up below the size of a cell), strewn with splinters, torn leaves, mud and
+// broken material; grass is laid flat its way, or torn out where the soil is bare.
+void stormGround(inout vec4 p,inout vec4 s,inout vec4 q,inout vec3 color,int m,bool paved,float h1,float h2){
+  if(batchKind==9)return;
+  bool soil=batchKind<0||batchKind==4||batchKind==7||m==M_ground||m==M_grass||m==M_roadVerge||m==M_duneSand||m==M_valleyTerrain;
+  float grain=sin(p.x*1.37+1.7*sin(p.y*.83))*sin(p.y*1.21+1.7*sin(p.x*.71));
+  float bare=smoothstep(.2,.7,stormScour+.3*grain);
+  if(paved)color=mix(color,vec3(.36,.30,.24)*(.8+.4*h1),.6*bare*(.5+.5*grain));
+  else if(soil||batchKind==0&&max(s.x,s.y)>1.3)color=mix(color,vec3(.33,.27,.21)*(.85+.3*h1),.88*bare);
+  else return;
+  // Here and there a splat takes the colour of what the wind threw down.
+  if(h2<.42*smoothstep(.3,.85,stormWind)){
+    vec3 junk=h1<.35?vec3(.58,.47,.33):h1<.6?vec3(.13,.11,.10):h1<.8?vec3(.24,.30,.13):vec3(.45,.43,.40);
+    color=mix(color,junk*(.8+.4*fract(h1*7.)),.85);
+  }
+  if(batchKind==4||m==M_grass){
+    float laid=smoothstep(.1,.4,stormWind);
+    q=impactTurn(1.25*laid,vec3(-sin(stormDir),cos(stormDir),0.),q);
+    p.z-=.35*laid*s.z;
+    p.w*=1.-.85*bare;
+    color*=1.-.12*laid;
+  }
+}
+// Trees and plants: a tree leans, loses its leaves and, in the full wind, is thrown
+// down about its root or snaps a few metres up (its stump stands, the top lies on the
+// ground); soft plants are laid flat, each about its own stalk, in the swirl of the
+// wind. Wins over a crater's angle only where it lays the splat further down.
+void stormFall(vec4 p,vec3 origin,vec3 foot,inout float angle,inout float heading,inout vec3 hinge,inout float strip){
+  float tree=impactHash(floor(origin*.5)+.37),w=stormWind+.24*(tree-.5),fall,turn=(fract(tree*31.)-.5)*.5;
+  vec3 pivot=foot;
+  if(batchKind==3){
+    strip=smoothstep(.28,.72,w);
+    float down=smoothstep(.6,.8,w);
+    fall=mix(.3*smoothstep(.3,.56,w),1.5,down);
+    float snap=2.2+3.*fract(tree*13.);
+    if(fract(tree*7.)<.5&&down>0.){
+      if(p.z>snap){pivot=vec3(0,0,snap);fall=mix(fall,1.9,down);}
+      else fall*=1.-down;
+    }
+  }else{
+    float stalk=impactHash(vec3(floor(foot.xy*2.)+origin.xy,.5));
+    fall=(1.15+.3*stalk)*smoothstep(.1,.4,w)*smoothstep(.04,.22,p.z);
+    strip=smoothstep(.6,.95,w);
+    turn=(stalk-.5)*.7;
+  }
+  if(fall>angle){angle=fall;heading=stormDir+turn;hinge=pivot;}
+}
 // Moves, turns and tints one splat by the impact map. Ground and loose splats
 // follow the new ground; roads break up; trees and plants fall away from the
 // blast; buildings collapse into rubble on the ground, a whole building at once.
@@ -490,6 +681,8 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   vec2 at=placed?origin.xy+(orientation*foot).xy:p.xy;
   if(!impactAt(at,batchKind==5?1.7:batchKind==3?1.1:batchKind==8?.5:.35))return;
   vec3 scorched=vec3(.09,.07,.06),away=vec3(cos(impactDir),sin(impactDir),0.);
+  // Where the storm was stronger than any blast, things fall the way its wind blew.
+  if(stormWind>impactBlast)away=vec3(cos(stormDir),sin(stormDir),0.);
   if(!placed){
     // Walls, roofs, cornices, balconies, lamps and the other built splats come
     // down onto the ground under them; rock and terrain stay.
@@ -502,6 +695,8 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
       }
       if(p.z-ground>.3){
         float e=impactCollapse(p,q,s,color,ground,away.xy,impactFall);
+        // Posts, signs, fences and lamps outside the buildings bend over in the storm.
+        if(e<=0.&&impactFloor<-1e3)stormBend(p,q,ground);
         p.z+=impactHeight;
         // Lamps and their glow go out.
         if(m==M_streetlampGlow||m>=M_beaconLamp&&m<=M_beaconHalo||m==M_aviationLight)p.w*=1.-e;
@@ -553,6 +748,7 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
     if(batchKind==0&&max(s.x,s.y)>1.3)p.w*=1.-smoothstep(.15,.45,max(abs(impactHeight),impactScorch));
     // Grass and moss are blown away near the bowl and burnt in it.
     if(batchKind==4||m==M_grass)p.w*=1.-smoothstep(.25,.65,max(impactScorch,.75*impactBlast));
+    if(stormWind>.01)stormGround(p,s,q,color,m,paved,h1,h2);
     return;
   }
   origin.z+=impactHeight;
@@ -570,15 +766,24 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   // Trees fall as a whole about the root; soft plants each about their own stalk.
   float angle=batchKind==3?1.48*smoothstep(.30,.65,blast)+.22*smoothstep(.12,.30,blast)*(1.-smoothstep(.30,.65,blast))
     :1.35*smoothstep(.08,.45,blast)*smoothstep(.04,.22,p.z);
+  float heading=impactDir,strip=0.;
+  vec3 hinge=foot;
+  // The tornado: where its wind was stronger, things lie its way instead (stormFall).
+  if(stormWind>.01)stormFall(p,origin,foot,angle,heading,hinge,strip);
   if(angle>.001){
-    mat3 lay=inverse(orientation)*bendOver(angle,impactDir)*orientation;
-    p.xyz=foot+lay*(p.xyz-foot);
-    q=impactTurn(angle,normalize(inverse(orientation)*vec3(-sin(impactDir),cos(impactDir),0.)),q);
+    mat3 lay=inverse(orientation)*bendOver(angle,heading)*orientation;
+    p.xyz=hinge+lay*(p.xyz-hinge);
+    q=impactTurn(angle,normalize(inverse(orientation)*vec3(-sin(heading),cos(heading),0.)),q);
   }
   // Burnt close to the bowl, powdered with light ejecta further out.
   float burn=batchKind==3?max(impactScorch,.75*smoothstep(.8,1.,blast)):min(1.,1.6*impactScorch);
   bool leaves=m==M_foliageMass||m==M_nearFoliage||m==M_leafSpray||m==M_coniferMass||(m>=M_pineCrown&&m<=M_oliveCrown);
   if(leaves)p.w*=1.-.85*burn;
+  // Crowns the storm has stripped: thin, and the leaves left are torn and dark.
+  if(strip>0.){
+    if(leaves||batchKind==8)p.w*=1.-(leaves?.9:.45)*strip*(.55+.45*hash);
+    color=mix(color,color*vec3(.62,.54,.42),.55*strip);
+  }
   color=mix(color,vec3(.72,.65,.55)*(.85+.3*hash),.55*impactEjecta);
   color=mix(color,scorched,.85*burn);
   // In the bowl itself nothing stands any more.
