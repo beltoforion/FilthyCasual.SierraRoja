@@ -4,7 +4,7 @@ import {cliffRescue} from './cliffs.js';
 import {wheelRadius} from './wheels.js';
 import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
 import {tornadoWind} from './supercell.js';
-import {boatHull,waterDepth,waterLevel,launchBoat,placeBoat,stepBoat,boatLost} from './boat-physics.js';
+import {boatHull,waterDepth,waterLevel,launchBoat,placeBoat,stepBoat,boatLost,noLanding} from './boat-physics.js';
 import {newPlaneState,stepPlane,nearestRoad,planeSpec} from './plane-physics.js';
 
 // The game side of driving: it tells the car model (vehicle-model.js) what
@@ -39,7 +39,9 @@ export function resetBoat(v,route,spawn){
 function stepAfloat(v,input,road,dt){
   const oldX=v.x,oldY=v.y,oldZ=v.z;
   // The foot of a sea cliff is no beach: a car there would only be fetched back up.
-  const landed=stepBoat(v,input,road,dt,b=>!cliffRescue(b.x,b.y,b.z));
+  // (Nor is a quay wall, a jetty or the rock of the mole: boat-physics.js, noLanding.)
+  const landed=stepBoat(v,input,road,dt,b=>!cliffRescue(b.x,b.y,b.z)&&!noLanding(road,b.x,b.y)
+    &&!noLanding(road,b.x+boatHull.bow*Math.sin(b.angle),b.y+boatHull.bow*Math.cos(b.angle)));
   const [windX,windY]=road.supercell?tornadoWind(v.x,v.y,road.stormFoot??undefined):[0,0];
   v.vx+=windX*dt;v.vy+=windY*dt;
   collideWithTrunks(v,road);
@@ -125,8 +127,10 @@ export function stepVehicle(v,input,road,dt){
   // A narrow road counts from its own edge (pad); gravel and tracks are loose ground.
   const near=road.nearest(v.x,v.y),lane=near.road?.lane;
   const shoulder=clamp(Math.max((near.d+(near.pad||0)-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
-  const dirt=Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
-  v.surface=dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';v.dirt=dirt;
+  // The quay and the mole of the harbour are paved wherever the car stands on them (harbour.js).
+  const quay=road.harbour?.paved(v.x,v.y);
+  const dirt=quay?0:Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
+  v.surface=quay?'Pflaster':dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';v.dirt=dirt;
   road.castle?.step(v,dt);
   const terrain=terrainOf(road,dirt,v);
   const oldX=v.x,oldY=v.y,oldZ=v.z;
@@ -176,6 +180,14 @@ export function stepVehicle(v,input,road,dt){
     placeCar(v,pulled,terrain);
     v.dryX=pulled.x;v.dryY=pulled.y;
     v.recovered='Vehicle recovered from the castle moat';
+    return;
+  }
+  // A car that left the quay, the mole or a jetty for the water is put back on the stone.
+  const fished=road.harbour?.rescue(v);
+  if(fished){
+    placeCar(v,fished,terrain);
+    v.dryX=fished.x;v.dryY=fished.y;
+    v.recovered='Vehicle recovered to the quay';
     return;
   }
   if(inland>3&&!rescue){v.dryX=v.x;v.dryY=v.y}

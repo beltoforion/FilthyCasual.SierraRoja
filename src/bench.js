@@ -328,7 +328,7 @@ async function filmFrame(){
 // ({gas,brake,hand,steer}) or a list of phases [{until,gas,...}]. `speed` is the speed it
 // starts with. The picture left on the canvas is taken by the game's camera `mode`
 // (0 chase, 1 orbit, 2 hood) or from `view` {from:[right,ahead,up],to:[right,ahead,up]},
-// metres from the vehicle in its own heading. Needs ?morph. Returns where the vehicle
+// metres from the vehicle in its own heading (or {eye,target} in the world). Needs ?morph. Returns where the vehicle
 // is, whether it floats, the times it floated up and landed, and its shape.
 async function sail({x,y,angle=Math.PI/2,afloat=true,form='rally',seconds=0,input={},weather='day',clock=12,
     mode=0,view=null,speed=0,lights=true,frames=24}={}){
@@ -369,7 +369,8 @@ async function sail({x,y,angle=Math.PI/2,afloat=true,form='rally',seconds=0,inpu
   if(view){
     const s=Math.sin(vehicle.angle),c=Math.cos(vehicle.angle);
     const at=([r,a,u])=>[vehicle.x+c*r+s*a,vehicle.y-s*r+c*a,vehicle.z+u];
-    target.eye=at(view.from);target.target=at(view.to);
+    // (eye and target instead: a fixed place in the world, [x,y,z].)
+    target.eye=view.eye??at(view.from);target.target=view.target??at(view.to);
     if(view.fov)target.fov=view.fov;
   }
   const cam=cameraFrame(target.eye,target.target,target.fov,false);

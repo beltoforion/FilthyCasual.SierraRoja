@@ -347,7 +347,13 @@ function telemetry(){
   if(aloft)flightPanel.update(vehicle);
   const afloat=vehicle.afloat,speed=Math.round(aloft?(vehicle.airborne?vehicle.airspeed:Math.abs(vehicle.speed))*3.6:vehicle.groundSpeed*(afloat?knots:3.6));
   const gear=afloat?(vehicle.throttle>.05?'F':vehicle.throttle<-.05?'R':'N'):speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
-  if(afloat!==gaugeAfloat){gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H'}
+  // Afloat the transform button only chooses the car for the shore: it is dimmed.
+  if(afloat!==gaugeAfloat){
+    gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H';el('transform').style.opacity=afloat?'.55':'';
+    // The key hints speak of the boat too: the helm, and the space bar that stops her.
+    const hints=document.querySelectorAll('.keys span');
+    if(hints.length>1){hints[0].lastChild.textContent=afloat?' Helm':' Drive';hints[1].lastChild.textContent=afloat?' Crash stop':' Handbrake'}
+  }
   el('speed').textContent=String(speed).padStart(3,'0');el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
   const n=aloft?Math.round(vehicle.rpm/2600*22):speed>0?Math.round(vehicle.rpm/6550*22):3;
@@ -453,7 +459,7 @@ async function start(){
       // The shape follows the water: the boat afloat, the car on land (boat.js); during a
       // fast travel it belongs to the journey.
       if(driving){
-        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat: the car becomes a boat':'Ashore: the boat becomes the car again');showModel()}
+        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat · W S throttle · A D rudder':'Ashore: the boat becomes the car again');showModel()}
         // The shape follows the flight (plane.js); a plane that was set down as the car again changes without a blend.
         const aloft=vehicle.flying&&vehicle.airborne;
         if(aloft!==wasAloft&&vehicle.flying&&wasFlying&&!vehicle.crash&&(aloft||vehicle.throttle<.6))tell(aloft?'Airborne':vehicle.touchdown?.hard?'Hard landing':'Touchdown');

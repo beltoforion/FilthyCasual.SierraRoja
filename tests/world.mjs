@@ -12,6 +12,8 @@ assert.ok(route.roads.reduce((n,r)=>n+r.length,0)>12000);
 for(const road of route.roads){
   for(let s=0;s<road.length;s+=7){
     const p=road.at(s);
+    // The lane over the harbour mole runs on stone out in the sea (tests/harbour.mjs).
+    if(road.lane?.deck){assert.ok(s<30||route.harbour.deck(p.x,p.y)!=null,'der Molenweg liegt auf dem Hafen');continue}
     // Where a side road meets a wider road, the point lies on that road's carriageway.
     const near=route.nearest(p.x,p.y);
     assert.ok(near.d<.01||road.lane&&near.road!==road&&near.d+near.pad<4.42);
@@ -181,7 +183,8 @@ for(let k=0;k<1800;k++){
   for(const c of traffic.cars)assert.ok(route.nearest(c.x,c.y).d<4.4);
 }
 assert.ok(traffic.cars.every((v,i)=>Math.abs(v.s-starts[i])>50));
-const player={};resetVehicle(player,route,{x:shoreline(0)-4,y:0,angle:Math.PI/2});
+// At the open beach south of the harbour (at y = 0 the quay of Puerto del Faro lies now, tests/harbour.mjs).
+const player={};resetVehicle(player,route,{x:shoreline(-140)-4,y:-140,angle:Math.PI/2});
 for(let i=0;i<600&&!player.recovered;i++)stepVehicle(player,{gas:true,steer:0},route,1/120);
 // In the sea the car is no longer fetched back: it floats up as a boat (tests/boat.mjs).
 assert.ok(!player.recovered&&player.afloat&&player.x>shoreline(player.y));

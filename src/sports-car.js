@@ -33,6 +33,7 @@ import {lampMount} from './headlights.js';
 import {makeRallyCar} from './rally.js';
 import {defaultCar} from './vehicle-model.js';
 import {addSwarmForm,swarmShader} from './fast-travel.js';
+import {boatStowShader,boatSeam} from './boat-form.js';
 import {planeShader} from './plane-form.js';
 
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -1141,8 +1142,76 @@ ${planeShader.special}  if(!sportsLeg){
       if(wheelA){p.xyz=hub+spring+mat3(pose)*(p.xyz-hub);q=morphTurn(turn,q);s.w=1.;}
       else{p2.xyz=hub+spring+mat3(pose)*(p2.xyz-hub);q2=morphTurn(turn,q2);typeB=1.;}
     }
-    // Into the boat and out of it every splat travels to its partner (boat-form.js).
-    if(morphFormA==boatForm||morphFormB==boatForm){modeA=0.;modeB=0.;}
+    if(morphFormA==boatForm||morphFormB==boatForm){
+      modeA=0.;modeB=0.;
+      // Car and boat (boat-form.js) are too unlike for parts to slide into one another:
+      // every splat is the car at its place there on one side of a seam that runs from the
+      // bow to the stern, and the boat at its place there on the other. The boat is longer
+      // than the car. Launching, the seam stands at the car's bumper while the bow slides out
+      // of it, then runs through the car, and at last the stern slides out of where the
+      // tail was, with the flag. Landing, bow and stern first slide into the hull, which is
+      // then as long as the car, and the seam runs through it from the nose to the tail.
+      // So there is one connected vehicle in every frame, and no splat is wanted by car and
+      // boat at once (boat-form.js pairs them slab by slab along the length).
+      // The cut is closed by a glowing membrane (a share of the splats lies flat in the
+      // seam's plane while it is near them), and both bodies glow next to it.
+      bool cone=surface.a==float(M_headlampBeam)||surface.a==float(M_brakeGlow);
+      if(morphFormB==boatForm&&morphFormA!=swarmForm&&!cone){
+        const float nose=${boatSeam.nose.toFixed(3)},tail=${boatSeam.tail.toFixed(3)},bowEnd=${boatSeam.bow.toFixed(3)},sternEnd=${boatSeam.stern.toFixed(3)};
+        bool landing=morphWaveAxis.y>0.;
+        float ys=landing?mix(tail-.04,bowEnd,ease):mix(bowEnd,sternEnd,ease),cut=clamp(ys,tail,nose);
+        vec3 pb=p2.xyz;
+        float shown=-1.,carShown=p.w>0.?(landing?p.y-ys:ys-p.y):-1.;
+        if(p2.w>0.){
+          if(!landing){
+            if(ys>nose){shown=pb.y-ys;pb.y-=ys-nose;}
+            else if(ys>=tail||pb.y>=tail)shown=pb.y-cut;
+            else{pb.y+=ys-sternEnd;shown=tail-pb.y;}
+          }else{
+            float ends=clamp((bowEnd-ys)/(bowEnd-nose),0.,1.);
+            if(pb.y>=nose){pb.y-=(bowEnd-nose)*ends;shown=pb.y-nose;}
+            else if(pb.y<tail){pb.y+=(tail-sternEnd)*ends;shown=tail-pb.y;}
+            else shown=cut-pb.y;
+          }
+        }
+        // Where the membrane stands for this splat: at the seam, or (landing, while the ends
+        // slide in) at the end of the hull it is nearer to.
+        float gate=landing&&ys>nose&&(p2.w>0.?p2.y:p.y)<0.?tail:cut;
+        float nearBoat=p2.w>0.?abs(pb.y-gate):9.,nearCar=p.w>0.?abs(p.y-gate):9.,near;
+        bool sliding=!landing&&(ys>nose||ys<tail);
+      if(float(h&1023u)<morphSpark.a&&min(nearBoat,nearCar)<.36&&!sliding&&ease>.002&&ease<.998){
+          // The membrane: the splat lies flat in the seam's plane, somewhere between the
+          // middle of the section and where it belongs on the skin.
+          float d=min(nearBoat,nearCar),f=sqrt(float((h>>10)&1023u)/1023.);
+          vec2 at=nearBoat<nearCar?pb.xz:p.xz;
+          float fade=(1.-smoothstep(.2,.36,d))*smoothstep(0.,.04,ease)*(1.-smoothstep(.96,1.,ease));
+          p=vec4(at.x*f,gate,mix(.66,clamp(at.y,.24,1.14),f),.30);
+          s=vec4(vec3(.12,.004,.12)*fade,1.);q=vec4(1.,0.,0.,0.);
+          surface=vec4(morphSeamEdge.rgb*.55,0.);
+          morphLocal=1.;morphTravel=1.;
+          morphGlow=mix(morphSeamEdge.rgb*.9,morphSeamCore.rgb*2.2,f*f*f)*morphSeamCore.a*fade;
+          return;
+        }
+        if(shown>0.){
+          near=nearBoat;
+          p=vec4(pb,p2.w);s=vec4(s2.xyz*smoothstep(0.,.03,shown),typeB);q=q2;surface=c2;
+          // Under way the fenders are taken in and lie in the cockpit.
+          boatStow(p.xyz,q,s.xyz,p2.w,boatStowed);
+          morphLocal=1.;morphTravel=1.;
+        }else if(carShown>0.){
+          near=nearCar;
+          s.xyz*=smoothstep(0.,.03,carShown);
+          morphLocal=0.;morphTravel=0.;
+        }else{near=1.;p.w=0.;s.xyz*=0.;}
+        near/=morphSeamEdge.a;
+      // The glow is a line a hand wide; big round splats (lamps, cushions, the crew) take
+      // little of it, or they would stand as white balls beside the seam.
+      float big=max(max(s.x,s.y),s.z),fine=clamp(.055/max(big,.001),.3,1.);
+      morphGlow=mix(morphSeamCore.rgb,morphSeamEdge.rgb,smoothstep(.015,.07,near))*mix(2.1,.6,smoothstep(.015,.07,near))
+        *(1.-smoothstep(.06,.19,near))*fine*morphSeamCore.a*smoothstep(0.,.03,ease)*(1.-smoothstep(.97,1.,ease));
+      return;
+      }
+    }
   }`,
 grown:`      if(sportsLeg){
         s.xyz*=e4.w<-1.5?beamUp:e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.;
@@ -1166,4 +1235,6 @@ uniform float boatMorph;
 uniform vec2 boatLook;
 float boatLocal=0.;
 uniform vec3 wheelHubs[8];
+uniform float boatStowed;
+${boatStowShader}
 ${morphShader(carHooks)}${swarmShader.flight}`;
