@@ -6,7 +6,8 @@ import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
 // The game side of driving: it tells the car model (vehicle-model.js) what
 // ground it stands on, and adds obstacles, traffic, the shore and the gearbox.
 const ratios=[3.20,2.13,1.58,1.23,.99];
-const terrainOf=(route,dirt=0)=>({height:(x,y)=>route.surface(x,y),dirt});
+// Meteor craters (meteor.js) change the ground and knock down what stood there.
+const terrainOf=(route,dirt=0)=>({height:route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y),dirt});
 export function resetVehicle(v,route,spawn={x:1.75,y:0,angle:0}){
   Object.assign(v,newCar(defaultCar),{distance:0,gear:1,rpm:900,surface:'Asphalt',
     dryX:spawn.x,dryY:spawn.y,recovered:false});
@@ -18,6 +19,7 @@ function collideWithTrunks(v,route){
     const trees=route.obstacles.get((ix+dx)+','+(iy+dy));
     if(!trees)continue;
     for(const tree of trees){
+      if(route.impacts?.clears(tree.x,tree.y))continue;
       // Three overlapping contact circles approximate the footprint of the car.
       for(const longitudinal of [-1.17,0,1.17]){
         const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
@@ -32,6 +34,7 @@ function collideWithTrunks(v,route){
   }
   // Rocks and trunks of the open country, where the car is away from the roads.
   route.wilds?.obstaclesNear(v.x,v.y,3,tree=>{
+    if(route.impacts?.clears(tree.x,tree.y))return;
     for(const longitudinal of [-1.17,0,1.17]){
       const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
       const d=Math.hypot(x,y),limit=tree.r+.81;

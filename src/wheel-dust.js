@@ -4,14 +4,17 @@
 import {M} from './materials.js';
 
 export const dustLimit=2048;
-const DUST=0,CLOD=1,SMOKE=2,SNOW=3;
+const DUST=0,CLOD=1,SMOKE=2,SNOW=3,FIRE=4;
 // Per kind: life [s], size at birth and at the end [m], opacity, drag [1/s], lift [m/s²].
 const kinds=[
   {life:[2.6,4.4],size:[.45,3.0],alpha:.27,drag:1.6,lift:.30},
   {life:[.45,.85],size:[.045,.045],alpha:.95,drag:.25,lift:-9.81},
   {life:[2.4,4.0],size:[.35,2.6],alpha:.25,drag:1.3,lift:.55},
   {life:[.8,1.5],size:[.07,.55],alpha:.62,drag:1.6,lift:-3.8},
+  // Fire of a meteor: short-lived and glowing (a colour above 1 is drawn unlit).
+  {life:[.35,.8],size:[.5,1.3],alpha:.30,drag:2.2,lift:1.5},
 ];
+const kindNames={dust:DUST,clod:CLOD,smoke:SMOKE,snow:SNOW,fire:FIRE};
 const wind=[.45,-.18];
 
 // groundColour(x,y) gives the colour of the ground under a wheel.
@@ -25,7 +28,7 @@ export function makeWheelDust(groundColour,seed=1){
   let next=0,state=seed>>>0||1,primed=false;
   const rand=(a=0,b=1)=>{state^=state<<13;state^=state>>>17;state^=state<<5;return a+(b-a)*((state>>>0)/4294967296)};
 
-  function spawn(type,x,y,z,vx,vy,vz,rgb,strength){
+  function spawn(type,x,y,z,vx,vy,vz,rgb,strength,scale=1){
     const i=next;next=(next+1)%n;
     const k=kinds[type];
     pos[3*i]=x;pos[3*i+1]=y;pos[3*i+2]=z;
@@ -33,9 +36,9 @@ export function makeWheelDust(groundColour,seed=1){
     colour.set(rgb,3*i);
     age[i]=0;life[i]=rand(...k.life);kind[i]=type;floor[i]=z-.12;
     const grow=type===DUST||type===SMOKE?.75+.5*strength:1;
-    size[2*i]=k.size[0]*rand(.8,1.2);size[2*i+1]=k.size[1]*rand(.75,1.25)*grow;
+    size[2*i]=k.size[0]*rand(.8,1.2)*scale;size[2*i+1]=k.size[1]*rand(.75,1.25)*grow*scale;
     // Clouds stay below the renderer's surface threshold (.32): they blend softly and never hide what is behind them.
-    alpha[i]=Math.min(type===DUST||type===SMOKE?.30:1,k.alpha*rand(.8,1.12)*Math.min(1,.55+.45*strength));
+    alpha[i]=Math.min(type===DUST||type===SMOKE||type===FIRE?.30:1,k.alpha*rand(.8,1.12)*Math.min(1,.55+.45*strength));
   }
 
   // Emits for every wheel in contact with the ground, from its slip, its spin and the speed.
@@ -111,12 +114,16 @@ export function makeWheelDust(groundColour,seed=1){
       const fadeIn=Math.min(1,age[i]/.09),fade=(1-t)**1.6;
       const o=16*count++;
       records[o]=pos[3*i];records[o+1]=pos[3*i+1];records[o+2]=pos[3*i+2]+(kind[i]===DUST||kind[i]===SMOKE?r*.35:0);
+      // Fire cools from white-hot to dull red as it dies.
+      const cool=kind[i]===FIRE?1-.6*t:1;
       records[o+3]=alpha[i]*fadeIn*fade;
       records[o+4]=r;records[o+5]=r;records[o+6]=r*(kind[i]===DUST?.7:.85);records[o+7]=0;
       records[o+8]=1;records[o+9]=0;records[o+10]=0;records[o+11]=0;
-      records[o+12]=colour[3*i];records[o+13]=colour[3*i+1];records[o+14]=colour[3*i+2];records[o+15]=M.wheelDust;
+      records[o+12]=colour[3*i]*cool;records[o+13]=colour[3*i+1]*cool*cool;records[o+14]=colour[3*i+2]*cool*cool;records[o+15]=M.wheelDust;
     }
     return {count,records};
   }
-  return {emit,step,pack,clear:()=>{age.fill(0);life.fill(0);primed=false}};
+  // Particles of other effects (a meteor): kind by name, size times `scale`.
+  const burst=(name,x,y,z,vx,vy,vz,rgb,strength=1,scale=1)=>spawn(kindNames[name],x,y,z,vx,vy,vz,rgb,strength,scale);
+  return {emit,step,pack,burst,clear:()=>{age.fill(0);life.fill(0);primed=false}};
 }
