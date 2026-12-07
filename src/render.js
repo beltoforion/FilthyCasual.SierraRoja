@@ -18,6 +18,7 @@ import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
+import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -77,6 +78,7 @@ bool coverProfile(vec2 xy,int level,out vec3 profile){
 float nearGroundFade(float distanceXY){return 1.-smoothstep(90.,119.,distanceXY);}
 float middleGroundFade(float distanceXY){return 1.-smoothstep(170.,204.,distanceXY);}
 float coastDistance(vec2 xy){return 682.+26.*sin(xy.y/129.)+10.*sin(xy.y/52.)-xy.x;}
+${seaSurfaceShader}
 
 `;
 
@@ -260,6 +262,7 @@ ${trackShader}
 float trackPress=0.;
 ${vehicleLightShader}
 ${cityLighting}
+${seaLightShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -332,7 +335,34 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     axes=vec4(r*1.6,r,r*(roadDistance<5.7?.18:.55),4.);
     surface=vec4((roadDistance<5.7?vec3(.49,.48,.45):vec3(.61,.55,.47))*(.72+.50*noise(leaf,9u)),float(M_plain));
     p.w=blade<2?(roadDistance<5.7?.38:.70):0.;
-    if(shore<0.){p.z=.055;axes.xyz=vec3(.027,.27,.012);surface.rgb=vec3(.68,.83,.79);p.w=.17;}
+    if(shore<0.){
+      // On the water: glints of the sun on wavelets, and lace where waves break or whitecaps run.
+      vec2 shift;float whitecap;
+      vec4 sea=seaSurface(p.xy,.3,shift,whitecap);
+      float foam=max(sea.w,.7*whitecap),lace=.55*snowNoise(p.xy*.42)+.45*noise(leaf,13u);
+      float white=smoothstep(lace-.1,lace+.1,foam);
+      vec3 facet=normalize(vec3(-sea.yz+.5*(vec2(noise(leaf,14u),noise(leaf,15u))-.5),1.));
+      vec3 mirror=reflect(normalize(p.xyz-eye),facet);
+      float glint=pow(max(dot(mirror,normalize(sunDirection)),0.),260.)*(1.-storm.x)*(1.-snow.y)*float(!night);
+      p.xyz=vec3(p.xy+shift,sea.x+.03);
+      // Wavelets take the light of the swell they ride on, a little brighter where they mirror the sky.
+      vec3 wavelet=1.1*seaShade(p.xyz,facet,seaBody(p.xy),0.,1.,0.,swellFace(p.xy));
+      rotation=tilt(sea.yz,.25*(noise(leaf,16u)-.5));
+      axes.xyz=mix(vec3(.027,.27,.012),vec3(.14+.22*noise(leaf,17u),.22+.34*noise(leaf,18u),.03),white);
+      surface.rgb=mix(mix(wavelet,vec3(1.4,1.36,1.24),glint),seaWhite,white);
+      p.w=min(1.,max(.15+.85*glint,.88*white));
+    }else if(shore<10.){
+      // The beach: dark wet sand, and the swash that runs up it as a sheet of bubbles and foam.
+      vec3 wash=swash(p.y);
+      float under=1.-smoothstep(-.3,.3,shore-wash.x),lace=.5*snowNoise(p.xy*.6)+.5*noise(leaf,13u);
+      surface.rgb=beachTint(surface.rgb,shore,wash);
+      float edge=1.-smoothstep(0.,1.5,wash.x-shore);
+      float white=under*smoothstep(lace-.15,lace+.15,.25+.75*edge);
+      p.z+=.02*under;
+      axes.xyz=mix(axes.xyz,vec3(.10+.16*noise(leaf,17u),.16+.24*noise(leaf,18u),.02),white);
+      surface.rgb=mix(surface.rgb,seaWhite,white);
+      p.w=max(p.w,.8*white);
+    }
   }
   vec3 profile;
   if(p.w>.001&&surveyProfile(p.xy,profile)){
@@ -406,6 +436,8 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
     col=sand;
   }
   if(axes.z-offset.x<2.)fade=0.;
+  // Near the water the grains are as wet as the sand they lie on.
+  if(axes.z-offset.x<9.&&fade>.001)col=beachTint(col,axes.z-offset.x,swash(xy.y));
   float ground=p.z+dot(axes.xy,offset);
   vec3 profile;
   if(fade>.001&&surveyProfile(xy,profile)){
@@ -488,6 +520,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     groundCenter.z=sigma;
     if(shore<=0.)surface.a=float(M_seaWater);else if(surface.a==float(M_seaWater))surface=vec4(.82,.74,.60,float(M_ground));
     p.z=shore>0.?p.z-(near?.047:.11):0.;
+    if(shore>0.&&shore<12.)surface.rgb=beachTint(surface.rgb,shore,swash(p.y));
   }else if(batchKind==-1){
     p.w*=smoothstep(154.,170.,distance(p.xy,eye.xy));
   }
@@ -510,9 +543,31 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
   color=surface.rgb;
   if(surface.a==float(M_seaWater)){
-    float depth=max(0.,-coastDistance(p.xy));
-    vec3 shallows=mix(vec3(.38,.66,.63),vec3(.105,.47,.51),smoothstep(0.,25.,depth));
-    color=mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
+    // Each marine Gaussian rides the waves and leans with the surface; waves shorter
+    // than the splat only colour it (sea.js).
+    vec2 shift;float whitecap;
+    vec4 sea=seaSurface(p.xy,max(s.y,.5),shift,whitecap);
+    p.xyz=vec3(p.xy+shift,sea.x);
+    q=tilt(sea.yz,atan(sea.yz.y,sea.yz.x+.0000001));s.x=s.y*sqrt(1.+dot(sea.yz,sea.yz));
+    float crest=smoothstep(0.,1.,sea.x/mix(.45,1.1,seaRough()));
+    color=seaShade(p.xyz,normalize(vec3(-sea.yz,1.)),seaBody(p.xy),crest,40.,.75*clamp(sea.w+.3*whitecap,0.,1.),
+      swellFace(p.xy)*(1.-smoothstep(3.,9.,s.y)));
+  }else if(int(surface.a)==M_surfFoam){
+    placeSurf(p,s,fract(surface.a));
+    color*=1.+.9*storm.x;
+  }else if(int(surface.a)==M_seaFoam){
+    // Foam patches out on the water: faint streaks that turn into whitecaps on steep
+    // crests, and into white water where the waves break.
+    float seed=fract(surface.a);
+    vec2 shift;float whitecap;
+    vec4 sea=seaSurface(p.xy,.6,shift,whitecap);
+    float white=smoothstep(.75*seed,.75*seed+.2,max(sea.w,whitecap));
+    p.xyz=vec3(p.xy+shift,sea.x+.05);
+    q=tilt(sea.yz,atan(q.w,q.x)*2.);
+    color=(color.g/.75)*1.12*seaShade(p.xyz,normalize(vec3(-sea.yz,1.)),seaBody(p.xy),0.,40.,0.,swellFace(p.xy));
+    s.y=mix(s.y,max(1.5*s.x,.7),white);s.x*=1.+.6*white;
+    color=mix(color,seaWhite,white);
+    p.w*=mix(.45,1.25,white);
   }
   if(surface.a==float(M_tailLampLens)) color=mix(color*.67,vec3(1.,.165,.055),lamps.y);
   if(surface.a==float(M_headlampReflector)) color=mix(color,vec3(.68,.75,.84)+color*.27,lamps.x);
@@ -712,7 +767,8 @@ visibility:`  if(s.w==4.){
   if(!(sky||batchKind==-3||dot(delta.xy,delta.xy)<550.*550.))visible=false;
   // The earth is one-sided. A camera below an extrapolated tangent would
   // otherwise see its broad underside as a floating ellipse against the sky.
-  if((s.w==3.||surface.a==float(M_valleyTerrain))&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
+  // The sea is exempt: a wave's back seen at a grazing angle must not open a hole.
+  if((s.w==3.&&surface.a!=float(M_seaWater)||surface.a==float(M_valleyTerrain))&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
   if(pass==5&&surface.a!=float(M_asphalt))visible=false;`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
 shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)color*=carShadowAt(world.xy);
@@ -908,6 +964,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
 fragmentDeclarations:`flat in vec3 groundCenter;
 uniform vec3 carPos;
 uniform mat3 bodyFrame;
+uniform float seconds;
+uniform vec3 storm;
 
 ${groundGridShader}
 float groundHeight(ivec2 cell){
@@ -925,8 +983,8 @@ vec3 coarseGroundProfile(vec2 xy){
 }
 vec3 groundProfile(vec2 xy){
   // The cover cache stores the sea floor for physics and vegetation. Marine
-  // Gaussians float at sea level, so test their intersected water surface.
-  if(xy.x>640.&&coastDistance(xy)<=0.)return vec3(0.);
+  // Gaussians float on the waves, so test their intersected water surface.
+  if(xy.x>640.&&coastDistance(xy)<=0.){vec2 shift;float whitecap;return seaSurface(xy,groundCenter.z,shift,whitecap).xyz;}
   float d=distance(eye.xy,xy);
   vec3 fine,medium;
   bool hasFine=d<119.&&coverProfile(xy,0,fine);
@@ -1089,6 +1147,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     });
     const box=sphereAround(balls);box.r+=3;
     if(g.layer===10)box.r+=beaconLength;
+    // Surf lines run from the top of the swash out to the outermost breaker.
+    if(Math.floor(d[g.members[0]*15+14])===M.surfFoam)box.r+=surfTravel;
     spans.push({...box,layer:g.layer,first,count:g.members.length});
   }
   groups.clear();

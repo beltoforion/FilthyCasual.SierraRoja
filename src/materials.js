@@ -21,7 +21,8 @@ set(34,'sunDisc','sunShaft','cumulus','cirrus');    // sunShaft carries its drop
 set(40,'waterfallRivulet','waterfallSpray','waterfallSheet',   // one range; the first two carry a fraction
   'mesaFar','sandstoneDetail');
 set(48,'graniteDetail','valleyTerrain');
-set(58,'seaWater');
+set(58,'seaWater',            // the sea surface
+  'surfFoam','seaFoam');      // both carry a fraction: surf lines (row and seed) and foam patches (seed)
 set(67,'mountainRoadPaint');
 set(70,'pineCrown','pineTuft','oliveLeaf','oliveCrown');       // one range; olive from oliveLeaf upwards
 // Weather in the sky: stormCloud to the last bolt form one range.
