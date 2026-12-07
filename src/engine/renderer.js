@@ -10,7 +10,9 @@
 //                names its values in batch.switches
 //   stages       stages of the opaque world before the volume (see pipeline.js)
 //   capacity     number of splats the store holds; extraTexels adds helper data;
-//                `texels` instead sets the store's total size directly
+//                `texels` instead sets the store's total size directly; without any
+//                size the store is made later by allocate(texels), so that the
+//                programs can compile while the content is still being made
 //   context      attributes merged into the WebGL context request
 //   forceFallback, noTimer, atmosphere   see pipeline.js
 //   godrays      {visibility}: light shafts (godrays.js), drawn in frames that give frame.godrays
@@ -18,6 +20,7 @@ import {buildSplatShader} from './splat-shader.js';
 import {makeShaderFamily} from './shader-family.js';
 import {makeSplatStore,splatTexels} from './splat-store.js';
 import {makePipeline} from './pipeline.js';
+import {settlePrograms} from './gl.js';
 
 export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacity=0,extraTexels=0,texels=capacity*splatTexels+extraTexels,context={},
     forceFallback=false,noTimer=false,atmosphere,godrays=null}){
@@ -25,7 +28,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   if(!gl)throw Error('WebGL 2 with hardware acceleration is required.');
   const {vertex,fragment}=buildSplatShader(hooks);
   const shader=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',...switches});
-  const store=makeSplatStore(gl,texels);
+  let store=texels>0?makeSplatStore(gl,texels):null;
   const pipeline=makePipeline(gl,{stages,family:shader,forceFallback,noTimer,godrays,...(atmosphere?{atmosphere}:{})});
   // Program handles per switch set and pass. Reuse a batch's `switches` object
   // across frames so its programs are looked up once.
@@ -42,11 +45,11 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   let counter=null;
   function draw(batch,pass,counting){
     if(counting){
-      shader.use(counter??=shader.variant({pass,countOnly:true}));
+      if(!shader.use(counter??=shader.variant({pass,countOnly:true})))return;
       for(const name in batch.switches)shader.uniform1i(name,batch.switches[name]);
     }else{
       const handles=handlesFor(batch.switches);
-      shader.use(handles[pass]??=shader.variant({...batch.switches,pass,countOnly:false}));
+      if(!shader.use(handles[pass]??=shader.variant({...batch.switches,pass,countOnly:false})))return;
     }
     shader.uniform1i('firstSplat',batch.first);
     batch.bind?.(shader);
@@ -75,5 +78,13 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
       post:frame.post&&{...frame.post,camera,focal:focal(height)},godrays:frame.godrays&&{...frame.godrays,camera,focal:focal(height)}});
   }
   // helperTexel: first texel behind the splats, the start of the extraTexels area.
-  return {gl,shader,store,pipeline,render,helperTexel:capacity*splatTexels};
+  // rehearse(frame): learns the programs a frame needs (it runs whole, without a splat
+  // drawn) and starts their compile. settle(progress): waits, in turns of the event loop,
+  // until every program is ready (see settlePrograms in gl.js).
+  function rehearse(drawFrame){
+    shader.collect=true;
+    try{drawFrame()}finally{shader.collect=false}
+  }
+  return {gl,shader,get store(){return store},pipeline,render,helperTexel:capacity*splatTexels,
+    allocate(size){return store=makeSplatStore(gl,size)},rehearse,settle:progress=>settlePrograms(gl,progress)};
 }

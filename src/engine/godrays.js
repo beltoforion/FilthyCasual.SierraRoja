@@ -288,7 +288,8 @@ export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){retu
     gl.viewport(0,0,input.width,input.height);
     return {light,depth:occluders};
   }
-  return {render,programs:{prepare,march,blur},size:()=>[width,height]};
+  // prepare(steps,taps): starts the compile of another march now instead of at its first use.
+  return {render,prepare:(n=steps,k=taps)=>{marchFor(n,k)},programs:{prepare,march,blur},size:()=>[width,height]};
 }
 export const godrayShaders=(visibility,steps=godraySteps,taps=godrayTaps)=>({vertex:screenVertex,prepare:prepareShader,
   march:marchShader(visibility??'float sunVisibility(vec3 world){return 1.;}',steps,taps,godrayBlobs),blur:blurShader});

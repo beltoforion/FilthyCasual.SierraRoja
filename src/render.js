@@ -1458,9 +1458,69 @@ function rockBlocks(records,count){
   }
   return blocks;
 }
+// The engine of the game: context, shader programs and passes (engine/renderer.js).
+// Every pass and splat kind gets its own program with the kind compiled in.
+function makeEngine(canvas,options){
+  try{
+    return makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
+      // The stages that prepare the opaque world, in drawing order.
+      // The body of the supercell (anvil, tower, cloud base) is large and soft: its many layers
+      // are filled at half resolution. Rain, bolts and the funnel stay sharp, in their order.
+      // The storm never adds to the depth of the frame (occluding:false): it hazes itself
+      // (cellColour), and as depth its veils would make the composite haze the land behind
+      // them as if it lay kilometres away. Its foot, seen from afar, is painted after the
+      // distant land (stormLate).
+      stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'storm',mode:'backdrop',occluding:false,half:true},
+        {name:'stormFront',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'stormLate',mode:'backdrop',occluding:false},
+        {name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
+        {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
+        {name:'lowClouds',mode:'blend',occluding:false}],
+      context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
+      // Aerial perspective per pixel in the composite (lighting.js).
+      atmosphere:hazeShader,
+      // Light shafts (godrays.js); their sunVisibility includes the sun's light maps.
+      godrays:{visibility:godrayVisibility}});
+  }catch(error){
+    if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
+    throw error;
+  }
+}
+// Starts the compile of the programs of a drive: every pass of every splat kind the frames
+// draw (weather, supercell, sun view and the debug counter included), the occlusion, the
+// half-resolution storm and the light shafts of both quality levels. The driver compiles them
+// in the background (engine/gl.js); prepare() of the renderer waits for them.
+function prepareDrive(engine){
+  const floating=engine.pipeline.floating,main=[0,1,2,3,4,5,8,9,10,11],colour=floating?2:3;
+  const keys=[...[0,-3,-1,-2,7,6,11].map(kind=>[0,kind]),[4,-1],[4,-2],[5,0],[1,0],
+    ...(floating?main.map(kind=>[1,kind]):[]),...main.map(kind=>[colour,kind]),
+    // The casters of the sun's light maps.
+    ...(floating?[0,1,2,3,5,8,9].map(kind=>[6,kind]):[])];
+  engine.shader.prepare(keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false})));
+  if(floating)engine.shader.prepare([{pass:2,countOnly:true}]);
+  engine.pipeline.prepare({marches:Object.values(qualityLevels).map(q=>q.godrays).filter(Boolean)});
+}
+// The engine before the world exists: the driver compiles the shader programs while the
+// world is generated. Give the result to makeRenderer as options.engine.
+export function startRenderer(canvas,options={}){
+  const engine=makeEngine(canvas,options);
+  prepareDrive(engine);
+  return engine;
+}
 // options.forceFallback renders as if float colour buffers were missing;
 // options.noTimer hides GPU timer queries. Both exist for the benchmark page.
-export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,options={}) {
+// options.engine: the engine from startRenderer, else one is made here.
+export function makeRenderer(...args){
+  const steps=rendererSteps(...args);
+  let step;
+  while(!(step=steps.next()).done);
+  return step.value;
+}
+// makeRenderer in steps: yields between the larger parts of the work, so that a
+// loading screen can let the browser breathe (main.js); returns the renderer.
+export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,options={}) {
+  // Inside long loops: whether this step has run for 100 ms, so that it should yield.
+  let since=performance.now();
+  const due=()=>{if(performance.now()-since<100)return false;since=performance.now();return true};
   const ground=route?makeGround(0,0,route):land,forest=land.forest;
   let end=ground.count;
   const levels=(route?coverLevels:[]).map(l=>{
@@ -1495,7 +1555,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // Then the tyre tracks around the camera, which the ground splats read.
   const trackOffset=dustOffset+dustRows*2048;
   // Then the light of lit windows on the pavement, baked once, whole rows.
+  yield;
   const windowLight=bakeWindowLight(facades.instances);
+  yield;
   const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
   // Last, the second shape of the player's car: one record per car splat.
   const morphOffset=windowOffset+windowRows*2048,morphCount=car.morph?car.count:0;
@@ -1509,35 +1571,12 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // Then the supercell with its tornado over the savanna (supercell.js), laid once.
   const supercell=route?makeSupercell(route.surface):null,cellAt=(mirrorOffset+mirrorRows*2048)/4;
   const cellHorizon=supercell?makeHorizon(route.surface):null;
+  yield;
   // Then, in whole rows, the instances chosen as casters of the sun's light maps, one block per cascade.
   const casterStart=Math.ceil((cellAt+(supercell?.count??0))*4/2048)*2048;
   const casterOffsets=sunCascades.map((_,k)=>casterStart+k*chosenRows*2048);
-  // Every pass and splat kind gets its own program with the kind compiled in.
-  let renderer;
-  try{
-    renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:casterStart+sunCascades.length*chosenRows*2048,
-      // The stages that prepare the opaque world, in drawing order.
-      // The body of the supercell (anvil, tower, cloud base) is large and soft: its many layers
-      // are filled at half resolution. Rain, bolts and the funnel stay sharp, in their order.
-      // The storm never adds to the depth of the frame (occluding:false): it hazes itself
-      // (cellColour), and as depth its veils would make the composite haze the land behind
-      // them as if it lay kilometres away. Its foot, seen from afar, is painted after the
-      // distant land (stormLate).
-      stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'storm',mode:'backdrop',occluding:false,half:true},
-        {name:'stormFront',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'stormLate',mode:'backdrop',occluding:false},
-        {name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
-        {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
-        {name:'lowClouds',mode:'blend',occluding:false}],
-      context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
-      // Aerial perspective per pixel in the composite (lighting.js).
-      atmosphere:hazeShader,
-      // Light shafts (godrays.js); their sunVisibility includes the sun's light maps.
-      godrays:{visibility:godrayVisibility}});
-  }catch(error){
-    if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
-    throw error;
-  }
+  const renderer=options.engine??makeEngine(canvas,options);
+  renderer.allocate(casterStart+sunCascades.length*chosenRows*2048);
   const {gl,store,pipeline}=renderer,splats=renderer.shader;
   const trackWindow=makeTrackWindow(store,trackOffset);
   const textureBytes=store.bytes;
@@ -1559,10 +1598,12 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     for(let n=first;n<first+count;n++)texture[(playerAt+n)*16+7]=5+i;
   });
   models.forEach((m,i)=>pack(m.cloud,modelAt[i],0));
+  yield;
   for(const g of rockTiles)texture.set(g.records,g.first*16);
   const groups=makeCellGroups(),group=groups.add;
   const spans=[],cell=48;
   for(let i=0;i<land.count;i++){
+    if((i&4095)===0&&due())yield;
     const d=land.data,k=i*15,x=d[k],y=d[k+1],z=d[k+2];
     const ix=Math.floor(x/cell),iy=Math.floor(y/cell),r=Math.max(d[k+3],d[k+4],d[k+5])*2.8;
     const layer=d[k+11];
@@ -1587,8 +1628,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     // Surf lines run from the top of the swash out to the outermost breaker.
     if(Math.floor(d[g.members[0]*15+14])===M.surfFoam)box.r+=surfTravel;
     spans.push({...box,layer:g.layer,first,count:g.members.length});
+    if(due())yield;
   }
   groups.clear();
+  yield;
   const treeSpans=[],treeCell=92;
   // All instance records, kept on the CPU for the per-frame choice.
   const instanceRecords=new Float32Array(instanceTotal*instanceFloats);
@@ -1648,6 +1691,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   instanceGroups(understory,0,8,56);
   instanceGroups(facades.instances,forest.models.length,5,32);
   groups.clear();
+  yield;
   // Each frame keeps the instances in view, at their own detail level, and
   // draws one batch per kind, template and level.
   const chosen=makeInstanceSelector(Math.max(1,instanceTotal),9*models.length);
@@ -1672,7 +1716,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
   if(morphCount)texture.set(car.morph,morphOffset*4);
   if(supercell){texture.set(supercell.records,cellAt*16);splats.uniform1f('cellZ',supercell.groundZ)}
-  store.commit();
+  yield* store.commitParts();
   if(pondMirror){pondMirror.place(mirrorOffset,poseOffset);pondMirror.uniforms(splats)}
   // Sun shadows: light maps from the splats and the terrain's horizon (only with a composite).
   const sunMap=route&&pipeline.floating?makeSunMap(gl,splats):null;
@@ -1704,13 +1748,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   }
   const rainRoofData=new Float32Array(24*4);
   const floating=pipeline.floating;
-  if(route){
-    // Build the programs of a normal drive up front; the driver compiles them in parallel.
-    const main=[0,1,2,3,4,5,8,9,10,11],colour=floating?2:3;
-    const keys=[...[0,-3,-1,-2,7,6,11].map(kind=>[0,kind]),[4,-1],[4,-2],[5,0],[1,0],
-      ...(floating?main.map(kind=>[1,kind]):[]),...main.map(kind=>[colour,kind])];
-    splats.prepare(keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false})));
-  }
+  // The programs of a drive, unless startRenderer has begun them already.
+  if(route)prepareDrive(renderer);
   const poseData=new Float32Array(16*traffic.cars.length);
   const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
   const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64),pivots=morphPivots(0);
@@ -2246,5 +2285,18 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     meta.gpuMs=pipeline.stats.gpuMs;
     meta.cpuMs=performance.now()-began;
   }
-  return {draw,readProfile:pipeline.readProfile,modelCount:baseCount,meta,settings,floating,timer:pipeline.timer,passNames:pipeline.passNames};
+  // Readies, without blocking the page, every program the first frame from cam needs: the
+  // programs started so far are waited for in turns of the event loop (settlePrograms in
+  // engine/gl.js); then the frame is rehearsed without a splat drawn, which starts the compile
+  // of any program prepareDrive did not foresee, and those are waited for as well. The
+  // rehearsal leaves the light maps unfinished, so they start anew, and the canvas black.
+  // progress(share) runs from 0 to 1.
+  async function prepare(cam,vehicle,progress=null){
+    await renderer.settle(share=>progress?.(.9*share));
+    renderer.rehearse(()=>draw(cam,vehicle,false));
+    sunMap?.reset();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,1);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT);
+    await renderer.settle(share=>progress?.(.9+.1*share));
+  }
+  return {draw,prepare,readProfile:pipeline.readProfile,modelCount:baseCount,meta,settings,floating,timer:pipeline.timer,passNames:pipeline.passNames};
 }

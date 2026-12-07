@@ -23,6 +23,21 @@ export function makeSplatStore(gl,texels){
       gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA32F,rowTexels,height,pages,0,gl.RGBA,gl.FLOAT,store.staging);
       store.staging=null;
     },
+    // commit() in parts of `rows` rows, for a generator of a loading screen that yields
+    // between them: the same texture, without one long stop of the page.
+    *commitParts(rows=1024){
+      store.texture=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY,store.texture);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA32F,rowTexels,height,pages);
+      for(let row=0;row<height*pages;row+=rows){
+        yield;
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY,store.texture);
+        store.uploadRows(row,Math.min(rows,height*pages-row),store.staging.subarray(row*rowTexels*4));
+      }
+      store.staging=null;
+    },
     bind(){gl.bindTexture(gl.TEXTURE_2D_ARRAY,store.texture)},
     // Replace whole rows; data holds count rows. A run may straddle two pages.
     uploadRows(first,count,data){
