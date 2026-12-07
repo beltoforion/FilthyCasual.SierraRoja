@@ -16,6 +16,7 @@ import {makePlayerCar,morphSpec} from './sports-car.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
+import {tornadoSite,scarGround} from './supercell.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -34,8 +35,8 @@ const meteors=makeMeteors(route,wheelDust);
 // everything driving has changed in the splats: ruts, pushed snow, bent plants,
 // meteor craters and the dust still in the air; the store is emptied as well.
 const worldMemory=rememberTracks(tracks,{impacts:route.impacts});
-let pageTime=0,snowMelted=true;
-document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear();meteors.clear()});
+let pageTime=0,snowMelted=true,scarred=false;
+document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear();meteors.clear();scarred=false});
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -280,6 +281,8 @@ async function start(){
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();
       tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
+      // The tornado lays the savanna flat round its foot; the track map keeps it (supercell.js).
+      if(!scarred&&Math.hypot(vehicle.x-tornadoSite.x,vehicle.y-tornadoSite.y)<300){scarGround(tracks);scarred=true}
       if(weatherMode==='snow')tracks.fill(dt);
       else if(snowCover<.01&&!snowMelted){tracks.melt();snowMelted=true}
       if(snowCover>=.04)snowMelted=false;

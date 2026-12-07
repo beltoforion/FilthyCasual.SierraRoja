@@ -482,7 +482,7 @@ float impactCollapse(inout vec4 p,inout vec4 q,inout vec4 s,inout vec3 color,flo
 // grain: a gravel grain on the road.
 void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 color,inout vec3 origin,bool grain){
   impactPlane=vec3(0);
-  if(impactOffset<0||s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==-3)return;
+  if(impactOffset<0||s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
   int m=int(surface.a);
   if(m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_wheelDust||m==M_mistBank||m==M_rainDrop)return;
   bool placed=batchKind==3||batchKind==5||batchKind==8;

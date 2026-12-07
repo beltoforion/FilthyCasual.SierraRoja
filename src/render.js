@@ -26,6 +26,7 @@ import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader} from './castle.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 import {lightingShader,hazeShader,makeLighting} from './lighting.js';
+import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon} from './supercell.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -296,6 +297,7 @@ ${seaLightShader}
 ${lightingShader}
 ${cliffSurfShader}
 ${pondVertexShader}
+${supercellShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -526,6 +528,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
   // The player's car blends into its second shape (sports-car.js).
   if(batchKind==1&&carMorph>0.&&modelIndex<morphCount)morphCar(modelIndex,p,s,q,surface);
+  // The supercell and its tornado (supercell.js): turned, swayed and lifted with the time.
+  if(batchKind==11)placeStorm(p,s,q,surface);
   if(batchKind==-3){
     // A distant sheet of world-locked marine Gaussians reaches the visible
     // horizon. The ordinary terrain levels provide the near, shallow water.
@@ -962,7 +966,7 @@ shade:`  if(batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_g
   }`,
 axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]*s.z;}`,
 medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke or cloud.
-  thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9;
+  thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;
   // Dense survey samples integrate the subpixel filter in optical depth.
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;`,
@@ -1185,7 +1189,10 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     else if(batchKind==2&&surfaceType==M_trafficTailLamp)gain=dark?2.:1.;
     else if(surfaceType==M_wheelDust&&surface.r>1.01)gain=1.6;
     pigment.rgb*=gain;
-  }`,
+  }
+  // The supercell lights its own splats and darkens everything around it.
+  if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);
+  else if(cellOn)cellGloom(pigment,world,delta,sky,surfaceType,headlightGlow);`,
 fragmentDeclarations:`flat in vec3 groundCenter;
 flat in vec3 impactPlane;
 ${pondFragmentShader}
@@ -1334,11 +1341,14 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const pondMirror=route?.ponds?.length?makePondMirror(route.ponds,{instances:[{list:forest.trees,kind:3},{list:understory,kind:8}],
     modelCount:models.length,extentOf,spanOf:(kind,model)=>wildSpan(kind,model)}):null;
   const mirrorOffset=impactOffset+impactRows*2048,mirrorRows=pondMirror?.rows??0;
+  // Then the supercell with its tornado over the savanna (supercell.js), laid once.
+  const supercell=route?makeSupercell(route.surface):null,cellAt=(mirrorOffset+mirrorRows*2048)/4;
+  const cellHorizon=supercell?makeHorizon(route.surface):null;
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:mirrorOffset+mirrorRows*2048,
+      texels:(cellAt+(supercell?.count??0))*4,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
@@ -1480,6 +1490,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   }
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
   if(morphCount)texture.set(car.morph,morphOffset*4);
+  if(supercell){texture.set(supercell.records,cellAt*16);splats.uniform1f('cellZ',supercell.groundZ)}
   store.commit();
   if(pondMirror){pondMirror.place(mirrorOffset,poseOffset);pondMirror.uniforms(splats)}
   splats.uniform1i('carMirror',-1);
@@ -1507,8 +1518,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   const floating=pipeline.floating;
   if(route){
     // Build the programs of a normal drive up front; the driver compiles them in parallel.
-    const main=[0,1,2,3,4,5,8,9,10],colour=floating?2:3;
-    const keys=[...[0,-3,-1,-2,7,6].map(kind=>[0,kind]),[4,-1],[4,-2],[5,0],[1,0],
+    const main=[0,1,2,3,4,5,8,9,10,11],colour=floating?2:3;
+    const keys=[...[0,-3,-1,-2,7,6,11].map(kind=>[0,kind]),[4,-1],[4,-2],[5,0],[1,0],
       ...(floating?main.map(kind=>[1,kind]):[]),...main.map(kind=>[colour,kind])];
     splats.prepare(keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false})));
   }
@@ -1769,6 +1780,23 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       const level=type.levels[far<trafficReach[0]?0:far<trafficReach[1]?1:2];
       add(trafficAt+level.first,level.count,2,level.count,n);
     }
+    // The supercell: segments far from the eye are painted as sky, near ones join
+    // the volume; a segment across the boundary is drawn in both, each splat once.
+    const cellSky=[],cellLate=[];
+    if(supercell){
+      const ridge=cellHorizon(cam.eye);
+      splats.uniform1fv('cellRidge[0]',ridge.values);splats.uniform3f('cellRidgeSpan',...ridge.span);
+      const c=supercellUniforms(seconds,cam.eye,route?settings.weather:'day',supercell.groundZ);
+      splats.uniform4f('cellLight',...c.light);splats.uniform4f('cellFlash',...c.flash);
+      splats.uniform3f('cellHaze',...c.haze);splats.uniform3f('cellSky',...c.sky);splats.uniform1i('cellOn',Number(c.on));
+      for(const g of supercell.segments){
+        const [x,y,z]=g.anchor,d=Math.hypot(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2]);
+        if(d-g.radius>g.reach||d<g.beyond||!sphereVisible(cam,hf,vf,x,y,z,g.radius))continue;
+        const b={first:cellAt+g.first,count:g.count,kind:11,length:g.count,firstTree:0};
+        if(d+g.radius>cellSplit-50)(g.ground&&ridge.span[2]?cellLate:cellSky).push(b);
+        if(d-g.radius<cellSplit+50)batches.push({...b});
+      }
+    }else splats.uniform1i('cellOn',0);
     const survey=groundBatches[2];
     const pavement=[...groundBatches.slice(0,2).flat(),...groundBatches.slice(3,5).flat()];
     const details=[...grains,...groundBatches.slice(5).flat()];
@@ -1779,7 +1807,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       kind:-2,length:1,firstTree:level})).reverse();
     const ocean=route&&cam.eye[0]>180?{first:0,count:80*80,kind:-3,length:1,firstTree:0}:null;
     const all=[...(ocean?[ocean]:[]),terrain,...groundTiles,...survey,...pavement,...details,...batches];
-    meta.total=baseCount+loadedCover;meta.submitted=sky.count+all.reduce((n,b)=>n+b.count,0);
+    meta.total=baseCount+loadedCover+(supercell?.count??0);meta.submitted=sky.count+[...cellSky,...cellLate,...all].reduce((n,b)=>n+b.count,0);
     sunlightAt(cam);
     splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
     splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
@@ -1825,8 +1853,9 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform1i(u.poseOffset,poseOffset);
     const background={first:skyAt,count:sky.count,kind:0,length:1,firstTree:0};
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
-    for(const b of [background,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
-    const clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
+    for(const b of [background,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
+    let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
+    if(supercell){const g=gloomAt(cam.eye[0],cam.eye[1])*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
     const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
@@ -1838,8 +1867,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       post:{grade:realism.grade,occlusion:realism.occlusion,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
         grading:lit.grading,atmosphere:floating?lit.atmosphere:null},
       content:{
-        sky:cloudsInWorld?[]:[{pass:0,batches:[background]}],
-        background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],
+        sky:cloudsInWorld?[{pass:0,batches:cellSky}]:[{pass:0,batches:[background,...cellSky]}],
+        background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles,...cellLate]}],
         groundDepth:[{pass:4,batches:[terrain,...groundTiles]},{pass:1,batches:survey}],
         pavement:[{pass:0,batches:[...survey,...pavement]}],
         // Opaque asphalt also owns depth. A neighbouring rock seen through the
