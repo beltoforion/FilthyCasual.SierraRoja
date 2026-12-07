@@ -16,9 +16,12 @@ for(const name of names)for(const i of index[name]){
   // blossom clouds whose single flowers are near detail only; the middle level
   // stays bounded. The shrine's cedars and maples are slender trees. Outcrops are
   // faceted ledges (rock-facets.js): each face is filled and lined along its edges.
-  const limit={saguaro:620,cherry:5200,sugi:480,momiji:420,momijiRed:420,outcropRed:300,outcropGranite:300,outcropSnow:300}[name]??280;
+  // The autumn birches are trees of twigs and small leaves (indian-summer.js); their
+  // leaves are near detail, and the middle level stays small.
+  const limit={saguaro:620,cherry:5200,birchGold:2000,birchFlame:2000,sugi:480,momiji:420,momijiRed:420,outcropRed:300,outcropGranite:300,outcropSnow:300}[name]??280;
   assert.ok(c.count>m.coarse&&c.count<=limit,`${name}: ${c.count} Splats`);
   if(name==='cherry')assert.ok(m.medium<=3100,`${name}: ${m.medium} Splats in mittlerer Entfernung`);
+  if(name.startsWith('birch'))assert.ok(m.medium<=560,`${name}: ${m.medium} Splats in mittlerer Entfernung`);
   for(let k=0;k<c.count*15;k++)assert.ok(Number.isFinite(c.data[k]),`${name}: Wert ${k}`);
   for(let n=0;n<c.count;n++){
     const d=c.data.subarray(n*15,n*15+15);
