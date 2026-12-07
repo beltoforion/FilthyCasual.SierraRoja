@@ -15,6 +15,8 @@ import {coverLevels,makeCoverTile} from './ground-cover.js';
 import {writeWheelPoses} from './wheels.js';
 import {trafficReach} from './traffic-cars.js';
 import {lightning,rainInstances,rainShader} from './weather.js';
+import {showerShader,makeShowerFeed,addShowerSky,showersOn,showerUnit,showerDeck} from './showers.js';
+import {Cloud} from './cloud.js';
 import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {westPortal,eastPortal} from './yosemite-road.js';
@@ -361,6 +363,7 @@ vec4 tilt(vec2 gradient,float angle){
   return vec4(w*c,q.x*c+q.y*s,q.y*c-q.x*s,w*s);
 }
 ${groundGridShader}
+${showerShader}
 ${rainShader}
 ${trackShader}
 ${impactShader}
@@ -864,9 +867,25 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     }else if(surface.a==float(M_sunDisc)){
       p.xyz=rotateQ(p.xyz,toSun);q=toSun;
       p.w*=(1.-storm.x)*(1.-snow.y);
+      // The deck of a rain shower between the eye and the sun hides the disc.
+      if(!night)p.w*=1.-.94*showerEye.y;
       if(night){color=vec3(.69,.75,.80);if(s.x>10.)p.w*=.16;}
+    }else if(surface.a==float(M_rainbow)){
+      placeRainbow(p,q,sun,night);
     }else{
       vec2 wind=surface.a==float(M_cirrus)?vec2(4.3,1.52):vec2(2.85,.88);
+      // Over a rain shower (showers.js) the cumulus is its deck: lower, broader, denser and
+      // dark below, its high towers still in the sun. The map drifts with the field, so a
+      // cloud reads it where it was built.
+      float deck=0.,built=p.z;
+      if(showers.w>0.&&surface.a==float(M_cumulus)){
+        deck=showers.w*textureLod(showerMap,p.xy*showers.z+.5,0.).b;
+        float lowness=1.-smoothstep(150.,290.,built);
+        p.z-=deck*clamp(.5*(p.z-66.),0.,30.);
+        // The flat pads of the cloud bases swell into the deck's underside; the puffs spread.
+        if(s.z<.4*s.x){s.xy*=1.+.35*deck*lowness;s.z*=1.+1.6*deck;}
+        else{s.xy*=1.+.8*deck*lowness;s.z*=1.+.3*deck;p.w=mix(p.w,min(.93,p.w*1.5),deck*lowness);}
+      }
       p.xy=mod(p.xy+wind*seconds-eye.xy+1320.,2640.)-1320.;
       p.z=mix(cloudLift.y,p.z,cloudLift.x)-eye.z;
         // A lowered cloud spreads into a flat, thinner bank of mist, and thins out
@@ -885,6 +904,13 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
         vec3 normal=rotateQ(vec3(0,0,1),q);
         float direct=smoothstep(-.40,.86,dot(normal,sun));
         color*=mix(vec3(.74,.81,.91),vec3(1.,1.,.99),direct);
+        // Dark below and seen from below; from afar its high towers stay in the sun.
+        color*=mix(vec3(1),vec3(.33,.36,.42),deck*max(1.-smoothstep(120.,300.,built),smoothstep(.10,.42,normalize(p.xyz).z)));
+      }else if(surface.a==float(M_showerShaft)){
+        // Rain under a shower: close by the drops themselves and the grey veil of the haze
+        // (lighting.js) take over, so the shafts fade out round the eye, the broad veils first.
+        float near=length(p.xy);
+        p.w*=showers.w*(s.x>20.?smoothstep(90.,260.,near):smoothstep(35.,110.,near));
       }
       color=mix(color,vec3(.76,.80,.83),.25*smoothstep(630.,1220.,length(p.xy)));
     }
@@ -1170,8 +1196,29 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
   float mirror=0.;vec3 sheen=vec3(0);
   float paved=pavedSplat?1.:(surfaceType==M_ground||surfaceType==M_roadVerge||surfaceType==M_valleyTerrain||surfaceType==M_duneSand||batchKind==7)
     ?(world.x>290.&&world.x<544.&&abs(world.y)<124.?.7:.3):0.;
-  if(paved>0.&&!sky&&!moving&&(litSwitch.z>.002||litLevel.z>0.))
-    sheen=groundSheen(color,world,normalize(eye-world),paved,night||storm.x>.5,mirror);
+  groundWet=litSwitch.z;
+  if(showers.w>0.&&!sky&&batchKind!=6&&batchKind!=10){
+    // Rain showers (showers.js). Their deck shades the sun where its shadow falls: the sun's
+    // share goes, the sky still lights the land, and thrown shadows soften with it.
+    if(!night){
+      float shade=showers.w*showerShadeAt(world,normalize(sunDirection));
+      if(litSwitch.x>.5)sunShadow=1.-(1.-sunShadow)*(1.-.94*shade);
+      else color*=mix(vec3(1),shadowTint,.9*shade);
+    }
+    if(!moving&&(paved>0.||batchKind<0||surfaceType==M_grass)){
+      // The ground is wet under the rain and along the trail the shower leaves; the trail
+      // dries in patches. Roads and puddles gleam by how wet they are (groundSheen); soil and
+      // sand stay dark until they are nearly dry, so the trail shows as a stripe across the land.
+      vec4 here=showerAt(world.xy);
+      float patches=(snowNoise(world.xy*.045)+.5*snowNoise(world.xy*.21+31.))/1.5;
+      float wet=showers.w*clamp(here.g*1.15-.24*patches*(1.-here.g),0.,1.);
+      groundWet=max(groundWet,litLevel.w*wet);
+      rainSky=showers.w*here.b;
+      if(!pavedSplat)color*=mix(vec3(1),vec3(.58,.54,.52),smoothstep(0.,.42,wet)*(surfaceType==M_grass?.35:1.));
+    }
+  }
+  if(paved>0.&&!sky&&!moving&&(groundWet>.002||litLevel.z>0.))
+    sheen=groundSheen(color,world,normalize(eye-world),paved,night||storm.x>.5||showerEye.x>.25,mirror);
   // At night the mirrored sky is black: a full mirror would swallow the pools of lamps and headlights.
   if(night)mirror*=.55;
   vec3 sunAt=normalize(sunDirection);
@@ -1209,7 +1256,11 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     if(surfaceType==M_plain)color=skyColourAt(viewDir);
     else if(surfaceType==M_cumulus)color=cloudColour(color,smoothstep(-.40,.86,dot(rotateQ(vec3(0,0,1),q),normalize(sunDirection))));
     else if(surfaceType==M_cirrus||surfaceType==M_sunShaft)color=cloudColour(color,.7);
-    else if(surfaceType==M_sunDisc)color*=pow(litSun/vec3(1.,.97,.92),vec3(1./2.2));
+    else if(surfaceType==M_showerShaft)color=cloudColour(color,.45);
+    else if(surfaceType==M_sunDisc||surfaceType==M_rainbow)color*=pow(litSun/vec3(1.,.97,.92),vec3(1./2.2));
+    // Under a shower's deck the sky overhead is its grey; the horizon stays open below its edge.
+    if(surfaceType==M_plain&&showerEye.z>0.)
+      color=mix(color,dot(color,vec3(.27,.58,.15))*vec3(.50,.54,.60),.85*showerEye.z*smoothstep(.05,.40,viewDir.z));
   }
   // With the aerial perspective on, the composite hazes the frame per pixel instead (lighting.js).
   float mist=sky||litSwitch.y>.5?0.:1.-exp(-.00175*max(0.,z-12.));
@@ -1339,6 +1390,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     if(sky&&surfaceType==M_sunDisc)gain=s.x>10.?1.25:night?1.8:6.;
     else if(sky&&surfaceType>=M_lightningBolt&&surfaceType<=M_lightningBolt2)gain=3.5;
     else if(sky&&surfaceType==M_star)gain=1.4;
+    else if(sky&&surfaceType==M_rainbow)gain=1.7;
     else if(surfaceType==M_streetlampBulb)gain=night?4.:1.;
     else if(surfaceType==M_streetlampGlow)gain=1.6;
     else if(night&&(surfaceType==M_windowGlass||surfaceType==M_windowGlassFar||surfaceType==M_officeGlass||surfaceType==M_officeGlassFar))gain=1.5;
@@ -1523,6 +1575,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Inside long loops: whether this step has run for 100 ms, so that it should yield.
   let since=performance.now();
   const due=()=>{if(performance.now()-since<100)return false;since=performance.now();return true};
+  // Rain showers (showers.js): their map, and their fixed sky splats (rain shafts, rainbow).
+  const showerFeed=makeShowerFeed(),showerSampler=new Int32Array([showerUnit]);
+  const showerSky=route?new Cloud(2400):null;
+  if(showerSky)addShowerSky(showerSky,showerFeed.map);
   const ground=route?makeGround(0,0,route):land,forest=land.forest;
   let end=ground.count;
   const levels=(route?coverLevels:[]).map(l=>{
@@ -1577,8 +1633,11 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Then, in whole rows, the instances chosen as casters of the sun's light maps, one block per cascade.
   const casterStart=Math.ceil((cellAt+(supercell?.stored??0))*4/2048)*2048;
   const casterOffsets=sunCascades.map((_,k)=>casterStart+k*chosenRows*2048);
+  // Last, the showers' sky splats: a block of their own, so that no other splat's number moves
+  // (rocks and plants seed their detail with it).
+  const showerSkyAt=(casterStart+sunCascades.length*chosenRows*2048)/4;
   const renderer=options.engine??makeEngine(canvas,options);
-  renderer.allocate(casterStart+sunCascades.length*chosenRows*2048);
+  renderer.allocate(showerSkyAt*4+Math.ceil((showerSky?.count??0)*4/2048)*2048);
   const {gl,store,pipeline}=renderer,splats=renderer.shader;
   const trackWindow=makeTrackWindow(store,trackOffset);
   const textureBytes=store.bytes;
@@ -1593,6 +1652,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     for(let i=0;i<cloud.count;i++)packOne(cloud.data,i,first+i,kind);
   }
   pack(ground,0,3);pack(sky,skyAt,2);pack(car,playerAt,1);pack(trafficCloud,trafficAt,1);
+  if(showerSky)pack(showerSky,showerSkyAt,2);
   trafficCloud.wheelSpans?.forEach(({first,count,index})=>{
     for(let n=first;n<first+count;n++)texture[(trafficAt+n)*16+7]=5+index;
   });
@@ -1728,6 +1788,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   splats.uniform3f('shadowing',0,0,0);splats.uniform3f('shadowTint',.50,.55,.63);
   splats.uniform4f('terrainHorizonArea',0,0,1,0);
   splats.uniform1i('carMirror',-1);
+  splats.uniform1i('showerMap',showerUnit);
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
@@ -1779,6 +1840,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     content:{backlight:1,variety:1},
     // How wet the roads are, 0 to 1; null follows the weather (lighting.js).
     wetness:null,
+    // Rain showers that drift with the clouds in the weather 'day' and at night (showers.js).
+    showers:true,
     // Cloud height as a share of the built height above the ground under the eye (debug slider).
     cloudHeight:1,
     // Light shafts (godrays.js): 0 off, 1 on, 2 the shafts alone.
@@ -1960,6 +2023,13 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // The same gloom as cellGloom gives the land under the eye; its light edge keeps the shadows.
     const anvil=700/Math.max(.3,sun[2]),gloom=cellShown?Math.max(gloomAt(cam.eye[0],cam.eye[1],cellShift),
       .85*gloomAt(cam.eye[0]+sun[0]*anvil,cam.eye[1]+sun[1]*anvil,cellShift)):0;
+    // Rain showers (showers.js): where their map lies now and what they do at the eye
+    // (rain, shade of the sun, deck overhead, rain within reach of the near drops).
+    const showerPower=route?showersOn(settings.weather,settings.showers):0;
+    const showerPlace=showerFeed.place(seconds,showerPower),showerHere=showerFeed.at(cam.eye,sun,seconds,showerPower);
+    const showerRain=showerHere[3]>.004;
+    showerFeed.bind(gl);
+    splats.uniform4f('showers',...showerPlace);splats.uniform4f('showerEye',showerHere[0],showerHere[1],showerHere[2],0);
     const sunStrength=night||rain||snowing?0:Math.min(1,Math.max(0,(settings.sunElevation-.5)/2.5))*(1-(t=>t*t*(3-2*t))(Math.min(1,Math.max(0,(gloom-.2)/.6))));
     const realismSwitches=settings.realism;
     const terrainOn=!!terrainShadow&&realismSwitches.terrainShadows>0&&sunStrength>.02;
@@ -2134,7 +2204,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     meta.casters=casterCounts;meta.casterKinds=casterKinds;
     add(playerAt,car.count,1);
     if(pondMirror)batches.push(...pondMirror.frame(splats,store,cam,hf,vf,vehicle,{first:playerAt,count:car.count,kind:1,length:1,firstTree:0}));
-    if(rain>.001||snowing)add(0,rainInstances,10,1);
+    if(rain>.001||snowing||showerRain)add(0,rainInstances,10,1);
     const dust=vehicle.dust;
     if(route&&dust?.count){
       store.uploadRows(dustOffset/2048,Math.ceil(dust.count*4/2048),dust.records);
@@ -2215,7 +2285,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const all=[...(ocean?[ocean]:[]),terrain,...groundTiles,...survey,...pavement,...details,...batches];
     meta.total=baseCount+loadedCover+(cellShown?supercell.count:0);meta.submitted=sky.count+[...cellSky,...cellLate,...all].reduce((n,b)=>n+b.count,0);
     const sunAt=sunlightAt(cam);
-    const godrays=floating?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began}):null;
+    const godrays=floating?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began,
+      showers:showerPower?{unit:showerUnit,place:showerPlace,deck:showerDeck}:null}):null;
     if(godrays&&tier.godrays)Object.assign(godrays,tier.godrays);
     splats.uniform1f('godrayShafts',godrays?1:0);
     splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
@@ -2254,7 +2325,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform3f(weather.storm,rain,strike.pulse,strike.site);
     splats.uniform2f(weather.snow,snowCover,snowing);
     let roofs=0;
-    if(rain>.001||snowing)for(const box of route.rainShelters??[]){
+    if(rain>.001||snowing||showerRain)for(const box of route.rainShelters??[]){
       if(box[2]<cam.eye[0]-61||box[0]>cam.eye[0]+61||box[3]<cam.eye[1]-61||box[1]>cam.eye[1]+61)continue;
       rainRoofData.set(box,roofs*8);
       if(++roofs===12)break;
@@ -2263,8 +2334,11 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(roofs)splats.uniform4fv(weather['rainRoofs[0]'],rainRoofData);
     splats.uniform1i(u.poseOffset,poseOffset);
     const background={first:skyAt,count:sky.count,kind:0,length:1,firstTree:0};
+    // The showers' rain shafts and rainbow follow the clouds they hang from, only while there are showers.
+    const backdrop=showerPower?[background,{first:showerSkyAt,count:showerSky.count,kind:0,length:1,firstTree:0}]:[background];
+    if(showerPower)meta.submitted+=showerSky.count;
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
-    for(const b of [background,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
+    for(const b of [...backdrop,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
     if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1],cellShift)*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
@@ -2276,14 +2350,15 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const cloudsInWorld=(settings.cloudHeight??1)<.999;
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       post:{grade:realism.grade,occlusion:tier.occlusion?realism.occlusion:0,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
-        grading:lit.grading,atmosphere:floating&&lit.atmosphere?{...lit.atmosphere,...cellHaze}:null,
+        grading:lit.grading,atmosphere:floating&&lit.atmosphere?{...lit.atmosphere,...cellHaze,
+          hazeShowerMap:showerSampler,hazeShowers:showerPlace}:null,
         // Sun shadows of the stages: with the light model the composite takes out the sun's
         // share in the colour of the hour, else it darkens by the fixed tint.
         stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12],
         shadowLight:lit.switches[0]>0&&!night?{sky:lit.skyLight,sun:lit.sunLight}:null},
       sunMap:mapOn?sunMap:null,godrays,
       content:{
-        sky:cloudsInWorld?[{pass:0,batches:cellBack}]:[{pass:0,batches:[background,...cellBack]}],
+        sky:cloudsInWorld?[{pass:0,batches:cellBack}]:[{pass:0,batches:[...backdrop,...cellBack]}],
         storm:[{pass:0,batches:cellBody}],stormFront:[{pass:0,batches:cellFront}],
         background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],
         stormLate:[{pass:0,batches:cellLate}],
@@ -2295,7 +2370,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         // A crest may hide the opposite road surface. Filter the grain, markings
         // and contact shadows against this road before blending them in colour.
         details:[{pass:0,batches:details}],
-        lowClouds:cloudsInWorld?[{pass:0,batches:[background]}]:[],
+        lowClouds:cloudsInWorld?[{pass:0,batches:backdrop}]:[],
       },
       volume:batches,count:counting});
     const counted=pipeline.stats.counted;
@@ -2319,5 +2394,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,1);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT);
     await renderer.settle(share=>progress?.(.9+.1*share));
   }
-  return {draw,prepare,readProfile:pipeline.readProfile,modelCount:baseCount,meta,settings,floating,timer:pipeline.timer,passNames:pipeline.passNames};
+  return {draw,prepare,readProfile:pipeline.readProfile,modelCount:baseCount,meta,settings,floating,timer:pipeline.timer,passNames:pipeline.passNames,
+    // The rain showers' map: rain, wetness and deck by place and shader time (showers.js).
+    showers:showerFeed.map};
 }

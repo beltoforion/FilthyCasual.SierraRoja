@@ -16,6 +16,7 @@ import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
+import {showerCells} from './showers.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');
@@ -115,6 +116,8 @@ const ready=(async()=>{
   await frameReady();
   renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),params.has('morph')?makePlayerCar():makeRallyCar(),traffic,makeTrafficFleet(),route,
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
+  // The fixed stations keep their fair weather without rain showers; showers(true) brings them in.
+  renderer.settings.showers=false;
   // Bring the GPU to its working clock before the first measured station.
   const first=view(stations[0]),started=performance.now();
   while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
@@ -288,6 +291,16 @@ window.splatBench={
   },
   // How wet the roads are in the next pictures (0 to 1), or null to follow the weather.
   wet:value=>{renderer.settings.wetness=value},
+  // Rain showers in the weather 'day' and at night (showers.js): off on this page until switched on.
+  showers:on=>{renderer.settings.showers=!!on},
+  // The showers at shader time `seconds`, each in the copy of the cloud field nearest to (x,y).
+  showerCells:(seconds=0,x=0,y=0)=>showerCells(seconds,[x,y]),
+  // When the next shower crosses (x,y) after shader time `from`: {enter,leave,middle} in seconds,
+  // to hand to look(...,seconds): middle is in the rain, leave+30 on the wet road just behind it,
+  // enter-60 with the shower close ahead (it comes with the wind, from the west-south-west).
+  showerTime:(x,y,from=0)=>renderer.showers.passage(x,y,from),
+  // Rain (0..1), wetness of the ground (0..1) and the shower's deck at a place and shader time.
+  showerAt:(x,y,seconds=0)=>({rain:renderer.showers.rain(x,y,seconds),wetness:renderer.showers.wetness(x,y,seconds),deck:renderer.showers.deck(x,y,seconds)}),
   // Quality setting: 'hoch' (default) or 'mittel' (render.js, qualityLevels).
   quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
