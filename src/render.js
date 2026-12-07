@@ -1177,7 +1177,9 @@ exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1
   // are sorted by its depth, and its rim must not stand before the kerb stones.)
   if((surfaceType==M_masonryStone&&max(s.y,s.z)>.56&&harbourRegion(world.xy))||(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)
     ||(surfaceType==M_asphalt&&max(s.x,s.y)>.12&&harbourRegion(world.xy)))exact=1;
-  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)?2.:0.),a,b,yy,l,m,reach,slope,local);
+  // (The plates of the industrial yard, industry-yard.js, are solid in the same way.)
+  bool yardPlate=world.x>296.&&world.x<413.&&world.y> -203.&&world.y< -99.;
+  if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)||yardPlate?2.:0.),a,b,yy,l,m,reach,slope,local);
   // Planks, panes and discs of the harbour's boats are cut the same way (harbour.js).
   else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);`,
 light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
