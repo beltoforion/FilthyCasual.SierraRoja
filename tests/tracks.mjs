@@ -1,5 +1,6 @@
 // Tyre tracks and flattened plants: a car driven off the road presses ruts and
-// bends plants in a swath as wide as its body; snowfall refills only the ruts.
+// bends plants in a swath as wide as its body; snowfall refills only the tracks
+// in the snow, never the ruts in the ground.
 import assert from 'node:assert/strict';
 import {makeTracks,trackCell,trackTile} from '../src/tracks.js';
 import {newCar,placeCar,stepCar,defaultCar} from '../src/vehicle-model.js';
@@ -21,10 +22,28 @@ for(const t of tracks.tiles.values())for(let i=0;i<t.bend.length;i++){
   const v=t.data[i]+256*t.bend[i]+65536*t.dir[i];
   assert.equal(Math.fround(v),v);
 }
-// Snow fills the ruts but does not raise the plants again.
+// Snow has its own layer: a drive in snow pushes it aside, falling snow fills
+// those tracks again, and the ruts in the ground beneath are never erased.
+const soil=cells('data');
+assert.equal(cells('snow').n,0,'ohne Schnee keine Schneespuren');
+placeCar(car,{x:0,y:0,angle:.4},ground);car.dirt=1;tracks.clearPath();
+for(let k=0;k<120;k++){stepCar(car,{gas:true},ground,1/60);tracks.roll(car,.8)}
+assert.ok(cells('snow').n>100,'im Schnee schieben die Räder den Schnee beiseite');
+const soilAfter=cells('data');
 for(let k=0;k<200;k++)tracks.fill(1);
-assert.equal(cells('data').n,0,'Neuschnee füllt die Spuren');
+assert.equal(cells('snow').n,0,'Neuschnee füllt die Schneespuren');
+assert.deepEqual(cells('data'),soilAfter,'die Rillen im Boden bleiben unter dem Schnee erhalten');
+assert.ok(soilAfter.n>=soil.n);
 assert.equal(cells('bend').max,255,'umgefahrene Pflanzen bleiben liegen');
+// Traffic on a snowy road pushes snow aside but leaves no rut in the ground.
+{
+  const t=makeTracks();
+  t.rollTraffic([{x:0,y:0,sin:0,cos:1}],.8);t.rollTraffic([{x:0,y:3,sin:0,cos:1}],.8);
+  let snow=0,ground=0;for(const u of t.tiles.values()){snow+=u.snow.filter(v=>v).length;ground+=u.data.filter(v=>v).length}
+  assert.ok(snow>0&&ground===0,'Verkehr hinterlässt im Schnee Spuren, auf der Straße keine Rillen');
+  t.melt();
+  assert.equal([...t.tiles.values()].reduce((n,u)=>n+u.snow.filter(v=>v).length,0),0,'mit dem Schnee schmelzen seine Spuren');
+}
 console.log('Reifenspuren und umgefahrene Pflanzen ok');
 
 // Stored changes come back: a fresh map restored from the changes looks the same.

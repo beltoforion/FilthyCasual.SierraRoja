@@ -552,8 +552,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       ||surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint))&&distance(p.xy,eye.xy)<70.){
     trackPress=trackDepth(p.xy);
     bool paved=surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint)||pavedGrain;
+    // Snow lying on the ground fills the ruts beneath it.
     if(trackPress>.003&&!paved){
-      p.z-=.07*trackPress;
+      p.z-=.07*trackPress*(1.-snow.x);
       if(surface.a==float(M_grass)&&batchKind!=4){s.xyz*=1.-.55*trackPress;p.z-=.08*trackPress;}
     }
   }
@@ -915,12 +916,13 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     float amount=snow.x*1.18*(.22+.78*smoothstep(.35,.93,up))*(road?.85:1.);
     float cover=smoothstep(drift-.09,drift+.09,mix(.04,1.,amount)-.08);
     // Wheels push thin snow aside down to the ground; deep snow is only packed down.
-    cover*=clamp(1.-trackPress*(1.3-.65*snow.x),0.,1.);
-    if(road)color*=1.-.25*trackPress*snow.x;
+    float snowPress=tracksNear&&distance(world.xy,eye.xy)<70.?snowTrackDepth(world.xy):0.;
+    cover*=clamp(1.-snowPress*(1.3-.65*snow.x),0.,1.);
+    if(road)color*=1.-.25*snowPress*snow.x;
     if(foliage)cover*=snowHash(world.xy*3.1+world.z)<.5?.95:.12;
     float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
     vec3 fresh=vec3(.88,.91,.96)*(.80+.20*up)+.05*sparkle;
-    fresh*=1.-.13*trackPress;
+    fresh*=1.-.13*snowPress;
     // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
     color=mix(color,road?mix(vec3(.50,.52,.55),fresh,.62)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh,cover);
   }

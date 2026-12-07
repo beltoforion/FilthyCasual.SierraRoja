@@ -30,7 +30,7 @@ vehicle.tracks=tracks;
 // everything driving has changed in the splats: ruts, pushed snow, bent plants,
 // and the dust still in the air; the store is emptied as well.
 const worldMemory=rememberTracks(tracks);
-let pageTime=0;
+let pageTime=0,snowMelted=true;
 document.getElementById('reset-environment')?.addEventListener('click',()=>{worldMemory.clear();wheelDust.clear()});
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
@@ -241,6 +241,8 @@ async function start(){
       vehicle.dust=wheelDust.pack();
       tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
       if(weatherMode==='snow')tracks.fill(dt);
+      else if(snowCover<.01&&!snowMelted){tracks.melt();snowMelted=true}
+      if(snowCover>=.04)snowMelted=false;
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
     const cam=camera(now);
