@@ -739,6 +739,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       if(surface.a==float(M_stormCloud)||surface.a==float(M_rainShaft)){
         p.xy=mod(p.xy+vec2(.80,.31)*seconds-eye.xy+cloudPeriod*.5,cloudPeriod)-cloudPeriod*.5;
         p.z=mix(cloudLift.y,p.z,cloudLift.x)-eye.z;
+        // A lowered cloud spreads into a flat, thinner bank of mist, and thins out
+        // around the eye instead of cutting the view with its near side.
+        {float settle=1.-smoothstep(0.,.6,cloudLift.x);s.xy*=1.+1.3*settle;s.z*=1.-.5*settle;p.w*=1.-.45*settle;}
+        p.w*=smoothstep(.7,2.4,length(p.xyz)/max(s.x,max(s.y,s.z)));
         p.w*=1.-smoothstep(cloudPeriod*.40,cloudPeriod*.50,max(abs(p.x),abs(p.y)));
         color*=1.+.65*storm.y;
       }else{
@@ -753,6 +757,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       vec2 wind=surface.a==float(M_cirrus)?vec2(4.3,1.52):vec2(2.85,.88);
       p.xy=mod(p.xy+wind*seconds-eye.xy+1320.,2640.)-1320.;
       p.z=mix(cloudLift.y,p.z,cloudLift.x)-eye.z;
+        // A lowered cloud spreads into a flat, thinner bank of mist, and thins out
+        // around the eye instead of cutting the view with its near side.
+        {float settle=1.-smoothstep(0.,.6,cloudLift.x);s.xy*=1.+1.3*settle;s.z*=1.-.5*settle;p.w*=1.-.45*settle;}
+        p.w*=smoothstep(.7,2.4,length(p.xyz)/max(s.x,max(s.y,s.z)));
       // Fade distant banks into haze before they cross the repeating boundary.
       float edge=max(abs(p.x),abs(p.y));
       p.w*=1.-smoothstep(1020.,1310.,edge);
@@ -1036,6 +1044,19 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     if(surface.a>=float(M_pineCrown)&&surface.a<=float(M_oliveCrown))veil*=mix(.57,1.,smoothstep(80.,275.,z));
     pigment.rgb=color*(1.-veil)+haze*veil;
   }
+  if(cloudLift.x<.6&&surfaceType!=M_star){
+    // Clouds lowered towards the ground become mist: an exponential height fog that
+    // thickens as they sink, densest near the ground, over the world and the horizon.
+    float settle=1.-smoothstep(0.,.6,cloudLift.x),thick=8.+140.*cloudLift.x;
+    vec3 mistTone=night?vec3(.085,.10,.125):storm.x>.5?vec3(.36,.39,.42):snow.y>.5?vec3(.80,.82,.85):vec3(.80,.82,.83);
+    float fogged;
+    if(sky)fogged=settle*(1.-smoothstep(-.05,.45,normalize(delta).z));
+    else{
+      float above=max(0.,.5*(world.z+eye.z)-cloudLift.y);
+      fogged=1.-exp(-(.045*settle*settle+.004*settle)*z*exp(-above/thick));
+    }
+    pigment.rgb=mix(pigment.rgb,mistTone,clamp(fogged,0.,.985));
+  }
   if(sky&&!night&&realism.z>.5&&surfaceType!=M_star){
     // A low sun warms the sky and the clouds around it and towards the horizon.
     float low=1.-smoothstep(.06,.42,sunAt.z),around=pow(max(0.,dot(normalize(delta),sunAt)),2.);
@@ -1287,7 +1308,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       texels:mirrorOffset+mirrorRows*2048,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'sky',mode:'backdrop',occluding:false},{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
-        {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false}],
+        {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
+        {name:'lowClouds',mode:'blend',occluding:false}],
       context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer});
   }catch(error){
     if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
@@ -1753,10 +1775,13 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
     if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
+    // Lowered clouds reach into the world: then the sky joins the blended volume, so
+    // terrain, trees and the car sit inside the clouds instead of in front of a backdrop.
+    const cloudsInWorld=(settings.cloudHeight??1)<.999;
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       post:{grade:settings.realism.grade,occlusion:settings.realism.occlusion},
       content:{
-        sky:[{pass:0,batches:[background]}],
+        sky:cloudsInWorld?[]:[{pass:0,batches:[background]}],
         background:[{pass:0,batches:[...(ocean?[ocean]:[]),terrain,...groundTiles]}],
         groundDepth:[{pass:4,batches:[terrain,...groundTiles]},{pass:1,batches:survey}],
         pavement:[{pass:0,batches:[...survey,...pavement]}],
@@ -1766,6 +1791,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         // A crest may hide the opposite road surface. Filter the grain, markings
         // and contact shadows against this road before blending them in colour.
         details:[{pass:0,batches:details}],
+        lowClouds:cloudsInWorld?[{pass:0,batches:[background]}]:[],
       },
       volume:batches,count:counting});
     const counted=pipeline.stats.counted;

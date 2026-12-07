@@ -53,7 +53,7 @@ Mit Node.js und npm lässt sich die Distribution neu erzeugen. Das Skript ruft e
 | Linke Maustaste im Spielbild halten und ziehen | Horizontal und vertikal umsehen. Beim Loslassen kehrt die Kamera sanft in die Fahransicht zurück. |
 | Mausrad in der Rundumansicht | Kameradistanz einstellen |
 | M | Weltkarte und Schnellreise |
-| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand und Wolkenhöhe (0 % legt die Wolken auf den Boden) |
+| F2 oder Klick auf die FPS-Anzeige | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand und Wolkenhöhe (unter 60 % sinken die Wolken als Nebel auf das Land, bei 0 % dichter Bodennebel) |
 | Screenshot (oben in der Spielleiste) | PNG unter `/tmp` speichern und Pfad kopieren |
 | R | Am zuletzt gewählten Startort neu aufsetzen |
 
