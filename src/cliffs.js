@@ -684,7 +684,9 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   const fromLanes=(x,y)=>{
     let best=99;const ix=Math.floor(x/8),iy=Math.floor(y/8);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const [px,py,h] of cells.get((ix+i)+','+(iy+j))||[])best=Math.min(best,Math.hypot(px-x,py-y)-h);
-    return best;
+    // The main roads count as well: the coast road runs through the south end of the clifftop.
+    const near=route.nearest(x,y);
+    return Math.min(best,near.d-near.half);
   };
   const grade=(x,y)=>{const [gx,gy]=slopes(x,y);return Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)};
   // Templates: pines and stone pines bent by the tramontana, lentisk and broom.
