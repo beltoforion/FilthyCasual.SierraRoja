@@ -46,7 +46,7 @@
   <section class="map-card" aria-label="World map">
     <div class="map-title"><svg><use href="#i-route"/></svg> <button id="open-atlas" title="Open world map (M)">WORLD MAP <kbd>M</kbd></button> <span>N ↑</span></div>
     <svg id="map" viewBox="0 0 190 104" aria-label="Vehicle position on the world map">
-      <path id="map-sea"/><path id="map-road"/><circle id="map-halo" r="7"/><circle id="map-dot" r="3.1"/>
+      <g id="map-zones"></g><path id="map-sea"/><path id="map-road"/><circle id="map-halo" r="7"/><circle id="map-dot" r="3.1"/>
     </svg>
     <div class="map-bottom"><span>DISTANCE</span><strong id="distance">0.00 km</strong></div>
   </section>
@@ -73,7 +73,8 @@
     <button id="reset-render">Reset to defaults</button>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
 <dialog id="world-atlas"><div class="dialog-head"><h2>World map</h2><button id="close-atlas" aria-label="Close world map">×</button></div>
-<svg id="atlas" viewBox="0 0 190 104" aria-label="Road network with six destinations"><path id="atlas-sea"/><path id="atlas-road"/><g id="atlas-places"></g><circle id="atlas-dot" r="1.25"/></svg>
+<svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network and six destinations"><g id="atlas-zones"></g><path id="atlas-sea"/><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><circle id="atlas-dot" r="1.25"/></svg>
+<ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Fast travel</h3><div id="destinations"></div></dialog>
 <dialog id="guide"><div class="dialog-head"><h2>Controls</h2><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
   <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div></dl>
