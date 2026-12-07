@@ -12,13 +12,15 @@ import {harbourBoats,harbourBuoys,harbourCode,harbourKinds as K} from './harbour
 
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
-const antifoul=rgb('6e2c24'),glass=rgb('1c262b'),deckGrey=rgb('8d8a7c'),teak=rgb('8a6c4a'),darkWood=rgb('4a3a2c');
+const antifoulRed=rgb('6e2c24'),glass=rgb('1c262b'),deckGrey=rgb('8d8a7c'),teak=rgb('8a6c4a'),darkWood=rgb('4a3a2c');
 
 // One boat. Hull coordinates: u forward along the keel, v to port, z up from the
 // waterline. index: its number in harbourFloats, or null for a boat that stands
 // ashore with its waterline `lift` above the sea.
 export function buildBoat(kit,b,index,lift=0){
   const {add,stroke,plate,rand,lit,mix,tones}=kit,afloat=index!==null;
+  // (bottom, keel: another paint below the waterline and on the keel, for a dinghy that lies keel up.)
+  const antifoul=b.bottom?rgb(b.bottom):antifoulRed;
   const {len:L,beam:B,kind}=b,ca=Math.cos(b.heading),sa=Math.sin(b.heading);
   const hull=rgb(b.hull),trim=rgb(b.trim),accent=rgb(b.accent),house=rgb(b.house??b.trim);
   // under: a board that carries others (the hull under its seams and marks, a wall under its
@@ -108,7 +110,7 @@ export function buildBoat(kit,b,index,lift=0){
     line([foot[0],0,foot[2]],[head[0]+.03,0,head[2]+.1],.05,shade(kind==='row'?darkWood:trim,.9),8);
     if(!afloat){
       // The keel and a rudder with its propeller, for a boat that stands ashore.
-      line([-L/2+.2,0,-draft-.05],[L/2-rake-.3,0,-draft-.03],.07,shade(antifoul,.8),8);
+      line([-L/2+.2,0,-draft-.05],[L/2-rake-.3,0,-draft-.03],.07,b.keel?rgb(b.keel):shade(antifoul,.8),8);
       if(kind!=='row'&&kind!=='open')board([-L/2-.16,0,-draft*.5],[0,1,0],[0,0,1],.2,draft*.45,shade(antifoul,.9));
       if(kind!=='row'&&kind!=='open')for(let k=0;k<3;k++){const an=TAU*k/3;board([-L/2+.12,.13*Math.cos(an),-draft*.62+.13*Math.sin(an)],[1,0,0],[0,Math.cos(an),Math.sin(an)],.05,.11,rgb('a8873f'),{round:true})}
     }

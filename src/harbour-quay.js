@@ -521,10 +521,11 @@ export function furnishQuay(kit){
   {
     const from=land.count,at=(s,back)=>quayPoint(s,back);
     crane(104);
-    // By the berths: boxes in stacks, heaps of net, pots, coils, barrels.
+    // By the berths: boxes in stacks (blue, orange and cream in turn), heaps of net, pots, coils, barrels.
+    let stack=0;
     for(const [s,back,n,turn] of [[21,3,5,0],[21.9,3.1,4,.1],[21.4,4,6,1.5],[37.6,2.6,5,0],[38.5,2.7,6,.05],[37.9,3.6,4,1.4],[43.4,4.6,3,.3],
       [64.6,2.8,5,0],[65.5,2.9,4,0],[65,3.8,6,1.5],[89,3,4,0],[98.6,3.2,6,0],[99.5,3.3,5,.1],[99,4.2,4,1.5],[107.2,4.4,5,.2],[114.6,2.8,3,0],[132.5,3.4,5,0],[133.4,3.3,4,.1],[145.5,3,4,1.2]]){
-      const p=frame(s,back);trays(p.x,p.y,p.along+turn,n);
+      const p=frame(s,back);trays(p.x,p.y,p.along+turn,n,boxTones[[0,2,1][stack++%3]]);
     }
     for(const [s,back,r,tone] of [[26.6,3.6,.95,'2c4a44'],[45.5,2.9,1.1,'3a2f25'],[70,3.4,1.05,'2c4a44'],[88.2,4.6,.9,'3a2f25'],[111.4,2.9,1.1,'2c4a44'],[136.5,3.6,.95,'3a2f25'],[27.6,16.4,1,'2c4a44']]){
       const p=at(s,back);netHeap(p.x,p.y,r,rgb(tone));
@@ -598,7 +599,7 @@ export function furnishQuay(kit){
       }
       {
         const x=653.4,y=-36.9,a=.3,z=zAt(x,y);
-        buildBoat(kit,{kind:'row',x,y,heading:a,len:3.4,beam:1.32,hull:'27405f',trim:'e6e1d4',accent:'e6e1d4',keelUp:true},null,z+1.22);
+        buildBoat(kit,{kind:'row',x,y,heading:a,len:3.4,beam:1.32,hull:'9fb8c6',trim:'e6e1d4',accent:'e6e1d4',bottom:'d8d4c8',keel:'3d4a55',keelUp:true},null,z+1.22);
         for(const u of [-.95,.95]){
           const cx=x+Math.cos(a)*u,cy=y+Math.sin(a)*u;
           flag(cx,cy,z+.5,a+Math.PI/2,.72,.05,shade(timber,.9));

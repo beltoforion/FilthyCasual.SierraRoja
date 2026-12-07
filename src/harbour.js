@@ -610,19 +610,25 @@ void placeHarbour(inout vec4 p,inout vec4 s,inout vec4 q,float code,inout vec3 c
       // two metres wide at its foot, five to six at its top, three to eight metres high.
       vec3 site=harbourPlumes[clamp(int(payload-47.99),0,${harbourPlumes.length-1})];
       float own=fract(sin(dot(p.xy,vec2(12.9898,78.233)))*43758.5453),o2=fract(own*9.13),o3=fract(own*5.7);
-      float tt=(mod(seconds+site.y,site.x)-.25*o2)/(1.5+site.z);
+      // Four or five lobes, each of its own height and a moment apart, make the top ragged.
+      float lobes=4.+step(.5,fract(site.y*3.7)),lobe=floor(o2*lobes),lh=fract(sin(lobe*7.31+site.x*3.1)*4375.85);
+      float inLobe=fract(o2*lobes)-.5,lateral=(lobe+.5)/lobes-.5+1.3*inLobe/lobes;
+      float tt=(mod(seconds+site.y,site.x)-.3*lh-.1*o3)/(1.5+site.z);
       if(tt<0.||tt>=1.||storm.x<.02){p.w=0.;return;}
-      float up=1.-pow(1.-min(1.,tt/.4),2.),fall=smoothstep(.45,1.,tt),share=.35+.65*own;
-      p.z+=(3.+5.*site.z)*open*share*(up-.8*fall*fall);
-      p.xy+=vec2(cos(yaw),sin(yaw))*(o2-.5)*4.4*up*share+inward*(.4+2.6*own)*tt;
-      // Ragged: every fleck of its own size, small ones among broad ones; close by they stay
-      // flecks, from afar they are drawn broader, so the plume still shows from the road.
+      float up=1.-pow(1.-min(1.,tt/.4),2.),fall=smoothstep(.45,1.,tt),share=pow(own,.8);
+      p.z+=(3.+5.*site.z)*open*(.45+.55*lh)*share*(up-.8*fall*fall);
+      p.xy+=vec2(cos(yaw),sin(yaw))*lateral*(2.+3.6*share*up)+inward*(.4+2.6*own)*tt;
+      // Every fleck of its own size, small ones among broad ones; close by they stay flecks,
+      // from afar they are drawn broader, so the plume still shows from the road.
       float away=distance(p.xy,eye.xy);
-      s.xyz*=(.45+1.1*o3)*(1.+.9*tt)*mix(.55,1.,smoothstep(4.,30.,away))*(1.+.9*smoothstep(80.,260.,away));
-      s.z*=1.7-.6*fall;
-      p.w*=storm.x*open*smoothstep(0.,.08,tt)*(1.-fall*fall)*(.75+.25*lace);
-      // Cool grey-white under the dark sky.
-      color=mix(color,vec3(.79,.82,.85),.6)*(1.1+.3*o3);
+      s.xyz*=(.5+1.2*o3)*(1.+.9*tt)*mix(.6,1.,smoothstep(4.,30.,away))*(1.+.9*smoothstep(80.,260.,away));
+      s.z*=1.5-.5*fall;
+      // Spray, not a body: thin everywhere (the flecks lie many deep), and feathered: it fades
+      // out over the outer two fifths of its width, towards the top of each lobe and at a lobe's sides.
+      float feather=(1.-smoothstep(.3,.5,abs(lateral)))*(1.-.75*share*share)*(1.-.9*smoothstep(.2,.5,abs(inLobe))*share);
+      p.w*=.7*(1.+.5*smoothstep(60.,180.,away))*storm.x*open*smoothstep(0.,.08,tt)*(1.-fall*fall)*(.6+.4*lace)*feather;
+      // Grey-white under the dark sky (the storm's light is blue: the pigment leans warm against it).
+      color=vec3(.95,.89,.80)*(1.45+.3*o3);
     }else{
       // Spray on the lower rocks: none in fair weather, low white water in a storm.
       float tt=fract(u+.03+(.01+apart)*fract(seed*5.3))/mix(.3,.42,storm.x);

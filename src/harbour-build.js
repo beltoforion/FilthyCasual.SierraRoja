@@ -766,12 +766,12 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     // A quarried block, tipped: five flat faces with their own light, a few patches and
     // cracks on those one sees, and where it stands in the splash a dark wet foot, a band
     // of weed and a pale line of salt. c: half sizes; `dust`: sand blown over it.
-    function boulder(x,y,z,half,yaw,lean,leanTo,tone,{always=true,dust=0}={}){
+    function boulder(x,y,z,half,yaw,lean,leanTo,tone,{always=true,dust=0,dry=false}={}){
       const k=[Math.cos(leanTo),Math.sin(leanTo),0],cl=Math.cos(lean),sl=Math.sin(lean);
       const turn=v=>{const kv=k[0]*v[0]+k[1]*v[1],kx=cross(k,v);return v.map((c,i)=>c*cl+kx[i]*sl+k[i]*kv*(1-cl))};
       const e=[[Math.cos(yaw),Math.sin(yaw),0],[-Math.sin(yaw),Math.cos(yaw),0],[0,0,1]].map(turn);
       // Its lowest corner stays at the water.
-      z=Math.max(z,half[0]*Math.abs(e[0][2])+half[1]*Math.abs(e[1][2])+half[2]*Math.abs(e[2][2])-.06);
+      if(!dry)z=Math.max(z,half[0]*Math.abs(e[0][2])+half[1]*Math.abs(e[1][2])+half[2]*Math.abs(e[2][2])-.06);
       const line=.42+.2*noise(x*.5,y*.5);
       for(const [i,sign] of [[2,1],[0,1],[0,-1],[1,1],[1,-1]]){
         const X=e[i].map(c=>c*sign),j=(i+1)%3,m=(i+2)%3;
@@ -783,7 +783,8 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         const light=lit(X[0],X[1],X[2]);
         let c=shade(tone,light*rand(.94,1.06));
         if(X[2]>.5&&dust)c=mix(c,sand,dust*rand(.5,1));
-        const wetAt=h=>1-smooth((h-line)/.25);
+        // (dry: a stone on the beach, above the reach of the water.)
+        const wetAt=h=>dry?0:1-smooth((h-line)/.25);
         const base=mix(c,shade(rockWet,light),wetAt(P[2]));
         // A broken face is not flat: most are two facets that meet in a low ridge across the
         // face, each with its own light.
@@ -872,7 +873,8 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         const s=rand(-5,taper*.8),[wx,wy,nx,ny]=at(Math.max(0,s)),u=rand(.8,reach+2.4)*(s<0?.6:1),x=wx+nx*u-(s<0?s*ny:0),y=wy+ny*u+(s<0?s*nx:0),g=ground(x,y);
         if(g<.1)continue;
         const big=rand(.25,.55)*(u>reach?.8:1),half=[big*rand(.42,.55),big*rand(.34,.48),big*rand(.24,.36)];
-        boulder(x,y,g+half[2]*rand(.3,.6),half,rand(0,TAU),rand(.03,.35),rand(0,TAU),mix(shade(rockDry,rand(.85,1.12)),sand,rand(.15,.4)),{always:false,dust:.5});
+        // Lighter grey, sanded over, and half buried.
+        boulder(x,y,g+half[2]*rand(-.25,.3),half,rand(0,TAU),rand(.03,.3),rand(0,TAU),mix(shade(rgb('6f6c66'),rand(.95,1.25)),sand,rand(.15,.35)),{always:false,dust:.6,dry:true});
       }
       // Under water the rocks go on as dark shapes.
       for(let s=.5;s<len;s+=1.3){
