@@ -80,7 +80,10 @@ const leaves={
   birchGold:colours(['8a9042','ae9f42','c4a53f','c0973a','b28635']),
   birchOchre:colours(['94904a','b29a42','b48a3a','a47a35','8e6730']),
   aspenGold:colours(['9ea149','bdae48','cbb046','c8a540','bd973b']),
-  aspenLime:colours(['78873e','94983f','b0a444','c2a943','c4a240'])
+  aspenLime:colours(['78873e','94983f','b0a444','c2a943','c4a240']),
+  // The red birches of the open country: amber running into rust and copper.
+  birchRust:colours(['8f8a40','b08f3c','b8763a','a85c31','90452c']),
+  birchCopper:colours(['9a8e42','b9933c','c4823a','b86a33','a3532d'])
 };
 const dryLeaf=rgb('6b4c30');
 const litterColours=colours(['8a4029','a8622f','b4873b','8a5a31','6a3b25','a48d45','6e2e2b','5a4633']);
@@ -191,8 +194,8 @@ function broadleaf(seed,s){
   const boughs=anchors.map(({p,from})=>({c:p,from,r:s.bough*rand(.75,1.25),offset:rand(-.15,.15)}));
   // Far silhouette: one soft mass per bough and a few darker ones inside, hidden near the eye.
   for(const [a,b,w,c] of far)cloud.stroke(a,b,w,c,.99);
-  const every=Math.max(1,boughs.length/44);
-  for(let n=0;n<boughs.length&&Math.floor(n/every)<44;n++){
+  const most=s.masses??44,every=Math.max(1,boughs.length/most);
+  for(let n=0;n<boughs.length&&Math.floor(n/every)<most;n++){
     if(Math.floor(n/every)===Math.floor((n-1)/every)&&n)continue;
     // Lighter towards the top of the crown, darker below, as the sun leaves it.
     const b=boughs[n],p=lerp(axis,b.c,.9),height=clamp((p[2]-zc)/rz,-1,1);
@@ -222,15 +225,27 @@ function broadleaf(seed,s){
   // flat sprays that lie along it; near the eye its twig and single leaves join them.
   const sprigs=[];
   for(const b of boughs)for(let n=0;n<s.sprigs;n++){
-    const tip=place(b,1),root=lerp(lerp(b.from,b.c,rand(.5,1)),tip,.15);
+    // No sprig leaves the crown: one that would is drawn back towards its bough.
+    let tip=place(b,.92);
+    for(let k=0;k<4&&metric(tip)>1.02;k++)tip=lerp(tip,b.c,.35);
+    const root=lerp(lerp(b.from,b.c,rand(.5,1)),tip,.15);
     const dx=tip[0]-root[0],dy=tip[1]-root[1],span=Math.max(.08,Math.hypot(dx,dy)),slope=clamp((tip[2]-root[2])/span,-1.6,1.6);
     sprigs.push({b,root,tip,yaw:Math.atan2(dy,dx),gx:slope*dx/span,gy:slope*dy/span});
   }
   const tilt=k=>rand(-s.tilt,s.tilt)*k;
   // The sprays are soft: they let the sky through at their edges and merge into leaf masses.
-  for(const {b,root,tip,yaw,gx,gy} of sprigs)for(let n=0;n<2;n++){
+  // Two on most sprigs, one at the tip of every third (the veils below take their place).
+  for(const [j,{b,root,tip,yaw,gx,gy}] of sprigs.entries())for(let n=j%3?0:1;n<2;n++){
     const p=n?tip:lerp(root,tip,rand(.45,.7)),size=s.spray*rand(.85,1.12)*(n?.9:1);
     cloud.add(...p,size,size*rand(.5,.68),size*.2,leafColour(p,b.offset),yaw+rand(-.5,.5),.85,8,gx*.7+tilt(.6),gy*.7+tilt(.6),leafy);
+  }
+  // Behind the leaves of a bough lie the many leaves that are not drawn one by one: soft
+  // veils in the bough's tone close the crown, so that the sky shows only between boughs.
+  for(const b of boughs)for(let n=0;n<(s.veils??3);n++){
+    // They lie inside the leaves, so that the crown's outline is leaves and not haze.
+    const p=lerp(place(b,.6),axis,.22+.08*n),size=b.r*rand(.47,.6);
+    // Round and thin enough never to show an outline of their own: they only close the view.
+    cloud.add(...p,size,size,size,shade(ramp(s.palette,turned(p,b.offset-.04)),rand(.84,.96)),rand(0,TAU),.25,8,0,0,leafy);
   }
   const nearFrom=cloud.count;
   for(const [n,{b,root,tip,yaw,gx,gy}] of sprigs.entries()){
@@ -478,22 +493,26 @@ function asters(seed){
 
 // Tree species and their templates: [share among the trees of its species, spec].
 const maple={twig:rgb('5e5044'),point:.12,split:.40,limbs:4,rise:1.0,curl:.06,sideRise:.45,droop:.12,
-  boughs:46,bough:.95,spacing:1.5,flat:.55,sprigs:9,leaves:4,spray:.15,leaf:.062,tilt:.6};
+  boughs:46,bough:.95,spacing:1.5,flat:.55,sprigs:9,leaves:4,spray:.17,leaf:.062,tilt:.6};
 const sugarMaple={...maple,bark:rgb('5f5347'),furrow:rgb('4a4038'),base:.30,radius:3.2,girth:.26};
 const redMaple={...maple,bark:rgb('70675d'),furrow:rgb('584f47'),twig:rgb('64483e'),base:.34,radius:2.6,point:.28,split:.46,girth:.21,
-  rise:1.1,curl:.05,sideRise:.55,boughs:44,bough:.85,spacing:1.25,sprigs:9,leaves:4,spray:.135,leaf:.056};
+  rise:1.1,curl:.05,sideRise:.55,boughs:44,bough:.85,spacing:1.25,sprigs:9,leaves:4,spray:.152,leaf:.056};
 const redOak={bark:rgb('4f4439'),furrow:rgb('3d342c'),twig:rgb('574a3e'),base:.28,radius:3.9,point:0,split:.34,girth:.33,
-  limbs:5,rise:.62,curl:-.03,sideRise:.25,droop:.08,boughs:46,bough:1.05,spacing:1.7,flat:.5,sprigs:9,leaves:4,spray:.165,leaf:.072,tilt:.6};
+  limbs:5,rise:.62,curl:-.03,sideRise:.25,droop:.08,boughs:46,bough:1.05,spacing:1.7,flat:.5,sprigs:9,leaves:4,spray:.185,leaf:.072,tilt:.6};
 // Paper birch: chalk white above a dark, fissured foot, with black bands and scars.
 const whiteBark=rgb('e6e1d4'),darkFoot=rgb('3a342e');
 const paperBirch={bark:whiteBark,barkAt:z=>lerp(darkFoot,whiteBark,smooth((z-.25)/1.1)),limbBark:rgb('8a7d70'),twig:rgb('5a463a'),marks:rgb('2c2825'),
   leader:true,base:.40,radius:2.2,point:.25,split:.55,girth:.16,limbs:13,rise:.75,curl:-.06,sideRise:.2,droop:.5,
-  boughs:46,bough:.62,spacing:1.05,flat:.9,sprigs:8,leaves:4,spray:.115,leaf:.048,tilt:1.3};
+  boughs:46,bough:.62,spacing:1.05,flat:.9,sprigs:8,leaves:4,spray:.128,leaf:.048,tilt:1.3};
 // Quaking aspen: a slender greenish-cream stem with black knots under a small round-leaved crown.
 const aspenBark=rgb('cfcfb6');
 const aspen={bark:aspenBark,barkAt:z=>lerp(rgb('6a6456'),aspenBark,smooth((z+.2)/.9)),limbBark:rgb('9a9682'),twig:rgb('5a5244'),marks:rgb('2e2c28'),
   leader:true,base:.48,radius:1.8,point:.25,split:.6,girth:.14,limbs:13,rise:.9,curl:0,sideRise:.4,droop:.15,
-  boughs:44,bough:.55,spacing:.95,flat:.7,sprigs:8,leaves:4,spray:.105,leaf:.045,round:.8,tilt:.9};
+  boughs:44,bough:.55,spacing:.95,flat:.7,sprigs:8,leaves:4,spray:.118,leaf:.045,round:.8,tilt:.9};
+// The golden and red birches of the open country (wild-flora.js) are this wood's paper
+// birch with fewer boughs and larger leaves, since they stand there by the thousand.
+const wildBirch={...paperBirch,base:.44,radius:1.85,limbs:10,boughs:32,bough:.68,spacing:1.15,sprigs:8,leaves:4,spray:.19,leaf:.062,masses:20,veils:1};
+export const autumnBirch=(seed,tone)=>broadleaf(seed,{...wildBirch,palette:leaves[tone]});
 const species={
   sugar:{seed:7101,variants:[[.42,{...sugarMaple,palette:leaves.sugarGold}],[.34,{...sugarMaple,palette:leaves.sugarAmber}],
     [.17,{...sugarMaple,palette:leaves.sugarTurning}],[.07,{...sugarMaple,palette:leaves.sugarFlame}]]},

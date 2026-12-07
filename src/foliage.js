@@ -222,8 +222,9 @@ export function refineCrown(model,seed=1,{clumps=true}={}){
     const tint=[1-depth*(.025*cool-.02*warm),1,1+depth*(.03*cool-.03*warm)];
     for(let c=0;c<3;c++)d[k+6+c]=clamp(d[k+6+c]*f*tint[c],.005,.995);
   });
-  // 4. Smaller leaves beside a share of the leaves, near detail only.
-  const eligible=leaves.filter(i=>i>=coarse&&Math.max(d[15*i+3],d[15*i+4])>=.07);
+  // 4. Smaller leaves beside a share of the leaves, near detail only. Not beside the thin
+  // veils that only close a crown (opacity below .4): a leaf scaled from one would be a disc.
+  const eligible=leaves.filter(i=>i>=coarse&&Math.max(d[15*i+3],d[15*i+4])>=.07&&d[15*i+10]>=.4);
   const budget=Math.round(count*extraLeafShare),chance=eligible.length?Math.min(1,budget/eligible.length):0;
   if(model.medium===undefined)model.medium=count;
   // Some templates are plain {data,count} records: append to them the same way.
