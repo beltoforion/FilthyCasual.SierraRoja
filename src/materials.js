@@ -18,6 +18,8 @@ set(18,'wheelDust');         // dust, smoke, clods and snow thrown up by the whe
 set(32,'solidRock');
 // Sky content: everything from sunDisc upwards on a sky splat is special.
 set(34,'sunDisc','sunShaft','cumulus','cirrus');    // sunShaft carries its drop as a fraction
+set(38,'showerShaft',        // rain hanging under a shower, drifting with the cumulus (showers.js)
+  'rainbow');                // the arc opposite the sun, shown against a shower's rain
 set(40,'waterfallRivulet','waterfallSpray','waterfallSheet',   // one range; the first two carry a fraction
   'mesaFar','sandstoneDetail');
 set(48,'graniteDetail','valleyTerrain');

@@ -4,7 +4,8 @@
 //   clouds   the cumulus field and the storm field are baked once into maps of
 //            their optical depth seen from above (cumulus in three height bands);
 //            a sample looks up each band where its ray to the sun crosses it,
-//            drifted with the same wind as the cloud splats
+//            drifted with the same wind as the cloud splats; the deck of a rain
+//            shower (showers.js) shades the air under it down to the ground
 //   rocks    the ranked mesa casters of the ground shadows (render.js), as
 //            columns with a narrower cap
 // Everything in view (crowns, trunks, walls, cliffs, hills, the castle, dust)
@@ -75,6 +76,11 @@ uniform vec4 godrayDrift;
 // x share of the cumulus shadow, y of the storm shadow, z the clouds' height as a share of the
 // built one above w, the ground under the eye (the cloud-height slider; 1 as built).
 uniform vec4 godrayClouds;
+// Rain showers (showers.js): their map (b the cloud deck), xy its offset, z one over its
+// period, w their strength (0 none); godrayShowerDeck the height of their cloud base.
+uniform highp sampler2D godrayShowerMap;
+uniform vec4 godrayShowers;
+uniform float godrayShowerDeck;
 float cloudHeight(float built){return godrayClouds.w+(built-godrayClouds.w)*godrayClouds.z;}
 uniform int godrayRockCount;
 uniform vec4 godrayRockBounds[${rockLimit}], godrayRockScale[${rockLimit}];
@@ -99,7 +105,14 @@ float cloudLight(vec3 world){
   }
   // The ground keeps its sunlight under the clouds (the splats know no cloud shadow), so the
   // shadows thin out towards it: shafts hang from the clouds into the air above the land.
-  return exp(-1.4*depth*mix(.3,1.,smoothstep(12.,70.,world.z-medium.z)));
+  float light=exp(-1.4*depth*mix(.3,1.,smoothstep(12.,70.,world.z-medium.z)));
+  if(godrayShowers.w>0.){
+    // A shower's deck is closed and shades the ground as well: no light below it.
+    float deck=cloudHeight(godrayShowerDeck);
+    vec2 at=world.xy+sunDir.xy/max(sunDir.z,.12)*max(0.,deck-world.z);
+    light*=1.-.92*godrayShowers.w*textureLod(godrayShowerMap,at*godrayShowers.z-godrayShowers.xy,0.).b*step(world.z,deck+60.);
+  }
+  return light;
 }
 // Mesas and fins of the desert: columns with a narrower cap. Arches are left to the screen.
 float rockLight(vec3 world){
@@ -196,8 +209,10 @@ export function makeGodrayFeed(sky,route){
     };
     textures={cumulus:make(maps.cumulusSize,gl.RGBA8,gl.RGBA,maps.cumulus,gl.REPEAT),storm:make(maps.stormSize,gl.R8,gl.RED,maps.storm,gl.REPEAT)};
   }
-  // ({settings,cam,sun,seconds,vehicle,now}) -> frame.godrays for the renderer, or null when off.
-  function frame({settings,cam,sun,seconds,vehicle,now}){
+  // ({settings,cam,sun,seconds,vehicle,now,showers}) -> frame.godrays for the renderer, or null when off.
+  // showers: {unit, place:[x,y,1/period,strength], deck} of the rain showers (showers.js), whose map
+  // the renderer keeps bound to its unit; without it no shower shades the air.
+  function frame({settings,cam,sun,seconds,vehicle,now,showers=null}){
     const mode=settings.godrays===true?1:Number(settings.godrays)||0;
     if(!mode)return null;
     const weather=settings.weather,elevation=sun[2];
@@ -234,12 +249,15 @@ export function makeGodrayFeed(sky,route){
       blobs,blobDensity,
       bind(gl,program,unit){
         if(!textures){gl.activeTexture(gl.TEXTURE0+unit);upload(gl)}
-        if(!uniforms)uniforms=Object.fromEntries('godrayCumulus godrayStorm godrayDrift godrayClouds godrayRockCount godrayRockBounds[0] godrayRockScale[0]'
+        if(!uniforms)uniforms=Object.fromEntries('godrayCumulus godrayStorm godrayDrift godrayClouds godrayShowerMap godrayShowers godrayShowerDeck godrayRockCount godrayRockBounds[0] godrayRockScale[0]'
           .split(' ').map(n=>[n,gl.getUniformLocation(program,n)]));
         gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.cumulus);gl.uniform1i(uniforms.godrayCumulus,unit);
         gl.activeTexture(gl.TEXTURE0+unit+1);gl.bindTexture(gl.TEXTURE_2D,textures.storm);gl.uniform1i(uniforms.godrayStorm,unit+1);
         gl.uniform4f(uniforms.godrayDrift,cumulusWind[0]*seconds,cumulusWind[1]*seconds,stormWind[0]*seconds,stormWind[1]*seconds);
         gl.uniform4f(uniforms.godrayClouds,...clouds,settings.cloudHeight??1,route?route.surface(eye[0],eye[1]):0);
+        // Without showers the sampler reads the cumulus map, which is never sampled then.
+        gl.uniform1i(uniforms.godrayShowerMap,showers?showers.unit:unit);
+        gl.uniform4fv(uniforms.godrayShowers,showers?showers.place:[0,0,0,0]);gl.uniform1f(uniforms.godrayShowerDeck,showers?.deck??0);
         gl.uniform1i(uniforms.godrayRockCount,rocks.count);
         if(rocks.count){gl.uniform4fv(uniforms['godrayRockBounds[0]'],rocks.bounds);gl.uniform4fv(uniforms['godrayRockScale[0]'],rocks.scale)}
         // The sun's light maps and the terrain horizon (units 5 to 7).
