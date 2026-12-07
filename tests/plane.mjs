@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {makePlayerCar,sportsForm,carMorphShader} from '../src/sports-car.js';
 import {makeMorphState,formFloats} from '../src/engine/morph.js';
 import {addBoatForm} from '../src/boat-form.js';
-import {addPlaneForm,planeLines,planeParts,planeSeconds,planeShader} from '../src/plane-form.js';
+import {addPlaneForm,planeLines,planeParts,planeSeconds,planeShader,planeChange,planeHubShare} from '../src/plane-form.js';
 import {planeSpec,stallSpeed,liftAt,newPlaneState,launchPlane,placePlane,stepPlane,nearestRoad,planeStopped,bridgeHit} from '../src/plane-physics.js';
 import {greatBridge,makeDecks} from '../src/bridges.js';
 import {bridgePlan} from '../src/suspension-bridge.js';
@@ -50,14 +50,20 @@ assert.ok(plane.shown<=count&&plane.shown>.9*count,`das Flugzeug zeigt ${plane.s
   assert.ok(gone<.03*count,`${gone} Splats ohne Partner`);
   // The main wheels are the car's front wheels, splat for splat; the beams and the brake glow stay themselves.
   assert.equal(kept,2*car.wheels[0].count+car.parts.filter(p=>p.name==='beam'||p.name==='brakeGlow').reduce((n,p)=>n+p.count,0));
-  for(const name of ['propeller','aileron','flap','elevator','rudder','disc','beacon','strobe','stick'])assert.ok(parts.has(planeParts[name]),`bewegliches Teil ${name}`);
+  for(const name of ['propeller','aileron','flap','elevator','rudder','disc','beacon','strobe','stick','cabin'])assert.ok(parts.has(planeParts[name]),`bewegliches Teil ${name}`);
 }
 // A small aeroplane that fits roads and fields; wheels on the ground.
 assert.ok(planeLines.span>=9&&planeLines.span<=10.5&&planeLines.length>=6.5&&planeLines.length<=7.5);
 assert.ok(Math.abs(planeLines.tailWheel[2])<.02&&planeLines.hubs[0][0]<-1&&planeLines.hubs[1][0]>1);
 assert.ok(planeSeconds.out>=1.3&&planeSeconds.out<=1.7&&planeSeconds.back>=1.3&&planeSeconds.back<=1.7);
 assert.ok(JSON.stringify(carMorphShader).includes('planeForm'),'der Wagen kennt die Flugzeugform');
-assert.ok(planeShader.special.includes('planeArg'));
+// The change: a seam plane runs from the nose to the tail and every splat of the plane has a
+// car splat that is released before it is needed (no shortfall), for the rally and the sports car.
+assert.equal(plane.deficit,0,'kein Splat des Flugzeugs wartet auf einen des Wagens');
+assert.ok(planeChange.from>planeChange.to&&planeChange.wing.to>planeChange.wing.from&&planeChange.wing.by<=1);
+assert.ok(planeHubShare(0)===0&&planeHubShare(planeChange.hubsBy)===1&&planeHubShare(1)===1,'die Vorderräder stehen früh auf der Spur des Flugzeugs');
+assert.ok(planeShader.special.includes('planeRest')&&planeShader.special.includes('morphGlow'));
+assert.ok(planeShader.declarations.includes('planeSided')&&planeShader.declarations.includes('planeCabin')&&planeShader.declarations.includes('planeVeil'));
 
 // ---- the flight model on level ground -----------------------------------------------
 const flat={surface:()=>0,obstacles:new Map()};

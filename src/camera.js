@@ -54,7 +54,7 @@ export function cameraTarget({vehicle,mode,follow,radius,spawn,route}){
       pe=[centre[0]+Math.sin(a)*r,centre[1]-Math.cos(a)*r,centre[2]+.2+Math.sin(.26)*radius*1.9];
       pt=centre;
     }else if(mode===2){
-      // The nose's direction, a little below it so the panel and the cowling stay in the picture.
+      // First person: from above the windscreen (planeLines.eye) along the nose, a little below it, so the cowling and the propeller's blur stay in the picture.
       const n=[0,1,2].map(i=>f[3+i]*P.forward[1]+f[6+i]*P.forward[2]-.02*(f[3+i]*P.up[1]+f[6+i]*P.up[2]));
       pe=at(P.eye);pt=pe.map((e,i)=>e+20*n[i]);pf=1.0;
       // The plane's own roll about its nose, so the horizon tilts in the windscreen.
