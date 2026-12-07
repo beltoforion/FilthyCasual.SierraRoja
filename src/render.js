@@ -20,6 +20,7 @@ import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
+import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -280,6 +281,7 @@ ${vehicleLightShader}
 ${cityLighting}
 ${windowLightShader}
 ${seaLightShader}
+${pondVertexShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -299,12 +301,14 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   bool grass=shore>8.&&roadDistance>5.85&&noise(seed,3u)<density;
   // In the autumn wood (slope.w from 2 up) most tufts are fallen leaves lying flat
   // on the slope; towards its edge more of them stay grass.
-  float fallen=slope.w>=2.?slope.w-2.:0.;
-  bool leafLitter=fallen>0.&&noise(seed,21u)<.15+.85*fallen;
+  // In the birch bog (from 3 up) fewer leaves and more grass; at 4 open water, where nothing grows.
+  bool birchFloor=slope.w>=3.;
+  float fallen=slope.w>=2.?fract(slope.w):0.;
+  bool leafLitter=fallen>0.&&noise(seed,21u)<(birchFloor?.08+.5*fallen:.15+.85*fallen);
   if(leafLitter)grass=shore>8.&&roadDistance>5.85&&noise(seed,3u)<.97*(1.-.88*region.w);
   vec3 straw=vec3(.72,.60,.39),meadow=vec3(.40,.44,.27),pine=vec3(.32,.39,.25);
   float dryness=clamp(.46-.21*soilMix+.58*(noise(seed,6u)-.5)+.52*region.x,0.,1.);
-  vec3 tint=slope.w>.4?pine:mix(meadow,straw,dune||region.y>.5?.83:dryness);
+  vec3 tint=birchFloor?mix(vec3(.40,.44,.24),straw,.25+.5*dryness):slope.w>.4?pine:mix(meadow,straw,dune||region.y>.5?.83:dryness);
   float h=(.14+.30*noise(seed,4u))*(dune?1.32:1.),a=float(blade)*2.40+noise(leaf,5u)-.5;
   if(basin){h*=.76+.60*noise(seed,19u);tint=mix(straw,vec3(.52,.49,.34),noise(seed,20u)*.67);}
   vec2 dir=vec2(cos(a),sin(a));
@@ -312,7 +316,9 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   rotation=vec4(1,0,0,0);
   if(leafLitter){
     float pick=noise(leaf,22u);
-    vec3 leafHue=pick<.2?vec3(.66,.11,.05):pick<.4?vec3(.84,.32,.07):pick<.58?vec3(.88,.60,.13)
+    vec3 leafHue=birchFloor?(pick<.4?vec3(.88,.66,.16):pick<.65?vec3(.78,.52,.13):pick<.8?vec3(.95,.80,.30)
+      :pick<.92?vec3(.58,.38,.15):vec3(.45,.30,.17))
+      :pick<.2?vec3(.66,.11,.05):pick<.4?vec3(.84,.32,.07):pick<.58?vec3(.88,.60,.13)
       :pick<.74?vec3(.56,.27,.10):pick<.88?vec3(.44,.13,.10):vec3(.38,.25,.14);
     bool distant=region.z>.5;
     vec2 shift=dir*(distant?(.06+.26*noise(leaf,7u))*stepSize:.05+.55*noise(leaf,7u));
@@ -411,6 +417,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     if(coverRoadDistance(p.xy,0,clearance)||coverRoadDistance(p.xy,1,clearance))
       p.w*=smoothstep(4.65,5.75,clearance);
   }
+  if(birchFloor&&slope.w>=4.)p.w=0.;
 }
 // Each grain is an independently positioned, coloured ellipsoid. Only the
 // terrain cell and its road tangent are streamed; the lattice is world-locked.
@@ -435,7 +442,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   float size=(.21+.40*noise(salt,4u))*stepSize;
   float mottling=.83+.28*noise(salt,3u)+.03*sin(xy.x*1.7+xy.y*.6);
   vec3 sand=mix(vec3(.48,.43,.365),vec3(.62,.54,.43),noise(salt,7u));
-  sand=mix(sand,vec3(.46,.48,.41),.55*axes.w);
+  sand=mix(sand,vec3(.46,.48,.41),.55*(axes.w>=3.?1.:axes.w));
   vec3 col=mix(sand,vec3(.34,.332,.32),bank)*mottling;
   float trackY=116.2+.13*(xy.x-353.)+.0045*(xy.x-353.)*(xy.x-353.);
   float groove=(abs(xy.y-trackY)-.79)/.23;
@@ -452,7 +459,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
     sand=vec3(.858,.674,.450)*(.87+.16*crest+.05*noise(salt,3u));
     col=sand;
   }
-  if(axes.z-offset.x<2.)fade=0.;
+  if(axes.z-offset.x<2.||axes.w>=4.)fade=0.;
   // Near the water the grains are as wet as the sand they lie on.
   if(axes.z-offset.x<9.&&fade>.001)col=beachTint(col,axes.z-offset.x,swash(xy.y));
   float ground=p.z+dot(axes.xy,offset);
@@ -573,6 +580,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   }else if(int(surface.a)==M_surfFoam){
     placeSurf(p,s,fract(surface.a));
     color*=1.+.9*storm.x;
+  }else if(int(surface.a)==M_pondWater){
+    placePondWater(p,fract(surface.a),color);
+  }else if(int(surface.a)==M_pondRipple){
+    placePondRipple(p,s,fract(surface.a),color);
   }else if(int(surface.a)==M_seaFoam){
     // Foam patches out on the water: faint streaks that turn into whitecaps on steep
     // crests, and into white water where the waves break.
@@ -781,7 +792,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
-  bool moving=rigid,sky=viewCentred;`,
+  bool moving=rigid,sky=viewCentred;
+  mirrorInPond(rigid,p,origin,color);`,
 visibility:`  if(s.w==4.){
     float d=length(delta.xy);
     p.w*=(coverFade.y>0.?smoothstep(coverFade.x,coverFade.y,d):1.)*(1.-smoothstep(coverFade.z,coverFade.w,d));
@@ -1018,6 +1030,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     pigment.rgb+=bounced*exposure*(.55+.80*dot(surface.rgb,vec3(.26,.64,.10)));
   }`,
 fragmentDeclarations:`flat in vec3 groundCenter;
+${pondFragmentShader}
 uniform vec3 carPos;
 uniform mat3 bodyFrame;
 uniform float seconds;
@@ -1077,7 +1090,9 @@ surfaceCheck:`    // A broad Gaussian on a steep convexity can put its far tail 
     vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
     vec3 hit=eye+depth*ray;
     if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`,
-groundDepth:`      depth=groundOcclusion(depth);`,
+groundDepth:`      depth=groundOcclusion(depth);
+      if(pondHole(depth))discard;`,
+fragmentClip:`  if(mirrorIndex>=0)pondClip(depth);`,
 };
 
 // Whole tiles are tested on the CPU; nothing beyond 550 m is drawn.
@@ -1147,11 +1162,16 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   // Then the light of lit windows on the pavement, baked once, whole rows.
   const windowLight=bakeWindowLight(facades.instances);
   const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
+  // Then the copies of the trees and plants that still pools mirror (pond-water.js), whole rows.
+  const ownExtent=new Map(),extentOf=model=>{let e=ownExtent.get(model);if(!e)ownExtent.set(model,e=templateExtent(models[model]));return e};
+  const pondMirror=route?.ponds?.length?makePondMirror(route.ponds,{instances:[{list:forest.trees,kind:3},{list:understory,kind:8}],
+    modelCount:models.length,extentOf,spanOf:(kind,model)=>wildSpan(kind,model)}):null;
+  const mirrorOffset=windowOffset+windowRows*2048,mirrorRows=pondMirror?.rows??0;
   // Every pass and splat kind gets its own program with the kind compiled in.
   let renderer;
   try{
     renderer=makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
-      texels:windowOffset+windowRows*2048,
+      texels:mirrorOffset+mirrorRows*2048,
       // The stages that prepare the opaque world, in drawing order.
       stages:[{name:'background',mode:'backdrop'},{name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend'}],
@@ -1290,6 +1310,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   }
   if(land.valleyHeights)texture.set(land.valleyHeights,surveyOffset*4);
   store.commit();
+  if(pondMirror){pondMirror.place(mirrorOffset,poseOffset);pondMirror.uniforms(splats)}
+  splats.uniform1i('carMirror',-1);
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
@@ -1358,7 +1380,10 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
   let groundX=0,groundY=0,loadedCover=0;
   // One switch set per splat kind (kinds run from -3 to 10); the engine keeps the programs.
   const kindSwitches=[];
+  let carMirror=-1;
   function bindBatch(shader){
+    // The player's car is drawn a second time upside down in a pool it stands by.
+    if(this.kind===1&&(this.mirror??-1)!==carMirror)shader.uniform1i('carMirror',carMirror=this.mirror??-1);
     shader.uniform1i(u.modelLength,this.length);shader.uniform1i(u.firstTree,this.firstTree);
     if(this.kind===3||this.kind===5||this.kind===8)shader.uniform1i(u.treeCoarse,this.coarse);
     if(this.fade)shader.uniform4fv(u.coverFade,this.fade);
@@ -1524,6 +1549,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
       add(g.first,n*count,g.kind,n,chosenFirst+chosen.first(b),null,g.coarse);
     }
     add(playerAt,car.count,1);
+    if(pondMirror)batches.push(...pondMirror.frame(splats,store,cam,hf,vf,vehicle,{first:playerAt,count:car.count,kind:1,length:1,firstTree:0}));
     if(rain>.001||snowing)add(0,rainInstances,10,1);
     const dust=vehicle.dust;
     if(route&&dust?.count){

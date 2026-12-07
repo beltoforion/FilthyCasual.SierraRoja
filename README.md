@@ -96,6 +96,8 @@ Jedes Feld besteht aus Pflanzgruppen in Reihen, die als Instanzen weniger Vorlag
 
 Zwischen Puerto Sol, dem Sonnenblumenfeld und der Küstenstraße steht der Bosque de Arces Rojos, ein dichter Indian-Summer-Wald aus Zucker- und Rotahorn, Roteichen, Gelbbirken, Espen und Hemlocktannen von 4,5 bis 25 m mit Unterholz, Laubteppich und Waldwegen (`src/indian-summer.js`, Fotoplatz `#indian-summer`).
 
+An der Senda del Otoño liegt die Turbera de los Abedules, ein dichter Birkenwald mit Fichten, Erlen und Moorteichen, in denen sich Bäume, Himmel und Auto spiegeln (gespiegelte Instanz-Kopien; `src/birch-swamp.js`, `src/birch-flora.js`, `src/pond-water.js`, Fotoplätze `#birkenwald` und `#turbera`).
+
 ## Offenes Land und Biome
 
 Abseits der Straßen und der gestalteten Regionen wächst die Welt zellenweise weiter und hat keinen Rand mehr (`src/wilds.js`, `src/biomes.js`, `src/wild-flora.js`). Eine langsame Klimakarte aus Wärme und Feuchte weist jedem Ort eines von acht Biomen zu:

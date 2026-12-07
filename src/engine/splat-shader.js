@@ -24,6 +24,7 @@
 //               colour in the volume against surfaces near it
 // Fragment hooks:
 //   fragmentDeclarations
+//   fragmentClip  every pass: may discard a fragment of the footprint; sees depth
 //   surfaceCheck  colour pass of exact==2 splats; may adjust `depth` or discard
 //   groundDepth   ground depth pass; may adjust `depth` or discard
 //
@@ -200,6 +201,7 @@ void main(){
     r=dot(perp,perp)/dot(rayDirection,rayDirection);
   }
   if(r>7.84) discard;
+${hook('fragmentClip')}
   if(exact==2&&pass==0){
 ${hook('surfaceCheck')}
   }
