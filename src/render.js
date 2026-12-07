@@ -24,6 +24,7 @@ import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {carMorphShader,sportsPopupLamp,morphPivots} from './sports-car.js';
 import {canonicalLeg} from './engine/morph.js';
+import {bindSwarm} from './fast-travel.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
@@ -118,7 +119,8 @@ vec3 carShadowAt(vec2 xy){
   vec2 localCar=(transpose(bodyFrame)*vec3(fromCar,0)).xy;
   vec2 tire=(abs(localCar)-mix(vec2(.91,1.30),vec2(.83,1.25),carMorph))/vec2(.31,.44);
   float contact=exp(-dot(tire,tire));
-  return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact);
+  // A car that has come apart into its swarm (fast-travel.js) casts none.
+  return 1.-vec3(.64,.62,.56)*max(.97*bodyShadow,contact)*carSolid;
 }`;
 
 // Splatdrive's content for the engine's splat shader.
@@ -617,7 +619,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
   // The player's car blends from one of its forms into another (engine/morph.js, sports-car.js).
   if(batchKind==1){
-    if(morphOn(modelIndex))morphSplat(modelIndex,p,s,q,surface);
+    if(morphOn(modelIndex)){morphSplat(modelIndex,p,s,q,surface);swarmFly(modelIndex,p,s,q);}
     sportsLocal=sportsLook.x+sportsLook.y*morphLocal;
   }
   // The supercell and its tornado (supercell.js): turned, swayed and lifted with the time.
@@ -748,7 +750,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     float h=mix(.74,.66,carMorph)+mix(.67,.36,carMorph)*(1.-smoothstep(.76,1.21,abs(sampleXY.y)));
     vec3 incoming=transpose(bodyFrame)*normalize(${sunVector});
     vec2 projected=sampleXY-incoming.xy/max(.25,incoming.z)*h;
-    p=vec4(projected,.025,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x)));
+    p=vec4(projected,.025,.25*smoothstep(0.,.32,1.02-abs(sampleXY.x))*carSolid);
     s=vec4(.224,.219,.016,0.);q=vec4(1,0,0,0);
     surface=vec4(.10,.091,.088,float(M_plain));color=surface.rgb;
   }
@@ -1351,6 +1353,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       vec3 moonlit=litSwitch.x>.5&&!glows?nightLight(normal):vec3(.13,.17,.22);
       vec3 ambient=mix(color*moonlit,vec3(.039,.058,.086),mist);
       float emit=batchKind==1?(surfaceType==M_headlampReflector?lamps.x:surfaceType==M_tailLampLens?max(.36+.64*lamps.y,.86*lamps.x):surfaceType==M_headlampBeam?lamps.x:surfaceType==M_brakeGlow?max(lamps.y,.5*lamps.x):0.):0.;
+      // The dots of the car's swarm (fast-travel.js) shine by themselves.
+      if(batchKind==1)emit=max(emit,.5*swarmEmit);
       if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
       if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
       pigment.rgb=mix(ambient,color,emit)+headlightGlow*3.2;
@@ -1414,6 +1418,7 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
     else if(batchKind==2&&surfaceType==M_trafficHeadlamp)gain=dark?3.:1.;
     else if(batchKind==2&&surfaceType==M_trafficTailLamp)gain=dark?2.:1.;
     else if(surfaceType==M_wheelDust&&surface.r>1.01)gain=1.6;
+    else if(batchKind==1&&swarmEmit>0.)gain=1.+swarmEmit*(dark?.6:.15);
     pigment.rgb*=gain;
   }
   // The supercell lights its own splats and darkens everything around it.
@@ -2333,12 +2338,15 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform1f('carMorph',morph);
     splats.uniform2f('sportsLook',sportsAt>0&&carLeg.a===sportsAt?1:0,sportsAt<1?0:carLeg.b===sportsAt?1:carLeg.a===sportsAt?-1:0);
     if(morphSet)morphSet.bind(splats,carLeg,givenLeg.wave??morphSet.wave);
+    // The swarm the car travels as (fast-travel.js): its flight (vehicle.swarm), and how much
+    // of the car still stands as a body, for its lamps and shadow.
+    const carSolid=bindSwarm(splats,morphSet,carLeg,vehicle.swarm);
     const clock=performance.now()/1000;
     lampLift=Math.min(1,Math.max(0,lampLift+(vehicle.headlights?1:-1)*Math.min(.1,clock-(liftClock??clock))/.4));liftClock=clock;
     splats.uniform1f('lampLift',lampLift);
-    // The wheel hubs move with the shape; a form without hubs of its own keeps the rally car's.
+    // The wheel hubs move with the shape; a form without hubs of its own keeps those of the form it is blended with.
     writeWheelPoses(wheelData,vehicle.wheels,carLeg.b?morphPivots(carLeg.t,pivots,
-      morphSet.forms[carLeg.a].hubs??rallyHubs,morphSet.forms[carLeg.b].hubs??rallyHubs):null);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
+      morphSet.forms[carLeg.a].hubs??morphSet.forms[carLeg.b].hubs??rallyHubs,morphSet.forms[carLeg.b].hubs??morphSet.forms[carLeg.a].hubs??rallyHubs):null);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
     splats.uniform1f(u.seconds,seconds);
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     const realism=settings.realism;
@@ -2356,7 +2364,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform2f('cloudLift',settings.cloudHeight??1,route?route.surface(cam.eye[0],cam.eye[1]):0);
     splats.uniform3f('shadowing',terrainOn||mapOn?sunStrength:0,Number(mapOn),Number(mapOn));
     splats.uniform2f('contentDetail',settings.content.backlight,settings.content.variety);
-    splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
+    splats.uniform2f(u.lamps,Number(vehicle.headlights)*carSolid,Number(vehicle.brakeLights)*carSolid);
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));
     splats.uniform2f(weather.boreRoof,...boreRoof);

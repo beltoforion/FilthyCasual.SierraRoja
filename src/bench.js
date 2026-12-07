@@ -5,8 +5,8 @@ import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {makePlayerCar} from './sports-car.js';
 import {makeMorphDemo} from './morph-demo.js';
-import {scatterForm,morphWave,makeMorphState} from './engine/morph.js';
-import {M} from './materials.js';
+import {morphWave,makeMorphState} from './engine/morph.js';
+import {makeFastTravel,travelView} from './fast-travel.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {resetVehicle,stepVehicle} from './physics.js';
@@ -62,19 +62,13 @@ function showSupercell(on){
   if(on)stormDamage.advance(t);
 }
 const frameReady=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));
-// The player's car of this page: the rally car; with ?morph or ?swarm the car with its forms
-// (sports-car.js), with ?swarm also its swarm as a further form (engine/morph.js, on this page
-// only); with ?morphdemo the test clouds of morph-demo.js stand in its place.
+// The player's car of this page: the rally car; with ?morph (or ?swarm) the game's car with
+// its forms (sports-car.js: rally, sports and the swarm it travels as); with ?morphdemo the
+// test clouds of morph-demo.js stand in its place.
 function benchCar(){
   if(params.has('morphdemo'))return makeMorphDemo();
   if(!params.has('morph')&&!params.has('swarm'))return makeRallyCar();
-  const car=makePlayerCar();
-  // The swarm: three in ten splats stay as plain glowing dots; the light cones of the lamps
-  // and the brake glow take no part and fade where they are.
-  const base=car.morph.forms[0].records,cone=i=>base[i*16+15]===M.headlampBeam||base[i*16+15]===M.brakeGlow;
-  if(params.has('swarm'))car.morph.add({name:'swarm',
-    ...scatterForm(base,{type:1,material:M.plain,skip:cone,colour:[1,.74,.36],share:.3,spread:1.5,jitter:.55,size:.012,glow:1})});
-  return car;
+  return makePlayerCar();
 }
 // The blend look() shows instead of ?morph=: a leg {a,b,t,wave} of the car's forms (see morph()).
 let model=null,benchLeg=null;
@@ -295,15 +289,55 @@ async function filmFrame(){
   return {jpeg:canvas.toDataURL('image/jpeg',.93),x:vehicle.x,y:vehicle.y,speed:vehicle.speed,angle:vehicle.angle};
 }
 
+// Fast travel by the clock (fast-travel.js, the game's own sequence; page with ?morph): the
+// car of form `form` stands at `from` ({x,y,angle} or the name of a place), is sent to `to`,
+// and the canvas shows the picture `time` seconds after the request, under the game's camera
+// (mode: 0 chase, 1 orbit, 2 hood) or `view` ({eye,target}, relative to where the car then
+// stands if `relative`). turn: [time, place] sends it somewhere else mid-way; finish: seconds
+// after which the journey is ended at once (the game's reset key); flight: numbers of the
+// flight to replace for this picture (fly, veil, ...), for tuning. Returns the state then.
+async function travel(from,to,time,{form='rally',weather='day',frames=12,mode=0,view=null,relative=false,turn=null,finish=null,
+    headlights=true,seconds=12,flight=null}={}){
+  await ready;
+  const spot=p=>{const q=typeof p==='string'?places.get(p):p;if(!q)throw Error('Unbekannter Standort '+p);return q};
+  const shape=makeMorphState({form:formNumber(form),seconds:1.2});
+  let spawn=spot(from),follow=spawn.angle,cuts=0;
+  vehicle={headlights,tracks:benchTracks};
+  resetVehicle(vehicle,route,spawn);
+  const trip=makeFastTravel({shape,swarm:formNumber('swarm'),place:p=>{
+    spawn=p;resetVehicle(vehicle,route,p);benchTracks.clearPath();follow=p.angle;cuts++;return p}});
+  trip.go(spot(to),vehicle);
+  for(let now=0,turned=false;now<time-1e-9;now+=1/120){
+    if(turn&&!turned&&now>=turn[0]){trip.go(spot(turn[1]),vehicle);turned=true}
+    if(finish!==null&&now>=finish)trip.finish();
+    shape.step(1/120);trip.step(1/120);
+  }
+  vehicle.morphLeg={...trip.leg(shape.leg())};vehicle.swarm=trip.flight;
+  if(flight&&vehicle.swarm)Object.assign(vehicle.swarm,flight);
+  vehicle.morph=shape.weight(model.morph.index('sports'));
+  renderer.settings.weather=weather;
+  const target=cameraTarget({vehicle,mode,follow,radius:5.8,spawn,route});
+  travelView(target.eye,target.target,vehicle.swarm);
+  if(view){
+    const lift=relative?[vehicle.x,vehicle.y,vehicle.z]:[0,0,0];
+    target.eye=view.eye.map((v,i)=>v+lift[i]);target.target=view.target.map((v,i)=>v+lift[i]);
+  }
+  const cam=cameraFrame(target.eye,target.target,target.fov,false);
+  for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
+  renderer.draw(cam,vehicle,false,{seconds});
+  return {phase:trip.phase,active:trip.active,solid:trip.solid,cuts,x:vehicle.x,y:vehicle.y,z:vehicle.z,form:shape.form,goal:shape.goal,
+    leg:{a:vehicle.morphLeg.a,b:vehicle.morphLeg.b,t:vehicle.morphLeg.t},flight:trip.flight&&{...trip.flight,aim:[...trip.flight.aim],motion:[...trip.flight.motion]}};
+}
+
 window.splatBench={
-  filmStart,filmFrame,
-  // The forms of the player's car (?morph: rally, sports; ?swarm: and its swarm) or of the
+  filmStart,filmFrame,travel,
+  // The forms of the player's car (?morph: rally, sports, swarm) or of the
   // test clouds (?morphdemo: sphere, cube, tree, swarm), in the order of their numbers.
   forms:()=>model.morph?.forms.map(f=>f.name)??[],
   // The blend the next look() shows: from form a to form b (numbers or names) at share t
   // (0 form a, 1 form b), with its own wave if given (the options of morphWave in
   // engine/morph.js, e.g. {centre:[0,0,.6],radius:2.6,stagger:.3}). morph() returns to ?morph=.
-  //   ?swarm:     morph('rally','swarm',.5), morph('sports','swarm',.3)   the car into its swarm and back
+  //   ?morph:     morph('rally','swarm',.5), morph('sports','swarm',.3)   the car into its swarm and back
   //   ?morphdemo: morph('sphere','cube',.5), morph('cube','tree',.5)      unrelated clouds, paired automatically
   morph(a,b,t=0,wave=null){
     benchLeg=a==null?null:{a:formNumber(a),b:formNumber(b),t,wave:wave&&morphWave(wave)};
