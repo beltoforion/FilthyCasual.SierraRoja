@@ -3,9 +3,10 @@
 //
 // It is not a second model. Every splat of the rally car (rally.js) gets a
 // partner here: a record with its own place, size, rotation, colour, opacity
-// and material. The store keeps these records behind the other splats and the
-// car shader blends between both with one number, carMorph (0 rally car,
-// 1 sports car), so the car flows from one shape into the other.
+// and material. Both are forms of one morph set (engine/morph.js): the rally
+// car is form 0, the sports car form 1, and the shader blends any form into
+// any other, so the car flows from one shape into the next. Further forms
+// (car.morph.add) need no change here.
 //
 // The sports car is built on its own (buildSportsBody, buildSportsWheel) and
 // then paired like with like: paint with paint, glass with glass, lamps with
@@ -26,6 +27,7 @@
 // a light line along the rounded deck edge and a dark horizon under the crease.
 import {TAU,clamp,rgb} from './cloud.js';
 import {packSplat,recordFloats} from './engine/splat-format.js';
+import {makeMorphSet,morphWave,morphShader,pairByShares as pairShares,formFloats,hintFloats,modeStep} from './engine/morph.js';
 import {wheelLayout,wheelRadius,wheelbase} from './wheels.js';
 import {lampMount} from './headlights.js';
 import {makeRallyCar} from './rally.js';
@@ -722,46 +724,8 @@ function buildSportsWheel(front,step){
 }
 
 // ---- pairing ---------------------------------------------------------------------------
-// Pairs points of A with points of B (flat xyz arrays, comparable coordinates)
-// by splitting both again and again at matching shares along the longest axis.
-// Where the counts differ, the extra points of the larger set are spread evenly
-// and left over. Returns [pairs (index into A -> index into B, -1), leftA, leftB].
-function pairShares(A,ia,B,ib){
-  const pairs=new Map(),leftA=[],leftB=[];
-  const select=(idx,keys,lo,hi,k,axis)=>{
-    // Hoare selection: afterwards idx[lo..k) <= idx[k] <= idx(k..hi).
-    while(hi-lo>1){
-      const pivot=keys[3*idx[(lo+hi)>>1]+axis];
-      let i=lo,j=hi-1;
-      while(i<=j){
-        while(keys[3*idx[i]+axis]<pivot)i++;
-        while(keys[3*idx[j]+axis]>pivot)j--;
-        if(i<=j){const t=idx[i];idx[i]=idx[j];idx[j]=t;i++;j--}
-      }
-      if(k<=j)hi=j+1;else if(k>=i)lo=i;else return;
-    }
-  };
-  const stack=[[0,ia.length,0,ib.length]];
-  while(stack.length){
-    const [a0,a1,b0,b1]=stack.pop(),na=a1-a0,nb=b1-b0;
-    if(!na||!nb){for(let i=a0;i<a1;i++)leftA.push(ia[i]);for(let i=b0;i<b1;i++)leftB.push(ib[i]);continue}
-    if(na===1&&nb===1){pairs.set(ia[a0],ib[b0]);continue}
-    let best=0,extent=-1;
-    for(let axis=0;axis<3;axis++){
-      let min=Infinity,max=-Infinity;
-      for(let i=a0;i<a1;i++){const v=A[3*ia[i]+axis];if(v<min)min=v;if(v>max)max=v}
-      for(let i=b0;i<b1;i++){const v=B[3*ib[i]+axis];if(v<min)min=v;if(v>max)max=v}
-      if(max-min>extent){extent=max-min;best=axis}
-    }
-    // Split the larger set in half and the other at the same share.
-    let ka,kb;
-    if(na>=nb){ka=na>>1;kb=Math.round(nb*ka/na)}else{kb=nb>>1;ka=Math.round(na*kb/nb)}
-    if(ka>0&&ka<na)select(ia,A,a0,a1,a0+ka,best);
-    if(kb>0&&kb<nb)select(ib,B,b0,b1,b0+kb,best);
-    stack.push([a0,a0+ka,b0,b0+kb],[a0+ka,a1,b0+kb,b1]);
-  }
-  return [pairs,leftA,leftB];
-}
+// Points are paired by splitting both sets again and again at matching shares
+// along the longest axis (pairByShares in engine/morph.js).
 
 // Moves the points ia of A so they spread like the points ib of B: first the
 // distribution along u is matched (quantile to quantile), then, slice by
@@ -851,17 +815,17 @@ function axesToSplat(a){
 }
 
 // ---- the targets ------------------------------------------------------------------------
-// Each morph record has six texels: the sports splat (16 floats as in
-// splat-format.js, with the type slot holding 1 for a part without partner,
-// 2 for a rally decal, lamp or seat that sinks away early), then two more:
+// The sports car as a form of the morph set (engine/morph.js): per rally splat
+// a record (16 floats as in splat-format.js; the type slot holds the splat's
+// type plus 256 times its mode: 1 for a part without partner, 2 for a rally
+// decal, lamp or seat that sinks away early) and two texels of hints:
 //   paired splat:    how its rally neighbours travel  | how its sports neighbours travel
 //                    (w 1, or 2 for the door roundel, which fades into the paint by local t 0.3)
 //   without partner: the point on the body it sinks to | how that point travels
 //   wheel splat:     the rally hub                     | the sports hub
 // The w of the fifth texel is the height of the hinge for the pop-up lamp
 // lids (0 elsewhere).
-export const morphTexels=6;
-const morphFloats=morphTexels*4;
+const morphFloats=formFloats+hintFloats;
 // Rally parts without a partner: they sink into the body. The livery (the
 // stripes lie on top of the paint) goes too.
 const rallyOrphans=new Set(['roofLamps','seats','floor','spoiler','plate','exhaust','mirror','shut','livery']);
@@ -875,10 +839,18 @@ function rallyNormal(rally,i){
   return outward([rally[k],rally[k+1],rally[k+2]],unit(r));
 }
 
-export function makeSportsTargets(car){
+// The rally car's records as they lie in the store: type 1, wheels 5 to 8.
+export function rallyRecords(car){
+  const rally=new Float32Array(car.count*recordFloats);
+  for(let i=0;i<car.count;i++)packSplat(rally,i,car.data,i,1);
+  car.wheels.forEach(({first,count},w)=>{for(let n=first;n<first+count;n++)rally[n*recordFloats+7]=5+w});
+  return rally;
+}
+// Returns {records, hints} of the sports car for the rally car's splats.
+export function makeSportsTargets(car,base=rallyRecords(car)){
   const count=car.count,out=new Float32Array(count*morphFloats);
-  const rally=new Float32Array(count*recordFloats);
-  for(let i=0;i<count;i++)packSplat(rally,i,car.data,i,1);
+  const rally=Float32Array.from(base);
+  for(let i=0;i<count;i++)rally[i*recordFloats+7]=1;
   const rp=i=>[rally[i*16],rally[i*16+1],rally[i*16+2]];
   const write=(i,s,flag=0,extra=null)=>{
     const {axes,rotation}=axesToSplat(s.axes);
@@ -1044,19 +1016,39 @@ export function makeSportsTargets(car){
       write(wheel.first+i,{...s,p,axes:s.axes.map(a=>[side*a[0],a[1],a[2]])},0,[from,to]);
     }
   });
-  return out;
+  // Records and hints apart; each splat keeps the type it has in the rally car.
+  const records=new Float32Array(count*formFloats),hints=new Float32Array(count*hintFloats);
+  for(let i=0;i<count;i++){
+    records.set(out.subarray(i*morphFloats,i*morphFloats+formFloats),i*formFloats);
+    records[i*formFloats+7]=out[i*morphFloats+7]*modeStep+base[i*recordFloats+7];
+    hints.set(out.subarray(i*morphFloats+formFloats,(i+1)*morphFloats),i*hintFloats);
+  }
+  return {records,hints};
 }
 
-// The rally car with its sports car targets attached (car.morph).
+// The change runs from the nose to the tail: a band about half the car long,
+// its edge wobbling a few centimetres, a white-hot seam in its middle.
+export const carWave=morphWave({from:[0,nose,0],to:[0,tail,0],width:.5,margin:.05,wobble:.024,wobbleCell:.15});
+// Number of the sports car among the car's forms.
+export const sportsForm=1;
+const rallyHubs=wheelLayout.map(w=>w.pivot),sportsHubs=sportsWheelLayout.map(w=>w.pivot);
+
+// The rally car with its forms (car.morph, a morph set): 0 the rally car itself,
+// 1 the sports car. Each form may name its wheel hubs (`hubs`, else the rally
+// car's); add further forms with car.morph.add({name,records,...}) before the
+// renderer is made.
 export function makePlayerCar(){
-  const car=makeRallyCar();
-  car.morph=makeSportsTargets(car);
+  const car=makeRallyCar(),base=rallyRecords(car);
+  car.morph=makeMorphSet({count:car.count,base,name:'rally',wave:carWave});
+  car.morph.forms[0].hubs=rallyHubs;
+  car.morph.add({name:'sports',...makeSportsTargets(car,base),hubs:sportsHubs});
   return car;
 }
 
-// Wheel hubs for a morph state t (0 rally, 1 sports), written into `out`.
-export function morphPivots(t,out=wheelLayout.map(()=>[0,0,0])){
-  for(let i=0;i<4;i++)for(let k=0;k<3;k++)out[i][k]=mix(wheelLayout[i].pivot[k],sportsWheelLayout[i].pivot[k],t);
+// Wheel hubs for a morph state t between two sets of hubs (0 rally, 1 sports
+// unless given), written into `out`.
+export function morphPivots(t,out=wheelLayout.map(()=>[0,0,0]),from=rallyHubs,to=sportsHubs){
+  for(let i=0;i<4;i++)for(let k=0;k<3;k++)out[i][k]=mix(from[i][k],to[i][k],t);
   return out;
 }
 
@@ -1073,59 +1065,37 @@ export function morphSpec(t){
   return t<=0?defaultCar:t>=1?sportsSpec:specAt(t);
 }
 
-// The car shader's blend. The rally record is already in p, s, q, surface.
-// A band about half the car long runs from the nose to the tail (its edge
-// wobbles a few centimetres). Inside it each splat moves from its rally place
-// to its sports place, keeping within 2 cm of the surface its neighbours
-// form; colour, opacity and kind switch on the seam in the middle of the
-// band, where a thin white-hot line runs over the body. Wheels change in their
-// own short window as the seam crosses their axle.
+// The car shader's blend: the engine's morphSplat (engine/morph.js) with what
+// only the car knows, hooked in. Between the rally car and the sports car a
+// band about half the car long runs from the nose to the tail (carWave).
+// Inside it each splat moves from its rally place to its sports place, keeping
+// within 2 cm of the surface its neighbours form; colour, opacity and kind
+// switch on the seam in the middle of the band, where a thin white-hot line
+// runs over the body. Wheels change in their own short window as the seam
+// crosses their axle. Any other pair of forms takes the engine's blend as it is.
+// carMorph is the share of the sports car in the car's shape (0 to 1), and
+// sportsLocal the same for the current splat: both steer the shading in render.js.
 const doorOrange=rgb('de5218').map(v=>v*.87);
-export const carMorphShader=`
-uniform float carMorph,lampLift;
-uniform int morphOffset,morphCount;
-vec3 morphGlow=vec3(0);
-float morphLocal=0.;
-float morphCell(vec3 c){
-  uvec3 h=uvec3(ivec3(c)+4096);
-  uint n=h.x*73856093u^h.y*19349663u^h.z*83492791u;
-  n^=n>>13;n*=1274126177u;n^=n>>16;
-  return float(n&1023u)/1023.;
-}
-float morphNoise(vec3 x){
-  vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
-  return mix(mix(mix(morphCell(i),morphCell(i+vec3(1,0,0)),f.x),mix(morphCell(i+vec3(0,1,0)),morphCell(i+vec3(1,1,0)),f.x),f.y),
-    mix(mix(morphCell(i+vec3(0,0,1)),morphCell(i+vec3(1,0,1)),f.x),mix(morphCell(i+vec3(0,1,1)),morphCell(i+vec3(1,1,1)),f.x),f.y),f.z);
-}
-// Where the change stands at a body point: 0 before the band, 1 after it,
-// 0.5 on the seam. The seam wobbles a few centimetres (15 cm noise cells).
-float morphArg(vec3 at,float ease){
-  float along=clamp((${nose.toFixed(2)}-at.y)/${(nose-tail).toFixed(2)},0.,1.)+.024*(morphNoise(at/.15)-.5);
-  return (ease*1.6-.05-along)/.5;
-}
-vec4 morphTurn(vec4 a,vec4 b){return vec4(a.x*b.x-dot(a.yzw,b.yzw),a.x*b.yzw+b.x*a.yzw+cross(a.yzw,b.yzw));}
-// One texel of a record; a record of ${morphTexels} texels may run over the end of a row.
-vec4 morphTexel(int k){return texelFetch(cloud,ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows),0);}
+const carHooks={
+declarations:`
 // The pop-up lamp pods turn up about the rear edge of their lids.
 void morphHinge(inout vec3 p,inout vec4 q,float z,float angle){
   vec2 r=p.yz-vec2(${popupHinge.toFixed(3)},z);
   p.yz=vec2(${popupHinge.toFixed(3)},z)+vec2(cos(angle)*r.x-sin(angle)*r.y,sin(angle)*r.x+cos(angle)*r.y);
   q=morphTurn(vec4(cos(angle*.5),sin(angle*.5),0,0),q);
-}
-void morphCar(int index,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
-  int k=morphOffset+index*${morphTexels};
-  vec4 p2=morphTexel(k),s2=morphTexel(k+1),q2=morphTexel(k+2),c2=morphTexel(k+3),e4=morphTexel(k+4),e5=morphTexel(k+5);
-  float ease=smoothstep(0.,1.,carMorph);
-  if(s.w>=5.){
+}`,
+special:`  bool sportsLeg=hinted&&morphFormA==0&&morphFormB==${sportsForm};
+  if(sportsLeg&&s.w>=5.){
     // A wheel changes in about a quarter second as the seam passes its axle
     // (there the seam crosses about 0.9 of its band in that time), turning an
     // extra half turn so the spokes become the dial in a spin. Rim pairs with
     // rim by radius and angle, tyre with tyre by angle and place on the tread.
-    float axle=(ease*1.6-.05-clamp((${nose.toFixed(2)}-e4.y)/${(nose-tail).toFixed(2)},0.,1.))/.5;
+    // Its hints are the rally hub and the sports hub.
+    float axle=(ease*morphWaveBand.x-morphWaveBand.y-morphAlong(e4.xyz))/morphWaveBand.z;
     float tw=smoothstep(.05,.95,axle),turn=3.14159265*tw;
     vec3 local=mix(p.xyz-e4.xyz,p2.xyz-e5.xyz,tw);
     local.yz=vec2(cos(turn)*local.y-sin(turn)*local.z,sin(turn)*local.y+cos(turn)*local.z);
-    p.xyz=mix(e4.xyz,e5.xyz,carMorph)+local;p.w=mix(p.w,p2.w,tw);
+    p.xyz=mix(e4.xyz,e5.xyz,morphT)+local;p.w=mix(p.w,p2.w,tw);
     s.xyz=min(max(mix(s.xyz,s2.xyz,tw),max(s.xyz,s2.xyz)*1.15*sin(3.14159265*tw)),max(s.xyz,s2.xyz)*1.15);
     q=morphTurn(vec4(cos(turn*.5),sin(turn*.5),0,0),normalize(mix(q,dot(q,q2)<0.?-q2:q2,tw)));
     morphLocal=smoothstep(.45,.55,tw);
@@ -1136,72 +1106,36 @@ void morphCar(int index,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surfac
   // of the pod under it, -1 for the dark well, both only there while the lid
   // is up; -2 for the beams and halos at the raised lenses, which come on as
   // the pods come up).
-  float hingeZ=e4.w>9.?e4.w-10.:e4.w,popup=e4.w>0.?${popupAngle.toFixed(4)}*lampLift:0.;
-  float beamUp=smoothstep(.3,1.,lampLift);
-  if(s2.w>.5){
-    // A part without partner. The rally part sinks along the body normal onto
-    // the body (and travels with it) while it shrinks: decals and roof lamps
-    // (type 2) are gone by local t 0.3, the rest by the seam. The sports part
-    // grows in its own place from the seam on.
-    float tx=smoothstep(0.,1.,clamp(morphArg(p.xyz,ease),0.,1.)),ty=smoothstep(0.,1.,clamp(morphArg(p2.xyz,ease),0.,1.));
-    float gone=s2.w>1.5?.3:.5;
-    if(tx<gone){
-      float sink=smoothstep(s2.w>1.5?0.:.3,gone,tx);
-      p.xyz=mix(p.xyz,e4.xyz,sink)+e5.xyz*tx;s.xyz*=1.-sink;
-      morphLocal=0.;
-    }else if(ty>.5){
-      p=p2;s.xyz=s2.xyz*smoothstep(.5,.7,ty)*(e4.w<-1.5?beamUp:e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.);q=q2;surface=c2;
-      morphLocal=1.;
-      if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.8,1.,ty));
-    }else{p.w=0.;s.xyz*=0.;}
-    return;
-  }
-  // Shape moves across the broad band; colour, opacity and kind switch on
-  // the seam (local t 0.45 to 0.55), so no mixed tones.
-  // The seam is placed by the middle of each splat's path, so every splat
-  // switches right where the seam runs over the body at that moment.
-  float arg=morphArg(.5*(p.xyz+p2.xyz),ease),t=smoothstep(0.,1.,clamp(arg,0.,1.));
-  float look=smoothstep(.45,.55,t),transit=sin(3.14159265*t);
-  vec3 grown=max(s.xyz,s2.xyz)*1.15,travel=p2.xyz-p.xyz,n=vec3(0,0,1),at=p.xyz+t*travel;
-  float w0=p.w,w1=p2.w;
-  if(e5.w>.5){
-    // e4 and e5: how the splat's neighbours travel on average, at the rally
-    // end and at the sports end. Before the seam the splat keeps within 2 cm
-    // of the surface its rally neighbours form, after it within 2 cm of that
-    // of its sports neighbours (along the blended normal); it changes over
-    // under the hot line.
-    vec3 axis=s.x<=s.y&&s.x<=s.z?vec3(1,0,0):s.y<=s.z?vec3(0,1,0):vec3(0,0,1);
-    vec3 nR=rotateQ(axis,q),nS=rotateQ(vec3(0,0,1),q2);
-    if(dot(nS,nR)<0.)nS=-nS;
-    n=normalize(mix(nR,nS,t)+vec3(0,0,1e-4));
-    float offR=t*dot(travel-e4.xyz,n),offS=(1.-t)*dot(travel-e5.xyz,n);
-    at+=n*mix(clamp(offR,-.02,.02)-offR,offS-clamp(offS,-.02,.02),look);
-  }
-  p.xyz=at;
-  p.w=mix(w0,w1,look);
-  if(min(w0,w1)>.5)p.w=max(p.w,.9*smoothstep(0.,.3,transit));
-  if(e4.w<-1.5)p.w*=mix(1.,beamUp,look);
-  s.xyz=min(max(mix(s.xyz,s2.xyz,t),grown*smoothstep(0.,.35,transit)),grown);
-  q=normalize(mix(q,dot(q,q2)<0.?-q2:q2,t));
-  if(e5.w>1.5)surface.rgb=mix(surface.rgb,vec3(${doorOrange.map(v=>v.toFixed(3))}),smoothstep(0.,.3,t));
-  surface.rgb=mix(surface.rgb,c2.rgb,look);
-  if(look>=.5)surface.a=c2.a;
-  morphLocal=look;
-  if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.9,1.,t));
-  // The seam: a white-hot core 5 cm wide (#fff2cc), fading over 15 cm each
-  // side to orange (#ff6a1a), nothing beyond 20 cm.
-  float metres=abs(arg-.5)*${(.5*(nose-tail)).toFixed(3)};
-  morphGlow=mix(vec3(1.,.949,.8),vec3(1.,.416,.102),smoothstep(.025,.12,metres))
-    *mix(1.5,.4,smoothstep(.025,.09,metres))*(1.-smoothstep(.12,.2,metres));
-  // About 1.5 % of the seam splats fly off as sparks, 5 to 20 cm out along
-  // the normal and up, and burn out within a quarter second.
-  uint h=uint(index)*2654435761u;h^=h>>15;h*=2246822519u;h^=h>>13;
-  if(float(h&1023u)<15.&&arg>.5&&arg<1.05&&min(w0,w1)>.5){
-    float life=(arg-.5)/.55,lift=.05+.15*float((h>>10)&255u)/255.;
-    p.xyz+=normalize(n+vec3(0,0,.8))*lift*sqrt(life);p.w=1.;
-    s.xyz=vec3(.008)*(1.-life);
-    surface.rgb=vec3(1.,.816,.502);surface.a=0.;
-    morphGlow=vec3(1.,.816,.502)*1.2*(1.-life);
-  }
-}
-`;
+  float hingeZ=0.,popup=0.,beamUp=smoothstep(.3,1.,lampLift);
+  if(sportsLeg){hingeZ=e4.w>9.?e4.w-10.:e4.w;popup=e4.w>0.?${popupAngle.toFixed(4)}*lampLift:0.;}
+  if(morphFormA==${sportsForm}&&morphTexelsA>4){
+    // The sports car on its way into a further form starts as it stands: its
+    // wheels half a turn on from their records (the spin of the change above),
+    // pods up or down, wells and beams as the lamps have them.
+    int own=morphFirstA+index*morphTexelsA;
+    if(s.w>=5.){
+      p.yz=2.*morphTexel(own+5).yz-p.yz;
+      q=morphTurn(vec4(0,1,0,0),q);
+    }else{
+      float mark=morphTexel(own+4).w;
+      if(modeA>.5)s.xyz*=mark<-1.5?beamUp:mark>9.||mark<0.?smoothstep(0.,.25,lampLift):1.;
+      else if(mark<-1.5)p.w*=beamUp;
+      if(mark>0.)morphHinge(p.xyz,q,mark>9.?mark-10.:mark,${popupAngle.toFixed(4)}*lampLift);
+    }
+  }`,
+grown:`      if(sportsLeg){
+        s.xyz*=e4.w<-1.5?beamUp:e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.;
+        if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.8,1.,ty));
+      }`,
+paired:`  if(sportsLeg){
+    if(e4.w<-1.5)p.w*=mix(1.,beamUp,look);
+    // The door roundel fades into the paint by local t 0.3.
+    if(e5.w>1.5)surface.rgb=mix(surface.rgb,vec3(${doorOrange.map(v=>v.toFixed(3))}),smoothstep(0.,.3,t));
+    if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.9,1.,t));
+  }`};
+export const carMorphShader=`
+uniform float carMorph,lampLift;
+// The sports car's share in a splat's look is sportsLook.x+sportsLook.y*morphLocal.
+uniform vec2 sportsLook;
+float sportsLocal=0.;
+${morphShader(carHooks)}`;

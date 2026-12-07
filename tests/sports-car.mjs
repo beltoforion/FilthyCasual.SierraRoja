@@ -1,14 +1,34 @@
 // The sports car is a second record for every splat of the rally car: same
 // count, valid records, wheels around their hubs, body clear of the tyres.
+// Both are forms of one morph set (engine/morph.js).
 import assert from 'node:assert/strict';
-import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,sportsPopupLamp,popupAngle,morphTexels,carMorphShader} from '../src/sports-car.js';
+import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,sportsPopupLamp,popupAngle,carMorphShader,sportsForm,carWave,rallyRecords} from '../src/sports-car.js';
+import {makeMorphState,modeStep,scatterForm} from '../src/engine/morph.js';
 import {makeRallyCar} from '../src/rally.js';
 import {wheelLayout,wheelbase,wheelRadius,writeWheelPoses} from '../src/wheels.js';
 import {defaultCar} from '../src/vehicle-model.js';
 import {packSplat} from '../src/engine/splat-format.js';
 
-const car=makePlayerCar(),m=car.morph,F=morphTexels*4;
-assert.equal(m.length,car.count*F,'one target record per rally splat');
+const car=makePlayerCar(),set=car.morph,sports=set.forms[sportsForm],F=24;
+assert.deepEqual(set.forms.map(f=>f.name),['rally','sports']);
+assert.equal(sportsForm,1);assert.equal(set.count,car.count);
+assert.equal(sports.records.length,car.count*16,'one target record per rally splat');
+assert.equal(sports.hints.length,car.count*8,'and two texels of hints');
+// The sports car costs 96 bytes of store memory per splat, as before.
+assert.equal(set.texels,car.count*6);assert.equal(set.bytes,car.count*96);
+// Form 0 is the rally car as it lies in the store: type 1, the wheels 5 to 8.
+const base=set.forms[0].records;
+assert.deepEqual(base,rallyRecords(car));
+// Each sports record keeps its splat's type; the mode rides above it.
+for(let i=0;i<car.count;i++)assert.equal(sports.records[i*16+7]%modeStep,base[i*16+7],`type of ${i}`);
+car.wheels.forEach((w,n)=>{assert.equal(base[w.first*16+7],5+n);assert.equal(base[(w.first+w.count-1)*16+7],5+n)});
+assert.equal(base[7],1);
+// Below, m is record and hints of every splat side by side, with the mode in the type slot.
+const m=new Float32Array(car.count*F);
+for(let i=0;i<car.count;i++){
+  m.set(sports.records.subarray(i*16,i*16+16),i*F);m.set(sports.hints.subarray(i*8,i*8+8),i*F+16);
+  m[i*F+7]=Math.floor(m[i*F+7]/modeStep);
+}
 assert.equal(car.count,makeRallyCar().count,'the rally car keeps its splats');
 const parts=car.parts.reduce((n,p)=>n+p.count,0);
 assert.equal(parts,car.body.count,'the named parts cover the body');
@@ -39,6 +59,9 @@ morphPivots(0).forEach((p,i)=>assert.deepEqual(p,wheelLayout[i].pivot));
 morphPivots(1).forEach((p,i)=>p.forEach((v,k)=>assert.ok(Math.abs(v-sportsWheelLayout[i].pivot[k])<1e-12)));
 half.forEach((p,i)=>p.forEach((v,k)=>assert.ok(Math.abs(v-(wheelLayout[i].pivot[k]+sportsWheelLayout[i].pivot[k])/2)<1e-12)));
 const pose=new Float32Array(64);writeWheelPoses(pose,null,morphPivots(1));
+// Each form names its hubs; the hubs of any two forms blend the same way.
+assert.deepEqual(set.forms[0].hubs,wheelLayout.map(w=>w.pivot));assert.deepEqual(sports.hubs,sportsWheelLayout.map(w=>w.pivot));
+morphPivots(.5,undefined,sports.hubs,set.forms[0].hubs).forEach((p,i)=>p.forEach((v,k)=>assert.ok(Math.abs(v-half[i][k])<1e-12)));
 sportsWheelLayout.forEach((w,i)=>assert.ok(Math.abs(pose[16*i+13]-w.pivot[1])<1e-6,'wheel pose at the sports hub'));
 
 // Wheel splats stay on their wheel: within the tyre around the sports hub.
@@ -126,6 +149,26 @@ for(const p of beam){
 }
 // Records run over texture rows: the shader fetches every texel on its own.
 assert.ok(carMorphShader.includes('morphTexel(k+5)')&&!carMorphShader.includes('uv+ivec3(5'));
+// The car's blend is the engine's, with the wheels and pop-up lamps hooked in.
+for(const part of ['void morphSplat(','bool sportsLeg=hinted&&morphFormA==0&&morphFormB==1;','void morphHinge(','uniform float carMorph,lampLift;','float sportsLocal=0.;'])
+  assert.ok(carMorphShader.includes(part),part);
+assert.ok(!carMorphShader.includes('undefined'));
+// The wave runs from the nose to the tail, 4.10 m, in a band half as long.
+assert.deepEqual(carWave.direction,[0,-1,0]);assert.ok(Math.abs(carWave.length-4.10)<1e-9);
+assert.equal(carWave.width,.5);assert.equal(carWave.margin,.05);assert.equal(set.wave,carWave);
+// A further form goes onto the same splats: here the car's swarm, behind the sports car in the store.
+const swarm=set.add({name:'swarm',...scatterForm(base,{type:1,material:0})});
+assert.equal(swarm,2);assert.equal(set.bytes,car.count*(96+64));
+const staging=new Float32Array((100+set.texels)*4);set.pack(staging,100);
+assert.deepEqual(set.unpack(staging,100,sportsForm).records,sports.records);
+assert.deepEqual(set.unpack(staging,100,sportsForm).hints,sports.hints);
+assert.deepEqual(set.unpack(staging,100,swarm).records,set.forms[swarm].records);
+// The shape as the game keeps it: rally -> sports -> swarm and back, the sports car's share on the way.
+const shape=makeMorphState({form:0,seconds:1.2});
+shape.goTo(swarm,{via:[sportsForm]});shape.step(.6);
+assert.ok(Math.abs(shape.weight(sportsForm)-.5)<1e-9);assert.deepEqual({...shape.leg(),wave:0,forward:0},{a:0,b:1,t:.5,wave:0,forward:0});
+shape.step(.6);shape.step(.3);
+assert.ok(Math.abs(shape.weight(sportsForm)-.75)<1e-9);assert.equal(shape.leg().a,1);assert.equal(shape.leg().b,2);
 
 // The driving model follows the shape.
 assert.equal(morphSpec(0),defaultCar);
@@ -133,4 +176,4 @@ assert.equal(morphSpec(1).wheelbase,sportsWheelbase);
 assert.deepEqual(morphSpec(1).wheels.map(w=>w.y),sportsWheelLayout.map(w=>w.pivot[1]));
 assert.ok(Math.abs(morphSpec(.5).wheelbase-(wheelbase+sportsWheelbase)/2)<1e-9);
 assert.ok(morphSpec(1).footprint[0]>1.17);
-console.log(`Sportwagen: ${car.count} Splats mit je einem Ziel, Radstand ${wheelbase} → ${sportsWheelbase} m, Räder frei, Lampen vorhanden.`);
+console.log(`Sportwagen: ${car.count} Splats mit je einem Ziel als Form 1 des Formensatzes, Radstand ${wheelbase} → ${sportsWheelbase} m, Räder frei, Lampen vorhanden.`);

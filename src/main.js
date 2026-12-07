@@ -12,7 +12,8 @@ import {setupAtlas,drawZones} from './atlas.js';
 import {zoneText} from './zones.js';
 import {startRenderer,rendererSteps} from './render.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
-import {makePlayerCar,morphSpec} from './sports-car.js';
+import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
+import {makeMorphState} from './engine/morph.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
@@ -127,16 +128,20 @@ function toggleLights(){
 el('lights').onclick=toggleLights;
 // The rally car flows into the sports car and back (sports-car.js); the choice is kept.
 const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}catch{return null}})();
-let morphGoal=savedModel==='sports'?1:0;
-vehicle.morph=morphGoal;
+// Which form the car has, is heading for, and how far it has come (engine/morph.js);
+// about 1.2 seconds per change.
+const carShape=makeMorphState({form:savedModel==='sports'?sportsForm:0,seconds:1.2});
+vehicle.morph=carShape.weight(sportsForm);
 function showModel(){
-  el('transform').setAttribute('aria-pressed',String(morphGoal===1));
-  el('transform-label').textContent=morphGoal?'Rally car':'Sports car';
+  const sports=carShape.goal===sportsForm;
+  el('transform').setAttribute('aria-pressed',String(sports));
+  el('transform-label').textContent=sports?'Rally car':'Sports car';
 }
 function transform(){
-  morphGoal=1-morphGoal;showModel();
-  try{localStorage.setItem('splatdrive-vehicle',morphGoal?'sports':'rally')}catch{}
-  tell(morphGoal?'Transforming into the sports car':'Transforming into the rally car');
+  const sports=carShape.goal!==sportsForm;
+  carShape.goTo(sports?sportsForm:0);showModel();
+  try{localStorage.setItem('splatdrive-vehicle',sports?'sports':'rally')}catch{}
+  tell(sports?'Transforming into the sports car':'Transforming into the rally car');
 }
 showModel();
 el('transform').onclick=transform;
@@ -350,8 +355,10 @@ async function start(){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))};
       traffic.step(dt,vehicle);
-      // About two seconds for the change; the driving model follows the shape.
-      vehicle.morph+=clamp(morphGoal-vehicle.morph,-dt/1.2,dt/1.2);
+      // The change runs on; the driving model follows the shape (vehicle.morph: the share of
+      // the sports car), the renderer draws the blend (vehicle.morphLeg).
+      vehicle.morphLeg=carShape.step(dt).leg();
+      vehicle.morph=carShape.weight(sportsForm);
       vehicle.spec=morphSpec(vehicle.morph);
       accumulator+=dt;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
