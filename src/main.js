@@ -14,6 +14,7 @@ import {startRenderer,rendererSteps} from './render.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
+import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
@@ -105,6 +106,8 @@ function changeCamera(){
   el('camera-label').textContent=modes[mode];
 }
 function reset(){
+  // During a fast travel: the journey ends at once, the car stands at its destination.
+  travel.finish();
   mouseLook.reset();
   resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
   follow=spawn.angle;pressed.clear();tell('Vehicle reset');
@@ -112,6 +115,7 @@ function reset(){
 window.addEventListener('hashchange',()=>{
   const place=photoLocations.get(window.location.hash);
   if(!place)return;
+  travel.finish();
   if(place.weather)selectWeather(place.weather);
   if(place.supercell)showSupercell(true);
   spawn=atStorm(place);mode=place.mode??mode;
@@ -133,19 +137,40 @@ const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}cat
 const carShape=makeMorphState({form:savedModel==='sports'?sportsForm:0,seconds:1.2});
 vehicle.morph=carShape.weight(sportsForm);
 function showModel(){
-  const sports=carShape.goal===sportsForm;
+  const sports=(travel.active?travel.home:carShape.goal)===sportsForm;
   el('transform').setAttribute('aria-pressed',String(sports));
   el('transform-label').textContent=sports?'Rally car':'Sports car';
 }
 function transform(){
-  const sports=carShape.goal!==sportsForm;
-  carShape.goTo(sports?sportsForm:0);showModel();
+  // During a fast travel the car arrives in the other form.
+  const sports=(travel.active?travel.home:carShape.goal)!==sportsForm;
+  if(travel.active)travel.home=sports?sportsForm:0;else carShape.goTo(sports?sportsForm:0);
+  showModel();
   try{localStorage.setItem('splatdrive-vehicle',sports?'sports':'rally')}catch{}
   tell(sports?'Transforming into the sports car':'Transforming into the rally car');
 }
+// Fast travel (fast-travel.js): the car comes apart into its swarm, which runs off towards
+// the destination; there it streams in and builds the car again, in the form it had. The
+// car is put at the destination in between (arriveAt), behind the veil of the swarm. While
+// it runs the car is not driven, leaves no track and no dust; other cars ignore the place
+// it has left once it is all swarm, and heed the place it arrives at. A new destination
+// meanwhile redirects it; reset ends it at once.
+function arriveAt(p){
+  const distance=vehicle.distance;
+  mouseLook.reset();
+  if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
+  if(p.supercell)showSupercell(true);
+  spawn=atStorm(p);resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
+  vehicle.distance=distance;follow=spawn.angle;accumulator=0;
+  return spawn;
+}
+const travel=makeFastTravel({shape:carShape,place:arriveAt});
+const nobody={x:1e9,y:1e9,angle:0,speed:0};
+let accumulator=0;
 showModel();
 el('transform').onclick=transform;
 function dropMeteor(){
+  if(travel.active)return;
   const done=meteors.drop(vehicle,performance.now()/1000);
   if(done==='water')tell('No meteor: the place ahead is water');
   else if(done==='busy')tell('Wait for the meteors in the air to land');
@@ -191,12 +216,8 @@ function toggleAtlas(){
 el('open-atlas').onclick=toggleAtlas;el('map').onclick=toggleAtlas;el('close-atlas').onclick=()=>atlas.close();
 atlas.addEventListener('close',()=>canvas.focus({preventScroll:true}));
 const map=setupAtlas(route,locations,p=>{
-  const distance=vehicle.distance;
-  mouseLook.reset();
-  if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
-  if(p.supercell)showSupercell(true);
-  spawn=atStorm(p);resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
-  vehicle.distance=distance;follow=spawn.angle;pressed.clear();atlas.close();tell(p.name);
+  mouseLook.reset();pressed.clear();atlas.close();tell(p.name);
+  travel.go(atStorm(p),vehicle);
 });
 el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
 function toggleDebug(){
@@ -254,6 +275,7 @@ function bindRenderControls(settings){
 }
 function camera(now){
   const {eye,target,fov}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
+  travelView(eye,target,travel.flight);
   const shake=meteors.shakeAt(eye[0],eye[1],now/1000);
   for(let i=0;i<3;i++){eye[i]+=shake[i];target[i]+=.4*shake[i]}
   if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
@@ -320,6 +342,7 @@ async function start(){
   await loadingStep('Sky, car and traffic');
   const sky=makeSky();await breathe();
   const car=makePlayerCar();await breathe();
+  travel.swarm=car.morph.index(swarmName);
   const fleet=makeTrafficFleet();
   await loadingStep('Uploading the splats to the GPU');
   const building=rendererSteps(canvas,sky,step.value,car,traffic,fleet,route,{engine});
@@ -347,27 +370,31 @@ async function start(){
     notice.textContent='';el('render-state').textContent='LIVE';
   }
   el('splats').textContent=numbers.format(renderer.modelCount);
-  let prev=performance.now(),frames=0,since=prev,uiTime=0,accumulator=0,frameMs=16.7;
+  let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
   const loop=now=>{
     if(drawn&&!shown)finishLoading();
     const dt=Math.min(.10,(now-prev)/1000);prev=now;
     if(!dialog.open&&!atlas.open){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))};
-      traffic.step(dt,vehicle);
+      traffic.step(dt,travel.claims?vehicle:nobody);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
-      vehicle.morphLeg=carShape.step(dt).leg();
+      carShape.step(dt);travel.step(dt);
+      vehicle.morphLeg=travel.leg(carShape.leg());vehicle.swarm=travel.flight;
       vehicle.morph=carShape.weight(sportsForm);
       vehicle.spec=morphSpec(vehicle.morph);
-      accumulator+=dt;
+      // During a fast travel the car stands as it is: no driving, no dust, no track.
+      const driving=!travel.active;
+      accumulator=driving?accumulator+dt:0;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
-      wheelDust.emit(vehicle,dt,snowCover);
+      if(driving)wheelDust.emit(vehicle,dt,snowCover);
       meteors.step(dt,now/1000);
       wheelDust.step(dt);
       vehicle.dust=wheelDust.pack();
-      tracks.roll(vehicle,snowCover);tracks.rollTraffic(traffic.cars,snowCover);
+      if(driving)tracks.roll(vehicle,snowCover);
+      tracks.rollTraffic(traffic.cars,snowCover);
       // While the supercell is on, the storm's clock runs: the tornado moves on and lays
       // its damage into the impact map a few times a second (storm-track.js).
       if(supercellOn&&stormReady){stormTime+=dt;stormDamage.advance(stormTime)}
