@@ -19,7 +19,7 @@ const unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
 const whitewash=rgb('c6c1b4'),tile=rgb('a25a3d'),doorBlue=rgb('3f6a8c');
 
 export function furnishQuay(kit){
-  const {land,route,forest,obstacle,ground,rand,pick,add,stroke,bar,post,plate,flag,panel,disc,block,blockLine,mirror,glow,lit,noise,mix,tones}=kit;
+  const {land,route,forest,obstacle,ground,rand,pick,add,stroke,bar,post,plate,flag,panel,disc,block,blockLine,mirror,glow,lit,noise,mix,tones,wallLantern}=kit;
   const {ashlar,copingTone,iron,rusty,rust,timber,oldTimber,hemp,weed,jointTone}=tones;
   // A frame on the quay: u along the face, v inland, z above the quay.
   const frameAt=(x,y,tx,ty,nx,ny,base=Q)=>({x,y,tx,ty,nx,ny,base,along:Math.atan2(ty,tx),
@@ -70,10 +70,12 @@ export function furnishQuay(kit){
     for(const e of [-1,1])stain(at(e*(hw+.06),-hh-.42,.03),n,.045,rand(.22,.34),rgb('6f6d62'),.3);
     if(shutters)for(const e of [-1,1])for(let k=0;k<3;k++)wallBoard(at(e*(hw+.06+(k+.5)*hw*.3),0,.02),n,hw*.15-.004,hh+.02,shade(shutters,rand(.88,1.06)));
   }
-  // A lamp on a wall: a bracket, a shade and the bulb (lit when the harbour's lamps are).
+  // A lamp on a wall (lit when the harbour's lamps are): a small lantern of the harbour's
+  // kind on its bracket; under a roof (n upright) an enamel shade on its flex, and the bulb.
   function wallLight(l,n){
     const [x,y,z]=[l.lx,l.ly,l.lz];
-    stroke([x-n[0]*.28,y-n[1]*.28,z+.12],[x,y,z+.14],.016,iron,{layer:12});
+    if(n[2]<.5){wallLantern([x,y,z],n,.3);return}
+    stroke([x,y,z+.12],[x,y,z+.3],.012,iron,{layer:12});
     disc(x,y,z+.1,.13,shade(rgb('2f4a44'),1.1));
     add(x,y,z+.02,.06,.06,.07,rgb('d9d2bd'),0,.9,12);
     glow(x,y,z+.02,.08,.08,.08,rgb('fff0cf'),.98);
@@ -860,14 +862,7 @@ export function furnishQuay(kit){
       plate(D(doorW-.16,.95,.022),nrm,[0,0,1],.028,.028,green,{corners:0});
       plate(D(doorW-.16,1.16,.016),nrm,[0,0,1],.022,.05,shade(rgb('a8873f'),1.1),{corners:.6});
       // The lantern on its bracket over the keystone.
-      const lampAt=W(0,doorH+doorW+ringW+.42,.34),foot=W(0,doorH+doorW+ringW+.62,.02);
-      post(foot,[lampAt[0],lampAt[1],foot[2]],.014,iron,{sides:2});
-      post([lampAt[0],lampAt[1],foot[2]],[lampAt[0],lampAt[1],lampAt[2]+.13],.012,iron,{sides:2});
-      block(lampAt[0],lampAt[1],lampAt[2]-.13,lampAt[2]+.1,face,.075,.075,shade(rgb('d9d2bd'),.9),{top:shade(iron,1.2),corners:.8});
-      for(const [du,dv] of [[1,1],[1,-1],[-1,1],[-1,-1]])post([lampAt[0]+.075*(ca*du-sa*dv),lampAt[1]+.075*(sa*du+ca*dv),lampAt[2]-.13],[lampAt[0]+.075*(ca*du-sa*dv),lampAt[1]+.075*(sa*du+ca*dv),lampAt[2]+.1],.008,iron,{sides:2});
-      disc(lampAt[0],lampAt[1],lampAt[2]+.115,.12,shade(iron,1.2));
-      glow(lampAt[0],lampAt[1],lampAt[2]-.02,.07,.07,.09,rgb('fff0cf'),.98);
-      glow(lampAt[0],lampAt[1],lampAt[2]-.05,.4,.4,.34,rgb('ffdeb3'),.26);
+      wallLantern(W(0,doorH+doorW+ringW+.42,.34),N(0),.34,.56,17);
       // The plaque: bronze, with lines of writing.
       {
         const side=doorW+ringW+.42,n=N(side),T=Tn(side);

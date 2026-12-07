@@ -66,8 +66,12 @@ assert.ok(lamps>=2*(towers.length+1),'Flugwarnlampen auf Türmen und Wasserturm'
 // The new templates draw their far level first and stay small.
 const models=land.facades.models.slice(12);
 assert.ok(models.length>=20,'neue Vorlagen');
-for(const m of models){
+const uses=new Map();
+for(const i of land.facades.instances)uses.set(i.model,(uses.get(i.model)??0)+1);
+models.forEach((m,k)=>{
   assert.ok(m.coarse>0&&m.coarse<m.cloud.count,'Fernstufe vor dem Detail');
-  assert.ok(m.cloud.count<=1000,'Vorlage bleibt sparsam');
-}
+  // A template placed over and over stays small; a vehicle or a stack of goods of the
+  // yard (industry-yard.js) stands once or twice and may take a few thousand splats.
+  assert.ok(m.cloud.count<=((uses.get(12+k)??0)>4?1000:3600),'Vorlage bleibt sparsam');
+});
 console.log(`Stadt: ${towers.length} Hochhäuser, ${buildings.length} Bauten, Wasserturm ${(waterTower.top-waterTower.z).toFixed(1)} m`);

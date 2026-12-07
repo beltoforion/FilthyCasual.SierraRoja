@@ -433,21 +433,23 @@ export const harbourBuildings=[
 // Kinds from 2 cast no sun shadow (render.js).
 export const harbourCode=(kind,payload)=>(64*kind+payload)/512;
 export const harbourKinds={afloat:0,plank:1,mirror:2,surf:3,lamp:4,lampAfloat:5,flash:6,disc:7};
-// The lamps: iron posts with a swan neck whose lantern hangs out along (dx, dy).
-// The builder stands them up; the shader lights the stone under them when they are on.
-const lampAt=(x,y,z,dx,dy,h=4.6)=>({x,y,z,dx,dy,h,lx:x+dx*.841,ly:y+dy*.841,lz:z+h+.533});
+// The lanterns: cast-iron posts with a glazed head on top; a ladder bar under the head lies
+// along (dx, dy). The builder stands them up; the shader lights the stone under them when
+// they are on. Heights above the foot: the ladder bar, the floor of the head, the light.
+export const lampShape={bar:3.22,head:3.78,light:4.05};
+const lampAt=(x,y,z,dx,dy)=>({x,y,z,dx,dy,lx:x,ly:y,lz:z+lampShape.light});
 export const harbourLamps=[
   ...[14,40,66,92,118,144,170].map(s=>{const p=molePath.at(s),o=mole.half-.45;return lampAt(p.x+p.nx*o,p.y+p.ny*o,moleHeight(s),-p.nx,-p.ny)}),
   ...[20,95].map(deg=>{const a=deg*Math.PI/180,r=mole.head-mole.parapet-.45;return lampAt(lighthouseAt.x+r*Math.cos(a),lighthouseAt.y+r*Math.sin(a),moleLevel,-Math.cos(a),-Math.sin(a))}),
   ...[20,54,84,116,141].map(s=>{const p=quayPoint(s,quayPlan.lamps);return lampAt(p.x,p.y,quayLevel,p.nx,p.ny)}),
-  (()=>{const p=pierPath.at(38),o=pier.half-.4;return lampAt(p.x-p.nx*o,p.y-p.ny*o,quayLevel,p.nx,p.ny,4)})(),
+  (()=>{const p=pierPath.at(38),o=pier.half-.5;return lampAt(p.x-p.nx*o,p.y-p.ny*o,quayLevel,p.nx,p.ny)})(),
 ];
-// Lamps on walls (no post: the builder hangs them): over the hut's door, on the
-// stores and under the roof of the fish hall.
+// Lamps on walls (no post: the builder hangs them): small lanterns beside the hut's door
+// and on the stores, enamel shades under the roof of the fish hall.
 const wallLamp=(s,back,z)=>{const p=quayPoint(s,back);return {lx:p.x,ly:p.y,lz:quayLevel+z}};
-export const hutLamp=wallLamp(harbourHut.s-1.2,harbourHut.back-harbourHut.halfWidth-.3,2.5);
-export const wallLamps=[hutLamp,wallLamp(harbourStores.s[1]+2.1,harbourStores.back-harbourStores.halfDepth-.3,2.25),
-  wallLamp(harbourStores.s[3]+2.1,harbourStores.back-harbourStores.halfDepth-.3,2.25),
+export const hutLamp=wallLamp(harbourHut.s-2.3,harbourHut.back-harbourHut.halfWidth-.3,1.98);
+export const wallLamps=[hutLamp,wallLamp(harbourStores.s[1]+2.1,harbourStores.back-harbourStores.halfDepth-.3,2),
+  wallLamp(harbourStores.s[3]+2.1,harbourStores.back-harbourStores.halfDepth-.3,2),
   wallLamp(harbourHall.s-3.4,harbourHall.back-harbourHall.halfDepth+.6,2.95),wallLamp(harbourHall.s+3.4,harbourHall.back-harbourHall.halfDepth+.6,2.95)];
 const lampLights=[...harbourLamps,...wallLamps];
 // Where a thunderstorm's sea breaks over the mole: a handful of places, each with its own
