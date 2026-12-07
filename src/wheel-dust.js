@@ -44,11 +44,12 @@ export function makeWheelDust(groundColour,seed=1){
   // Emits for every wheel in contact with the ground, from its slip, its spin and the speed.
   function emit(car,dt,snowCover=0){
     if(!(dt>0))return;
-    const f=car.frame,{wheels}=car.spec,loose=car.dirt??0;
+    // In water (riverscape.js: car.wading is its depth) the wheels throw spray instead of dust.
+    const f=car.frame,{wheels}=car.spec,wade=Math.min(1,(car.wading??0)/.25),loose=(car.dirt??0)*(1-wade);
     const right=[f[0],f[1]],forward=[f[3],f[4]];
     for(let i=0;i<wheels.length;i++){
       const x=car.x+right[0]*wheels[i].x+forward[0]*wheels[i].y,y=car.y+right[1]*wheels[i].x+forward[1]*wheels[i].y;
-      const z=car.ground[i];
+      const z=car.ground[i]+(car.wading??0);
       // The contact point's own velocity, from its last position.
       const wx=primed?(x-last[3*i])/dt:car.vx,wy=primed?(y-last[3*i+1])/dt:car.vy;
       last[3*i]=x;last[3*i+1]=y;last[3*i+2]=z;
@@ -59,7 +60,7 @@ export function makeWheelDust(groundColour,seed=1){
         loose*(14*sp+22*sl+26*sn),
         loose*(30*sn+12*sl),
         (1-loose)*(9*Math.max(0,Math.min(2,(slip-2.6)/3))+24*Math.max(0,Math.min(2,(spin-1.0)/2.5))),
-        snowCover*((1+2*loose)*3*sp+8*sl+9*sn),
+        snowCover*((1+2*loose)*3*sp+8*sl+9*sn)+wade*(70*sp+10*sl+12*sn),
       ];
       const ground=rates[DUST]+rates[CLOD]>0?groundColour(x,y):null;
       for(let type=0;type<4;type++){

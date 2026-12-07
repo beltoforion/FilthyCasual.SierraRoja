@@ -15,6 +15,8 @@ import {makeTracks} from './tracks.js';
 // Tracks stay between drives, so repeated passes over the same ground can be checked.
 const benchTracks=makeTracks();
 import {makeRenderer} from './render.js';
+import {primitiveModes} from './primitive.js';
+import {boxDemoPlace,demoCounts} from './box-demo.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
@@ -22,6 +24,7 @@ import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {showerCells} from './showers.js';
 import {makeHealWave} from './heal.js';
 import {makeWorldFire} from './fire-world.js';
+import {makeAssembly} from './assemble.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');
@@ -57,6 +60,8 @@ function showFire(eye,weather,seconds){
   }
 }
 const healWave=route.heal=makeHealWave([benchTracks,route.impacts,fire],route.impacts.reach);
+// The wave the world assembles with at the start of a game (assemble.js); off until assemble() starts it.
+const assembly=route.assemble=makeAssembly();
 // Particles of the last meteor() call, shown by the next look() only.
 let meteorDust=null,meteorFlash=null;
 const {locations,photoLocations}=makeLocations(route);
@@ -102,6 +107,9 @@ const formNumber=f=>{
   return k;
 };
 let renderer,vehicle;
+// Camera and shader time of the last look(), for fragments().
+let lastLook=null;
+const solidMaps=new Map();
 function view(s){
   const spawn=places.get(s.place);
   if(!spawn)throw Error('Unbekannter Standort '+s.place);
@@ -164,6 +172,8 @@ const ready=(async()=>{
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
   // The fixed stations keep their fair weather without rain showers; showers(true) brings them in.
   renderer.settings.showers=false;
+  // ?prim=box|hard|hybrid|allbox draws the world with another primitive (primitive.js).
+  if(primitiveModes.includes(params.get('prim')))renderer.settings.primitive=params.get('prim');
   // Bring the GPU to its working clock before the first measured station.
   const first=view(stations[0]),started=performance.now();
   while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
@@ -231,6 +241,7 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   showFire(cam.eye,weather,seconds);
   for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds});
+  lastLook={cam,seconds};
   const probe=document.createElement('canvas');probe.width=canvas.width;probe.height=canvas.height;
   const ink=probe.getContext('2d');ink.drawImage(canvas,0,0);
   // Mean colour of each requested rectangle [x,y,w,h], in canvas pixels of the finished frame.
@@ -263,7 +274,7 @@ async function drive(x,y,angle,seconds,input,weather='day',view=null){
   showFire(cam.eye,weather,12);
   for(let i=0;i<30;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds:12});
-  return {x:vehicle.x,y:vehicle.y,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
+  return {x:vehicle.x,y:vehicle.y,z:vehicle.z,wading:vehicle.wading??0,recovered:vehicle.recovered,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
 }
 
 // Films a drive with a fixed clock, frame by frame, so the clip never stutters
@@ -417,6 +428,39 @@ window.splatBench={
   showerTime:(x,y,from=0)=>renderer.showers.passage(x,y,from),
   // Rain (0..1), wetness of the ground (0..1) and the shower's deck at a place and shader time.
   showerAt:(x,y,seconds=0)=>({rain:renderer.showers.rain(x,y,seconds),wetness:renderer.showers.wetness(x,y,seconds),deck:renderer.showers.deck(x,y,seconds)}),
+  // The primitive of the next pictures (primitive.js): 'gauss' (default), 'box', 'hard', 'hybrid'
+  // or 'allbox'; size is the shapes' size in half axes (null: the mode's own).
+  primitive(name='gauss',size=null){
+    if(!primitiveModes.includes(name))throw Error('Unbekanntes Primitiv '+name);
+    renderer.settings.primitive=name;renderer.settings.boxSize=size;
+    return {primitive:name,size};
+  },
+  // Fragment work and holes of the view the last look() left (engine/pipeline.js takeCensus):
+  // fragments per pass (all: every fragment of a footprint, kept: those not discarded), their
+  // sum per pixel, and how much of the picture is not covered by anything solid (the sky
+  // shows): open counts pixels covered less than half, leak is the mean uncovered share.
+  // keep stores the coverage under a name; against compares with a stored one: of the
+  // pixels solid there (covered 99 %), how many are open here.
+  fragments({keep=null,against=null,kind=null}={}){
+    // kind: count only the batches of one splat kind (batchKind in render.js).
+    const census=kind==null?{}:{only:b=>b.kind===kind};
+    renderer.draw(lastLook.cam,vehicle,false,{seconds:lastLook.seconds,census});
+    const r=census.result,pixels=r.width*r.height,solid=r.solid;
+    let all=0,kept=0,open=0,leak=0;
+    for(const p of Object.values(r.passes)){all+=p.all;kept+=p.kept}
+    for(let i=0;i<pixels;i++){if(solid[i]<.5)open++;leak+=1-solid[i]}
+    const out={passes:r.passes,all,kept,perPixel:all/pixels,keptPerPixel:kept/pixels,open:open/pixels,leak:leak/pixels,submitted:renderer.meta.submitted};
+    if(keep)solidMaps.set(keep,solid);
+    const base=against&&solidMaps.get(against);
+    if(base){
+      let was=0,holes=0,thin=0;
+      for(let i=0;i<pixels;i++)if(base[i]>=.99){was++;if(solid[i]<.5)holes++;thin+=1-solid[i]}
+      out.against={solidThere:was/pixels,openHere:was?holes/was:0,leakHere:was?thin/was:0};
+    }
+    return out;
+  },
+  // The demonstration of the box primitive (box-demo.js, with ?boxdemo): where it stands and its splat counts.
+  boxDemo:()=>({...boxDemoPlace,at:null,counts:{...demoCounts}}),
   // Quality setting: 'hoch' (default) or 'mittel' (render.js, qualityLevels).
   quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
@@ -430,6 +474,13 @@ window.splatBench={
   // trail made after heal() are new damage and stay. The storm's clock is not touched.
   heal(x,y){healWave.start(x,y);return {duration:healWave.duration}},
   healAt(seconds){const running=healWave.set(seconds);return {running,time:healWave.time,radius:healWave.radius}},
+  // The start of a game (assemble.js): the world builds itself around (x,y), where the car
+  // stands. The next pictures show it `seconds` into the wave; past its duration, or
+  // without seconds, the wave is over and the world is as ever. Returns the state then.
+  assemble(x,y,seconds=null){
+    if(seconds===null)assembly.finish();else{assembly.start(x,y);assembly.set(seconds)}
+    return {running:assembly.active,time:assembly.time,radius:assembly.radius,sky:assembly.sky,duration:assembly.duration};
+  },
   // What the maps hold: tiles of tracks (new, and old ones still healing), craters, cells of the storm's trail.
   damage:()=>({tiles:benchTracks.tiles.size,oldTiles:benchTracks.old.size,impacts:route.impacts.impacts.length,
     stormCells:route.impacts.stormCells,healing:route.impacts.healing}),
@@ -519,6 +570,9 @@ window.splatBench={
   impactState:(x,y)=>({blast:route.impacts.blastAt(x,y),collapsed:route.impacts.collapsed(x,y),
     buildings:route.rainShelters.filter(b=>Math.hypot((b[0]+b[2])/2-x,(b[1]+b[3])/2-y)<60)}),
   surface:(x,y)=>route.surface(x,y),
+  // Inland waters (waters.js): the water level at a place (null on dry land) and what was built.
+  waterLevel:(x,y)=>route.inlandWater?.(x,y,route.surface(x,y))?.level??null,
+  waterStats:()=>route.waterStats,
   wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),
   info:()=>({version:programVersion,renderer:gpuName(),floating:renderer.floating,timer:renderer.timer,
     width:canvas.width,height:canvas.height}),

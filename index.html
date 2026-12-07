@@ -26,7 +26,6 @@
   <nav aria-label="View and controls">
     <button id="camera" title="Switch camera (C)"><svg><use href="#i-camera"/></svg><span id="camera-label">Chase</span><kbd>C</kbd></button>
     <button id="lights" aria-label="Toggle headlights and roof lamps" aria-pressed="true" title="Headlights and roof lamps (L)"><svg><use href="#i-light"/></svg></button>
-    <button id="transform" aria-pressed="false" title="Transform the car: rally car or sports car (T)"><svg><use href="#i-car"/></svg><span id="transform-label">Sports car</span><kbd>T</kbd></button>
     <button id="reset" title="Reset vehicle (R)" aria-label="Reset vehicle"><svg><use href="#i-reset"/></svg></button>
     <button id="screenshot" title="Save screenshot" aria-label="Save screenshot"><svg><use href="#i-shot"/></svg><span>Screenshot</span></button>
     <button id="full" title="Fullscreen" aria-label="Fullscreen"><svg><use href="#i-size"/></svg></button>
@@ -38,15 +37,28 @@
   <div class="shade"></div>
   <div class="title-block"><div class="stage-label"><i></i> FREE DRIVE</div><h1>Sierra Roja</h1><p><svg><use href="#i-pin"/></svg> <b id="biome">Canyon pass</b> <span></span> <strong id="track-length">…</strong></p>
   <div class="view-readout"><span id="coordinates">X — · Y — · Z —</span><span id="view-angle">Heading —</span></div></div>
-  <div class="weather-switch" role="group" aria-label="Weather">
-    <button data-weather="day" aria-pressed="true">Sun &amp; clouds</button>
-    <button data-weather="storm" aria-pressed="false">Thunderstorm</button>
-    <button data-weather="night" aria-pressed="false">Night</button>
-    <button data-weather="snow" aria-pressed="false">Snow</button>
-    <button id="supercell" aria-pressed="false" title="Switch the supercell with its tornado over the Llano del Tornado on or off">Supercell</button>
-    <button id="meteor" title="Drop a meteor about 50 m ahead of the car (X)">Meteor</button>
-    <button id="fire" title="Set the vegetation about 40 m ahead of the car alight (F)">Fire</button>
-    <button id="reset-environment" title="Heal the world: a wave runs out from the car and undoes tyre tracks, ruts, flattened plants, meteor craters, collapsed buildings, the tornado's trail and everything fire has burnt">Reset Environment</button>
+  <!-- The playground bar (src/playground.js): weather and forces. A new force is one button
+       in the Forces group, before #reset-environment, and its handler in main.js. -->
+  <div id="playground" class="playground">
+    <button class="play-toggle" type="button" aria-expanded="false" aria-controls="play-panel">Weather &amp; Forces</button>
+    <div id="play-panel" class="play-panel">
+      <div class="play-group play-weather" role="group" aria-label="Weather"><span class="play-name">Weather</span>
+        <button data-weather="day" aria-pressed="true" title="Daylight with drifting clouds and their shadows">Sun &amp; clouds</button>
+        <button data-weather="storm" aria-pressed="false" title="Rain, lightning and thunder over the whole world">Thunderstorm</button>
+        <button data-weather="night" aria-pressed="false" title="Night: the headlamps and the lamps of the town light every splat they reach">Night</button>
+        <button data-weather="snow" aria-pressed="false" title="Snow settles on everything within minutes, and keeps every track driven into it">Snow</button>
+        <button id="supercell" aria-pressed="false" title="A supercell whose tornado travels through the world; the trail it tears stays">Supercell</button>
+      </div>
+      <div class="play-group play-forces" role="group" aria-label="Forces"><span class="play-name">Forces</span>
+        <button id="meteor" title="A meteor strikes 50 m ahead. Every building can collapse, and nothing was prepared for it">Meteor <kbd>X</kbd></button>
+        <button id="meteor-shower" data-key="KeyV" title="Six meteors in six seconds, spread ahead of the car. Every crater stays">Meteor shower</button>
+        <button id="tornado-here" data-key="KeyN" title="Brings the tornado to a point 350 m ahead. From there it wanders on, through whatever stands in its way">Tornado here</button>
+        <button id="transform" aria-pressed="false" title="The car flows into another car: the same splats, rearranged"><span>Transform</span> <span id="transform-label">Sports car</span> <kbd>T</kbd></button>
+        <button id="fire" data-key="KeyB" title="Sets the vegetation 40 m ahead alight. The fire runs with the wind through whatever burns, and what it leaves stays">Wildfire</button>
+        <button id="reset-environment" class="undo" title="Undo everything: a healing wave runs out from the car, rebuilds the ruins, closes the craters and smooths every track"><svg><use href="#i-reset"/></svg>Reset Environment</button>
+      </div>
+    </div>
+    <p id="play-hint" class="play-hint" hidden>This world is made of <b data-splats>120 million</b> splats, and every one of them can move. Try the Forces <span aria-hidden="true">&uarr;</span><button type="button" aria-label="Close this hint">&times;</button></p>
   </div>
   <div id="compass" class="compass" role="img" aria-label="Compass" hidden></div>
   <section class="map-card" aria-label="World map">
@@ -81,6 +93,9 @@
     <label class="toggle" for="quality">Quality <select id="quality" title="Hoch: full shadows, occlusion and light shafts. Mittel: smaller near shadow map, no ambient occlusion, cheaper light shafts."><option value="hoch" selected>Hoch</option><option value="mittel">Mittel</option></select></label>
     <label for="cloud-height">Cloud height <output id="cloud-height-value" for="cloud-height">100%</output></label>
     <input id="cloud-height" type="range" min="0" max="150" step="1" value="100">
+    <label class="toggle" for="primitive">Primitive <select id="primitive" title="Draws the same splats with another primitive, for comparison. Gaussian: the normal look. Box / Hard ellipsoid: the solid world as opaque, hard-edged cuboids or ellipsoids. Hybrid: only built things as boxes. Everything: clouds, water and foliage too."><option value="gauss" selected>Gaussian</option><option value="box">Box</option><option value="hard">Hard ellipsoid</option><option value="hybrid">Hybrid (built things as boxes)</option><option value="allbox">Box, everything</option></select></label>
+    <label for="box-size">Box size <output id="box-size-value" for="box-size"></output></label>
+    <input id="box-size" type="range" min="50" max="300" step="5" value="150" title="Half extents of the comparison's boxes and ellipsoids, in the splats' half axes (one sigma). No effect on Gaussians or on boxes that were built as boxes.">
     <button id="reset-render">Reset to defaults</button>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
 <dialog id="world-atlas"><div class="dialog-head"><h2>World map</h2><button id="close-atlas" aria-label="Close world map">×</button></div>
@@ -88,7 +103,7 @@
 <ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Fast travel</h3><div id="destinations"></div></dialog>
 <dialog id="guide"><div class="dialog-head"><h2>Controls</h2><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div><div><dt>Drop a meteor ahead</dt><dd><kbd>X</kbd></dd></div><div><dt>Light a fire ahead</dt><dd><kbd>F</kbd></dd></div></dl>
+  <dl><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake and reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>SPACE</kbd></dd></div><div><dt>Switch camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Toggle headlights and roof lamps</dt><dd><kbd>L</kbd></dd></div><div><dt>Transform: rally car or sports car</dt><dd><kbd>T</kbd></dd></div><div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div><div><dt>Splat metrics</dt><dd><kbd>F2</kbd></dd></div><div><dt>Reset vehicle</dt><dd><kbd>R</kbd></dd></div><div><dt>Drop a meteor ahead</dt><dd><kbd>X</kbd></dd></div><div><dt>Meteor shower ahead</dt><dd><kbd>V</kbd></dd></div><div><dt>Bring the tornado here</dt><dd><kbd>N</kbd></dd></div><div><dt>Start a wildfire ahead</dt><dd><kbd>B</kbd></dd></div></dl>
   <p>Hold the left mouse button and drag to look around. Release it to return to the driving view. In orbit view, scroll to zoom.</p>
   <p><a href="src/fahrzeug.html">Open the vehicle model to inspect wheel rotation and steering</a></p>
   <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>

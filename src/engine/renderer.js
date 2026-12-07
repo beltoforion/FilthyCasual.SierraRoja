@@ -74,7 +74,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     shader.uniform1i('cloudRows',store.height);shader.uniform1i('nearestSurface',3);
     shader.uniform2f('splatStyle',style.opacity,style.size);
     pipeline.render({width,height,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
-      now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw,sunMap:frame.sunMap??null,
+      now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw,sunMap:frame.sunMap??null,census:frame.census??null,
       post:frame.post&&{...frame.post,camera,focal:focal(height)},godrays:frame.godrays&&{...frame.godrays,camera,focal:focal(height)}});
   }
   // helperTexel: first texel behind the splats, the start of the extraTexels area.

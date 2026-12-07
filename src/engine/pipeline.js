@@ -450,7 +450,49 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     if(mode==='depth')gl.disable(gl.BLEND);
     else{gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}
     gl.colorMask(...Array(4).fill(mode!=='depth'));
-    gl.depthMask(mode==='depth');
+    gl.depthMask(mode==='depth'||mode==='surface');
+    // A surface (the inland waters) is blended and owns its depth: of the overlapping splats
+    // that carry it only the first fills a pixel, and the volume behind it is hidden.
+    if(mode==='surface')gl.depthFunc(gl.LESS);
+  }
+
+  // A measurement for comparing primitives (frame.census): counts the fragments of the frame
+  // just drawn. Every pass of the splats is drawn once more into a counter, each fragment
+  // adding one: `all` are the fragments of the footprints (each runs the fragment shader),
+  // `kept` those it does not discard. solid is each pixel's coverage by the stages that own
+  // depth (so without the sky) and the volume, rows from the bottom. census.only(batch)
+  // may restrict the count to some batches.
+  function takeCensus(frame){
+    const texture=targetTexture(gl,gl.R32F,width,height),fbo=framebuffer(gl,[texture]),data=new Float32Array(width*height*4);
+    const read=()=>{gl.readPixels(0,0,width,height,gl.RGBA,gl.FLOAT,data);let n=0;for(let i=0;i<data.length;i+=4)n+=data[i];return n};
+    const lists=[];
+    for(const stage of stages)for(const group of frame.content[stage.name]??[])if(group.batches.length)lists.push([stage.name,group.batches,group.pass]);
+    lists.push(['referenceDepth',frame.volume,passes.referenceDepth],['accumulation',frame.volume,passes.accumulation]);
+    const result={width,height,passes:{},solid:new Float32Array(width*height)};
+    gl.viewport(0,0,width,height);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+    gl.colorMask(true,true,true,true);gl.clearColor(0,0,0,0);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);gl.activeTexture(gl.TEXTURE0);
+    for(const [name,batches,pass] of lists){
+      const entry=result.passes[name]??={all:0,kept:0};
+      for(const [mode,key] of [[1,'all'],[2,'kept']]){
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.clear(gl.COLOR_BUFFER_BIT);
+        family.uniform1i('census',mode);
+        for(const b of batches)if(!frame.census.only||frame.census.only(b))frame.draw(b,pass,false);
+        entry[key]+=read();
+      }
+    }
+    family.uniform1i('census',0);family.release();
+    if(deep){
+      gl.bindFramebuffer(gl.FRAMEBUFFER,deep.base);gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.readPixels(0,0,width,height,gl.RGBA,gl.FLOAT,data);gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      for(let i=0;i<result.solid.length;i++)result.solid[i]=Math.min(1,data[4*i+1]);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,targets.soft);gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    gl.readPixels(0,0,width,height,gl.RGBA,gl.FLOAT,data);gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    for(let i=0;i<result.solid.length;i++)result.solid[i]=1-(1-result.solid[i])*Math.exp(-data[4*i]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(fbo);gl.deleteTexture(texture);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
+    return result;
   }
 
   // frame: {width,height,clear:[r,g,b],content:{stage:[{pass,batches}]},volume:[batch],
@@ -460,7 +502,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
   //     shadowLight ({sky,sun}: a light model lights the stages, see the composite),
   //     shadowFade ([density,start] of the haze in front of a shadow without atmosphere)},
   //   sunMap (shadow-map.js, or null),
-  //   godrays (see godrays.js render; tint [r,g,b,strength], strength 2 shows the shafts alone) or null}
+  //   godrays (see godrays.js render; tint [r,g,b,strength], strength 2 shows the shafts alone) or null,
+  //   census ({}: receives .result, see takeCensus) or null}
   function render(frame){
     const {content,volume,draw,now}=frame;
     for(const name of Object.keys(content))if(!stageNames.has(name))throw Error(`Unbekannter Durchgang: ${name}`);
@@ -611,6 +654,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       gl.readPixels(0,0,countBins,1,gl.RGBA,gl.FLOAT,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
       counterFence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);lastCount=now;
     }
+    if(floating&&frame.census)frame.census.result=takeCensus(frame);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     if(shafts){gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,null)}
     if(floating){

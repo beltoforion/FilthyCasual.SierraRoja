@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import {elevation,slopes} from '../src/world.js';
 import {shoreline} from '../src/regions.js';
+import {inlandWater,shoreAt} from '../src/waters.js';
 
 // The sea lies at height 0 east of the shoreline. Behind the beach no land lies below it.
+// In the valleys of the inland waters (waters.js) the beds lie under their water and the
+// banks of the tidal Ría come down to the sea's level: there dry land lies above its own water.
 let lowest=Infinity,lowestAt=null,count=0;
 for(let y=-9000;y<=9000;y+=83)for(let x=-9000;x<shoreline(y)-30;x+=89){
   const z=elevation(x,y);count++;
+  const bank=shoreAt(x,y);
+  if(bank&&bank.weight>.02){
+    assert.ok(inlandWater(x,y,z)||z>=bank.level-.02,`trockenes Land unter seinem Gewässer bei ${x},${y}: ${z.toFixed(2)} m unter ${bank.level.toFixed(2)} m`);
+    continue;
+  }
   if(z<lowest){lowest=z;lowestAt=[x,y]}
 }
 assert.ok(lowest>=.8,`Land unter dem Meeresspiegel: ${lowest.toFixed(1)} m bei ${lowestAt}`);
@@ -24,7 +32,11 @@ assert.ok(coast<16&&hills>coast+8&&highland>hills+25,`Küste ${coast.toFixed(0)}
 let before=-Infinity;
 for(let d=300;d<=3200;d+=175){
   let floor=Infinity;
-  for(let y=-9000;y<=9000;y+=47)floor=Math.min(floor,elevation(shoreline(y)-d,y));
+  // Where a river or a lake lies, its surface is the floor of the valley, not its bed.
+  for(let y=-9000;y<=9000;y+=47){
+    const x=shoreline(y)-d,z=elevation(x,y);
+    floor=Math.min(floor,inlandWater(x,y,z)?.level??z);
+  }
   assert.ok(floor>before-1.5,`Talboden fällt landeinwärts ab bei ${d} m: ${floor.toFixed(1)} nach ${before.toFixed(1)}`);
   before=Math.max(before,floor);
 }

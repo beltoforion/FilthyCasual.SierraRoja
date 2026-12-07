@@ -6,8 +6,8 @@ import {cameraTarget,cameraFrame} from '../src/camera.js';
 
 const route=makeCourse();
 const {locations,photoLocations}=makeLocations(route);
-assert.equal(locations.length,12,'Fünf Orte aus places, Tunnel View, Schrein, Herbstwald, Steilküste, Burg, Birkenmoor und Tornado');
-assert.equal(photoLocations.size,51);
+assert.equal(locations.length,15,'Fünf Orte aus places, Tunnel View, Schrein, Herbstwald, Steilküste, Burg, Birkenmoor, Tornado, Hafen, See und Hängebrücke');
+assert.equal(photoLocations.size,60);
 for(const place of [...locations,...photoLocations.values()])
   for(const key of ['x','y','angle'])assert.ok(Number.isFinite(place[key]),key);
 assert.equal(photoLocations.get('#gewitter').weather,'storm');

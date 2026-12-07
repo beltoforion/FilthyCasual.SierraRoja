@@ -20,7 +20,7 @@ import {fireCell,fireTick,glowCells} from './fire.js';
 import {healTimes} from './heal.js';
 
 // Texture units of the two maps (0 the splat store, 5 to 11 light maps and showers).
-export const fireUnit=12,fireGlowUnit=13;
+export const fireUnit=14,fireGlowUnit=15;
 
 export const fireShader=`
 // The fire map (fire.js): one record per cell; and the coarse map of its light (r),

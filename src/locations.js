@@ -5,6 +5,9 @@ import {cliffView,cliffZone} from './cliffs.js';
 import {birchView,birchWood,pondView} from './birch-swamp.js';
 import {stormZone} from './supercell.js';
 import {makeStormTrack,stormView} from './storm-track.js';
+import {harbourZone,harbourView,molePath,lighthouseAt} from './harbour.js';
+import {waterNames} from './waters.js';
+import {greatBridge,oldBridge} from './bridges.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -25,14 +28,42 @@ export function makeLocations(route){
   // places give where it is born, and the game puts the car where it is now (storm:true).
   // Travelling there switches the supercell on (supercell:true), as do its photo places.
   const tornado={name:stormZone.name,type:stormZone.type,...stormView(route,route.storm??makeStormTrack(route),0),color:stormZone.color,supercell:true,storm:true};
-  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado].map(p=>({...p}));
+  // The harbour: the car stands on the quay and looks along it, past the boats, with the
+  // mole and the lighthouse on its head across the basin.
+  const harbour={name:harbourZone.name,type:harbourZone.type,...harbourView,color:harbourZone.color};
+  // On the mole, 50 m before the lighthouse.
+  const onMole=molePath.at(molePath.len-52),moleView={x:onMole.x,y:onMole.y,angle:Math.atan2(onMole.tx,onMole.ty)};
+  // The inland waters (waters.js). A place on a lane, `back` metres before its end or before
+  // the point `before` on it, looking along the lane or at `towards`.
+  const onLane=(name,{back=0,before=null,towards=null,side=0})=>{
+    const lane=route.roads.find(r=>r.lane?.name===name);
+    let s=lane.length;
+    if(before){let best=Infinity;for(let q=0;q<=lane.length;q+=1){const p=lane.at(q),d=Math.hypot(p.x-before[0],p.y-before[1]);if(d<best){best=d;s=q}}}
+    const p=lane.at(s-back),x=p.x+side*p.nx,y=p.y+side*p.ny;
+    return {x,y,angle:towards?Math.atan2(towards[0]-x,towards[1]-y):Math.atan2(-p.ny,p.nx)};
+  };
+  // The lake: on the Camino del Lago above the slipway, the jetty and the boathouse ahead.
+  const lakeView=onLane('Camino del Lago',{back:16}),lakeShore={name:waterNames.lake,type:'Lake',...lakeView,color:'#5d9db4'};
+  // The great bridge: on the Carretera del Puente 50 m before the northern anchorage.
+  const bridgeView=onLane('Carretera del Puente',{before:greatBridge.a,back:50,side:1.75}),bridge={name:greatBridge.name,type:'Suspension bridge',...bridgeView,color:'#d2603f'};
+  const oldBridgeView=onLane('Camino de la Ribera',{before:oldBridge.a,back:26,towards:[3,-1205]});
+  // Photo places. The waterfall: at the end of the Senda del Arroyo, looking at the fall over its pool.
+  const fallView=onLane('Senda del Arroyo',{back:5,towards:[-1328,-1301]});
+  // The mountain lake: at the end of the Senda de la Laguna, above its beach.
+  const tarnView=onLane('Senda de la Laguna',{back:12,towards:[-2080,1350]});
+  // The Ría from its beach, at the end of the Senda del Acantilado: the bridge spans the view.
+  const riaView=onLane('Senda del Acantilado',{back:8,towards:[600,-1180]});
+  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
   ['#gewitter',{...locations[1],weather:'storm'}],
   ['#kuestenpalmen',{x:682.6,y:-647.4,angle:48.25*Math.PI/180}],
-  ['#leuchtturm-nacht',{x:539,y:-80.7,angle:71.85*Math.PI/180,weather:'night'}],
-  ['#leuchtturm',{x:575.3,y:-38.4,angle:76.45*Math.PI/180}],
+  // The lighthouse stands on the head of the mole now: seen from the town's edge at night, and from the mole.
+  ['#leuchtturm-nacht',{x:539,y:-80.7,angle:Math.atan2(lighthouseAt.x-539,lighthouseAt.y+80.7),weather:'night'}],
+  ['#leuchtturm',moleView],
+  ['#puerto-del-faro',{...harbourView}],
+  ['#puerto-del-faro-noche',{...harbourView,weather:'night'}],
   ['#maisfeld',{x:298,y:4.6,angle:286.45*Math.PI/180}],
   ['#desierto-duenen',{x:407.7,y:-285.1,angle:203.15*Math.PI/180}],
   ['#desierto-mesatal',{x:90.3,y:13.5,angle:291.85*Math.PI/180}],
@@ -78,7 +109,14 @@ export function makeLocations(route){
   ['#castillo',{x:castle.x,y:castle.y,angle:castle.angle}],
   ['#castillo-noche',{x:castle.x,y:castle.y,angle:castle.angle,weather:'night'}],
   ['#tornado',{x:tornado.x,y:tornado.y,angle:tornado.angle,supercell:true,storm:true}],
-  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night',supercell:true,storm:true}]
+  ['#tornado-noche',{x:tornado.x,y:tornado.y,angle:tornado.angle,weather:'night',supercell:true,storm:true}],
+  ['#lago-espejo',{...lakeView}],
+  ['#puente-de-la-ria',{...bridgeView}],
+  ['#puente-de-la-ria-noche',{...bridgeView,weather:'night'}],
+  ['#ria-del-bermejo',{...riaView}],
+  ['#puente-viejo',{...oldBridgeView}],
+  ['#salto-del-cerro',{...fallView}],
+  ['#laguna-de-las-nieves',{...tarnView}]
 ]);
   return {locations,photoLocations};
 }
