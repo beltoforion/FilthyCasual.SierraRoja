@@ -41,11 +41,14 @@ const towers=[
 export const gatehouse={u0:26,u1:35.4,half:6.2,top:13.2,passage:2.1,spring:3,flank:{u:32.6,v:5.6,r:3.2,top:15.2}};
 const archRadius=gatehouse.passage*1.6,archShift=archRadius-gatehouse.passage;
 const archTop=v=>Z0+gatehouse.spring+Math.sqrt(Math.max(0,archRadius**2-(Math.abs(v)+archShift)**2));
-// The drawbridge: hinge in front of the gate, its deck reaching over the moat onto the abutment.
-export const bridge={hinge:35.75,length:8.3,half:2.05,top:Z0+.08,abutment:43.6,maxAngle:86*Math.PI/180,
-  pulley:{u:35.4,v:2.35,z:Z0+9},lower:70,raise:85,travel:5};
-// The moat: the scarp drops from the berm at 6 m from the wall, the counterscarp climbs back by 17 m.
-export const moat={inner:6,foot:6.9,outer:12.5,top:17,depth:4.6};
+// The moat: the revetted scarp drops from the berm at 6 m from the wall, the
+// revetted counterscarp climbs back by 13.2 m; the water stands 1.5 m below the rim.
+export const moat={inner:6,foot:6.9,outer:12.6,top:13.2,depth:4.6,water:1.5};
+export const waterLevel=Z0-moat.water;
+// The drawbridge: hinge in front of the gate, its deck reaching over the moat onto
+// its seat on the counterscarp. It starts down early, so that a fast car finds it lowered.
+export const bridge={hinge:35.75,length:8.3,half:2.05,top:Z0+.08,abutment:30+moat.top,maxAngle:86*Math.PI/180,
+  pulley:{u:35.4,v:2.35,z:Z0+9},lower:110,raise:130,travel:4.5};
 const keep={u:-15,v:3,half:6,top:Z0+23.4};
 const hall={u:-9.3,v:25.8,turn:Math.atan2(-7,-33),len:8,depth:4,eave:Z0+6.6};
 const chapel={u:-13.7,v:-23.3,turn:Math.atan2(-12,31),len:5.4,depth:3.2,eave:Z0+6.2};
@@ -62,29 +65,29 @@ export function wallDistance(u,v){
   }
   return inside?-best:best;
 }
-const onAbutment=(u,v)=>u>bridge.abutment&&Math.abs(v)<2.7;
+// A level walk runs round the counterscarp; the glacis falls away beyond it.
+const glacis=17;
 // Height of the moat at distance d from the wall line.
 function moatProfile(d){
   const {inner,foot,outer,top,depth}=moat,floor=Z0-depth;
   if(d<foot)return Z0-depth*(d-inner)/(foot-inner);
   if(d<outer)return floor-.22*Math.sin(Math.PI*(d-foot)/(outer-foot));
-  const t=(d-outer)/(top-outer);
-  return floor+depth*(.7*t+.3*smooth(t));
+  return floor+depth*Math.min(1,(d-outer)/(top-outer));
 }
 // The natural ground h, levelled to the court and the berm with a wide glacis around it.
 export function castleMound(x,y,h){
   if(Math.abs(x-castleCentre.x)>112||Math.abs(y-castleCentre.y)>112)return h;
   const [u,v]=toLocal(x,y);
-  return h+(Z0-h)*(1-smooth((wallDistance(u,v)-moat.top)/22));
+  return h+(Z0-h)*(1-smooth((wallDistance(u,v)-glacis)/22));
 }
 // After the roads are graded the castle ground is levelled once more and the
 // moat is dug: the embankment of the lane neither fills the moat nor tilts the court.
 export function castleMoat(x,y,z){
   if(Math.abs(x-castleCentre.x)>90||Math.abs(y-castleCentre.y)>90)return z;
   const [u,v]=toLocal(x,y),d=wallDistance(u,v);
-  if(d>=moat.top+12)return z;
-  z+=(Z0-z)*(1-smooth((d-moat.top)/12));
-  if(d<=moat.inner||d>=moat.top||onAbutment(u,v))return z;
+  if(d>=glacis+12)return z;
+  z+=(Z0-z)*(1-smooth((d-glacis)/12));
+  if(d<=moat.inner||d>=moat.top)return z;
   return Math.min(z,moatProfile(d));
 }
 
@@ -146,6 +149,83 @@ void moveDrawbridge(inout vec4 p,inout vec4 q,float m){
 }`;
 
 // The castle's state and its masks, kept on the route. lift: 0 bridge down, 1 up.
+// The water of the moat: still, dark green-brown, mirroring the sky, the walls and
+// the far bank. A splat's colour carries what the mirror needs: r, metres to the
+// castle's masonry along the inward normal / 32; g, that normal's direction / 2π;
+// b, the height of the masonry above the water / 32; the material's fraction holds
+// the metres to the far bank / 16. Needs pondSky, pondReflectance and pondIce (pond-water.js).
+export const moatWaterShader=`
+void placeMoatWater(vec4 p,vec3 data,float bank,inout vec3 color){
+  vec3 view=normalize(p.xyz-eye),r=vec3(view.xy,-view.z);
+  float run=max(length(r.xy),.0001),rise=r.z/run,a=data.g*6.2831853;
+  float along=dot(r.xy/run,vec2(cos(a),sin(a)));
+  // Where the mirrored sightline meets masonry below its top, the water shows stone.
+  float up=along>.03?data.r*32./along*rise:1e6;
+  float castle=1.-smoothstep(data.b*32.-.4,data.b*32.+.4,up);
+  float across=along<-.03?bank*16./(-along)*rise:1e6;
+  float rim=1.-smoothstep(1.5,1.8,across);
+  float wobble=.86+.14*sin(p.x*3.1+p.y*1.7+seconds*.9)*sin(p.y*2.3-p.x*.8+seconds*.6);
+  vec3 stone=vec3(.40,.37,.31)*wobble*(.68+.32*smoothstep(0.,6.,up));
+  // Murky moat water: the mirror image is tinted green-brown and a little dimmer than in the ponds.
+  vec3 mirrored=mix(pondSky(r),stone,max(castle,.9*rim))*vec3(.80,.84,.66);
+  color=mix(vec3(.052,.060,.030),mirrored,.7*pondReflectance(abs(view.z)));
+  color=mix(color,vec3(.58,.64,.68)*(.88+.12*snowNoise(p.xy*.7)),pondIce());
+}`;
+
+// The mortar bed behind the stones (masonryBed): near by it is lime grey in the
+// shade of the recessed joints and has little say against the stones in front of
+// it; from afar, where the stones (layer 12) are not drawn, it is the wall itself.
+export const masonryBedShader=`
+void masonryBed(float z,inout vec3 color,inout float weight){
+  float near=1.-smoothstep(45.,125.,z),lime=dot(color,vec3(.3,.59,.11));
+  color=mix(color,vec3(1.03,1.01,.95)*lime*.9,.7*near);
+  weight=mix(1.,.05,near);
+}`;
+
+// A castle stone (masonryStone) is a flat rectangle with rounded corners in the
+// plane of its splat, not an ellipse: its Gaussian is wide (the rectangle's edge
+// lies at stoneEdge sigma) and cut to the rectangle, so neighbouring stones meet
+// along straight joints. The fraction of the material sets how square the
+// corners are. The vertex part maps the quad's coordinates onto the stone's own
+// (length, height) in sigma and shrinks the quad to the rectangle; the fragment
+// part drops what lies outside and fades the last pixel, so the joints are smooth.
+// The edge in authored sigma; the renderer draws every splat at splatStyle.y
+// (0.7) of its size, so on screen the edge lies at 0.625 sigma.
+const stoneEdge=.4375;
+export const masonryStoneVertex=`
+flat out vec4 stoneFrame;
+flat out vec3 stoneShape;
+void shapeStone(float f,vec3 a,vec3 b,float yy,float l,float m,float reach,vec2 slope,inout vec2 local){
+  // Columns: the screen offsets of one sigma along the stone's length and height.
+  mat2 P=mat2(a.y,b.y,a.z,b.z),L=mat2(l,m,0.,sqrt(max(.09,yy-m*m)));
+  float det=abs(determinant(P)),pixel=det>1e-6?inversesqrt(det):1.;
+  // Too small or seen edge-on, the stone stays a plain Gaussian.
+  if(pixel>.5)return;
+  mat2 F=inverse(P)*L,G=inverse(F);
+  stoneFrame=vec4(F[0],F[1]);
+  float edge=${stoneEdge}/splatStyle.y,c=edge+2.*pixel;
+  stoneShape=vec3(edge,2.+10.*f,pixel);
+  vec2 r=max(abs(G*vec2(c,c)),abs(G*vec2(c,-c)));
+  float k=min(1.,max(r.x,r.y)/reach);
+  local*=k;
+  vec2 offset=L*local;
+  gl_Position=vec4((slope*focal+offset)*2./viewport,0,1);
+}`;
+export const masonryStoneFragment=`
+flat in vec4 stoneFrame;
+flat in vec3 stoneShape;
+void clipStone(inout float r){
+  vec2 q;
+  if(exact>0){
+    if(abs(rayDirection.x)<1e-5)return;
+    q=(rayOrigin-rayOrigin.x/rayDirection.x*rayDirection).yz;
+  }else q=mat2(stoneFrame.xy,stoneFrame.zw)*local;
+  vec2 a=abs(q)/stoneShape.x;
+  float p=stoneShape.y,e=(pow(pow(a.x,p)+pow(a.y,p),1./p)-1.)*stoneShape.x;
+  if(e>stoneShape.z)discard;
+  r+=8.*smoothstep(-stoneShape.z,stoneShape.z,e);
+}`;
+
 export function makeCastle(){
   let lift=1,target=1;
   const blockers=[];
@@ -189,16 +269,32 @@ export function makeCastle(){
     paving(x,y){
       if(!near(x,y,75))return 0;
       const [u,v]=toLocal(x,y),d=wallDistance(u,v);
-      if(u>gatehouse.u0-3&&u<bridge.abutment+5&&Math.abs(v)<3.4)return 1;
+      if(u>gatehouse.u0-3&&u<bridge.abutment+2.2&&Math.abs(v)<3.4)return 1;
       if(d<-wall.half)return .82;
-      return d>4.4&&d<9.4?1:0;
+      return d>4.4&&d<moat.top+.6?1:0;
     },
-    // The coarse terrain lattice gives way to the castle's own ground, so it
-    // does not stretch a skin over the moat.
+    // Whether a ground-cover cell of the given size reaches into the moat or onto
+    // its revetments: its tufts would stand on a plane through the cell's centre,
+    // in the air over the water or inside the walls, so it grows nothing.
+    moatCell(x,y,size){
+      if(!near(x,y,90))return false;
+      const d=wallDistance(...toLocal(x,y)),reach=.5*size+.35;
+      return d+reach>moat.inner&&d-reach<moat.top+.15;
+    },
+    // A car that has gone into the water is pulled out onto the lane before the bridge.
+    rescue(car){
+      if(car.z>waterLevel-.5||!near(car.x,car.y,60))return null;
+      const d=wallDistance(...toLocal(car.x,car.y));
+      if(d<moat.inner-.5||d>moat.top+.5)return null;
+      const [x,y]=toWorld(bridge.abutment+10,0);
+      return {x,y,angle:Math.atan2(-co,-si)};
+    },
+    // The coarse terrain lattice gives way to the castle's walk round the moat
+    // (out to moat.top+8), so it does not stretch a skin over the moat.
     skin(x,y){
       if(!near(x,y,100))return 0;
       const [u,v]=toLocal(x,y);
-      return 1-smooth((wallDistance(u,v)-26)/10);
+      return 1-smooth((wallDistance(u,v)-moat.top-1.5)/6);
     },
     inGrounds:inCastleGrounds,
     local:toLocal,world:toWorld,distance:(x,y)=>wallDistance(...toLocal(x,y)),
@@ -218,15 +314,63 @@ const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 
 const tones=['c6b08d','b9a384','cdb795','ae9d81','c2a47f','b5a790','bfa889'].map(rgb);
+// Warm limestone and sandstone of the rubble, a few reddish stones among them;
+// the ashlar of quoins and dressings is paler and cleaner; the bed is lime mortar.
+// Buff, ochre and grey, every twelfth stone reddish.
+const rubble=['c2ad8a','b9a585','b3a68f','aba395','a49e92','bea47c','b2976f','c8b898','b1a690','bcaa88','a9997f','b8a789'].map(rgb);
+const reddish=['a98068','a27a68','ad8a70'].map(rgb);
+const ashlarTone=rgb('cbbd9d'),bleached=rgb('d8cfba');
+// The bed carries the rubble's average colour: from afar, where the stones are not drawn, it is the wall.
+const bedTone=rubble.reduce((a,c)=>a.map((v,i)=>v+c[i]/rubble.length),[0,0,0]);
+const grimeTone=rgb('6a6152'),dampTone=rgb('6d6a4c'),lichenGold=rgb('b8923e'),lichenGrey=rgb('8e977c');
+// Value noise in world space, so no two walls weather alike.
+function hash3(i,j,k){
+  let h=Math.imul(i,374761393)^Math.imul(j,668265263)^Math.imul(k,1103515245);
+  h=Math.imul(h^(h>>>13),1274126177);
+  return ((h^(h>>>16))>>>0)/4294967296;
+}
+function noise3(x,y,z){
+  const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),f=x-i,g=y-j,h=z-k;
+  const a=f*f*(3-2*f),b=g*g*(3-2*g),c=h*h*(3-2*h);
+  const l=(di,dj,dk)=>hash3(i+di,j+dj,k+dk);
+  const x00=l(0,0,0)+(l(1,0,0)-l(0,0,0))*a,x10=l(0,1,0)+(l(1,1,0)-l(0,1,0))*a;
+  const x01=l(0,0,1)+(l(1,0,1)-l(0,0,1))*a,x11=l(0,1,1)+(l(1,1,1)-l(0,1,1))*a;
+  return (x00+(x10-x00)*b)+((x01+(x11-x01)*b)-(x00+(x10-x00)*b))*c;
+}
+// Weathering of a stone at world (x,y,z) on a face from zg (its foot) to zt (its top):
+// mottling, sun-bleached heights, rain streaks from the top, damp and moss at the
+// foot, lichen in patches, and the extra grime given by the face.
+function weather(c,x,y,z,zg,zt,grime=0){
+  // Stretches of wall a little darker or yellower than others, and pale, sun-bleached heights.
+  c=shade(c,.86+.18*noise3(x*.12,y*.12,z*.18)+.08*noise3(x*.5+7,y*.5,z*.6));
+  c=mix(c,bleached,.22*smooth((z-zg-5)/10)*noise3(x*.08+3,y*.08,1));
+  const streak=smooth((noise3(x*3.1,y*3.1,z*.05+5)-.55)/.18)*Math.exp(-Math.max(0,zt-z)/5);
+  c=mix(c,grimeTone,Math.min(.7,.5*streak+grime));
+  // The foot stays damp: darker, with moss in patches.
+  const low=1-smooth((z-zg)/2.8);
+  if(low>0)c=mix(shade(c,1-.24*low),dampTone,low*(.15+.4*noise3(x*.7+9,y*.7,z*.7)));
+  const lichen=noise3(x*.9+31,y*.9,z*.9);
+  const spot=noise3(x*1.7+31,y*1.7,z*1.7);
+  if(lichen>.6&&spot>.62)c=mix(c,noise3(x*.2,y*.2,7)>.5?lichenGold:lichenGrey,Math.min(.38,(spot-.62)*2.2));
+  return c;
+}
 const mortar=rgb('6e6455'),mossy=rgb('5f6a3c'),grime=rgb('5a5448');
 const slate=rgb('4b515a'),tile=rgb('a65a3c'),timber=rgb('5b4331'),darkTimber=rgb('3b2b20'),iron=rgb('2d2b29');
 const straw=rgb('cdb46a'),opening=rgb('231c17'),lamp=rgb('3a2a1c');
 const gold=rgb('e0b53a'),red=rgb('b5231f');
 
+// Grime washed down from sills: a list of {s, z, w (half width), len (how far
+// it runs), k (strength)} on a face gives its stain(s,z).
+const drips=list=>(s,z)=>{
+  let g=0;
+  for(const d of list)if(z<d.z)g=Math.max(g,d.k*Math.exp(-(((s-d.s)/d.w)**2))*Math.exp(-(d.z-z)/d.len));
+  return g;
+};
+
 // Courses lie at the same heights everywhere, so walls and towers bond.
 const courseBase=Z0-7,courseTops=[courseBase];
-{const r=random(9101);for(let k=0;k<110;k++)courseTops.push(courseTops[k]+r(.36,.46))}
-const courseAt=z=>{let k=Math.max(0,Math.floor((z-courseBase)/.41)-2);while(k<courseTops.length-2&&courseTops[k+1]<=z)k++;return k};
+{const r=random(9101);for(let k=0;k<200;k++)courseTops.push(courseTops[k]+(r(0,1)<.1?r(.34,.42):r(.18,.33)))}
+const courseAt=z=>{let k=Math.max(0,Math.floor((z-courseBase)/.42)-2);while(k<courseTops.length-2&&courseTops[k+1]<=z)k++;return k};
 
 function makeKit(cloud,rand){
   function add(u,v,z,sx,sy,sz,c,a=0,op=.995,layer=8,gu=0,gv=0,mat=0){
@@ -249,56 +393,105 @@ function makeKit(cloud,rand){
       add(u+ca*p-sa*q,v+sa*p+ca*q,z,hu/nu*1.05,hv/nv*1.05,.03,shade(c,light*rand(1-jitter,1+jitter)),a,.995,layer,0,0,mat);
     }
   }
-  // Rough ashlar on a face. at(s) gives the face point and its outward normal at
-  // station s (0..len); bottom(s), top(s) bound it; holes(s,z) leaves openings.
-  // Each stone is one splat over a darker bed of mortar, so the joints show.
-  function masonry({at,len,bottom,top,holes=null,jut=0,ground=bottom,stain=null,light=1,quoins=false,mortarBed=true}){
+  // Coursed rubble (mampostería) with ashlar (sillería) dressings on a face. at(s)
+  // gives the face point and its outward normal at station s (0..len); bottom(s),
+  // top(s) bound it; holes(s,z) leaves openings. Every stone is one flat splat in
+  // the wall plane (a long one two side by side), sized so that neighbours meet
+  // at their edges: the stones tile the face and the bed of mortar behind them
+  // (masonryBed, little weight in the colour) shows only in the joints. Stones
+  // by the openings, at the corners (quoins, long and short in turn over two
+  // courses) and in an ashlar face are larger, squarer and paler. The stones are
+  // near detail (layer 12); the bed alone is the wall from afar.
+  function masonry({at,len,bottom,top,holes=null,jut=0,ground=bottom,stain=null,light=1,quoins=false,ashlar=false,bedded=true}){
     let lo=Infinity,hi=-Infinity;
     for(let s=0;s<=len+.01;s+=Math.min(1,len/2)){lo=Math.min(lo,bottom(s));hi=Math.max(hi,top(s))}
-    for(let k=courseAt(lo);k<courseTops.length-1&&courseTops[k]<hi;k++){
-      const zl=courseTops[k],zh=courseTops[k+1];
-      let s=-rand(0,.85);
-      while(s<len){
-        const long=quoins&&(s<.2||s>len-1.3)?rand(.9,1.2):rand(.5,1.05);
-        const s0=Math.max(0,s),s1=Math.min(len,s+long);s+=long;
-        if(s1-s0<.14)continue;
-        const sm=(s0+s1)/2,z0=Math.max(zl,bottom(sm)),z1=Math.min(zh,top(sm));
-        if(z1-z0<.07)continue;
-        const zm=(z0+z1)/2;
-        if(holes?.(sm,zm))continue;
-        const [u,v,nu,nv]=at(sm),out=jut+rand(-.012,.022);
-        let c=shade(tones[Math.floor(rand(0,tones.length))],rand(.9,1.08));
-        // Damp, darker stone with moss near the ground; grime runs down from the top.
-        const low=1-smooth((zm-ground(sm))/2.2);
-        if(low>0)c=mix(c,mossy,low*rand(.15,.6));
-        const streak=stain?stain(sm,zm):0;
-        if(streak>0)c=mix(c,grime,streak);
-        const face=Math.atan2(nv,nu),tone=light*lit(nu,nv)*(1-.16*low);
-        add(u+nu*out,v+nv*out,zm,.05,(s1-s0)*.5,(z1-z0)*.5,shade(c,tone),face);
-        // Rough faces: a pitted second stone tone on some blocks.
-        if(rand(0,1)<.25)add(u+nu*(out+.012),v+nv*(out+.012),zm+rand(-.06,.06),.03,(s1-s0)*.2,(z1-z0)*.2,
-          shade(c,tone*rand(.95,1.05)),face,.6,12);
-        // The joints: a shadowed bed joint under the stone and a head joint at its end.
-        const [eu,ev]=at(s1),joint=shade(c,tone*.5);
-        if(z0>bottom(sm)+.02)add(u+nu*(out+.02),v+nv*(out+.02),z0,.02,(s1-s0)*.5,.018,joint,face,.8,12);
-        if(s1<len-.05)add(eu+nu*(out+.02),ev+nv*(out+.02),zm,.02,.018,(z1-z0)*.48,joint,face,.75,12);
+    const beside=(s,z)=>holes&&(holes(s,z+.3)||holes(s,z-.3)||holes(s-.4,z)||holes(s+.4,z));
+    function stone(s0,s1,z0,z1,dressed){
+      const sm=(s0+s1)/2,zm=(z0+z1)/2;
+      if(holes?.(sm,zm))return;
+      const [u,v,nu,nv]=at(sm),face=Math.atan2(nv,nu),[x,y]=toWorld(u,v);
+      let c=dressed?shade(ashlarTone,rand(.94,1.04)):shade(rand(0,1)<.05?reddish[Math.floor(rand(0,3))]:rubble[Math.floor(rand(0,rubble.length))],rand(.9,1.08));
+      c=weather(c,x,y,zm,ground(sm),top(sm),stain?.(sm,zm)??0);
+      // Each face is tilted a little, so it catches the light a little differently.
+      const t=rand(-.2,.2),tone=light*lit(nu-nv*t,nv+nu*t,rand(-.14,.14)),out=jut+.012+rand(-.006,dressed?.004:.01);
+      const hs=(s1-s0)/2,hz=(z1-z0)/2;
+      // Now and then a stone has gone, leaving a dark hollow in the core.
+      if(!dressed&&rand(0,1)<.004){add(u+nu*(out-.03),v+nv*(out-.03),zm,.02,hs*.9/stoneEdge,hz*.85/stoneEdge,shade(c,tone*.42),face,.97,12,0,0,M.masonryStone+.4);return}
+      // A rounded rectangle (masonryStone): rubble with soft corners, ashlar square.
+      const corners=dressed?rand(.7,.95):rand(.18,.5);
+      add(u+nu*out,v+nv*out,zm,.02,hs/stoneEdge,hz/stoneEdge,shade(c,tone),face,.97,12,0,0,M.masonryStone+corners);
+    }
+    // Quoins span two courses and alternate long and short; round the corner the
+    // other face has the other length, so the corner is bonded.
+    const corner=(k,end)=>((k>>1)+end)%2?.82:.46;
+    const k0=courseAt(lo);
+    for(let k=k0;k<courseTops.length-1&&courseTops[k]<hi;k++){
+      const zl=courseTops[k],zh=courseTops[k+1],first=k%2===0||k===k0;
+      const pairTop=k%2===0?courseTops[Math.min(courseTops.length-1,k+2)]:zh;
+      let s=0,end=len;
+      if(quoins||ashlar){
+        const a=corner(k,0),b=corner(k,1);
+        if(first){
+          for(const [q0,q1] of [[0,Math.min(a,len/2)],[Math.max(len-b,len/2),len]]){
+            const z0=Math.max(zl,bottom((q0+q1)/2)),z1=Math.min(pairTop,top((q0+q1)/2));
+            if(z1-z0>.06)stone(q0+.006,q1-.006,z0+.006,z1-.006,true);
+          }
+        }
+        s=Math.min(a,len/2)+.01;end=Math.max(len-b,len/2)-.01;
+        if(len<1.4)continue;
+      }else s=-rand(0,.45);
+      // Ashlar courses are two rubble courses high.
+      if(ashlar&&!first)continue;
+      const z1c=ashlar?pairTop:zh;
+      while(s<end){
+        const long=ashlar?rand(.55,1.05):rand(0,1)<.08?rand(.72,1.02):rand(.22,.66);
+        const s0=Math.max(0,s),s1=Math.min(end,s+long);s+=long;
+        if(s1-s0<.1)continue;
+        const sm=(s0+s1)/2,z0=Math.max(zl,bottom(sm)),z1=Math.min(z1c,top(sm));
+        if(z1-z0<.06)continue;
+        const dressed=ashlar||beside(sm,(z0+z1)/2);
+        // The courses are only roughly level: each stone sits a little high or low.
+        const j=dressed?.004:.012,lift=dressed?0:rand(-.01,.01);
+        if(!dressed&&z1-z0>.24&&rand(0,1)<.09){
+          // Two small stones stacked in one course.
+          const zc=z0+(z1-z0)*rand(.4,.6),cut=s0+(s1-s0)*rand(.35,.65);
+          stone(s0+j,s1-j,z0+j,zc-j,false);stone(s0+j,cut-j,zc+j,z1-j,false);stone(cut+j,s1-j,zc+j,z1-j,false);
+        }else stone(s0+j,s1-j,z0+j+lift,z1-j+lift,dressed);
+        // Small packing stones (ripio) wedged in some of the joints.
+        if(!dressed&&rand(0,1)<.07&&s1<end){
+          const [eu,ev,nu,nv]=at(s1),r=rand(.025,.05),[x,y]=toWorld(eu,ev);
+          add(eu+nu*(jut+.008),ev+nv*(jut+.008),z0+rand(.2,.8)*(z1-z0),.015,r,r*rand(.6,.9),
+            shade(weather(rubble[Math.floor(rand(0,rubble.length))],x,y,z0,ground(s1),top(s1)),light*lit(nu,nv)*rand(.72,.9)),Math.atan2(nv,nu)+rand(-.4,.4),.95,12);
+        }
       }
     }
-    if(!mortarBed)return;
-    for(let s=.3;s<len;s+=.85){
-      const b=bottom(s),t=top(s);
-      for(let z=b+.3;z<t-.1;z+=.62){
+    if(!bedded)return;
+    // The bed: a lattice of flat splats just behind the stones, its rows and
+    // columns fitted to the face so that its edges stay on the face.
+    const ns=Math.max(1,Math.round(len/.8)),hs=len/ns/2;
+    for(let i=0;i<ns;i++){
+      const s=(i+.5)*len/ns,b=bottom(s),t=top(s);
+      if(t-b<.05)continue;
+      const nz=Math.max(1,Math.round((t-b)/.6)),hz=(t-b)/nz/2;
+      for(let r=0;r<nz;r++){
+        const z=b+(2*r+1)*hz;
         if(holes?.(s,z))continue;
-        const [u,v,nu,nv]=at(s);
-        add(u-nu*.03,v-nv*.03,z,.04,.55,.42,shade(mortar,light*lit(nu,nv)*rand(.92,1.05)),Math.atan2(nv,nu));
+        const [u,v,nu,nv]=at(s),[x,y]=toWorld(u,v);
+        const c=weather(shade(bedTone,rand(.95,1.05)),x,y,z,ground(s),t,stain?.(s,z)??0);
+        bed(u+nu*jut,v+nv*jut,nu,nv,z,shade(c,light*lit(nu,nv)),hs,hz);
       }
     }
+  }
+  // The bed behind stones on a face with outward normal (nu,nv), of half sizes hs
+  // along the face and hz up it: neighbours overlap enough to seal the wall.
+  function bed(u,v,nu,nv,z,c,hs=.42,hz=.3){
+    add(u-nu*.01,v-nv*.01,z,.03,hs*1.5,hz*1.4,c,Math.atan2(nv,nu),.99,8,0,0,M.masonryBed);
   }
   // A straight face from (u,v) along (du,dv); its outward normal is (du,dv) turned right.
   const line=(u,v,du,dv)=>s=>[u+du*s,v+dv*s,dv,-du];
   // A cylinder face of radius r around (u,v), from angle a0 over the arc length len.
   const arc=(u,v,r,a0)=>s=>{const a=a0+s/r;return [u+r*Math.cos(a),v+r*Math.sin(a),Math.cos(a),Math.sin(a)]};
-  return {add,stroke,bar,slab,masonry,line,arc};
+  return {add,stroke,bar,slab,masonry,line,arc,bed};
 }
 
 // Merlons: n of width m and n-1 (or n on a ring) gaps over the length len.
@@ -310,7 +503,7 @@ function battlements(len,closed){
 }
 
 export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint}){
-  const rand=random(77123),kit=makeKit(land,rand),{add,stroke,bar,slab,masonry,line,arc}=kit;
+  const rand=random(77123),kit=makeKit(land,rand),{add,stroke,bar,slab,masonry,line,arc,bed}=kit;
   const castle=route.castle;
   const base=Z0-.35;
   // ---- Clear what grew before on the castle ground ----
@@ -332,7 +525,24 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   // A narrow slit; some glow at night, where a guard keeps a light.
   const slit=(u,v,a,z,h,glow=rand(0,1)<.3)=>{
     for(let y=0;y<h;y+=.09)add(u,v,z+y,.02,.055,.07,glow?lamp:opening,a,.995,8,0,0,glow?M.streetlampBulb:0);
+    dressing(u,v,a,z,h,.06);
   };
+  // Dressed stones round an opening of half width w from z to z+h, on a face
+  // whose outward normal has the angle a: jambs long and short in turn, a lintel and a sill.
+  function dressing(u,v,a,z,h,w){
+    const nu=Math.cos(a),nv=Math.sin(a),tu=-nv,tv=nu,[x,y]=toWorld(u,v),tone=lit(nu,nv);
+    const ashlar=(t,zc,hs,hz)=>{
+      const c=weather(shade(ashlarTone,rand(.93,1.04)),x,y,zc,Z0,zc+4);
+      add(u+nu*.012+tu*t,v+nv*.012+tv*t,zc,.02,hs/stoneEdge,hz/stoneEdge,shade(c,tone*rand(.97,1.03)),a,.97,12,0,0,M.masonryStone+rand(.75,.95));
+    };
+    const n=Math.max(2,Math.round((h+.2)/.34)),hz=(h+.2)/n/2;
+    for(let k=0;k<n;k++){
+      const zc=z-.1+(2*k+1)*hz;
+      for(const side of [-1,1]){const hs=(k+(side>0))%2?.15:.1;ashlar(side*(w+.012+hs),zc,hs-.01,hz-.01)}
+    }
+    ashlar(0,z+h+.1+.13,w+.27,.12);
+    ashlar(0,z-.1-.07,w+.22,.06);
+  }
   // Solid footprints for the car, as circles.
   const block=(u,v,r)=>{const [x,y]=toWorld(u,v);obstacle(x,y,r)};
   const blockLine=(u0,v0,u1,v1,r,step=1)=>{
@@ -359,7 +569,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   }
   function groundLocal(u,v){
     const d=wallDistance(u,v);
-    return d>moat.inner&&d<moat.top&&!onAbutment(u,v)?moatProfile(d):Z0;
+    return d>moat.inner&&d<moat.top?moatProfile(d):Z0;
   }
   // What stands highest on every half metre of the plan, rasterised once for the shadows.
   const grid={u0:-52,v0:-56,step:.5,nu:220,nv:226};
@@ -394,32 +604,38 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   solids.push({u:hall.u,v:hall.v,hu:hall.len,hv:hall.depth,turn:hall.turn,top:hall.eave,ridge:3.2});
   solids.push({u:chapel.u,v:chapel.v,hu:chapel.len,hv:chapel.depth,turn:chapel.turn,top:chapel.eave,ridge:2.6});
 
-  // ---- The ground: court, berm, moat and glacis ----
-  const courtEarth=rgb('8e7a5e'),track=rgb('a08a6b'),berm=rgb('8b8a5c'),moatFloor=rgb('6c6b45'),bank=rgb('8a8360'),bare=rgb('86725a');
-  for(let u=-80;u<=98;u+=.74)for(let v=-86;v<=86;v+=.74){
-    const pu=u+rand(-.25,.25),pv=v+rand(-.25,.25),d=wallDistance(pu,pv);
-    if(d>40)continue;
+  // ---- The ground: court, berm and the walk round the moat ----
+  // Outside the moat the land's own ground (the cover tiles near by, the coarse
+  // lattice from afar) goes right up to the rim, with the lane on it. Only a
+  // strip along the rim is the castle's: it lies among the solids (layer 8), so
+  // that the counterscarp and the water just behind the rim stay hidden behind
+  // it; the ground layers let what lies a metre or two behind them show through.
+  const courtEarth=rgb('8e7a5e'),track=rgb('a08a6b'),berm=rgb('8b8a5c'),bank=rgb('8a8360');
+  // The walk reaches out to where the coarse lattice is whole again (see skin).
+  const rim=moat.top+8;
+  for(let u=-80;u<=98;u+=.66)for(let v=-86;v<=86;v+=.66){
+    const pu=u+rand(-.2,.2),pv=v+rand(-.2,.2),d=wallDistance(pu,pv);
+    if(d>rim||d>moat.inner-.1&&d<moat.top+.02)continue;
     if(d>-wall.half-.2&&d<wall.half+.2&&!(pu>g.u0-1&&Math.abs(pv)<g.passage+.4))continue;
-    if(d>moat.inner-.1&&d<moat.foot-.05&&!onAbutment(pu,pv))continue;
+    if(pu>g.u0-.5&&pu<g.u1+.7&&Math.abs(pv)<g.passage+.3)continue;
     const [x,y]=toWorld(pu,pv),z=elevation(x,y),zl=groundLocal(pu,pv);
-    let c,size=.52;
-    const outside=d>=moat.inner-1?tint(x,y):berm;
+    let c;
     if(d<-wall.half){
       // Packed earth, worn lighter along the way from the gate to the keep and the hall.
       const worn=Math.max(1-smooth((Math.abs(pv-.35*Math.max(0,8-pu))-3)/3.5)*smooth((pu+7)/3),
         1-smooth((Math.hypot(pu-well.u,pv-well.v)-3)/3));
       c=mix(courtEarth,track,worn*.8);
       c=mix(c,berm,.45*smooth((d+5)/3.5)*(1-worn));
-    }else if(d<moat.inner){c=mix(berm,outside,.25)}
-    else if(d<moat.outer){c=mix(moatFloor,bare,.25+.25*Math.sin(pu*.37+pv*.21))}
-    else if(d<moat.top){c=mix(bank,bare,.3+.3*Math.sin(pu*.23-pv*.31))}
-    else c=mix(mix(bank,outside,.5),outside,smooth((d-moat.top)/10));
-    if(onAbutment(pu,pv)||(pu>g.u0-.5&&pu<g.u1+.7&&Math.abs(pv)<g.passage+.3))continue;
+    }else if(d<moat.inner)c=mix(berm,tint(x,y),.25);
+    else c=mix(bank,tint(x,y),.55+.45*smooth((d-moat.top)/2.2));
     const light=sunShade(pu,pv,zl+.05)*(.96+.06*Math.sin(pu*1.7+pv*.9));
     const near=Math.max(0,1-Math.abs(d+wall.half)/2.2)*(d<0?1:0);
-    c=shade(c,light*rand(.9,1.08)*(1-.12*near));
-    const fade=1-smooth((d-33)/7);
-    floor(x,y,-.05,size,size*.92,.02,c,rand(0,TAU),.98*fade,4);
+    c=shade(c,light*rand(.92,1.06)*(1-.12*near));
+    if(d<moat.inner){floor(x,y,-.05,.52,.52*.92,.02,c,rand(0,TAU),.98,4);continue}
+    // The walk: its outer edge thins out into the land's ground. The material keeps tracks and snow on it.
+    // Next to the rim the slope would be taken across the edge of the moat; the walk is level there.
+    const [gx,gy]=d<moat.top+1.2?[0,0]:slopes(x,y),fade=1-smooth((d-rim+1.5)/1.5);
+    add(pu,pv,z-.03,.56,.5,.02,c,rand(0,TAU),.98*fade,8,co*gx+si*gy,-si*gx+co*gy,M.ground);
   }
   // Cobbles in the gate passage, over the berm before the gate and around the well.
   const cobble=rgb('9e9584');
@@ -428,20 +644,30 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       const pu=u+rand(-.05,.05),pv=v+rand(-.05,.05);
       if(!keepIn(pu,pv))continue;
       const [x,y]=toWorld(pu,pv),r=rand(.08,.12),sh=sunShade(pu,pv,Z0+.05);
-      add(pu,pv,elevation(x,y)+.02,r,r*rand(.8,1.05),.035,shade(cobble,sh*rand(.72,1.12)),rand(0,TAU),.99,4);
+      add(pu,pv,elevation(x,y)+.02,r,r*rand(.8,1.05),.035,shade(cobble,sh*rand(.72,1.12)),rand(0,TAU),.99,8);
     }
   }
   cobbles(g.u0-2.5,g.u1+.6,-g.passage-.1,g.passage+.1);
   cobbles(well.u-2.6,well.u+2.6,well.v-2.6,well.v+2.6,(u,v)=>Math.hypot(u-well.u,v-well.v)<2.5&&Math.hypot(u-well.u,v-well.v)>1.2);
-  // Damp patches and reeds on the floor of the moat.
-  for(let i=0;i<260;i++){
-    const s=rand(0,1),[pu,pv]=pointOnOffset(rand(moat.foot+.6,moat.outer-.5),s);
-    if(onAbutment(pu,pv)||Math.abs(pv)<4&&pu>35)continue;
-    const [x,y]=toWorld(pu,pv),z=elevation(x,y);
-    if(i%3===0){const r=rand(.5,1.4);add(pu,pv,z+.02,r*1.6,r,.02,shade(rgb('3f4a3c'),rand(.8,1.05)),rand(0,TAU),.85,5)}
-    else for(let k=0;k<9;k++){
-      const a=rand(0,TAU),h=rand(.6,1.3),bu=pu+rand(-.3,.3),bv=pv+rand(-.3,.3);
-      stroke([bu,bv,z],[bu+Math.cos(a)*.15,bv+Math.sin(a)*.15,z+h],.025,shade(rgb('7c8048'),rand(.8,1.15)),.95);
+  // Reeds and bulrushes where the water meets the revetments, and rafts of water lilies.
+  const reedTone=rgb('7c8048'),rush=rgb('5b4a2e'),pad=rgb('4d6a35');
+  for(let i=0;i<70;i++){
+    const outer=rand(0,1)<.6,o=outer?moat.top-.45-rand(0,.5):moat.inner+.55+rand(0,.5),[cu,cv]=pointOnOffset(o,rand(0,1));
+    if(cu>34&&Math.abs(cv)<4)continue;
+    const n=Math.floor(rand(6,16));
+    for(let k=0;k<n;k++){
+      const a=rand(0,TAU),h=rand(.7,1.6),bu=cu+rand(-.6,.6),bv=cv+rand(-.6,.6);
+      stroke([bu,bv,waterLevel-.1],[bu+Math.cos(a)*.18,bv+Math.sin(a)*.18,waterLevel+h],.022,shade(reedTone,rand(.75,1.15)),.95);
+      if(k%5===0)add(bu+Math.cos(a)*.15,bv+Math.sin(a)*.15,waterLevel+h-.12,.03,.03,.11,shade(rush,rand(.85,1.1)),a,.95);
+    }
+  }
+  for(let i=0;i<9;i++){
+    const [cu,cv]=pointOnOffset(rand(moat.foot+1,moat.outer-1),rand(0,1));
+    if(cu>34&&Math.abs(cv)<5)continue;
+    for(let k=0;k<Math.floor(rand(8,20));k++){
+      const r=rand(.1,.2),pu=cu+rand(-1.3,1.3),pv=cv+rand(-1.3,1.3);
+      add(pu,pv,waterLevel+.015,r,r*.92,.008,shade(pad,rand(.8,1.15)*lit(0,0,1)),rand(0,TAU),.97,12);
+      if(rand(0,1)<.18)add(pu+.03,pv,waterLevel+.06,.045,.045,.035,rand(0,1)<.6?rgb('f2efe4'):rgb('e7a7bb'),0,.97,12);
     }
   }
   function pointOnOffset(o,f){
@@ -457,19 +683,20 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     for(let k=courseAt(floorZ-.3);courseTops[k]<Z0+.25;k++){
       const zm=(courseTops[k]+courseTops[k+1])/2,o=moat.inner+(moat.foot-moat.inner)*clamp((Z0-zm)/moat.depth,0,1)+.05;
       const path=offsetLoop(o);
+      if(courseTops[k+1]<waterLevel-.6)continue;
       masonry({at:path.at,len:path.len,bottom:()=>courseTops[k],top:()=>Math.min(courseTops[k+1],Z0+.25),
-        ground:()=>floorZ,mortarBed:false,stain:()=>.12*smooth((Z0-zm-1)/3)});
+        ground:()=>waterLevel,bedded:false,stain:()=>.1*smooth((Z0-zm-.5)/1.5)});
     }
     const path=offsetLoop(moat.inner+.45);
-    for(let s=.3;s<path.len;s+=.85)for(let z=floorZ+.2;z<Z0;z+=.6){
-      const [u,v,nu,nv]=path.at(s),o=(moat.foot-moat.inner)*clamp((Z0-z)/moat.depth,0,1)-.45;
-      add(u+nu*o,v+nv*o,z,.04,.5,.4,shade(mortar,lit(nu,nv)),Math.atan2(nv,nu));
+    for(let s=.3;s<path.len;s+=.85)for(let z=waterLevel-.7;z<Z0;z+=.6){
+      const [u,v,nu,nv]=path.at(s),o=(moat.foot-moat.inner)*clamp((Z0-z)/moat.depth,0,1)-.45,[x,y]=toWorld(u,v);
+      bed(u+nu*o,v+nv*o,nu,nv,z,shade(weather(bedTone,x,y,z,waterLevel,Z0),lit(nu,nv)));
     }
     // Coping stones along the edge of the berm.
     const edge=offsetLoop(moat.inner-.1);
-    for(let s=0;s<edge.len;s+=.62){
+    for(let s=0;s<edge.len;s+=.5){
       const [u,v,nu,nv]=edge.at(s);
-      add(u,v,Z0+.27,.34,.28,.08,shade(tones[2],lit(0,0,1)*rand(.88,1.04)),Math.atan2(nv,nu)+Math.PI/2);
+      add(u,v,Z0+.25,.32,.28,.045,shade(tones[2],lit(0,0,1)*rand(.88,1.04)),Math.atan2(nv,nu)+Math.PI/2);
     }
     // The car stays out of the berm: a kerb of circles along the top of the scarp.
     for(let s=0;s<edge.len;s+=1.1){
@@ -499,17 +726,62 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     }};
   }
 
-  // ---- The abutment of the bridge on the far side of the moat ----
+  // ---- The revetted counterscarp, and the seat of the bridge on it ----
   {
-    const floorAt=u=>moatProfile(wallDistance(u,0));
-    const front=bridge.abutment;
-    masonry({at:line(front,2.7,0,-1),len:5.4,bottom:()=>Z0-moat.depth-.3,top:()=>Z0+.05,ground:()=>Z0-moat.depth,quoins:true});
-    for(const side of [-1,1]){
-      const len=30+moat.top-front;
-      masonry({at:side>0?line(front+len,2.7,-1,0):line(front,-2.7,1,0),len,
-        bottom:s=>Math.min(Z0,floorAt(side>0?front+len-s:front+s))-.3,top:()=>Z0+.05,ground:s=>floorAt(side>0?front+len-s:front+s)});
+    const floorZ=Z0-moat.depth,inward=path=>s=>{const [u,v,nu,nv]=path.at(s);return [u,v,-nu,-nv]};
+    for(let k=courseAt(waterLevel-.6);courseTops[k]<Z0+.2;k++){
+      const zm=(courseTops[k]+courseTops[k+1])/2,o=moat.outer+(moat.top-moat.outer)*clamp((zm-floorZ)/moat.depth,0,1)-.04;
+      const path=offsetLoop(o);
+      masonry({at:inward(path),len:path.len,bottom:()=>courseTops[k],top:()=>Math.min(courseTops[k+1],Z0+.2),
+        ground:()=>waterLevel,bedded:false,stain:()=>.1*smooth((Z0-zm-.5)/1.5)});
     }
-    slab(front+1.8,0,Z0+.06,1.8,2.7,0,shade(tones[1],1),.45,lit(0,0,1),.06);
+    const back=offsetLoop(moat.top-.4);
+    for(let s=.3;s<back.len;s+=.85)for(let z=waterLevel-.7;z<Z0;z+=.6){
+      const [u,v,nu,nv]=back.at(s),o=-(moat.top-moat.outer)*clamp((Z0-z)/moat.depth,0,1)+.43,[x,y]=toWorld(u,v);
+      bed(u+nu*o,v+nv*o,-nu,-nv,z,shade(weather(bedTone,x,y,z,waterLevel,Z0),lit(-nu,-nv)));
+    }
+    // Coping stones along the rim, except where the bridge lands.
+    const rim=offsetLoop(moat.top+.12);
+    for(let s=0;s<rim.len;s+=.5){
+      const [u,v,nu,nv]=rim.at(s);
+      if(u>40&&Math.abs(v)<2.9)continue;
+      add(u,v,Z0+.1,.32,.26,.04,shade(ashlarTone,lit(0,0,1)*rand(.86,1.02)),Math.atan2(nv,nu)+Math.PI/2);
+    }
+    // The bridge seat: dressed blocks set into the rim.
+    const seat=bridge.abutment;
+    for(let i=0;i<4;i++)for(let j=0;j<7;j++)
+      add(seat+.25+i*.5,-2.7+(j+.5)*5.4/7,Z0+.04,.27,.42,.05,shade(ashlarTone,lit(0,0,1)*rand(.9,1.03)),0,.99,8);
+  }
+
+  // ---- The water in the moat ----
+  // Each splat of the surface carries what its mirror needs (see moatWaterShader):
+  // how far inwards the masonry stands and how high, and how far the far bank is.
+  {
+    if(!heights)rasterise();
+    const standing=(u,v)=>{
+      const i=Math.round((u-grid.u0)/grid.step),j=Math.round((v-grid.v0)/grid.step);
+      return i<0||j<0||i>=grid.nu||j>=grid.nv?-Infinity:heights[j*grid.nu+i];
+    };
+    const farFace=moat.outer+(moat.top-moat.outer)*(1-moat.water/moat.depth);
+    const nearFace=moat.inner+(moat.foot-moat.inner)*moat.water/moat.depth;
+    for(let u=-50;u<=58;u+=.86)for(let v=-56;v<=56;v+=.86){
+      const pu=u+rand(-.12,.12),pv=v+rand(-.12,.12),d=wallDistance(pu,pv);
+      if(d<nearFace-.15||d>farFace+.15)continue;
+      const gu=wallDistance(pu+.1,pv)-wallDistance(pu-.1,pv),gv=wallDistance(pu,pv+.1)-wallDistance(pu,pv-.1),gl=Math.hypot(gu,gv)||1;
+      const iu=-gu/gl,iv=-gv/gl;
+      let hit=30,crest=0;
+      for(let t=.4;t<30;t+=.4){
+        const h=standing(pu+iu*t,pv+iv*t);
+        if(hit===30&&h>Z0+.6)hit=t;
+        if(hit<30){crest=Math.max(crest,h-waterLevel);if(t>hit+9)break}
+      }
+      if(hit===30)crest=Z0+.2-waterLevel;
+      const wx=co*iu-si*iv,wy=si*iu+co*iv,turn=((Math.atan2(wy,wx)/TAU)%1+1)%1;
+      const bank=Math.min(.99,Math.max(0,farFace-d)/16);
+      add(pu,pv,waterLevel,.6,.58,.01,[Math.min(hit,30)/32,turn,Math.min(crest,31)/32],rand(0,TAU),.97,8,0,0,M.moatWater+bank);
+      // Rain rings, only near the eye.
+      if(rand(0,1)<.3)add(pu+rand(-.3,.3),pv+rand(-.3,.3),waterLevel+.02,.1,.1,.004,[.56,.61,.66],0,.9,12,0,0,M.pondRipple+rand(.01,.99));
+    }
   }
 
   // ---- The curtain wall ----
@@ -528,18 +800,26 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       const crest=battlements(len,false);
       // Outer face with a battered plinth; it rises into the merlons.
       const plinth=s=>{const [u,v,nu,nv]=outer(s);return [u+nu*.35,v+nv*.35,nu,nv]};
-      masonry({at:plinth,len,bottom:()=>base,top:()=>Z0+1.1,quoins:true});
+      masonry({at:plinth,len,bottom:()=>base,top:()=>Z0+1.1,quoins:true,ashlar:true});
+      const slits=[];
+      for(let s=len/2-Math.floor(len/2/6.5)*6.5;s<len-.6;s+=6.5)if(s>=.8)slits.push(s);
+      // Rain runs down from the sills of the embrasures and of the slits.
+      const sills=[...Array(Math.max(0,crest.n-1)).keys()].map(k=>({s:k*crest.step+crest.merlon+crest.gap/2,z:W+wall.breast,w:.22,len:4.5,k:.42}))
+        .concat(slits.map(s=>({s,z:Z0+3,w:.1,len:2.4,k:.3})));
       masonry({at:outer,len,bottom:()=>Z0+1.1,top:()=>W+wall.merlon,ground:()=>Z0,
-        holes:(s,z)=>z>W+wall.breast&&crest.inGap(s),
-        stain:(s,z)=>.32*smooth((z-W+2.5)/3)*Math.max(0,Math.sin(s*1.9+i))**6});
+        holes:(s,z)=>z>W+wall.breast&&crest.inGap(s),stain:drips(sills)});
       // A sloping set-off where the plinth meets the face.
       for(let s=.2;s<len;s+=.5){const [u,v,nu,nv]=outer(s);add(u+nu*.2,v+nv*.2,Z0+1.12,.2,.3,.06,shade(tones[0],lit(nu*.5,nv*.5,1)*rand(.9,1.03)),Math.atan2(nv,nu),.995,8,-nu*.8,-nv*.8)}
       // Arrow slits in the curtain.
-      for(let s=len/2-Math.floor(len/2/6.5)*6.5;s<len-.6;s+=6.5){
-        if(s<.8)continue;
+      for(const s of slits){
         const [u,v,nu,nv]=outer(s);
-        for(let z=Z0+3.1;z<Z0+4.6;z+=.09)add(u+nu*.03,v+nv*.03,z,.02,.055,.07,opening,Math.atan2(nv,nu));
-        for(const dz of [3,4.7])add(u+nu*.04,v+nv*.04,Z0+dz,.03,.2,.07,shade(tones[2],lit(nu,nv)),Math.atan2(nv,nu));
+        slit(u+nu*.03,v+nv*.03,Math.atan2(nv,nu),Z0+3.1,1.5,false);
+      }
+      // Putlog holes left by the scaffolding, in rows.
+      for(let s=.9+rand(0,.6);s<len-.5;s+=rand(1.6,2.4))for(const z of [Z0+3.05,Z0+5.95]){
+        if(rand(0,1)<.25||slits.some(q=>Math.abs(q-s)<.6))continue;
+        const [u,v,nu,nv]=outer(s);
+        add(u+nu*.014,v+nv*.014,z+rand(-.04,.04),.02,.08/stoneEdge,.075/stoneEdge,shade(opening,1.6),Math.atan2(nv,nu),.97,12,0,0,M.masonryStone+.9);
       }
       // Inner face with putlog holes, and the parapet's inner face.
       masonry({at:innerFace,len,bottom:()=>base,top:()=>W,ground:()=>Z0,
@@ -549,7 +829,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
         add(u+nu*.02,v+nv*.02,z,.02,.1,.1,opening,Math.atan2(nv,nu));
       }
       const parapetIn=s=>{const [u,v]=outer(s);return [u-e.nu*wall.parapet,v-e.nv*wall.parapet,-e.nu,-e.nv]};
-      masonry({at:parapetIn,len,bottom:()=>W,top:()=>W+wall.merlon,holes:(s,z)=>z>W+wall.breast&&crest.inGap(s),mortarBed:false});
+      masonry({at:parapetIn,len,bottom:()=>W,top:()=>W+wall.merlon,holes:(s,z)=>z>W+wall.breast&&crest.inGap(s)});
       // Merlon cheeks, copings and the sills of the embrasures.
       for(let k=0;k<crest.n;k++){
         const m0=k*crest.step,m1=m0+crest.merlon;
@@ -597,7 +877,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     const {u,v,r,top}=t,zt=Z0+top,crown=!t.cone;
     const circumference=TAU*r;
     // Only the outer part is built where the curtain walls run into the tower.
-    masonry({at:arc(u,v,r+.4,0),len:TAU*(r+.4),bottom:()=>base-1,top:()=>Z0+1.3,quoins:false});
+    masonry({at:arc(u,v,r+.4,0),len:TAU*(r+.4),bottom:()=>base-1,top:()=>Z0+1.3,ashlar:true});
     masonry({at:arc(u,v,r,0),len:circumference,bottom:()=>Z0+1.3,top:()=>zt,ground:()=>Z0,
       stain:s=>.18*Math.max(0,Math.sin(s*1.3+u))**8});
     for(let s=0;s<TAU*(r+.4);s+=.5){const a=s/(r+.4);add(u+(r+.22)*Math.cos(a),v+(r+.22)*Math.sin(a),Z0+1.33,.22,.3,.06,shade(tones[0],lit(Math.cos(a),Math.sin(a),2)),a,.995,8,-Math.cos(a)*.8,-Math.sin(a)*.8)}
@@ -606,15 +886,14 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       const z=Z0+3.2+k*3.6+(a%1)*.4;
       if(z>zt-2)continue;
       slit(u+(r+.03)*Math.cos(a),v+(r+.03)*Math.sin(a),a,z,1.3);
-      for(const dz of [-.1,1.4])add(u+(r+.04)*Math.cos(a),v+(r+.04)*Math.sin(a),z+dz,.03,.2,.07,shade(tones[2],lit(Math.cos(a),Math.sin(a))),a);
     }
     if(crown){
       // A corbelled ring carries a projecting crenellated parapet.
       const R=r+.35,crest=battlements(TAU*R,true);
       for(let s=0;s<TAU*r;s+=.55){const a=s/r;for(const [o,dz] of [[.12,-.55],[.25,-.3]])add(u+(r+o)*Math.cos(a),v+(r+o)*Math.sin(a),zt+dz,.12,.18,.12,shade(tones[1],lit(Math.cos(a),Math.sin(a),-.3)*rand(.9,1.02)),a)}
-      masonry({at:arc(u,v,R,0),len:TAU*R,bottom:()=>zt-.15,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&crest.inGap(s),mortarBed:false});
+      masonry({at:arc(u,v,R,0),len:TAU*R,bottom:()=>zt-.15,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&crest.inGap(s)});
       masonry({at:s=>{const a=s/R;return [u+(R-.55)*Math.cos(a),v+(R-.55)*Math.sin(a),-Math.cos(a),-Math.sin(a)]},len:TAU*R,
-        bottom:()=>zt,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&crest.inGap(s),mortarBed:false});
+        bottom:()=>zt,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&crest.inGap(s)});
       for(let k=0;k<crest.n;k++){
         const s0=k*crest.step,s1=s0+crest.merlon;
         for(const s of [s0,s1]){const a=s/R;for(let z=zt+wall.breast+.14;z<zt+wall.merlon;z+=.26)add(u+(R-.27)*Math.cos(a),v+(R-.27)*Math.sin(a),z,.04,.3,.14,shade(tones[k%7],lit(-Math.sin(a),Math.cos(a))),a+Math.PI/2)}
@@ -653,7 +932,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       const nu=a*c-b*s,nv=a*s+b*c,tu=-nv,tv=nu;
       const start=(o)=>[u+nu*o-tu*o,v+nv*o-tv*o];
       const [p0u,p0v]=start(half),plinth=start(half+.4);
-      masonry({at:line(plinth[0],plinth[1],tu,tv),len:2*(half+.4),bottom:()=>base-1,top:()=>Z0+1.3,quoins:true});
+      masonry({at:line(plinth[0],plinth[1],tu,tv),len:2*(half+.4),bottom:()=>base-1,top:()=>Z0+1.3,quoins:true,ashlar:true});
       masonry({at:line(p0u,p0v,tu,tv),len:2*half,bottom:()=>Z0+1.3,top:()=>zt,ground:()=>Z0,quoins:true,
         stain:(q,z)=>.2*smooth((z-zt+4)/4)*Math.max(0,Math.sin(q*2.3+a+3*b))**6});
       for(let q=.2;q<2*(half+.4);q+=.5)add(plinth[0]+tu*q-nu*.18,plinth[1]+tv*q-nv*.18,Z0+1.33,.22,.3,.06,shade(tones[0],lit(nu,nv,2)),Math.atan2(nv,nu),.995,8,-nu*.8,-nv*.8);
@@ -661,7 +940,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       const P=start(half+.25);
       for(let q=0;q<2*(half+.25);q+=.5)add(P[0]+tu*q,P[1]+tv*q,zt-.25,.14,.22,.14,shade(tones[1],lit(nu,nv,-.3)),Math.atan2(nv,nu));
       masonry({at:line(P[0]+nu*.1,P[1]+nv*.1,tu,tv),len:2*(half+.35),bottom:()=>zt-.1,top:()=>zt+wall.merlon,
-        holes:(q,z)=>z>zt+wall.breast&&crest.inGap(q-.1),quoins:true,mortarBed:false});
+        holes:(q,z)=>z>zt+wall.breast&&crest.inGap(q-.1),quoins:true});
       for(let k=0;k<crest.n;k++){
         const m0=k*crest.step-.1,m1=m0+crest.merlon,mid=(m0+m1)/2;
         for(let q=Math.max(0,m0)+.2;q<m1;q+=.45)add(P[0]+tu*q-nu*.2,P[1]+tv*q-nv*.2,zt+wall.merlon+.04,.25,.3,.04,shade(tones[2],lit(0,0,1)),Math.atan2(nv,nu));
@@ -697,14 +976,29 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     // Back and the two sides.
     masonry({at:line(u0,half,0,-1),len:2*half,bottom:()=>base,top:()=>zt,ground:()=>Z0,holes:(s,z)=>archHole(s,z,half)});
     for(const side of [-1,1])masonry({at:side>0?line(u1,half,-1,0):line(u0,-half,1,0),len:u1-u0,bottom:()=>base,top:()=>zt,ground:()=>Z0});
-    // Voussoirs round both arches.
-    for(const uf of [u1+.04,u0-.04]){
-      const nu=uf>u0+1?1:-1;
-      for(let k=0;k<=22;k++){
-        const v=-passage-.15+k*(2*passage+.3)/22;
-        add(uf,v,archTop(Math.min(passage,Math.abs(v)))+.2,.05,.11,.22,shade(rgb('d2bf9c'),lit(nu,0)*(k%2?.94:1.04)),nu>0?0:Math.PI);
+    // Voussoirs round both arches: dressed stones set radially on the two arcs of
+    // the pointed arch, a keystone at the crown, and long and short jamb stones below.
+    for(const uf of [u1+.02,u0-.02]){
+      const nu=uf>u0+1?1:-1,yaw=nu>0?0:Math.PI,[x,y]=toWorld(uf,0),tone=lit(nu,0);
+      const ashlar=(v,z,hs,hz,tilt=0)=>{
+        const c=weather(shade(ashlarTone,rand(.92,1.04)),x+v,y,z,Z0,Z0+g.spring+5);
+        add(uf,v,z,.02,hs/stoneEdge,hz/stoneEdge,shade(c,tone*rand(.97,1.03)),yaw,.97,12,0,tilt,M.masonryStone+rand(.8,.95));
+      };
+      const top=Math.acos(archShift/archRadius),n=Math.round(archRadius*top/.34),depth=.3;
+      for(const side of [-1,1])for(let k=0;k<n;k++){
+        const al=top*(k+.5)/n,R=archRadius+depth,half=archRadius*top/n/2*(R/archRadius)*.97-.012;
+        const v=side*(R*Math.cos(al)-archShift),z=Z0+g.spring+R*Math.sin(al)-.02;
+        // The stone's radial axis at angle phi in the (v, z) plane; the splat turns by at most 45 degrees.
+        const phi=side>0?al:Math.PI-al,radial=Math.abs(Math.cos(phi))>Math.SQRT1_2;
+        const psi=radial?Math.atan(Math.tan(phi)):Math.atan(Math.tan(phi-Math.PI/2));
+        radial?ashlar(v,z,depth,half,Math.tan(psi)):ashlar(v,z,half,depth,Math.tan(psi));
       }
-      for(const side of [-1,1])for(let z=Z0+.2;z<Z0+g.spring;z+=.42)add(uf,side*(passage+.18),z,.05,.16,.19,shade(rgb('d2bf9c'),lit(nu,0)*rand(.95,1.04)),nu>0?0:Math.PI);
+      ashlar(0,archTop(0)+depth+.04,.15,depth+.06);
+      for(const side of [-1,1])for(let k=0,z=Z0-.05;z<Z0+g.spring-.1;k++){
+        const hz=Math.min(.21,(Z0+g.spring-z)/2),hs=(k+(side>0))%2?.26:.17;
+        ashlar(side*(passage+.012+hs),z+hz,hs-.012,hz-.012);
+        z+=2*hz;
+      }
     }
     // The passage: side walls, a pointed vault and the grooves of the portcullis.
     for(const side of [-1,1])masonry({at:side>0?line(u0,passage,1,0):line(u1,-passage,-1,0),len:u1-u0,
@@ -730,10 +1024,10 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       add(u1+.4,v+.55,mz+.05,.3,.38,.04,opening,0);
     }
     const crest=battlements(2*half+1.5,false);
-    masonry({at:line(u1+.85,-half-.75,0,1),len:2*half+1.5,bottom:()=>mz+.1,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&crest.inGap(s),quoins:true,mortarBed:false});
-    for(const side of [-1,1])masonry({at:side>0?line(u1+.85,half+.75,-1,0):line(u1-.6,-half-.75,1,0),len:1.45,bottom:()=>mz+.1,top:()=>zt+wall.merlon,mortarBed:false});
+    masonry({at:line(u1+.85,-half-.75,0,1),len:2*half+1.5,bottom:()=>mz+.1,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&crest.inGap(s),quoins:true});
+    for(const side of [-1,1])masonry({at:side>0?line(u1+.85,half+.75,-1,0):line(u1-.6,-half-.75,1,0),len:1.45,bottom:()=>mz+.1,top:()=>zt+wall.merlon});
     const back=battlements(2*half,false);
-    masonry({at:line(u0-.05,half,0,-1),len:2*half,bottom:()=>zt,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&back.inGap(s),mortarBed:false});
+    masonry({at:line(u0-.05,half,0,-1),len:2*half,bottom:()=>zt,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&back.inGap(s)});
     for(let u=u0+.3;u<u1+.6;u+=.6)for(let v=-half+.3;v<half+.6;v+=.6)add(u,v,zt+.03,.34,.34,.04,shade(tones[3],.92*rand(.85,1.05)),0);
     for(let k=0;k<crest.n;k++){const s=k*crest.step+crest.merlon/2;slab(u1+.55,-half-.75+s,zt+wall.merlon+.04,.4,crest.merlon/2,0,tones[2],.4,lit(0,0,1))}
     // The recess for the raised bridge, the chain holes and a carved coat of arms above.
@@ -757,11 +1051,11 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     }
     for(const side of [-1,1]){
       const f={u:flank.u,v:side*flank.v,r:flank.r,top:flank.top};
-      masonry({at:arc(f.u,f.v,f.r+.35,0),len:TAU*(f.r+.35),bottom:()=>base-1,top:()=>Z0+1.2});
+      masonry({at:arc(f.u,f.v,f.r+.35,0),len:TAU*(f.r+.35),bottom:()=>base-1,top:()=>Z0+1.2,ashlar:true});
       masonry({at:arc(f.u,f.v,f.r,0),len:TAU*f.r,bottom:()=>Z0+1.2,top:()=>Z0+f.top,ground:()=>Z0});
       const R=f.r+.6,ct=Z0+f.top,cr=battlements(TAU*R,true);
       for(let s=0;s<TAU*f.r;s+=.5){const a=s/f.r;for(const [o,dz] of [[.18,-.7],[.4,-.38]])add(f.u+(f.r+o)*Math.cos(a),f.v+(f.r+o)*Math.sin(a),ct+dz,.14,.16,.13,shade(tones[1],lit(Math.cos(a),Math.sin(a),-.3)),a)}
-      masonry({at:arc(f.u,f.v,R,0),len:TAU*R,bottom:()=>ct-.2,top:()=>ct+wall.merlon,holes:(s,z)=>z>ct+wall.breast&&cr.inGap(s),mortarBed:false});
+      masonry({at:arc(f.u,f.v,R,0),len:TAU*R,bottom:()=>ct-.2,top:()=>ct+wall.merlon,holes:(s,z)=>z>ct+wall.breast&&cr.inGap(s)});
       for(let k=0;k<cr.n;k++)for(let s=k*cr.step;s<k*cr.step+cr.merlon;s+=.45){const a=s/R;add(f.u+(R-.27)*Math.cos(a),f.v+(R-.27)*Math.sin(a),ct+wall.merlon+.04,.3,.25,.04,shade(tones[2],lit(0,0,1)),a)}
       for(let rr=.4;rr<R-.4;rr+=.6)for(let a=0;a<TAU;a+=.6/rr)add(f.u+rr*Math.cos(a),f.v+rr*Math.sin(a),ct+.03,.34,.34,.04,shade(tones[3],.92),a);
       for(const a of [0,side*.9])for(const z of [Z0+3.4,Z0+7.6])slit(f.u+(f.r+.03)*Math.cos(a),f.v+(f.r+.03)*Math.sin(a),a,z,1.3,z>Z0+5||rand(0,1)<.3);
@@ -850,7 +1144,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
         for(const [zw,hw,hh] of [[Z0+11.2,.75,1.9],[Z0+16.4,.6,1.6]])if(Math.abs(s-half)<hw+.15&&z>zw-.1&&z<zw+hh+hw)return true;
         return false;
       };
-      masonry({at:line(...pl,tu,tv),len:2*(half+.45),bottom:()=>base-.2,top:()=>Z0+1.6,quoins:true});
+      masonry({at:line(...pl,tu,tv),len:2*(half+.45),bottom:()=>base-.2,top:()=>Z0+1.6,quoins:true,ashlar:true});
       masonry({at:line(...p0,tu,tv),len:2*half,bottom:()=>Z0+1.6,top:()=>top,ground:()=>Z0,holes,quoins:true,
         stain:(s,z)=>.25*smooth((z-top+6)/6)*Math.max(0,Math.sin(s*1.7+nu*2+nv))**6});
       for(let q=.2;q<2*(half+.45);q+=.5)add(pl[0]+tu*q-nu*.2,pl[1]+tv*q-nv*.2,Z0+1.63,.22,.3,.06,shade(tones[0],lit(nu,nv,2)),Math.atan2(nv,nu),.995,8,-nu*.8,-nv*.8);
@@ -866,7 +1160,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
         add(mid[0]+nu*.4+tu*(s+.52),mid[1]+nv*.4+tv*(s+.52),top+.02,.3,.36,.04,opening,Math.atan2(nv,nu));
       }
       const P=[u+nu*(half+.8)-tu*(half+.6),v+nv*(half+.8)-tv*(half+.6)];
-      masonry({at:line(...P,tu,tv),len:2*half+1.2,bottom:()=>top+.1,top:()=>top+2.3,holes:(s,z)=>z>top+1.2&&crest.inGap(s),quoins:true,mortarBed:false});
+      masonry({at:line(...P,tu,tv),len:2*half+1.2,bottom:()=>top+.1,top:()=>top+2.3,holes:(s,z)=>z>top+1.2&&crest.inGap(s),quoins:true});
       for(let k=0;k<crest.n;k++){
         const s=k*crest.step+crest.merlon/2;
         slab(P[0]+tu*s-nu*.3,P[1]+tv*s-nv*.3,top+2.34,crest.merlon/2,.35,Math.atan2(tv,tu),tones[2],.4,lit(0,0,1));
@@ -884,7 +1178,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
         masonry({at:line(du+1.4,dv+1.2,-1,0),len:1.4,bottom:()=>base,top:()=>Z0+4.3,ground:()=>Z0});
         for(let k=0;k<steps;k++){
           const sv=land0-(k+.5)*.42,z=stepTop(sv);
-          masonry({at:line(du,sv-.21,1,0),len:1.4,bottom:()=>z-rise,top:()=>z,mortarBed:false});
+          masonry({at:line(du,sv-.21,1,0),len:1.4,bottom:()=>z-rise,top:()=>z});
           slab(du+.7,sv,z+.02,.72,.23,0,tones[k%7],.36,lit(0,0,1),.06);
         }
         slab(du+.7,dv,Z0+4.32,.72,1.2,0,tones[2],.4,lit(0,0,1),.06);
@@ -896,7 +1190,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     for(const [a,b] of [[1,1],[1,-1],[-1,1],[-1,-1]]){
       const tu=u+a*(half+.5),tv=v+b*(half+.5);
       for(let k=0;k<4;k++)for(let j=0;j<14;j++){const t=TAU*j/14;add(tu+(.5+.2*k)*Math.cos(t),tv+(.5+.2*k)*Math.sin(t),top-1.4+.35*k,.1,.16,.12,shade(tones[1],lit(Math.cos(t),Math.sin(t),-.5)),t)}
-      masonry({at:arc(tu,tv,1.2,0),len:TAU*1.2,bottom:()=>top,top:()=>top+3,mortarBed:false});
+      masonry({at:arc(tu,tv,1.2,0),len:TAU*1.2,bottom:()=>top,top:()=>top+3});
       for(let k=0;k<4;k++){const t=TAU*(k+.5)/4+Math.atan2(b,a);slit(tu+1.23*Math.cos(t),tv+1.23*Math.sin(t),t,top+1.4,.9)}
       cone(tu,tv,1.55,top+3,3.4);
     }
@@ -980,10 +1274,10 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     for(let i=-b.len-.5;i<=b.len+.5;i+=.25){const [pu,pv]=P(i,0);add(pu,pv,eave+rise+.14,.16,.16,.1,shade(roof,.82),b.turn)}
     if(chimney){
       const [cu,cv]=P(b.len*.5,b.depth*.3);
-      masonry({at:line(cu+.5,cv-.5,0,1),len:1,bottom:()=>eave,top:()=>eave+rise+1.6,mortarBed:false});
-      masonry({at:line(cu-.5,cv+.5,0,-1),len:1,bottom:()=>eave,top:()=>eave+rise+1.6,mortarBed:false});
-      masonry({at:line(cu-.5,cv-.5,1,0),len:1,bottom:()=>eave,top:()=>eave+rise+1.6,mortarBed:false});
-      masonry({at:line(cu+.5,cv+.5,-1,0),len:1,bottom:()=>eave,top:()=>eave+rise+1.6,mortarBed:false});
+      masonry({at:line(cu+.5,cv-.5,0,1),len:1,bottom:()=>eave,top:()=>eave+rise+1.6});
+      masonry({at:line(cu-.5,cv+.5,0,-1),len:1,bottom:()=>eave,top:()=>eave+rise+1.6});
+      masonry({at:line(cu-.5,cv-.5,1,0),len:1,bottom:()=>eave,top:()=>eave+rise+1.6});
+      masonry({at:line(cu+.5,cv+.5,-1,0),len:1,bottom:()=>eave,top:()=>eave+rise+1.6});
       add(cu,cv,eave+rise+1.62,.35,.35,.05,opening,0);
     }
     if(bell){
@@ -991,9 +1285,9 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       const [gu,gv]=P(-b.len-.1,0),nu=-c,nv=-s,tu=-nv,tv=nu;
       const z0=eave+rise;
       masonry({at:line(gu-tu*1.2,gv-tv*1.2,tu,tv),len:2.4,bottom:()=>z0-.4,top:sx=>z0+2.4+.6*(1-Math.abs(sx-1.2)/1.2),
-        holes:(sx,z)=>Math.abs(sx-1.2)<.45&&z>z0+.5&&z<z0+2.1,mortarBed:false});
+        holes:(sx,z)=>Math.abs(sx-1.2)<.45&&z>z0+.5&&z<z0+2.1});
       masonry({at:s0=>{const [a,b2]=[gu-tu*1.2+tu*s0+nu*.4,gv-tv*1.2+tv*s0+nv*.4];return [a,b2,-nu,-nv]},len:2.4,bottom:()=>z0-.4,
-        top:sx=>z0+2.4+.6*(1-Math.abs(sx-1.2)/1.2),holes:(sx,z)=>Math.abs(sx-1.2)<.45&&z>z0+.5&&z<z0+2.1,mortarBed:false});
+        top:sx=>z0+2.4+.6*(1-Math.abs(sx-1.2)/1.2),holes:(sx,z)=>Math.abs(sx-1.2)<.45&&z>z0+.5&&z<z0+2.1});
       for(let k=0;k<10;k++)for(let j=0;j<8;j++){const a=TAU*j/8,r=.12+.2*k/9;add(gu+nu*.2+r*Math.cos(a)*tu,gv+nv*.2+r*Math.cos(a)*tv,z0+1.9-.07*k+r*Math.sin(a)*.2,.05,.06,.05,shade(rgb('8a6a3a'),1.1-.03*k),Math.atan2(tv,tu))}
       bar([gu+nu*.2-tu*.5,gv+nv*.2-tv*.5,z0+1.95],[gu+nu*.2+tu*.5,gv+nv*.2+tv*.5,z0+1.95],.04,darkTimber);
       for(let k=0;k<5;k++)add(gu,gv,z0+3.2+k*.12,.04,.04,.06,iron,0);

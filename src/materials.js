@@ -26,8 +26,11 @@ set(58,'seaWater',            // the sea surface
   'cliffSurf',                // surf against the sea cliffs; its fraction holds kind and seed (cliffs.js)
   'pondWater','pondRipple');  // still pools (pond-water.js); fractions: the pool's number / 16, a ripple's seed
 set(64,'drawbridge',          // turned about its hinge by the shader (castle.js)
-  'drawbridgeChain');         // carries its share of the chain's length as a fraction
-set(67,'mountainRoadPaint');
+  'drawbridgeChain',          // carries its share of the chain's length as a fraction
+  'moatWater');               // the castle moat; the fraction holds the distance to the far bank
+set(67,'mountainRoadPaint',
+  'masonryBed',               // the castle's mortar bed behind its stones: little say in the colour (castle.js)
+  'masonryStone');            // a castle stone, a rounded rectangle; the fraction sets its corners
 set(70,'pineCrown','pineTuft','oliveLeaf','oliveCrown');       // one range; olive from oliveLeaf upwards
 // Weather in the sky: stormCloud to the last bolt form one range.
 set(80,'stormCloud','rainShaft','lightningBolt','lightningBolt1','lightningBolt2','rainDrop','star',

@@ -5,7 +5,7 @@ const fixed={plain:0,tailLampLens:1,headlampReflector:2,headlampBeam:3,brakeGlow
   mistBank:7,grass:8,farStandIn:9,roadVerge:10,asphalt:11,carPaint:12,screenGlass:13,sideGlass:14,leafSpray:15,
   coniferMass:16,ground:17,wheelDust:18,solidRock:32,sunDisc:34,sunShaft:35,cumulus:36,cirrus:37,waterfallRivulet:40,
   waterfallSpray:41,waterfallSheet:42,mesaFar:43,sandstoneDetail:44,graniteDetail:48,valleyTerrain:49,seaWater:58,surfFoam:59,seaFoam:60,cliffSurf:61,pondWater:62,pondRipple:63,
-  drawbridge:64,drawbridgeChain:65,mountainRoadPaint:67,pineCrown:70,pineTuft:71,oliveLeaf:72,oliveCrown:73,stormCloud:80,rainShaft:81,
+  drawbridge:64,drawbridgeChain:65,moatWater:66,mountainRoadPaint:67,masonryBed:68,masonryStone:69,pineCrown:70,pineTuft:71,oliveLeaf:72,oliveCrown:73,stormCloud:80,rainShaft:81,
   lightningBolt:82,lightningBolt1:83,lightningBolt2:84,rainDrop:85,star:86,streetlampBulb:87,windowGlassFar:88,
   windowGlass:89,streetlampGlow:90,officeGlassFar:91,officeGlass:92,beaconLamp:93,beaconBeam:94,beaconHalo:95,trafficHeadlamp:96,aviationLight:97,foliageMass:100,
   barkGrain:101,nearFoliage:102,duneSand:104,cornCrown:105,cornPlant:106,cornDetail:107};

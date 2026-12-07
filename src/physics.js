@@ -88,6 +88,14 @@ export function stepVehicle(v,input,road,dt){
     v.recovered='Vehicle recovered to the cliff road';
     return;
   }
+  // A car that went into the castle moat is pulled out onto the lane before the bridge.
+  const pulled=road.castle?.rescue(v);
+  if(pulled){
+    placeCar(v,pulled,terrain);
+    v.dryX=pulled.x;v.dryY=pulled.y;
+    v.recovered='Vehicle recovered from the castle moat';
+    return;
+  }
   if(inland>3&&!rescue){v.dryX=v.x;v.dryY=v.y}
   if(inland< -6){
     placeCar(v,{x:v.dryX,y:v.dryY,angle:-Math.PI/2},terrain);
