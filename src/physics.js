@@ -1,5 +1,6 @@
 import {clamp} from './cloud.js';
 import {shoreline} from './regions.js';
+import {cliffRescue} from './cliffs.js';
 import {wheelRadius} from './wheels.js';
 import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
 
@@ -68,7 +69,15 @@ export function stepVehicle(v,input,road,dt){
     }
   }
   const inland=shoreline(v.y)-v.x;
-  if(inland>3){v.dryX=v.x;v.dryY=v.y}
+  // A car that went over a sea cliff is put back on the cliff road once it is down.
+  const rescue=cliffRescue(v.x,v.y,v.z);
+  if(rescue&&(v.z<road.surface(v.x,v.y)+1.5||inland< -6)){
+    placeCar(v,rescue,terrain);
+    v.dryX=rescue.x;v.dryY=rescue.y;
+    v.recovered='Vehicle recovered to the cliff road';
+    return;
+  }
+  if(inland>3&&!rescue){v.dryX=v.x;v.dryY=v.y}
   if(inland< -6){
     placeCar(v,{x:v.dryX,y:v.dryY,angle:-Math.PI/2},terrain);
     v.recovered=true;

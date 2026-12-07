@@ -20,6 +20,7 @@ import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
+import {cliffSurfShader} from './cliffs.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -280,6 +281,7 @@ ${vehicleLightShader}
 ${cityLighting}
 ${windowLightShader}
 ${seaLightShader}
+${cliffSurfShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
@@ -572,6 +574,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       swellFace(p.xy)*(1.-smoothstep(3.,9.,s.y)));
   }else if(int(surface.a)==M_surfFoam){
     placeSurf(p,s,fract(surface.a));
+    color*=1.+.9*storm.x;
+  }else if(int(surface.a)==M_cliffSurf){
+    // Surf against the foot of the sea cliffs (cliffs.js).
+    placeCliffSurf(p,s,q,fract(surface.a));
     color*=1.+.9*storm.x;
   }else if(int(surface.a)==M_seaFoam){
     // Foam patches out on the water: faint streaks that turn into whitecaps on steep

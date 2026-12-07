@@ -7,6 +7,7 @@
 // Their splats are laid once while the world is built.
 import {clamp,random,rgb,shade} from './cloud.js';
 import {makePath,roundCorners} from './regions.js';
+import {cliffPlans} from './cliffs.js';
 
 // half: half width of the carriageway [m]. dirt: loose ground for the physics (0 asphalt .. 1).
 export const laneKinds={
@@ -16,7 +17,7 @@ export const laneKinds={
 };
 // The traced alignments: they follow the terrain (contours where they can) and
 // were routed around the sea, the mesas and the existing roads. from/to: 'road'
-// for a junction with the built network, or the name of the lane they branch off.
+// for a junction with the built network, or the name of the lane they branch off or end on.
 const plans=[
   {name:'Pista de Poniente',kind:'gravel',from:'road',points:[[-1491,33],[-1514,35],[-1545,29],[-1676,-30],[-1730,-42],[-1891,-43],[-1976,-51],
     [-2005,-45],[-2071,-21],[-2108,-22],[-2151,-39],[-2354,-138],[-2384,-148],[-2414,-150],[-2443,-143],[-2468,-127],[-2492,-96],[-2548,0],
@@ -43,7 +44,9 @@ const plans=[
     [466,1268],[517,1298],[536,1300],[552,1293],[567,1278],[600,1215]]},
   {name:'Carretera de las Piedras',kind:'paved',from:'road',points:[[150,-754],[120,-809],[-42,-963],[-121,-1017],[-177,-1043],[-199,-1044],
     [-229,-1038],[-381,-969],[-403,-967],[-475,-974],[-555,-948],[-621,-944],[-696,-928],[-727,-930]]},
-  {name:'Senda del Acantilado',kind:'track',from:'road',points:[[538,-721],[542,-771],[558,-811],[558,-899],[589,-971],[596,-1000],[590,-1150]]}
+  {name:'Senda del Acantilado',kind:'track',from:'road',points:[[538,-721],[542,-771],[558,-811],[558,-899],[589,-971],[596,-1000],[590,-1150]]},
+  // The cliff road of the Cabo de los Farallones and its two lay-bys (cliffs.js).
+  ...cliffPlans
 ];
 
 // The nearest point on any of the paths, exactly on its centre line.
@@ -68,6 +71,11 @@ export function makeSideRoads(mainRoads){
       points[0]=parent.reduce((a,b)=>Math.hypot(b[0]-points[0][0],b[1]-points[0][1])<Math.hypot(a[0]-points[0][0],a[1]-points[0][1])?b:a);
     }
     if(plan.to==='road')points[points.length-1]=onto(mainRoads,points.at(-1));
+    // A lane that ends on another lane ends on one of its vertices, like a branch.
+    else if(plan.to){
+      const parent=named.get(plan.to).points,end=points.at(-1);
+      points[points.length-1]=parent.reduce((a,b)=>Math.hypot(b[0]-end[0],b[1]-end[1])<Math.hypot(a[0]-end[0],a[1]-end[1])?b:a);
+    }
     const kind=laneKinds[plan.kind],path=makePath(roundCorners(points,plan.kind==='paved'?60:45,3));
     path.lane={name:plan.name,kind:plan.kind,...kind,pad:4.42-kind.half};
     for(const s of path.segments)s.lane=true;

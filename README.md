@@ -115,6 +115,8 @@ An der Küste stehen Palmen und Dünengras, selten ein Steinkreis. Eine Zelle mi
 
 Über dem Valle de los Cerezos liegt ein Shintō-Schrein (`src/shrine.js`): Eine schmale Zufahrt zweigt mit einem Torii von der nördlichen Küstenstraße ab, führt durch eine Kirschallee und ein zinnoberrotes Torii auf einen Kiesplatz mit Steinlaternen, Gebetshalle und fünfstöckiger Pagode (24 m), umgeben von dichtem Wald aus Sicheltannen (Sugi), Ahorn und Kirschen.
 
+An der nördlichen Costa Brava fällt das Cabo de los Farallones (`src/cliffs.js`) mit geschichteten Steilwänden bis 48 m ins Meer, mit Blockschutt und Brandung am Fuß, Felsnadeln und einem Felsbogen; oben führt die schmale Carretera del Cabo mit Leitplanke, zwei Aussichtsbuchten hinter Trockenmauern und windgebeugten Kiefern von der Küstenstraße zum Weg der Costa Brava, und wer ohne Leitplanke abkommt, stürzt hinab und wird auf die Straße zurückgesetzt.
+
 Das Geländeraster in der Ferne wird beim Weiterfahren nicht mehr ganz neu berechnet, sondern nur der neue Randstreifen (rund 7 statt 37 ms alle 96 m).
 
 ## Topografie
