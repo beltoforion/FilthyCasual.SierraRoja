@@ -26,7 +26,8 @@ import {cliffSurfShader} from './cliffs.js';
 import {drawbridgeShader,moatWaterShader,masonryBedShader,masonryStoneVertex,masonryStoneFragment} from './castle.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 import {lightingShader,hazeShader,makeLighting} from './lighting.js';
-import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon,gloomCentre,gloomInner,gloomFade} from './supercell.js';
+import {makeSupercell,supercellShader,supercellUniforms,gloomAt,cellSplit,makeHorizon,gloomCentre,gloomInner,gloomFade,tornadoSite} from './supercell.js';
+import {stormLand} from './storm-track.js';
 import {makeSunMap,sunMapGLSL,sunMapUnits,sunCascades} from './engine/shadow-map.js';
 import {makeTerrainShadow,terrainShadowGLSL} from './terrain-shadow.js';
 import {connectSunShadow} from './sun-shadow.js';
@@ -590,6 +591,7 @@ int groundIndex(int instance){
 }`,
 // One splat per instance: fetch it or grow it, then move and tint it.
 source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/modelLength:batchKind>=2?instance%modelLength:instance;
+  if(batchKind==11&&firstTree==1)modelIndex=modelLength-1-modelIndex;
   ivec2 coverXY=ivec2(0);
   if(batchKind==-3)modelIndex=0;
   if(batchKind==-1)modelIndex=groundIndex(instance);
@@ -1573,7 +1575,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const cellHorizon=supercell?makeHorizon(route.surface):null;
   yield;
   // Then, in whole rows, the instances chosen as casters of the sun's light maps, one block per cascade.
-  const casterStart=Math.ceil((cellAt+(supercell?.count??0))*4/2048)*2048;
+  const casterStart=Math.ceil((cellAt+(supercell?.stored??0))*4/2048)*2048;
   const casterOffsets=sunCascades.map((_,k)=>casterStart+k*chosenRows*2048);
   const renderer=options.engine??makeEngine(canvas,options);
   renderer.allocate(casterStart+sunCascades.length*chosenRows*2048);
@@ -1923,12 +1925,20 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const casterKinds=sunCascades.map(()=>({}));
   // The still casters of each map's last refresh.
   const stillCounts=sunCascades.map(()=>0),stillKinds=sunCascades.map(()=>({}));
+  // The storm's last place: x, y, how far its cloud has risen with the land, the ground at its foot.
+  let stormLift=null;
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
     // The supercell is switched on and off apart from the weather (settings.supercell, off by
     // default): switched off it is not drawn and leaves the light, sky and shadows alone.
     const cellShown=!!supercell&&!!settings.supercell;
+    // Where the storm is on its way at its own clock (storm-track.js, settings.stormTime):
+    // shift from its birthplace, its cloud risen with the land, and the tornado's foot.
+    const stormAt=cellShown&&route?.storm?route.storm.at(settings.stormTime??0):null;
+    if(stormAt&&(!stormLift||Math.hypot(stormAt.x-stormLift[0],stormAt.y-stormLift[1])>2))
+      stormLift=[stormAt.x,stormAt.y,stormLand(route.surface,stormAt.x,stormAt.y)-stormLand(route.surface,tornadoSite.x,tornadoSite.y),route.surface(stormAt.x,stormAt.y)];
+    const cellShift=stormAt?[stormAt.x-tornadoSite.x,stormAt.y-tornadoSite.y,stormLift[2]]:[0,0,0];
     const snowing=Number(!!route&&settings.weather==='snow'),snowCover=route?settings.snowCover??0:0;
     const scale=Math.min(devicePixelRatio,1.35,1500/canvas.clientWidth);
     const w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.max(1,Math.round(canvas.clientHeight*scale));
@@ -1948,8 +1958,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const azimuth=settings.sunAzimuth/deg,altitude=settings.sunElevation/deg;
     const sun=[Math.sin(azimuth)*Math.cos(altitude),Math.cos(azimuth)*Math.cos(altitude),Math.sin(altitude)];
     // The same gloom as cellGloom gives the land under the eye; its light edge keeps the shadows.
-    const anvil=700/Math.max(.3,sun[2]),gloom=cellShown?Math.max(gloomAt(cam.eye[0],cam.eye[1]),
-      .85*gloomAt(cam.eye[0]+sun[0]*anvil,cam.eye[1]+sun[1]*anvil)):0;
+    const anvil=700/Math.max(.3,sun[2]),gloom=cellShown?Math.max(gloomAt(cam.eye[0],cam.eye[1],cellShift),
+      .85*gloomAt(cam.eye[0]+sun[0]*anvil,cam.eye[1]+sun[1]*anvil,cellShift)):0;
     const sunStrength=night||rain||snowing?0:Math.min(1,Math.max(0,(settings.sunElevation-.5)/2.5))*(1-(t=>t*t*(3-2*t))(Math.min(1,Math.max(0,(gloom-.2)/.6))));
     const realismSwitches=settings.realism;
     const terrainOn=!!terrainShadow&&realismSwitches.terrainShadows>0&&sunStrength>.02;
@@ -2104,8 +2114,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const tier=qualityLevels[settings.quality]??qualityLevels.hoch;
     if(sunMap)sunMap.resize(0,tier.nearMap);
     if(mapOn){
-      // What moves in the still maps: the drawbridge, and craters that appear.
-      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0}`);
+      // What moves in the still maps: the drawbridge, craters that appear and the tornado's track.
+      const plan=sunMap.plan(cam.eye,cam.forward,sun,seconds,`${route?.castle?.angle??0},${impacts?.impacts.length??0},${impacts?.stormVersion??0}`);
       sunMap.cascades.forEach((c,k)=>{
         // The cars of a live cascade, in the frame its map has after this frame.
         const view=c.live?sunMap.liveView(k)??plan[k]:null,moving=view?movingCasters(view,cam,vehicle):[];
@@ -2138,7 +2148,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(impacts){
       const m=impacts.uniforms(seconds),flash=impacts.flash??[0,0,0,0];
       impacts.upload(store,impactOffset);
-      splats.uniform1i('impactOffset',impacts.impacts.length?impactOffset:-1);
+      // Craters and the tornado's track (storm-track.js) share the map; it stays when the storm is off.
+      splats.uniform1i('impactOffset',impacts.active?impactOffset:-1);
       splats.uniform4fv('impactBox',m.box);splats.uniform1i('impactRows',m.rows);
       splats.uniform4fv('impactRecent[0]',m.recent);splats.uniform4fv('impactFlash',flash);
     }else splats.uniform1i('impactOffset',-1);
@@ -2163,23 +2174,33 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const cellBack=[],cellBody=[],cellFront=[],cellSky=[],cellLate=[];
     let cellHaze=null;
     if(cellShown){
-      const ridge=cellHorizon(cam.eye);
+      const ridge=cellHorizon(cam.eye,cellShift);
       splats.uniform1fv('cellRidge[0]',ridge.values);splats.uniform3f('cellRidgeSpan',...ridge.span);
-      const c=supercellUniforms(seconds,cam.eye,route?settings.weather:'day',supercell.groundZ);
+      splats.uniform3f('cellShift',...cellShift);splats.uniform1f('cellLife',stormAt?stormAt.life:1);
+      splats.uniform3f('cellFoot',tornadoSite.x+cellShift[0],tornadoSite.y+cellShift[1],stormAt?stormLift[3]:supercell.groundZ);
+      const c=supercellUniforms(seconds,cam.eye,route?settings.weather:'day',supercell.groundZ,cellShift);
       splats.uniform4f('cellLight',...c.light);splats.uniform4f('cellFlash',...c.flash);
       splats.uniform3f('cellHaze',...c.haze);splats.uniform3f('cellSky',...c.sky);splats.uniform1i('cellOn',Number(c.on));
       // The composite's haze turns dark in the storm's shade as well (lighting.js, hazeGloom).
-      if(c.on)cellHaze={hazeGloom:[...gloomCentre,c.light[1],gloomInner],hazeGloomTone:[.34,.40,.37,gloomFade]};
+      if(c.on)cellHaze={hazeGloom:[gloomCentre[0]+cellShift[0],gloomCentre[1]+cellShift[1],c.light[1],gloomInner],hazeGloomTone:[.34,.40,.37,gloomFade]};
+      // The storm travels, so the eye may see it from any side: each segment is painted in
+      // the stored order seen from the south or the west (supercell.js), forwards or, from
+      // the north or east, backwards (firstTree 1); the body's segments far to near.
+      const ahead=(x,y)=>{const dx=cam.eye[0]-x,dy=cam.eye[1]-y,across=Math.abs(dx)>Math.abs(dy);
+        return {copy:across?supercell.count:0,back:across?dx>0:dy>0,south:!across&&dy<=0}};
+      const bodyFrom=ahead(gloomCentre[0]+cellShift[0],gloomCentre[1]+cellShift[1]);
       for(const g of supercell.segments){
-        const [x,y,z]=g.anchor,d=Math.hypot(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2]);
+        const x=g.anchor[0]+cellShift[0],y=g.anchor[1]+cellShift[1],z=g.anchor[2]+cellShift[2],d=Math.hypot(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2]);
         if(d-g.radius>g.reach||d<g.beyond||!sphereVisible(cam,hf,vf,x,y,z,g.radius))continue;
-        const b={first:cellAt+g.first,count:g.count,kind:11,length:g.count,firstTree:0};
+        const o=ahead(x,y);
+        const b={first:cellAt+o.copy+g.first,count:g.count,kind:11,length:g.count,firstTree:Number(o.back),far:d};
         if(d+g.radius>cellSplit-50){
           if(g.ground&&ridge.span[2])cellLate.push(b);
           else (g.ground?cellBody.length?cellFront:cellBack:cellBody).push(b);
         }
         if(d-g.radius<cellSplit+50)batches.push({...b});
       }
+      if(!bodyFrom.south)cellBody.sort((a,b)=>b.far-a.far);
       cellSky.push(...cellBack,...cellBody,...cellFront);
     }else splats.uniform1i('cellOn',0);
     const survey=groundBatches[2];
@@ -2245,7 +2266,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
     for(const b of [background,...cellSky,...cellLate,...all]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
-    if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1])*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
+    if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1],cellShift)*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
     const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);

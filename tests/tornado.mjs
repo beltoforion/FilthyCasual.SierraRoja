@@ -1,14 +1,13 @@
-// The supercell with its tornado (supercell.js): where it stands, that a road
-// reaches it, its wind, its zone and destination, the ground it scours and how
-// many splats it costs.
+// The supercell with its tornado (supercell.js): where it is born, that a road
+// reaches it, its wind, its zone and destination and how many splats it costs.
+// Its way through the world and its trail of devastation: storm-track.mjs.
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,elevation} from '../src/world.js';
-import {makeSupercell,makeHorizon,tornadoSite,tornadoWind,windReach,windPush,gloomAt,stormFlash,boltCount,scarGround,tornadoAxis,parts} from '../src/supercell.js';
+import {makeSupercell,makeHorizon,tornadoSite,tornadoWind,windReach,windPush,gloomAt,stormFlash,boltCount,tornadoAxis,parts} from '../src/supercell.js';
 import {zones,zoneAt} from '../src/zones.js';
 import {makeLocations} from '../src/locations.js';
 import {inTown} from '../src/regions.js';
 import {inValley} from '../src/yosemite.js';
-import {makeTracks,trackCell,trackTile} from '../src/tracks.js';
 import {stepVehicle,resetVehicle} from '../src/physics.js';
 
 const route=makeCourse();makeLandscape(route);
@@ -19,7 +18,8 @@ const cell=makeSupercell(route.surface);
 console.log(`Superzelle: ${cell.count} Splats in ${cell.segments.length} Abschnitten`,JSON.stringify(cell.pieces));
 assert.ok(cell.count>8000,'die Superzelle besteht aus Splats');
 assert.ok(cell.count<=25000,'die Superzelle bleibt unter 25.000 Splats');
-assert.equal(cell.records.length,16*cell.count);
+assert.equal(cell.records.length,32*cell.count,"zwei Malreihenfolgen: von Süden und von Westen");
+assert.equal(cell.stored,2*cell.count);
 assert.ok(cell.records.every(Number.isFinite),'alle Werte sind endlich');
 for(const name of ['anvil','tower','mesocyclone','base','wallCloud','rain','funnel','funnelFine','debrisCloud','debris'])
   assert.ok(cell.pieces[name]>0,`Teil ${name} fehlt`);
@@ -82,11 +82,12 @@ const {locations,photoLocations}=makeLocations(route);
 const goal=locations.find(l=>l.name===zone.name);
 assert.ok(goal,'die Weltkarte hat ein Reiseziel am Sturm');
 assert.ok(roadDistance(goal.x,goal.y)<3,'das Reiseziel liegt auf der Straße');
+// The tornado travels: the destination is a road about 600 m in front of where it is.
 const away=Math.hypot(tx-goal.x,ty-goal.y);
-assert.ok(away>300&&away<600,`vom Reiseziel ${away.toFixed(0)} m bis zum Tornado`);
+assert.ok(away>450&&away<800,`vom Reiseziel ${away.toFixed(0)} m bis zum Tornado`);
 assert.ok(Math.abs(Math.atan2(tx-goal.x,ty-goal.y)-goal.angle)<.01,'das Auto blickt zum Tornado');
+assert.ok(goal.storm&&photoLocations.get('#tornado').storm,'das Reiseziel folgt dem Tornado');
 assert.ok(photoLocations.has('#tornado'),'Fotoplatz #tornado');
-assert.ok(zone.test(goal.x,goal.y),'das Reiseziel liegt in der Zone');
 
 // The dark: full under the storm, gone in the town and far away.
 assert.ok(gloomAt(tx,ty)>.99,'unter der Zelle ist es dunkel');
@@ -147,16 +148,4 @@ assert.ok(flashes>20&&strokes>0,'es blitzt, auch bis zum Boden');
 for(let t=0;t<600;t+=7){const foot=tornadoAxis(0,t);assert.ok(Math.hypot(foot[0]-tx,foot[1]-ty)<10)}
 assert.equal(parts.funnel,5);
 
-// The scoured ground lies in the track map; laying it again adds nothing.
-{
-  const tracks=makeTracks();
-  const cells=scarGround(tracks);
-  assert.ok(cells>40000,'der Boden um den Fuß ist gezeichnet');
-  assert.equal(scarGround(tracks),0,'ein zweites Mal ändert nichts');
-  const ix=Math.floor(tx/trackCell),iy=Math.floor(ty/trackCell);
-  const tile=tracks.tileAt(Math.floor(ix/trackTile),Math.floor(iy/trackTile));
-  assert.equal(tile.bend[(iy-Math.floor(iy/trackTile)*trackTile)*trackTile+ix-Math.floor(ix/trackTile)*trackTile],255,'am Fuß liegt alles flach');
-  const stored=tracks.takeChanges();
-  assert.ok(stored.length>0&&stored.every(t=>!t.gone),'die Welt merkt sich den Boden');
-}
 console.log(`tornado ok: Fuß ${tx}/${ty}, Straße ${road.d.toFixed(0)} m, Reiseziel ${away.toFixed(0)} m, Schub höchstens ${strongest.toFixed(1)} m/s², ${cell.count} Splats (fern ${coarse})`);
