@@ -22,6 +22,9 @@ const coveY=790,laybyNames=['Mirador del Cabo','Mirador de los Farallones'];
 
 // 0..1: how much of the coast at y is cliff (the rest is beach, as before).
 export const cliffCoast=y=>smooth((y-505)/45)*(1-smooth((y-1258)/42));
+// 0..1: how much of the wall stands. In the north it goes over 75 m before the
+// cliff ends, so the wall sinks into the slope that takes over, down to its foot.
+const faceWeight=y=>smooth((y-505)/45)*(1-smooth((y-1212)/75));
 // 0..1: how much the headland, its road and its hill replace the natural ground.
 const bodyWeight=y=>smooth((y-455)/40)*(1-smooth((y-1285)/90));
 const hash=k=>{const s=Math.sin(k*127.1+311.7)*43758.5453;return s-Math.floor(s)};
@@ -151,7 +154,7 @@ function lookup(key,y){
 // The cliff at y: foot and top edge of the wall (metres inland), apron and top heights.
 export function cliffAt(y){
   const c=cliffCoast(y),foot=lookup('foot',y);
-  return {c,foot,edge:foot+lookup('back',y),apron:lookup('apron',y),top:lookup('top',y),
+  return {c,face:faceWeight(y),foot,edge:foot+lookup('back',y),apron:lookup('apron',y),top:lookup('top',y),
     road:lookup('road',y),inland:lookup('inland',y)};
 }
 const softplus=(v,k)=>v/k>30?v:k*Math.log1p(Math.exp(v/k));
@@ -164,7 +167,8 @@ export function cliffTerrain(x,y,h){
   if(d<-2||d>320)return h;
   const w=bodyWeight(y);
   if(w<=0)return h;
-  const road=lookup('road',y),inland=lookup('inland',y),out=d-inland;
+  const road=lookup('road',y),inland=lookup('inland',y),out=d-inland,face=faceWeight(y);
+  // The full headland: hill and road inland, plateau, wall and apron towards the sea.
   let z;
   if(out>=0){
     // Behind the road the hill rises and falls back to the natural ground.
@@ -173,17 +177,20 @@ export function cliffTerrain(x,y,h){
     const core=road+hillRise(y)*smooth((out-5)/27)-fall*softplus(out-38,6);
     z=core+(smoothMax(h,core,3)-core)*smooth((out-8)/10);
   }else{
-    const c=cliffCoast(y),foot=lookup('foot',y),edge=foot+lookup('back',y),apron=lookup('apron',y);
+    const foot=lookup('foot',y),edge=foot+lookup('back',y),apron=lookup('apron',y);
     const top=plateau(y,Math.max(d,edge),road,inland);
     // The wall itself: a steep ramp behind the face, so the ground stays inside the rock.
-    let cliff;
-    if(d<foot)cliff=apron*Math.pow(smooth(Math.max(0,d)/foot),.6);
-    else if(d<edge)cliff=apron+(top-apron)*Math.pow(clamp((d-foot)/(edge-foot),0,1),2.2);
-    else cliff=top;
-    if(d<0)cliff=Math.min(cliff,h);
-    // Where the cliff ends, the clifftop falls to the beach as a bank.
-    const bank=Math.min(top,h+Math.max(0,d-6)*.42);
-    z=bank+(cliff-bank)*c;
+    if(d<foot)z=apron*Math.pow(smooth(Math.max(0,d)/foot),.6);
+    else if(d<edge)z=apron+(top-apron)*Math.pow(clamp((d-foot)/(edge-foot),0,1),2.2);
+    else z=top;
+    if(d<0)z=Math.min(z,h);
+  }
+  // Where the cliff ends, the headland comes down to the beach as a grassy bluff
+  // instead: the same ground on both sides of the road line, cut back to a slope
+  // rising from the beach, so it meets the shore without a step.
+  if(face<1){
+    const bluff=h+.45*softplus(d-6,2);
+    z+=(1-face)*(-smoothMax(-z,-bluff,2)-z);
   }
   return h+w*(z-h);
 }
@@ -199,16 +206,16 @@ export function cliffKeep(x,y){
 // ground layers should use.
 export function cliffShore(x,y,shore){
   if(y<500||y>1305||shore<0||shore>80)return shore;
-  const {c,foot,edge}=cliffAt(y);
-  return c>.35&&shore>foot-.3&&shore<edge+.2?-1:shore;
+  const {face,foot,edge}=cliffAt(y);
+  return face>.35&&shore>foot-.3&&shore<edge+.2?-1:shore;
 }
 // 1 where the ground is bare rock or pebbles (no grass), 0 elsewhere.
 export function cliffBare(x,y){
   if(y<500||y>1305)return 0;
   const shore=shoreline(y)-x;
   if(shore>60||shore<-5)return 0;
-  const {c,edge}=cliffAt(y);
-  return c*(1-smooth((shore-edge-.5)/2.5));
+  const {face,edge}=cliffAt(y);
+  return face*(1-smooth((shore-edge-.5)/2.5));
 }
 // The colour of the ground: rock and pebbles below the rim, dry Mediterranean
 // soil on the clifftop instead of beach sand.
@@ -217,11 +224,11 @@ export function cliffTint(x,y,colour,light){
   if(y<480||y>1320)return colour;
   const shore=shoreline(y)-x;
   if(shore>140||shore<-5)return colour;
-  const {c,edge}=cliffAt(y),w=bodyWeight(y);
+  const {c,face,edge}=cliffAt(y),w=bodyWeight(y);
   const soil=dryTop.map((v,k)=>v*light+(colour[k]-v*light)*.35);
   let col=colour.map((v,k)=>v+(soil[k]-v)*w*c*(1-smooth((shore-75)/60)));
   const rock=1-smooth((shore-edge-.5)/2.5);
-  return col.map((v,k)=>v+(pebbles[k]*light-v)*rock*c);
+  return col.map((v,k)=>v+(pebbles[k]*light-v)*rock*face);
 }
 // The share of the beach colour that the clifftop no longer takes.
 export const cliffSand=y=>1-cliffCoast(y);
@@ -317,7 +324,7 @@ export function addCliffRock(land,route,{height,detail}){
   const rand=random(0xc11ff5),far=M.mesaFar,near=M.sandstoneDetail;
   // The wall at a station: its foot, apron and top, and points on it.
   function wall(st){
-    const c=cliffCoast(st.y),foot=lookup('foot',st.y),back=lookup('back',st.y),apron=lookup('apron',st.y);
+    const c=faceWeight(st.y),foot=lookup('foot',st.y),back=lookup('back',st.y),apron=lookup('apron',st.y);
     const top=height(shoreline(st.y)-foot-back-1,st.y);
     return {c,foot,back,apron,top,base:Math.max(apron-1.2,-.4)};
   }
@@ -329,7 +336,7 @@ export function addCliffRock(land,route,{height,detail}){
   // Distant walls: large splats, shown only from afar (the detail takes over nearby).
   for(const st of footStations(.9)){
     const w=wall(st);
-    if(w.c<.4||w.top-w.apron<2.5)continue;
+    if(w.c<.05||w.top-w.apron<2.5)continue;
     const rows=Math.ceil((w.top-w.base)/.75),dz=(w.top-w.base)/rows,angle=Math.atan2(st.ty,st.tx);
     let below=null;
     for(let k=0;k<=rows;k++){
@@ -355,7 +362,7 @@ export function addCliffRock(land,route,{height,detail}){
   const stations=footStations(1.6);
   for(let j=0;j+1<stations.length;j++){
     const st=stations[j],next=stations[j+1],w=wall(st),wn=wall(next);
-    if(w.c<.4||w.top-w.apron<2.5)continue;
+    if(w.c<.05||w.top-w.apron<2.5)continue;
     const levels=bedRows(st.y,w.base,w.top),shift=bedLevel(next.y,0)-bedLevel(st.y,0);
     for(let k=0;k+1<levels.length;k++){
       const [z0,z1]=[levels[k],levels[k+1]],n0=clamp(z0-shift,wn.base,wn.top),n1=clamp(z1-shift,wn.base,wn.top);
@@ -781,8 +788,8 @@ const laybySpans=[[1008,1064],[1118,1168]];
 // along it. null where the car is not below the clifftop.
 export function cliffRescue(x,y,z){
   if(y<512||y>1290)return null;
-  const {c,edge,top,apron}=cliffAt(y);
-  if(c<.4||shoreline(y)-x>edge-.5||z>Math.max(apron+5,top-8))return null;
+  const {face,edge,top,apron}=cliffAt(y);
+  if(face<.3||shoreline(y)-x>edge-.5||z>Math.max(apron+5,top-8))return null;
   const ry=clamp(y,515,1170),rx=roadX(ry);
   return {x:rx,y:ry,angle:Math.atan2(roadX(ry+2)-roadX(ry-2),4)};
 }
