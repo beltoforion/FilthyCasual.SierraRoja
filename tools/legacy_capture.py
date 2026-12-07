@@ -49,7 +49,7 @@ def archive_legacy(path, root, current):
         return
     name = f'splatdrive-v{version}-{match[1]}'
     archive = root / 'screenshots'
-    receipts = root / 'dist/assets/.capture-receipts'
+    receipts = root / 'dist/sierra roja/assets/.capture-receipts'
     for folder in (archive, receipts):
         folder.mkdir(parents=True, exist_ok=True)
     install(archive / (name + '.png'), data)
@@ -96,7 +96,7 @@ def main():
                     pass  # An editor replaced a source during enumeration. Recheck next tick.
                 next_check = now + .5
             if now >= cleanup:
-                for receipt in (ROOT / 'dist/assets/.capture-receipts').glob('splatdrive-v*.css'):
+                for receipt in (ROOT / 'dist/sierra roja/assets/.capture-receipts').glob('splatdrive-v*.css'):
                     if time.time() - receipt.stat().st_mtime > 180:
                         receipt.unlink(missing_ok=True)
                 cleanup = now + 60

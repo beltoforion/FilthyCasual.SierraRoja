@@ -12,10 +12,12 @@ import zlib
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from tools.version import publish
 
 ROOT = Path(__file__).resolve().parent
+# The build of ./build-dist.sh, all in one folder named after the world.
+DIST = 'dist/sierra roja'
 LIMIT = 32 * 1024 * 1024
 PNG_HEADER = b'\x89PNG\r\n\x1a\n'
 PNG_END = bytes.fromhex('0000000049454e44ae426082')
@@ -138,15 +140,15 @@ class GameHandler(SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
     def send_head(self):
-        path = urlsplit(self.path).path
+        path = unquote(urlsplit(self.path).path)
         if path in ('/', '/index.html', '/src/fahrzeug.html', '/src/version.js'):
             publish(ROOT)
         if 'If-Modified-Since' in self.headers:
             del self.headers['If-Modified-Since']
-        if path not in ('/', '/index.html', '/style.css', '/dist/', '/dist/index.html'):
-            resolved = Path(self.translate_path(path)).resolve()
+        if path not in ('/', '/index.html', '/style.css', f'/{DIST}/', f'/{DIST}/index.html'):
+            resolved = Path(self.translate_path(self.path)).resolve()
             if not (resolved.is_file() and any(resolved.is_relative_to(base) for base in
-                    (ROOT / 'src', ROOT / 'dist' / 'assets'))):
+                    (ROOT / 'src', ROOT / DIST / 'assets'))):
                 self.send_error(404)
                 return None
         return super().send_head()

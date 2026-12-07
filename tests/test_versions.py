@@ -63,7 +63,7 @@ class VersionTests(unittest.TestCase):
                 versioned = 'splatdrive-v1-abcdefgh.png'
                 self.assertEqual((root / versioned).read_bytes(), captured)
                 self.assertEqual((root / 'screenshots' / versioned).read_bytes(), captured)
-                self.assertTrue((root / 'dist/assets/.capture-receipts/splatdrive-v1-abcdefgh.css').is_file())
+                self.assertTrue((root / 'dist/sierra roja/assets/.capture-receipts/splatdrive-v1-abcdefgh.css').is_file())
 
 
 if __name__ == '__main__':
