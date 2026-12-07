@@ -7,11 +7,16 @@ import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
 // The game side of driving: it tells the car model (vehicle-model.js) what
 // ground it stands on, and adds obstacles, traffic, the shore and the gearbox.
 const ratios=[3.20,2.13,1.58,1.23,.99];
-// Meteor craters (meteor.js) change the ground and knock down what stood there.
-const terrainOf=(route,dirt=0)=>({height:route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y),dirt});
+// Meteor craters (meteor.js) change the ground and knock down what stood there;
+// the castle's lowered drawbridge carries a car that is up on its level (castle.js).
+const terrainOf=(route,dirt=0,car)=>{
+  const ground=route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y);
+  return {height:route.castle?(x,y)=>route.castle.ground(x,y,ground(x,y),car?.z):ground,dirt};
+};
 export function resetVehicle(v,route,spawn={x:1.75,y:0,angle:0}){
   Object.assign(v,newCar(defaultCar),{distance:0,gear:1,rpm:900,surface:'Asphalt',
     dryX:spawn.x,dryY:spawn.y,recovered:false});
+  route.castle?.settle(spawn);
   placeCar(v,spawn,terrainOf(route));
 }
 function collideWithTrunks(v,route){
@@ -57,7 +62,8 @@ export function stepVehicle(v,input,road,dt){
   const shoulder=clamp(Math.max((near.d+(near.pad||0)-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
   const dirt=Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
   v.surface=dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';v.dirt=dirt;
-  const terrain=terrainOf(road,dirt);
+  road.castle?.step(v,dt);
+  const terrain=terrainOf(road,dirt,v);
   const oldX=v.x,oldY=v.y,oldZ=v.z;
   stepCar(v,input,terrain,dt);
   collideWithTrunks(v,road);

@@ -14,6 +14,7 @@ import {addUnderstory,forestHabitat} from './understory.js';
 import {addWildFlora} from './wild-flora.js';
 import {makeWilds} from './wilds.js';
 import {addShrine,makeShrine,shrineTerrace} from './shrine.js';
+import {addCastle,castleMound,castleMoat,makeCastle} from './castle.js';
 import {inFarmland} from './farmland.js';
 import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
@@ -69,7 +70,7 @@ function naturalElevation(x,y) {
   const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The surveyed valley and its approach were modelled on the rolling ground and rise with it.
-  if(x<=185)return reshape(valleyTerrain(x,y,rolling),x,y);
+  if(x<=185)return castleMound(x,y,reshape(valleyTerrain(x,y,rolling),x,y));
   const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
@@ -80,10 +81,10 @@ function naturalElevation(x,y) {
 }
 export function elevation(x,y){
   const z=roadGrade.height(x,y,naturalElevation(x,y));
-  if(!sideGrade.nearby(x,y))return z;
+  if(!sideGrade.nearby(x,y))return castleMoat(x,y,z);
   // The grade of a side road never lifts or lowers a built road: it fades out before its edge,
   // and it stops at the rim of the sea cliffs.
-  return z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y);
+  return castleMoat(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y));
 }
 export function slopes(x,y) {
   if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
@@ -208,7 +209,7 @@ export function makeCourse() {
     const fade=clamp((12-near.d)/5,0,1);
     return elevation(x,y)+near.offset*near.bank*fade+talus.rise(x,y)*smooth((near.d-8)/11);
   }
-  return {points,length,roads,nearest,at,surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine,
+  return {points,length,roads,nearest,at,surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine,castle:makeCastle(),
     hideLanes:hidden=>{lanesHidden=hidden}};
 
 }
@@ -693,7 +694,7 @@ export function* landscapeSteps(route){
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return Math.max(shrineWoods,cliffAuthored(x,y));
+    return Math.max(shrineWoods,cliffAuthored(x,y),route.castle.cover(x,y));
   };
   // The open country keeps its distance from the original roads only: the
   // shrine lane runs through the forest that replaces it there, and side lanes
@@ -705,6 +706,8 @@ export function* landscapeSteps(route){
   addCliffLife(land,route,{forest,models:wildModels,obstacle,floor,slopes,tops:cliffTops});
   clearSideRoads(land,route,side.lanes);
   paintSideRoads(land,route,side.lanes,{elevation,slopes,tint:(x,y)=>groundTint(x,y,route)});
+  yield 'Castillo del Espliego';
+  addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
   route.hideLanes(false);
   return land;
 }
@@ -767,7 +770,7 @@ export function makeGround(cx,cy,route){
       const warmth=smooth((z-elevation(x,y))/4)*.69;
       c=c.map((v,k)=>v+(bedding(x,y,z).col[k]-v)*warmth);
     }
-    const coarseOpacity=.99*(1-smooth(valleyCoverage(x,y)));
+    const coarseOpacity=.99*(1-smooth(valleyCoverage(x,y)))*(1-(route?.castle?.skin(x,y)??0));
     cloud.add(x,y,sea?0:z-.20,sigma,sigma,.105,c,0,coarseOpacity,2,...g,duneField(x,y)>.01?104:shore>65?10:sea?58:17);
   }
   if(route)route.lastGround={cx,cy,data:cloud.data};

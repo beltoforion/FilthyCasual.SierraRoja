@@ -23,6 +23,7 @@ import {carMorphShader,sportsLamp,morphPivots} from './sports-car.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
 import {seaSurfaceShader,seaLightShader,surfTravel} from './sea.js';
 import {cliffSurfShader} from './cliffs.js';
+import {drawbridgeShader} from './castle.js';
 
 const sunVector='sunDirection';
 const shadowLimit=14;
@@ -102,7 +103,8 @@ vec3 carShadowAt(vec2 xy){
 
 // Splatdrive's content for the engine's splat shader.
 const hooks={
-vertexDeclarations:`${materials.glsl()}uniform int modelLength, firstTree, treeCoarse, poseOffset;
+vertexDeclarations:`${materials.glsl()}${drawbridgeShader}
+uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
 uniform mat4 trafficPose[40];
 uniform vec4 trafficWheel[8];
@@ -567,6 +569,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     }
   }
   if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
+  if(int(surface.a)==M_drawbridge||int(surface.a)==M_drawbridgeChain)moveDrawbridge(p,q,surface.a);
   color=surface.rgb;
   if(surface.a==float(M_seaWater)){
     // Each marine Gaussian rides the waves and leans with the surface; waves shorter
@@ -1464,7 +1467,8 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
         }
       });
     }
-    for(const g of spans)if((g.layer!==10||night)&&seen(g)){
+    // Layer 12 holds fine detail (ivy leaves, small props), sent only within 150 m.
+    for(const g of spans)if((g.layer!==10||night)&&(g.layer!==12||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])<g.r+150)&&seen(g)){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else add(g.first,g.count);
     }
@@ -1609,6 +1613,7 @@ export function makeRenderer(canvas,sky,land,car,traffic,trafficCloud,route,opti
     splats.uniform1f('carMorph',morph);
     writeWheelPoses(wheelData,vehicle.wheels,morph?morphPivots(morph,pivots):null);splats.uniformMatrix4fv(wheelUniform,false,wheelData);
     splats.uniform1f(u.seconds,seconds);
+    splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     splats.uniform2f(u.lamps,Number(vehicle.headlights),Number(vehicle.brakeLights));
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));

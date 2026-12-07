@@ -24,6 +24,8 @@ set(48,'graniteDetail','valleyTerrain');
 set(58,'seaWater',            // the sea surface
   'surfFoam','seaFoam',       // both carry a fraction: surf lines (row and seed) and foam patches (seed)
   'cliffSurf');               // surf against the sea cliffs; its fraction holds kind and seed (cliffs.js)
+set(64,'drawbridge',          // turned about its hinge by the shader (castle.js)
+  'drawbridgeChain');         // carries its share of the chain's length as a fraction
 set(67,'mountainRoadPaint');
 set(70,'pineCrown','pineTuft','oliveLeaf','oliveCrown');       // one range; olive from oliveLeaf upwards
 // Weather in the sky: stormCloud to the last bolt form one range.

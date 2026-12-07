@@ -12,7 +12,11 @@ export function makeLocations(route){
   // The sea cliffs: from the northern lay-by the car looks south along the
   // cliffs to the headland and its stacks.
   const cliffs={name:cliffZone.name,type:cliffZone.type,...cliffView,color:cliffZone.color};
-  const locations=[...places,tunnelView,shrine,autumn,cliffs].map(p=>({...p}));
+  // The castle is reached up its gravel lane: the car stands on it 40 m before the
+  // drawbridge, which lowers as it comes near.
+  const lane=route.roads.find(r=>r.lane?.name==='Camino del Castillo'),gate=lane.at(lane.length-40);
+  const castle={name:'Castillo del Espliego',type:'Castle',x:gate.x,y:gate.y,angle:Math.atan2(-gate.ny,gate.nx),color:'#8c7b9e'};
+  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -59,7 +63,9 @@ export function makeLocations(route){
   ['#santuario',{x:262,y:975,angle:Math.PI/2}],
   ['#desierto-anfahrt',{x:100.7,y:1.1,angle:90.45*Math.PI/180}],
   ['#steilkueste',{...cliffView}],
-  ['#cabo-leitplanke',{x:664.6,y:900,angle:11.5*Math.PI/180}]
+  ['#cabo-leitplanke',{x:664.6,y:900,angle:11.5*Math.PI/180}],
+  ['#castillo',{x:castle.x,y:castle.y,angle:castle.angle}],
+  ['#castillo-noche',{x:castle.x,y:castle.y,angle:castle.angle,weather:'night'}]
 ]);
   return {locations,photoLocations};
 }

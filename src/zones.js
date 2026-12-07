@@ -20,6 +20,7 @@ import {woods} from './world.js';
 import {autumnCover,autumnWood} from './indian-summer.js';
 import {inShrineWoods} from './shrine.js';
 import {cliffZone,inCliffs} from './cliffs.js';
+import {inCastleGrounds} from './castle.js';
 
 const pineHabitat=(x,y)=>forestHabitat(x,y,woods(x,y))>.45;
 const olives=(x,y)=>groveDensity(x,y)>.3;
@@ -35,6 +36,7 @@ export const zones=[
   {key:'town',name:'Puerto Sol',type:'City',color:'#e8ac81',test:inTown},
   {key:'yosemite',name:'Tunnel View',type:'Yosemite',color:'#bac7d0',test:inValley},
   {key:'shrine',name:'Santuario de los Cerezos',type:'Shrine',color:'#c8324a',test:inShrineWoods},
+  {key:'castle',name:'Castillo del Espliego',type:'Castle',color:'#8c7b9e',test:inCastleGrounds},
   {key:'maples',...autumnWood,color:'#d9472b',test:(x,y)=>autumnCover(x,y)>.15},
   {...cliffZone,test:inCliffs},
   {key:'coast',name:'Costa Clara',type:'Coast',color:'#7fd0d0',test:(x,y)=>shoreline(y)-x<118&&coastRoadSpan(y)},

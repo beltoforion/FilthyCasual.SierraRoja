@@ -46,7 +46,9 @@ const plans=[
     [-229,-1038],[-381,-969],[-403,-967],[-475,-974],[-555,-948],[-621,-944],[-696,-928],[-727,-930]]},
   {name:'Senda del Acantilado',kind:'track',from:'road',points:[[538,-721],[542,-771],[558,-811],[558,-899],[589,-971],[596,-1000],[590,-1150]]},
   // The cliff road of the Cabo de los Farallones and its two lay-bys (cliffs.js).
-  ...cliffPlans
+  ...cliffPlans,
+  // Up the gentle hill to the drawbridge of the Castillo del Espliego (castle.js); it ends before the moat.
+  {name:'Camino del Castillo',kind:'gravel',from:'Pista de Poniente',points:[[-2580,24],[-2535,31],[-2501.3,35.1],[-2467,42.1]]}
 ];
 
 // The nearest point on any of the paths, exactly on its centre line.
