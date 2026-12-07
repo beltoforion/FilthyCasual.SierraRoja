@@ -12,12 +12,14 @@ import {setupAtlas,drawZones} from './atlas.js';
 import {zoneText} from './zones.js';
 import {startRenderer,rendererSteps} from './render.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
-import {makePlayerCar,morphSpec} from './sports-car.js';
+import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
+import {makeMorphState} from './engine/morph.js';
 import {resetVehicle,stepVehicle} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
+import {makeHealWave} from './heal.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -39,9 +41,10 @@ const stormDamage=makeStormDamage(route.impacts,route.storm);
 let stormTime=0,stormReady=false;
 // Tracks and flattened plants outlast the visit, and so do the storm's place and its
 // track. "Reset Environment" undoes everything driving and the storm have changed in
-// the splats: ruts, pushed snow, bent plants, meteor craters, the storm's damage and
-// the dust still in the air, and sends the storm back to where it was born; the store
-// is emptied as well.
+// the splats: ruts, pushed snow, bent plants, meteor craters and the storm's damage.
+// It heals them with a wave that runs out from the car through the whole world
+// (heal.js): what the front passes re-forms. The store is emptied at once, and the
+// storm goes back to where it was born. What is damaged during the wave stays.
 const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}}});
 let pageTime=0,snowMelted=true;
 worldMemory.ready.then(()=>{
@@ -49,9 +52,17 @@ worldMemory.ready.then(()=>{
   // A visit that starts at the tornado watches it where it is now.
   if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
 });
-document.getElementById('reset-environment')?.addEventListener('click',()=>{
-  worldMemory.clear();wheelDust.clear();meteors.clear();stormTime=0;stormDamage.reset();
-});
+const healWave=route.heal=makeHealWave([tracks,route.impacts],route.impacts.reach);
+// Pressed again while the wave runs: another wave follows it, for what has been damaged since.
+let healAgain=false;
+function healWorld(){
+  if(!stormReady)return;
+  if(healWave.active){healAgain=true;tell('Another wave follows this one');return}
+  healWave.start(vehicle.x,vehicle.y);worldMemory.empty();
+  stormTime=0;stormDamage.reset();
+  tell('The world heals');
+}
+document.getElementById('reset-environment')?.addEventListener('click',healWorld);
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -117,16 +128,20 @@ function toggleLights(){
 el('lights').onclick=toggleLights;
 // The rally car flows into the sports car and back (sports-car.js); the choice is kept.
 const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}catch{return null}})();
-let morphGoal=savedModel==='sports'?1:0;
-vehicle.morph=morphGoal;
+// Which form the car has, is heading for, and how far it has come (engine/morph.js);
+// about 1.2 seconds per change.
+const carShape=makeMorphState({form:savedModel==='sports'?sportsForm:0,seconds:1.2});
+vehicle.morph=carShape.weight(sportsForm);
 function showModel(){
-  el('transform').setAttribute('aria-pressed',String(morphGoal===1));
-  el('transform-label').textContent=morphGoal?'Rally car':'Sports car';
+  const sports=carShape.goal===sportsForm;
+  el('transform').setAttribute('aria-pressed',String(sports));
+  el('transform-label').textContent=sports?'Rally car':'Sports car';
 }
 function transform(){
-  morphGoal=1-morphGoal;showModel();
-  try{localStorage.setItem('splatdrive-vehicle',morphGoal?'sports':'rally')}catch{}
-  tell(morphGoal?'Transforming into the sports car':'Transforming into the rally car');
+  const sports=carShape.goal!==sportsForm;
+  carShape.goTo(sports?sportsForm:0);showModel();
+  try{localStorage.setItem('splatdrive-vehicle',sports?'sports':'rally')}catch{}
+  tell(sports?'Transforming into the sports car':'Transforming into the rally car');
 }
 showModel();
 el('transform').onclick=transform;
@@ -340,8 +355,10 @@ async function start(){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft'))};
       traffic.step(dt,vehicle);
-      // About two seconds for the change; the driving model follows the shape.
-      vehicle.morph+=clamp(morphGoal-vehicle.morph,-dt/1.2,dt/1.2);
+      // The change runs on; the driving model follows the shape (vehicle.morph: the share of
+      // the sports car), the renderer draws the blend (vehicle.morphLeg).
+      vehicle.morphLeg=carShape.step(dt).leg();
+      vehicle.morph=carShape.weight(sportsForm);
       vehicle.spec=morphSpec(vehicle.morph);
       accumulator+=dt;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
@@ -354,6 +371,8 @@ async function start(){
       // While the supercell is on, the storm's clock runs: the tornado moves on and lays
       // its damage into the impact map a few times a second (storm-track.js).
       if(supercellOn&&stormReady){stormTime+=dt;stormDamage.advance(stormTime)}
+      // The healing wave runs on; when it is over, the one asked for meanwhile starts.
+      if(healWave.active&&!healWave.step(dt)&&healAgain){healAgain=false;healWorld()}
       route.stormFoot=supercellOn?route.storm.at(stormTime):null;
       if(weatherMode==='snow')tracks.fill(dt);
       else if(snowCover<.01&&!snowMelted){tracks.melt();snowMelted=true}

@@ -4,6 +4,9 @@ import {programVersion} from './version.js';
 import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {makePlayerCar} from './sports-car.js';
+import {makeMorphDemo} from './morph-demo.js';
+import {scatterForm,morphWave,makeMorphState} from './engine/morph.js';
+import {M} from './materials.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {resetVehicle,stepVehicle} from './physics.js';
@@ -17,6 +20,7 @@ import {cameraTarget,cameraFrame} from './camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {showerCells} from './showers.js';
+import {makeHealWave} from './heal.js';
 
 const params=new URLSearchParams(location.search);
 const canvas=document.getElementById('scene');
@@ -27,6 +31,8 @@ route.impacts=makeImpactMap(route);
 // The tornado's way and its damage (storm-track.js); the bench sets the storm's clock itself.
 route.storm=makeStormTrack(route);
 const stormDamage=makeStormDamage(route.impacts,route.storm);
+// The healing wave of "Reset Environment" (heal.js); the bench sets its clock itself.
+const healWave=route.heal=makeHealWave([benchTracks,route.impacts],route.impacts.reach);
 // Particles of the last meteor() call, shown by the next look() only.
 let meteorDust=null,meteorFlash=null;
 const {locations,photoLocations}=makeLocations(route);
@@ -56,6 +62,27 @@ function showSupercell(on){
   if(on)stormDamage.advance(t);
 }
 const frameReady=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+// The player's car of this page: the rally car; with ?morph or ?swarm the car with its forms
+// (sports-car.js), with ?swarm also its swarm as a further form (engine/morph.js, on this page
+// only); with ?morphdemo the test clouds of morph-demo.js stand in its place.
+function benchCar(){
+  if(params.has('morphdemo'))return makeMorphDemo();
+  if(!params.has('morph')&&!params.has('swarm'))return makeRallyCar();
+  const car=makePlayerCar();
+  // The swarm: three in ten splats stay as plain glowing dots; the light cones of the lamps
+  // and the brake glow take no part and fade where they are.
+  const base=car.morph.forms[0].records,cone=i=>base[i*16+15]===M.headlampBeam||base[i*16+15]===M.brakeGlow;
+  if(params.has('swarm'))car.morph.add({name:'swarm',
+    ...scatterForm(base,{type:1,material:M.plain,skip:cone,colour:[1,.74,.36],share:.3,spread:1.5,jitter:.55,size:.012,glow:1})});
+  return car;
+}
+// The blend look() shows instead of ?morph=: a leg {a,b,t,wave} of the car's forms (see morph()).
+let model=null,benchLeg=null;
+const formNumber=f=>{
+  const k=typeof f==='number'?f:model.morph?.index(f)??-1;
+  if(!(k>=0&&k<(model.morph?.forms.length??0)))throw Error('Unbekannte Form '+f);
+  return k;
+};
 let renderer,vehicle;
 function view(s){
   const spawn=places.get(s.place);
@@ -114,7 +141,8 @@ function gpuName(){
 
 const ready=(async()=>{
   await frameReady();
-  renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),params.has('morph')?makePlayerCar():makeRallyCar(),traffic,makeTrafficFleet(),route,
+  model=benchCar();
+  renderer=makeRenderer(canvas,makeSky(),makeLandscape(route),model,traffic,makeTrafficFleet(),route,
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
   // The fixed stations keep their fair weather without rain showers; showers(true) brings them in.
   renderer.settings.showers=false;
@@ -172,7 +200,9 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   await ready;
   const spawn={x,y,angle};
   // ?morph=0..1 shows the player's car part or all the way to the sports car.
-  vehicle={headlights:true,tracks:benchTracks,morph:Number(params.get('morph')??0),dust:meteorDust};
+  // The test clouds have no lamps. morph() sets any other blend of the forms.
+  vehicle={headlights:!params.has('morphdemo'),tracks:benchTracks,morph:Number(params.get('morph')??0),dust:meteorDust};
+  if(benchLeg)vehicle.morphLeg=benchLeg;
   route.impacts.flash=meteorFlash;meteorDust=meteorFlash=null;
   resetVehicle(vehicle,route,spawn);
   renderer.settings.weather=weather;
@@ -267,6 +297,32 @@ async function filmFrame(){
 
 window.splatBench={
   filmStart,filmFrame,
+  // The forms of the player's car (?morph: rally, sports; ?swarm: and its swarm) or of the
+  // test clouds (?morphdemo: sphere, cube, tree, swarm), in the order of their numbers.
+  forms:()=>model.morph?.forms.map(f=>f.name)??[],
+  // The blend the next look() shows: from form a to form b (numbers or names) at share t
+  // (0 form a, 1 form b), with its own wave if given (the options of morphWave in
+  // engine/morph.js, e.g. {centre:[0,0,.6],radius:2.6,stagger:.3}). morph() returns to ?morph=.
+  //   ?swarm:     morph('rally','swarm',.5), morph('sports','swarm',.3)   the car into its swarm and back
+  //   ?morphdemo: morph('sphere','cube',.5), morph('cube','tree',.5)      unrelated clouds, paired automatically
+  morph(a,b,t=0,wave=null){
+    benchLeg=a==null?null:{a:formNumber(a),b:formNumber(b),t,wave:wave&&morphWave(wave)};
+    return benchLeg&&{a:benchLeg.a,b:benchLeg.b,t};
+  },
+  // The same by the clock, as a game would run it: a chain of forms (the first is where it
+  // starts) `time` seconds after its start, each blend taking `seconds`; `turn` ([time, form])
+  // changes the goal mid-way. Returns the blend then shown.
+  morphChain(chain,time,{seconds=1.2,turn=null,wave=null}={}){
+    const forms=chain.map(formNumber),shape=makeMorphState({form:forms[0],seconds});
+    shape.goTo(forms.at(-1),{via:forms.slice(1,-1),wave:wave&&morphWave(wave)});
+    for(let now=0,turned=false;now<time-1e-9;now+=1/120){
+      if(turn&&!turned&&now>=turn[0]){shape.goTo(formNumber(turn[1]));turned=true}
+      shape.step(1/120);
+    }
+    const {a,b,t,wave:own}=shape.leg();
+    benchLeg={a,b,t,wave:own};
+    return {a,b,t,from:shape.from,to:shape.to,goal:shape.goal};
+  },
   drive,
   ready,census,look,cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
@@ -305,8 +361,18 @@ window.splatBench={
   quality:level=>{renderer.settings.quality=level},
   // Switches of the content detail (realism-detail.js, settings.content): backlight, variety.
   content:switches=>Object.assign(renderer.settings.content,switches),
-  // The same reset as the game's "Reset Environment" button.
-  clearTracks:()=>benchTracks.clearAll(),
+  // Wipes the tracks at once, without the healing wave.
+  clearTracks:()=>{healWave.finish();benchTracks.clearAll()},
+  // The game's "Reset Environment" button: starts the healing wave at (x,y) (heal.js).
+  // It stands still at its start until healAt(seconds) sets its clock: the next
+  // pictures show the world that many seconds into the wave. Past `duration` the wave
+  // is over and the old damage is gone from the maps. Tracks, craters and the storm's
+  // trail made after heal() are new damage and stay. The storm's clock is not touched.
+  heal(x,y){healWave.start(x,y);return {duration:healWave.duration}},
+  healAt(seconds){const running=healWave.set(seconds);return {running,time:healWave.time,radius:healWave.radius}},
+  // What the maps hold: tiles of tracks (new, and old ones still healing), craters, cells of the storm's trail.
+  damage:()=>({tiles:benchTracks.tiles.size,oldTiles:benchTracks.old.size,impacts:route.impacts.impacts.length,
+    stormCells:route.impacts.stormCells,healing:route.impacts.healing}),
   // Drops a meteor at (x,y) at shader time 0; it strikes at 1.3 s. The fireball,
   // dust and flash `after` seconds from the drop are shown by the next look(),
   // which should then be given seconds=after. Craters stay until clearImpacts().
@@ -322,7 +388,7 @@ window.splatBench={
     meteorDust=dust.pack();
     return {impact:route.impacts.impacts.at(-1),height:route.impacts.height(x,y,after),particles:meteorDust.count};
   },
-  clearImpacts:()=>{route.impacts.clear();route.impacts.flash=null;stormDamage.reset()},
+  clearImpacts:()=>{healWave.finish();route.impacts.clear();route.impacts.flash=null;stormDamage.reset()},
   // The storm's clock for the next pictures (storm-track.js): where the tornado is then and,
   // with damage (default), the trail it has laid up to then. Returns its place and the
   // place to watch it from.
