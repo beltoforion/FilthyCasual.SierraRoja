@@ -12,20 +12,20 @@
 //   capacity     number of splats the store holds; extraTexels adds helper data;
 //                `texels` instead sets the store's total size directly
 //   context      attributes merged into the WebGL context request
-//   forceFallback, noTimer   see pipeline.js
+//   forceFallback, noTimer, atmosphere   see pipeline.js
 import {buildSplatShader} from './splat-shader.js';
 import {makeShaderFamily} from './shader-family.js';
 import {makeSplatStore,splatTexels} from './splat-store.js';
 import {makePipeline} from './pipeline.js';
 
 export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacity=0,extraTexels=0,texels=capacity*splatTexels+extraTexels,context={},
-    forceFallback=false,noTimer=false}){
+    forceFallback=false,noTimer=false,atmosphere}){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',...context});
   if(!gl)throw Error('WebGL 2 with hardware acceleration is required.');
   const {vertex,fragment}=buildSplatShader(hooks);
   const shader=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',...switches});
   const store=makeSplatStore(gl,texels);
-  const pipeline=makePipeline(gl,{stages,family:shader,forceFallback,noTimer});
+  const pipeline=makePipeline(gl,{stages,family:shader,forceFallback,noTimer,...(atmosphere?{atmosphere}:{})});
   // Program handles per switch set and pass. Reuse a batch's `switches` object
   // across frames so its programs are looked up once.
   const handlesBySwitches=new WeakMap(),plain=[];
@@ -53,7 +53,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   }
 
   // frame: {camera:{eye,forward,right,up,fov}, width?, height?, clear?, content?, volume?,
-  //   style?:{opacity,size}, now?, profile?, count?, post?:{grade,occlusion}}
+  //   style?:{opacity,size}, now?, profile?, count?, post?:{grade,bloom,exposure,occlusion,atmosphere}}
   function render(frame){
     const {camera,style={opacity:1,size:1}}=frame;
     const scale=Math.min(globalThis.devicePixelRatio??1,1.5);
@@ -68,7 +68,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     shader.uniform2f('splatStyle',style.opacity,style.size);
     pipeline.render({width,height,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
       now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw,
-      post:frame.post&&{...frame.post,focal:height/(2*Math.tan(camera.fov/2))}});
+      post:frame.post&&{...frame.post,camera,focal:height/(2*Math.tan(camera.fov/2))}});
   }
   // helperTexel: first texel behind the splats, the start of the extraTexels area.
   return {gl,shader,store,pipeline,render,helperTexel:capacity*splatTexels};

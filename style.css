@@ -20,6 +20,7 @@ dialog{max-width:min(420px,92vw);width:420px;padding:24px;border:1px solid #6468
 .render-controls{margin:8px 0 10px;padding:9px 0;border-block:1px solid #ffffff24;display:grid;gap:5px}
 .render-controls label{display:flex;justify-content:space-between;font-size:12px}
 .render-controls output{color:#ffbd94;font:11px var(--mono)}.render-controls input{width:100%;margin:2px 0 6px;accent-color:var(--orange)}
+.render-controls .toggle{align-items:center;margin-bottom:6px}.render-controls .toggle input{width:auto;margin:0 0 0 8px}
 #reset-render,#copy-path{justify-self:start;border:1px solid #697266;border-radius:3px;padding:4px 8px;font-size:11px}
 #shot-result{position:absolute;z-index:5;left:50%;bottom:12px;transform:translateX(-50%);padding:11px 32px 11px 12px;border:1px solid #788375;border-radius:4px;background:#1a201df5;max-width:92vw;width:max-content;font-size:12px}
 #shot-result:not([hidden]){display:grid;gap:6px}#shot-path{width:min(390px,70vw);background:#262d27;color:var(--paper);font:11px var(--mono);padding:5px}

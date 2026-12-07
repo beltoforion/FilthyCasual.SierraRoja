@@ -238,6 +238,8 @@ window.splatBench={
     const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];
     [s.sunAzimuth,s.sunElevation]=azimuth==null?s.defaultSun:[azimuth,elevation];
   },
+  // How wet the roads are in the next pictures (0 to 1), or null to follow the weather.
+  wet:value=>{renderer.settings.wetness=value},
   // The same reset as the game's "Reset Environment" button.
   clearTracks:()=>benchTracks.clearAll(),
   // Drops a meteor at (x,y) at shader time 0; it strikes at 1.3 s. The fireball,

@@ -13,8 +13,14 @@
 //   depth     depth only, colour masked
 //   blend     blended over, depth-tested against the depth stages
 //   A stage with occluding:false adds no depth to the ambient occlusion of the composite.
+//
+// options.atmosphere: GLSL with its uniforms that defines
+//   void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter)
+// The composite applies it per pixel from the frame's depth when frame.post.atmosphere
+// holds its uniform values ({name:[numbers]}); null leaves the frame clear.
 import {compileProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
 import {countBins} from './splat-shader.js';
+import {makePost} from './post.js';
 
 // Shader pass numbers of the volume; a game picks its own numbers for stages.
 export const passes={referenceDepth:1,accumulation:2,opaque:3};
@@ -24,13 +30,19 @@ void main(){
   vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
   gl_Position=vec4(p*2.-1.,0.,1.);
 }`;
-const composite=`#version 300 es
+const clearAir=`void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter){
+  transmittance=vec3(1);inscatter=vec3(0);
+}`;
+const composite=atmosphere=>`#version 300 es
 precision highp float;
 uniform sampler2D base, accumulation, opticalDepth, stageDepth, volumeDepth;
-// post: x grade (filmic tone curve and grading), y screen-space ambient occlusion, z focal length.
+// post: y screen-space ambient occlusion, z focal length, w aerial perspective (the grade follows in post.js).
 uniform vec4 post;
 uniform vec2 screen;
+// The camera in the world (eye, right, up, forward).
+uniform vec3 cameraEye,cameraRight,cameraUp,cameraForward;
 out vec4 result;
+${atmosphere}
 vec3 colourAt(ivec2 p){
   vec4 sum=texelFetch(accumulation,p,0);
   float transmission=exp(-texelFetch(opticalDepth,p,0).r);
@@ -38,12 +50,15 @@ vec3 colourAt(ivec2 p){
 }
 // Linear depth along the view axis in metres; 2400 marks the sky. The colour stages
 // blend their unbiased depth with coverage into stageDepth (r depth*coverage, g coverage).
-float sceneDepth(ivec2 p){
+float viewDepth(ivec2 p){
   float volume=texelFetch(volumeDepth,p,0).r*2400.;
   vec2 stage=texelFetch(stageDepth,p,0).rg;
   float ground=stage.g>.5?stage.r/stage.g:2400.;
+  return min(volume<2399.?volume:2400.,ground);
+}
+float sceneDepth(ivec2 p){
   // Beyond 550 m there is only sky and open sea.
-  float depth=min(volume<2399.?volume:2400.,ground);
+  float depth=viewDepth(p);
   return depth<550.?depth:2400.;
 }
 vec3 viewPoint(vec2 pixel,float depth){
@@ -86,21 +101,6 @@ float ambientOcclusion(ivec2 p){
   if(solid<taps/2)return 1.;
   return clamp(1.-3.2*occlusion/float(taps),0.,1.);
 }
-vec3 filmic(vec3 c){
-  // The colours arrive display-referred and below 1, so this is a grade rather than a tone map:
-  // an S-curve on luminance (deeper shade, a soft shoulder), a little more colour,
-  // cool shade and warm light, and a gentle vignette.
-  c=max(c,vec3(0));
-  float luma=max(.0001,dot(c,vec3(.2126,.7152,.0722)));
-  float l=clamp(luma,0.,1.),curved=mix(l,l*l*(3.-2.*l),.42)*(.96+.04*l);
-  vec3 g=c*(curved/luma);
-  float after=dot(g,vec3(.2126,.7152,.0722));
-  g=mix(vec3(after),g,1.10);
-  g*=mix(vec3(.97,.99,1.035),vec3(1.025,1.,.97),smoothstep(.12,.70,after));
-  vec2 uv=gl_FragCoord.xy/screen-.5;
-  g*=1.-.20*dot(uv,uv);
-  return g;
-}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   vec3 c=colourAt(p);
@@ -114,7 +114,20 @@ void main(){
     c=post.y>1.5?vec3(occlusion):c*occlusion;
     if(post.y>2.5)c=vec3(fract(sceneDepth(p)/50.),stage.g,front?1.:0.);
   }
-  if(post.x>.5)c=filmic(c);
+  float depth=viewDepth(p);
+  if(post.w>.5&&post.y<1.5&&depth<2399.){
+    // Aerial perspective: the light lost on the way to the eye and the light scattered in,
+    // kept apart so that light shafts can scale the second.
+    vec2 offset=(gl_FragCoord.xy-.5*screen)/post.z;
+    vec3 sight=cameraForward+cameraRight*offset.x+cameraUp*offset.y;
+    vec3 transmittance,inscatter;
+    aerialPerspective(cameraEye,normalize(sight),depth*length(sight),transmittance,inscatter);
+    // Hook for light shafts: the share of the sight line the sun reaches (1 all of it).
+    float sunlitSight=1.;
+    c=c*transmittance+inscatter*sunlitSight;
+  }
+  // The frame is written in half-float when post.js finishes it: further light may be added
+  // there before the tone curve.
   result=vec4(c,1.);
 }`;
 const countInterval=850,timerInterval=700;
@@ -122,10 +135,21 @@ const countInterval=850,timerInterval=700;
 // options.stages: [{name,mode}]; options.family: the splat shader family;
 // options.forceFallback renders as if float colour buffers were missing;
 // options.noTimer hides GPU timer queries.
-export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false}){
+export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false,atmosphere=clearAir}){
   const floating=!forceFallback&&!!gl.getExtension('EXT_color_buffer_float');
-  const compositeProgram=floating?compileProgram(gl,screenVertex,composite):null;
-  const samplers=floating?uniformLocations(gl,compositeProgram,'base accumulation opticalDepth stageDepth volumeDepth post screen'):null;
+  const compositeProgram=floating?compileProgram(gl,screenVertex,composite(atmosphere)):null;
+  const samplers=floating?uniformLocations(gl,compositeProgram,'base accumulation opticalDepth stageDepth volumeDepth post screen cameraEye cameraRight cameraUp cameraForward'):null;
+  // Locations of the atmosphere's own uniforms, looked up on first use.
+  const airUniforms=new Map();
+  function setAir(values){
+    for(const [name,value] of Object.entries(values)){
+      if(!airUniforms.has(name))airUniforms.set(name,gl.getUniformLocation(compositeProgram,name));
+      const at=airUniforms.get(name);if(!at)continue;
+      [,gl.uniform1fv,gl.uniform2fv,gl.uniform3fv,gl.uniform4fv][value.length].call(gl,at,value);
+    }
+  }
+  // Bloom, tone curve and grade after the composite (post.js), when frame.post asks for them.
+  const post=floating?makePost(gl):null;
   const vao=gl.createVertexArray();
   const timer=noTimer?null:gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const stageNames=new Set(stages.map(s=>s.name));
@@ -152,11 +176,13 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     const depth=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
     gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);
     // The fourth target receives the coverage-weighted depth of the colour stages (ambient occlusion).
-    const textures=[gl.RGBA8,gl.RGBA16F,gl.R16F,gl.RG16F].map(f=>targetTexture(gl,f,w,h));
+    // The stages' colour is half-float: the sky and the lamps may be brighter than white.
+    const textures=[gl.RGBA16F,gl.RGBA16F,gl.R16F,gl.RG16F].map(f=>targetTexture(gl,f,w,h));
     const nearest=targetTexture(gl,gl.DEPTH_COMPONENT24,w,h);
     const nearestFbo=framebuffer(gl,[textures[0]]);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,nearest,0);
     targets={depth,textures,nearest,nearestFbo,base:framebuffer(gl,[textures[0],textures[3]],depth),soft:framebuffer(gl,textures.slice(1,3),depth)};
+    post.resize(w,h);
   }
 
   // Pending per-pass timings of the last profiled frame: null while the GPU is busy.
@@ -251,16 +277,25 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       for(const b of volume)draw(b,passes.accumulation,false);
       phase('composite');
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
+      const finished=frame.post&&(frame.post.grade>0||frame.post.bloom>0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,finished?post.framebuffer:null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
       family.release();gl.useProgram(compositeProgram);
       for(const [i,name] of ['base','accumulation','opticalDepth'].entries()){
         gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,targets.textures[i]);gl.uniform1i(samplers[name],i);
       }
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,targets.textures[3]);gl.uniform1i(samplers.stageDepth,3);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);gl.uniform1i(samplers.volumeDepth,4);
-      const post=frame.post??{};
-      gl.uniform4f(samplers.post,post.grade??0,post.occlusion??0,post.focal??1,0);gl.uniform2f(samplers.screen,width,height);
+      const look=frame.post??{};
+      const air=look.atmosphere&&look.camera?look.atmosphere:null;
+      gl.uniform4f(samplers.post,0,look.occlusion??0,look.focal??1,air?1:0);gl.uniform2f(samplers.screen,width,height);
+      if(air){
+        const cam=look.camera;
+        gl.uniform3fv(samplers.cameraEye,cam.eye);gl.uniform3fv(samplers.cameraRight,cam.right);
+        gl.uniform3fv(samplers.cameraUp,cam.up);gl.uniform3fv(samplers.cameraForward,cam.forward);
+        setAir(air);
+      }
       gl.drawArrays(gl.TRIANGLES,0,3);
+      if(finished){phase('post');post.finish(look)}
     }else{
       phase('opaque');
       gl.colorMask(true,true,true,true);gl.depthMask(true);gl.disable(gl.BLEND);
