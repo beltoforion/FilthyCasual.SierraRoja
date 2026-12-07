@@ -222,6 +222,11 @@ window.splatBench={
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).
   snow:cover=>{renderer.settings.snowCover=cover},
+  // Sun azimuth and elevation in degrees for the next pictures; no arguments restore the default sun.
+  sun:(azimuth,elevation)=>{
+    const s=renderer.settings;s.defaultSun??=[s.sunAzimuth,s.sunElevation];
+    [s.sunAzimuth,s.sunElevation]=azimuth==null?s.defaultSun:[azimuth,elevation];
+  },
   // The same reset as the game's "Reset Environment" button.
   clearTracks:()=>benchTracks.clearAll(),
   wheels:(steer,rolled)=>traffic.cars.forEach(c=>{c.steer=steer;c.rolled=rolled}),

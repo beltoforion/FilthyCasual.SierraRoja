@@ -24,6 +24,7 @@ import {townscapeAt,townscapePaving} from './townscape.js';
 import {makeSideRoads,clearSideRoads,paintSideRoads,edgeDistance} from './side-roads.js';
 import {cliffTerrain,cliffKeep,cliffShore,cliffTint,cliffSand,cliffAuthored,addCliffRock,addCliffLife} from './cliffs.js';
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
+import {addSandstone} from './sandstone.js';
 import {addNightStars,addWeatherSky} from './weather.js';
 
 export const sunlight=[-.32,.82,1.04];
@@ -673,6 +674,8 @@ export function* landscapeSteps(route){
   addMistAndFields(land,route,elevation);
   yield 'Carving the sea cliffs';
   const cliffTops=addCliffRock(land,route,{height:elevation,detail});
+  yield 'Red rock around the Arco Rojo';
+  const sandstone=addSandstone(land,route,{height:elevation,detail});
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
   // Everything between the authored regions is open country, grown cell by cell.
   yield 'Cacti, cherries and wild flowers';
@@ -683,6 +686,7 @@ export function* landscapeSteps(route){
   }
   const kept=forest.trees.filter(t=>!t.cleared);
   forest.trees.length=0;forest.trees.push(...kept);
+  sandstone.plant(forest,wildModels);
   yield 'The shrine in the cherry valley';
   addShrine(land,route,{forest,models:wildModels,obstacle,floor,slopes});
   yield 'Open country';
@@ -693,7 +697,7 @@ export function* landscapeSteps(route){
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return Math.max(shrineWoods,cliffAuthored(x,y));
+    return Math.max(shrineWoods,cliffAuthored(x,y),sandstone.authored(x,y));
   };
   // The open country keeps its distance from the original roads only: the
   // shrine lane runs through the forest that replaces it there, and side lanes
