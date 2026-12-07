@@ -23,6 +23,8 @@ import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {showerCells} from './showers.js';
 import {makeHealWave} from './heal.js';
+import {makeWorldFire} from './fire-world.js';
+import {sunVector} from './fire-pool.js';
 import {makeAssembly} from './assemble.js';
 
 const params=new URLSearchParams(location.search);
@@ -35,7 +37,31 @@ route.impacts=makeImpactMap(route);
 route.storm=makeStormTrack(route);
 const stormDamage=makeStormDamage(route.impacts,route.storm);
 // The healing wave of "Reset Environment" (heal.js); the bench sets its clock itself.
-const healWave=route.heal=makeHealWave([benchTracks,route.impacts],route.impacts.reach);
+// Wildfire (fire.js); the bench runs its clock itself (splatBench.fire, fireAdvance).
+const fire=route.fire=makeWorldFire(route,{tracks:benchTracks});
+// What the fire is told about the game besides the weather of a picture (wind: a wind of the
+// bench's own, [x,y] in m/s), and how long its pool of flames and smoke runs before a picture
+// (null: it is left as it is, for sequences).
+const fireGame={supercell:false,sunElevation:50,snowCover:0,wind:null};
+let fireSettle=24,fireEye=[0,0,0];
+const fireWeather=(weather,seconds=12)=>({...fireGame,weather,seconds,showers:renderer?.showers,showersOn:renderer?.settings.showers,
+  supercell:!!route.supercell,foot:route.stormFoot,snowCover:renderer?.settings.snowCover??0,night:weather==='night'});
+// Before a picture: the fire's weather, its light settled, its pool run in.
+function showFire(eye,weather,seconds){
+  fireEye=eye;
+  if(renderer)fire.pool.sun(sunVector(renderer.settings));
+  const air=fire.air.update(0,fireWeather(weather,seconds));
+  for(let k=0;k<80;k++)fire.light(.1);
+  if(fireSettle===null)return;
+  fire.pool.clear();
+  if(fire.burning||fire.clock<fire.warmUntil){
+    const state={wind:air.wind(eye[0],eye[1]),rain:air.rainAt(eye[0],eye[1]),night:weather==='night'};
+    // The far smoke columns take minutes to rise: they are run in coarsely first.
+    fire.pool.settle(240,eye,state,.5);
+    fire.pool.settle(fireSettle,eye,state);
+  }
+}
+const healWave=route.heal=makeHealWave([benchTracks,route.impacts,fire],route.impacts.reach);
 // The wave the world assembles with at the start of a game (assemble.js); off until assemble() starts it.
 const assembly=route.assemble=makeAssembly();
 // Particles of the last meteor() call, shown by the next look() only.
@@ -214,6 +240,7 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   target.eye[2]+=lift;
   if(view){target.eye=view.eye;target.target=view.target}
   const cam=cameraFrame(target.eye,target.target,target.fov,false);
+  showFire(cam.eye,weather,seconds);
   for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds});
   lastLook={cam,seconds};
@@ -236,16 +263,17 @@ async function drive(x,y,angle,seconds,input,weather='day',view=null){
   resetVehicle(vehicle,route,{x,y,angle});
   benchTracks.clearPath();
   renderer.settings.weather=weather;
-  const dust=makeWheelDust((x,y)=>groundTint(x,y,route));
+  const dust=makeWheelDust((x,y)=>fire.ashTint(x,y,groundTint(x,y,route)));
   let follow=angle;
   for(let k=0;k<Math.round(seconds*120);k++){
     stepVehicle(vehicle,typeof input==='function'?input(k/120):input,route,1/120);
-    if(k%2){dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);benchTracks.roll(vehicle,renderer.settings.snowCover);follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60))}
+    if(k%2){dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);benchTracks.roll(vehicle,renderer.settings.snowCover);fire.refuel(vehicle.x,vehicle.y,3.5);follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60))}
   }
   vehicle.dust=dust.pack();
   const target=cameraTarget({vehicle,mode:stations[0].mode,follow,radius:5.8,spawn:{x,y,angle},route});
   if(view){target.eye=view(vehicle).eye;target.target=view(vehicle).target}
   const cam=cameraFrame(target.eye,target.target,target.fov,false);
+  showFire(cam.eye,weather,12);
   for(let i=0;i<30;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds:12});
   return {x:vehicle.x,y:vehicle.y,z:vehicle.z,wading:vehicle.wading??0,recovered:vehicle.recovered,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
@@ -474,6 +502,85 @@ window.splatBench={
     return {impact:route.impacts.impacts.at(-1),height:route.impacts.height(x,y,after),particles:meteorDust.count};
   },
   clearImpacts:()=>{healWave.finish();route.impacts.clear();route.impacts.flash=null;stormDamage.reset()},
+  // Wildfire (fire.js, fire-world.js). fire(x,y) sets the vegetation within `radius` of a
+  // place alight (the nearest fuel within 60 m if there is none) and runs the fire on for
+  // `advance` seconds of its clock, as fast as it computes; weather and wind as fireAdvance.
+  // Returns what caught and fireStats().
+  fire(x,y,{radius=3.2,pace=1.5,advance=0,weather='day',wind,sunElevation,snowCover}={}){
+    const air=fire.air.update(0,{...fireWeather(weather),...(wind!==undefined?{wind}:{}),...(sunElevation!==undefined?{sunElevation}:{}),...(snowCover!==undefined?{snowCover}:{})});
+    const spot=fire.fuelNear(x,y,60);
+    const cells=spot&&air.snow<.25?fire.ignite(spot.x,spot.y,radius,air,pace):0;
+    if(advance>0)fire.advance(advance,air);
+    return {spot,cells,...splatBench.fireStats()};
+  },
+  // Fast forward: runs the fire on by `seconds` of its clock without a budget per frame.
+  // weather: 'day', 'storm' (it rains: the fire dies down), 'night', 'snow'; wind: [x,y] in m/s
+  // in place of the weather's own (null: the weather's again); it stays for later calls and pictures.
+  fireAdvance(seconds,{weather='day',wind,sunElevation,snowCover,step=.25}={}){
+    if(wind!==undefined)fireGame.wind=wind;
+    if(sunElevation!==undefined)fireGame.sunElevation=sunElevation;
+    const game=fireWeather(weather);
+    if(snowCover!==undefined)game.snowCover=snowCover;
+    // The weather's clock runs with the fire's, so a shower or a storm wets the ground as it would.
+    let handled=0;
+    for(let t=0;t<seconds;t+=5){const dt=Math.min(5,seconds-t);handled+=fire.advance(dt,fire.air.update(dt,game),step)}
+    return {handled,...splatBench.fireStats()};
+  },
+  // One frame of the game's fire (spread within its budget, light, pool) of dt seconds, seen
+  // from the eye of the last look(); for sequences, with fireSettle(null).
+  fireFrame(dt=1/30,weather='day',seconds=12,budget=600){
+    fire.frame(dt,{...fireWeather(weather,seconds),eye:fireEye},budget);
+    return splatBench.fireStats();
+  },
+  // Seconds the pool of flames and smoke runs before each picture (null: left as it is).
+  fireSettle(seconds=24){fireSettle=seconds},
+  // The wind of the bench's own for fire and smoke ([x,y] m/s; null: the weather's).
+  fireWind(wind=null){fireGame.wind=wind},
+  // Burnt and burning ground [m²], cells, the fire's clock, where it is running to, memory.
+  fireStats:()=>({...fire.area(),cells:fire.burntCells,burningCells:fire.burning,waiting:fire.waiting,embers:fire.embers,clock:fire.clock,
+    status:fire.status(),drift:[...fire.drift],bytesGPU:fire.bytesGPU,bytesCPU:fire.bytesCPU,pool:fire.pool.alive}),
+  // The fire map at a place: fuel, burning, burnt 0..1, severity, age, flame, ember.
+  fireAt:(x,y)=>fire.stateAt(x,y),
+  // The coarse map at a place as the shader reads it: [light, burnt share, smoke near the ground], each 0..1.
+  fireGlow:(x,y)=>[0,1,2].map(channel=>fire.glowAt(x,y,channel)),
+  // A place for a camera near (x,y) that looks at (tx,ty): no trunk or rock within `free`
+  // metres of it and none within `aside` metres of the first `ahead` metres of its sight line
+  // (so that it stands neither in a crown nor behind a branch). The nearest such place, or null.
+  // The trunks of the trees within `reach` metres of (x,y), nearest first: [{x,y,high}] (high: the
+  // tree's height in metres). The forests' trees (world.js) and the wild ones (wilds.js).
+  trunksNear(x,y,reach=40){
+    const found=[];
+    for(const list of route.obstacles?.values()??[])for(const o of list)if(Math.hypot(o.x-x,o.y-y)<reach)found.push({x:o.x,y:o.y,high:o.r/.034});
+    route.wilds?.obstaclesNear(x,y,reach,o=>{if(o.name&&!/^(boulder|outcrop|menhir|termite|fallen|snag|saguaro)/.test(o.name)&&Math.hypot(o.x-x,o.y-y)<reach)found.push({x:o.x,y:o.y,high:o.size})});
+    return found.sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
+  },
+  clearEye(x,y,tx,ty,{free=6.5,aside=4.5,ahead=18,reach=40}={}){
+    const feet=[],add=o=>feet.push(o);
+    route.wilds?.obstaclesNear(x,y,reach+ahead+8,add);
+    for(const list of route.obstacles?.values()??[])for(const o of list)if(Math.hypot(o.x-x,o.y-y)<reach+ahead+8)add(o);
+    for(let ring=0;ring<=reach;ring+=2)for(let k=0;k<Math.max(1,Math.round(ring*1.6));k++){
+      const a=k/Math.max(1,Math.round(ring*1.6))*2*Math.PI,ex=x+ring*Math.cos(a),ey=y+ring*Math.sin(a);
+      const l=Math.hypot(tx-ex,ty-ey)||1,ux=(tx-ex)/l,uy=(ty-ey)/l;
+      let ok=true;
+      for(const o of feet){
+        const dx=o.x-ex,dy=o.y-ey,along=dx*ux+dy*uy,off=Math.abs(dx*uy-dy*ux);
+        if(Math.hypot(dx,dy)<free+o.r||(along>0&&along<ahead&&off<aside+o.r)){ok=false;break}
+      }
+      if(ok)return [ex,ey,feet.length];
+    }
+    return null;
+  },
+  // The nearest fuel to a place within `reach` metres, or null.
+  fuelNear:(x,y,reach=60)=>fire.fuelNear(x,y,reach),
+  // The game's Fire button for a car at (x,y) facing `angle`.
+  fireButton:(x,y,angle)=>fire.lightAhead({x,y,angle}),
+  // A meteor's hot crater rim sets its surroundings alight (as the game does after an impact).
+  fireBlast:(x,y,r)=>fire.blast(x,y,r),
+  // Lightning strikes a place.
+  fireStrike:(x,y)=>fire.strike(x,y),
+  clearFire:()=>{healWave.finish();fire.clear();fire.pool.clear();fire.air.soaked=0},
+  // How wet the last thunderstorm has left the land, 0..1 (it dries by itself; here it can be set).
+  fireSoaked(v){if(v!==undefined)fire.air.soaked=v;return fire.air.soaked},
   // The storm's clock for the next pictures (storm-track.js): where the tornado is then and,
   // with damage (default), the trail it has laid up to then. Returns its place and the
   // place to watch it from.

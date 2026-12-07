@@ -162,7 +162,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       }else if(log){
         // Solid along its whole length: the root plate and the trunk (modelled 10 m, lying along its own x).
         for(const d of [.03,.2,.34,.48,.62,.76])obstacles.push({x:x+t.c*d*size,y:y+t.s*d*size,r:(d<.1?.55:.3)*scale});
-      }else if(!yielding)obstacles.push({x,y,r:size*(foot[name]??.03)});
+      }else if(!yielding)obstacles.push({x,y,r:size*(foot[name]??.03),name,size});
       list.push(t);
     }
     // A rare landmark: a ring of standing stones around a clearing.

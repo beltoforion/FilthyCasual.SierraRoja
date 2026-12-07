@@ -960,6 +960,7 @@ vec3 impactLight(vec3 pigment,vec3 world,bool sky){
   pigment+=vec3(1.4,.45,.08)*impactGlow;
   if(night&&impactRuin>0.)pigment*=1.-.85*impactRuin;
   // The healing wave (heal.js): the seam at its front, and what heals behind it glows and cools.
-  if(healLit&&healWave.z>=0.)pigment+=healSeam(world)+vec3(1.,.5,.16)*.4*healHot;
+  // On trees and plants the seam is a faint warm rim: all their splats stand over the same line.
+  if(healLit&&healWave.z>=0.)pigment+=healSeam(world)*(batchKind==3||batchKind==8?.1:1.)+vec3(1.,.5,.16)*.4*healHot;
   return pigment;
 }`;

@@ -19,15 +19,17 @@
 import {tileSpan} from './tracks.js';
 
 // storm: {time} the storm's clock to store; after ready, memory.stormTime holds the stored one.
-export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null}={}){
-  const forget=()=>{tracks.clearAll();impacts?.clear()};
+// fire: the fire map (fire.js). Its changed blocks are stored like the storm's, with the fire's
+// clock; all of them are loaded (the map has a fixed size), and a fire that was burning burns on.
+export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null,fire=null}={}){
+  const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear()};
   const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){},stormTime:0};
   if(!globalThis.indexedDB)return memory;
   const opened=new Promise((resolve,reject)=>{
-    const request=indexedDB.open(name,3);
+    const request=indexedDB.open(name,4);
     request.onupgradeneeded=()=>{
       const db=request.result;
-      for(const store of ['tracks','impacts','storm'])if(!db.objectStoreNames.contains(store))db.createObjectStore(store,{keyPath:'key'});
+      for(const store of ['tracks','impacts','storm','fire'])if(!db.objectStoreNames.contains(store))db.createObjectStore(store,{keyPath:'key'});
     };
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
@@ -55,9 +57,17 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
       }
       impacts.takeStorm();
     }
+    if(fire){
+      const blocks=await all(db,'fire'),clock=blocks.find(r=>r.key==='clock')?.t??0;
+      // Whatever has burnt since the page opened keeps its place on the stored clock.
+      if(clock>fire.clock)fire.clock=clock;
+      for(const r of blocks)if(r.key!=='clock')fire.restore(r);
+      if(blocks.length)fire.resume(fire.clock);
+      n+=blocks.length;
+    }
     return n;
   })).catch(()=>0);
-  let impactKey=Date.now();
+  let impactKey=Date.now(),fireClock=0;
   let saving=Promise.resolve();
   // Counts the times the store was emptied: a save or a load begun before does nothing after.
   let epoch=0;
@@ -81,6 +91,14 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
           const store=db.transaction('storm','readwrite').objectStore('storm');
           for(const r of blocks)store.put(r);
           store.put({key:'time',t});memory.stormTime=t;
+        }
+      }
+      if(fire){
+        const blocks=fire.takeChanges();
+        if(blocks.length||fire.clock!==fireClock){
+          const store=db.transaction('fire','readwrite').objectStore('fire');
+          for(const r of blocks)if(r.gone)store.delete(r.key);else store.put(r);
+          store.put({key:'clock',t:fire.clock});fireClock=fire.clock;
         }
       }
     }).catch(()=>{});
@@ -116,13 +134,15 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
       db.transaction('tracks','readwrite').objectStore('tracks').clear();
       if(impacts)db.transaction('impacts','readwrite').objectStore('impacts').clear();
       if(impacts&&storm)db.transaction('storm','readwrite').objectStore('storm').clear();
+      if(fire)db.transaction('fire','readwrite').objectStore('fire').clear();
     }).catch(()=>{});
     return saving;
   }
   function clear(){
     forget();epoch++;
     saving=saving.then(()=>opened).then(db=>{
-      tracks.takeChanges();impacts?.takeNew();impacts?.takeStorm();
+      tracks.takeChanges();impacts?.takeNew();impacts?.takeStorm();fire?.takeChanges();
+      if(fire)db.transaction('fire','readwrite').objectStore('fire').clear();
       db.transaction('tracks','readwrite').objectStore('tracks').clear();
       if(impacts)db.transaction('impacts','readwrite').objectStore('impacts').clear();
       if(impacts&&storm)db.transaction('storm','readwrite').objectStore('storm').clear();
