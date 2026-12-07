@@ -461,6 +461,8 @@ export function scatterForm(records,{seed=1,share=1,skip=null,centre=null,spread
 // morphSplat replaces position, opacity, half axes, type, rotation, colour and material by
 // the blend and leaves two globals for the content's shading:
 //   morphLocal  the splat's own progress, 0 while it shows form A's look, 1 form B's
+//   morphTravel the same for its place and size: 0 where form A has it, 1 where form B has
+//               it; a part only one form has counts as that form's throughout
 //   morphGlow   light to add to the splat's colour after shading: the seam, sparks and
 //               the forms' glow
 // The uniforms are set by set.bind(). The blend eases t, runs the wave over the object and,
@@ -484,7 +486,7 @@ uniform vec2 morphFormGlow;
 // stagger), shape (wobble, wobble cell, metres of the band, swell), seam and sparks.
 uniform vec4 morphWaveOrigin,morphWaveAxis,morphWaveBand,morphWaveShape,morphSeamCore,morphSeamEdge,morphSpark;
 vec3 morphGlow=vec3(0);
-float morphLocal=0.,morphStagger=0.;
+float morphLocal=0.,morphTravel=0.,morphStagger=0.;
 float morphCell(vec3 c){
   uvec3 h=uvec3(ivec3(c)+4096);
   uint n=h.x*73856093u^h.y*19349663u^h.z*83492791u;
@@ -545,7 +547,7 @@ ${special}
       morphGlow=surface.rgb*morphFormGlow.x;
     }else if(ty>.5){
       p=p2;s=vec4(s2.xyz*smoothstep(.5,.7,ty),typeB);q=q2;surface=c2;
-      morphLocal=1.;
+      morphLocal=1.;morphTravel=1.;
       morphGlow=surface.rgb*morphFormGlow.y;
 ${grown}
     }else{p.w=0.;s.xyz*=0.;}
@@ -556,6 +558,7 @@ ${grown}
   // every splat switches right where the seam runs over the object at that moment.
   float arg=morphArg(.5*(p.xyz+p2.xyz),ease),t=smoothstep(0.,1.,clamp(arg,0.,1.));
   float look=smoothstep(.45,.55,t),transit=sin(3.14159265*t);
+  morphTravel=t;
   vec3 grown=max(s.xyz,s2.xyz)*morphWaveShape.w,travel=p2.xyz-p.xyz,n=vec3(0,0,1),at=p.xyz+t*travel;
   float w0=p.w,w1=p2.w;
   if(min(w0,w1)<=0.){
@@ -564,7 +567,7 @@ ${grown}
     bool grows=w0<=0.;
     p=vec4(at,max(w0,w1));
     if(grows){s=vec4(s2.xyz*t,typeB);q=q2;surface=c2;}else s.xyz*=1.-t;
-    morphLocal=grows?1.:0.;
+    morphLocal=morphTravel=grows?1.:0.;
     morphGlow=surface.rgb*(grows?morphFormGlow.y:morphFormGlow.x);
     return;
   }
