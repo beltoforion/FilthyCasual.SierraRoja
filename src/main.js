@@ -515,8 +515,9 @@ async function start(){
     if(!dialog.open&&!atlas.open){
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),
-        // The plane's throttle (plane-physics.js).
-        power:Number(down('KeyE','ShiftLeft','ShiftRight'))-Number(down('KeyQ'))};
+        // The plane's throttle (plane-physics.js). Only for the plane: the boat would take it
+        // for its lever (boat-physics.js) and stay idle.
+        power:vehicle.flying?Number(down('KeyE','ShiftLeft','ShiftRight'))-Number(down('KeyQ')):undefined};
       if(!intro.released)input.gas=input.brake=input.hand=false,input.steer=input.power=0;
       vehicle.autoLevel=pilot.autoLevel;vehicle.invertPitch=pilot.invertPitch;route.weather=weatherMode;
       // Other cars heed the plane on the ground and ignore it in the air.
