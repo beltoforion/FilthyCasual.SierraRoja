@@ -5,7 +5,8 @@
 //
 // Vehicles and goods are templates of hard plates (plates.js), placed once like
 // a wall bay: beyond about 60 m a few broad soft splats stand in for them, and a
-// meteor or the tornado brings them down like a storey of wall. Each is built
+// meteor or the tornado brings them down like a storey of wall. The fence, the
+// gate and the sleepers under the containers are boxes (cloud.js box). Each is built
 // in its own place's direction and slope, so every wheel, leg and pallet stands
 // on the ground under it; route.townscape.contacts lists those points for the test.
 // Marks on the ground are plates of the paint layer (6) that lie in the slope;
@@ -73,7 +74,17 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
     const ground=(u,v)=>{const p=world(u,v,0);return (height(p[0],p[1])-p[2])/frame.W[2]};
     const touch=(kind,u,v,w)=>{const p=world(u,v,w);contacts.push({kind,x:p[0],y:p[1],z:p[2]})};
     const stand=(C,su,sv,sw,c,tone=1)=>parts.blob(frame,C,su,sv,sw,shade(c,tone),{material:M.farStandIn});
-    build({parts,frame,rand:rnd,stand,ground,touch,world,fine(){coarse=data.count}});
+    // A box in frame f between the corners p and q (in the frame), turned with it; given a
+    // width, a beam of that square section from p to q. Pieces of at most 10 m.
+    const box=(f,p,q,c,width=0)=>{
+      if(width){data.boxBeam(f.at(...p),f.at(...q),width,width,c);return}
+      const n=Math.ceil(Math.abs(q[0]-p[0])/10);
+      for(let i=0;i<n;i++){
+        const u0=p[0]+(q[0]-p[0])*i/n,u1=p[0]+(q[0]-p[0])*(i+1)/n;
+        data.box(f.at((u0+u1)/2,(p[1]+q[1])/2,(p[2]+q[2])/2),[Math.abs(u1-u0)/2,Math.abs(q[1]-p[1])/2,Math.abs(q[2]-p[2])/2],{x:f.U,z:f.W},c);
+      }
+    };
+    build({parts,frame,rand:rnd,stand,ground,touch,world,box,fine(){coarse=data.count}});
     let low=Infinity,high=-Infinity,reach=0;
     for(let i=0;i<data.count;i++){
       const k=i*15;
@@ -574,38 +585,33 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   }
 
   // ---- the fence -----------------------------------------------------------
-  // One panel of welded mesh between two posts, 3 m long (stretched to fit): the
-  // post with its angled arm, mesh wires, three strands of barbed wire and a
-  // concrete board at the foot that reaches into the ground.
+  // One panel of welded mesh between two posts, 3 m long (stretched to fit), built from
+  // boxes: the post, the concrete board at the foot that reaches into the ground and the top
+  // rail close it from afar; the mesh wires, the post's angled arm and three strands of
+  // barbed wire are the near detail (a wire thinner than a pixel is drawn by its coverage).
   const fencePanel=(()=>{
-    const data=new Cloud(96),rnd=random(8101),parts=makeParts((...a)=>data.add(...a),rnd,{lit:()=>.92}),frame=makeFrame(0,0,0);
-    const post=shade(galvanised,.78),wire=shade(galvanised,1.02);
-    // Far level: a faint veil and the post.
-    for(let q=0;q<3;q++)data.add(.5+q,0,1.1,.62,.02,.9,rgb('9da3a0'),0,.22,8,0,0,M.farStandIn);
-    data.add(0,0,1.15,.05,.05,1.15,rgb('6d7270'),0,.98,8,0,0,M.farStandIn);
+    const data=new Cloud(48),post=shade(galvanised,.85),wire=galvanised;
+    const slab=(x0,x1,y0,y1,z0,z1,c)=>data.box([(x0+x1)/2,(y0+y1)/2,(z0+z1)/2],[(x1-x0)/2,(y1-y0)/2,(z1-z0)/2],0,c);
+    slab(-.03,.03,-.03,.03,-.3,2.25,post);
+    slab(.03,3,-.025,.025,-.3,.1,concrete);
+    slab(.03,3,-.012,.012,2.16,2.2,post);
     const coarse=data.count;
-    parts.box(frame,[-.03,-.03,-.3],[.03,.03,2.25],post,{skip:'bottom',vary:.04});
-    parts.bar(frame,[0,0,2.22],[0,-.28,2.56],.022,post,{sides:2});
-    const w=parts.face(frame,[0,0,0],[1,0,0],[0,0,1],[0,-1,0]);
-    for(let z=.14;z<2.2;z+=.2)w.rect(.03,z-.0045,3,z+.0045,wire,{cut:false,vary:.06,corners:.5});
-    for(let a=.25;a<2.95;a+=.25)w.rect(a-.0045,.1,a+.0045,2.18,wire,{cut:false,vary:.06,corners:.5,out:.008});
-    w.rect(.03,2.16,3,2.2,post,{cut:false,vary:.04});
-    w.rect(.03,-.3,3,.1,shade(concrete,.98),{cut:false,vary:.04,out:.012});
-    w.rect(.03,.1,3,.115,shade(concrete,.7),{cut:false,vary:.02,out:.014});
-    w.emit();
+    slab(.03,3,-.039,-.025,.1,.115,shade(concrete,.72));
+    for(let z=.14;z<2.15;z+=.2)slab(.03,3,-.008,.0,z-.0045,z+.0045,wire);
+    for(let a=.25;a<2.95;a+=.25)slab(a-.0045,a+.0045,-.016,-.008,.1,2.16,wire);
+    data.boxBeam([0,0,2.22],[0,-.28,2.56],.044,.044,post);
     for(let k=0;k<3;k++){
       const v=-.08-k*.09,z=2.32+k*.11;
-      parts.bar(frame,[0,v,z],[3,v,z],.007,shade(galvanised,.7),{sides:2});
-      for(let a=.2;a<3;a+=.4)parts.plate(frame.at(a,v,z),frame.dir(0,1,0),frame.dir(.6,0,.8),.006,.03,shade(galvanised,.6),{corners:.3});
+      data.boxBeam([0,v,z],[3,v,z],.014,.014,shade(galvanised,.75));
     }
     return register({cloud:data,coarse});
   })();
   // The last post of a run, and the stouter posts of the gate.
   const fencePost=(()=>{
-    const data=new Cloud(16),rnd=random(8102),parts=makeParts((...a)=>data.add(...a),rnd,{lit:()=>.92}),frame=makeFrame(0,0,0);
-    data.add(0,0,1.15,.05,.05,1.15,rgb('6d7270'),0,.98,8,0,0,M.farStandIn);
+    const data=new Cloud(4);
+    data.boxUpright(0,0,-.3,2.25,0,.03,.03,shade(galvanised,.85));
     const coarse=data.count;
-    parts.box(frame,[-.03,-.03,-.3],[.03,.03,2.25],shade(galvanised,.78),{skip:'bottom',vary:.04});
+    data.boxUpright(0,0,2.25,2.28,0,.04,.04,shade(galvanised,.7));
     return register({cloud:data,coarse});
   })();
   function fenceRun(a,b){
@@ -624,53 +630,49 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   const G=yardGate;
   for(const [a,b] of [[[372.5,-146],[348,-146]],[[348,-146],[348,-199]],[[348,-199],[408,-199]],[[408,-199],[G.x,G.y0]],
       [[G.x,G.y1],[408,-146]],[[408,-146],[405.5,-146]]])fenceRun(a,b);
-  // The gate: two stout posts, the sliding leaf pushed open along the fence, and
-  // a barrier whose boom stands raised.
-  prop(8110,G.x,(G.y0+G.y1)/2,Math.PI/2,12,1,({parts,frame,rand,stand,ground,touch,fine})=>{
+  // The gate, of boxes: two stout posts, the sliding leaf pushed open along the fence, and a
+  // barrier whose boom stands raised. The leaf's frame and the boom are its far level.
+  prop(8110,G.x,(G.y0+G.y1)/2,Math.PI/2,12,1,({frame,ground,touch,fine,box})=>{
     const half=(G.y1-G.y0)/2,paint=rgb('2f5d8c');
-    for(const s of [-1,1])stand([s*half,0,1.2],.09,.09,1.2,paint);
-    for(let i=0;i<4;i++)stand([half+1.2+i*1.9,.35,1.1],1,.03,.9,paint,.9);
-    stand([-half+1.2,-1.6,2.6],.06,.06,1.9,rgb('d9d6c8'));
-    fine();
-    for(const s of [-1,1]){
-      const g=ground(s*half,0);
-      parts.box(frame,[s*half-.09,-.09,g-.2],[s*half+.09,.09,g+2.45],paint,{skip:'bottom',vary:.03,split:[1,.66]});
-      parts.box(frame,[s*half-.12,-.12,g+2.45],[s*half+.12,.12,g+2.5],shade(paint,.8),{skip:'bottom',vary:.04});
-      touch('post',s*half,0,g);
-    }
     // The leaf stands open beside the northern fence, on its rollers; it runs along
     // the ground there, which rises to the north.
     const a0=half+.25,a1=half+11.6,v=.36,g0=ground(a0,v),g1=ground(a1,v),len=a1-a0;
     const leaf=makeFrame(...frame.at(a0,v,g0),frame.yaw,(g1-g0)/len,0);
-    parts.box(leaf,[0,-.04,.12],[len,.04,.2],paint,{skip:'bottom',vary:.03,split:[.8,1]});
-    parts.box(leaf,[0,-.03,2.1],[len,.03,2.16],paint,{skip:'bottom',vary:.03,split:[.8,1]});
-    for(let k=0;k<=6;k++)parts.box(leaf,[k*len/6-.03,-.03,.2],[k*len/6+.03,.03,2.1],paint,{skip:'top bottom',vary:.04,split:[1,.7]});
-    for(let u=.16;u<len;u+=.16)if(Math.abs((u+len/12)%(len/6)-len/12)>.08)
-      for(let j=0;j<3;j++)parts.bar(leaf,[u,0,.2+j*1.9/3],[u,0,.2+(j+1)*1.9/3],.011,shade(paint,1.1),{sides:2,vary:.03});
-    for(let j=0;j<4;j++)parts.bar(leaf,[j*len/12,0,.2+j*1.9/4],[(j+1)*len/12,0,.2+(j+1)*1.9/4],.02,paint,{sides:2});
+    box(leaf,[0,-.04,.12],[len,.04,.2],paint);
+    box(leaf,[0,-.03,2.1],[len,.03,2.16],paint);
+    for(let k=0;k<=6;k++)box(leaf,[k*len/6-.03,-.03,.2],[k*len/6+.03,.03,2.1],paint);
+    // The barrier's boom, raised, in red and white.
+    const bu=-half+1.2,bv=-1.6,g=ground(bu,bv);
+    for(let k=0;k<14;k++){
+      const t0=k/14,t1=(k+1)/14;
+      box(frame,[bu+.75*t0,bv-.2,g+.9+5.6*t0],[bu+.75*t1,bv-.2,g+.9+5.6*t1],k%2?rgb('c2332b'):rgb('eceadf'),.09);
+    }
+    fine();
+    for(const s of [-1,1]){
+      const g=ground(s*half,0);
+      box(frame,[s*half-.09,-.09,g-.2],[s*half+.09,.09,g+2.45],paint);
+      box(frame,[s*half-.12,-.12,g+2.45],[s*half+.12,.12,g+2.5],shade(paint,.8));
+      touch('post',s*half,0,g);
+    }
+    for(let u=.16;u<len;u+=.16)if(Math.abs((u+len/12)%(len/6)-len/12)>.08)box(leaf,[u-.011,-.011,.2],[u+.011,.011,2.1],shade(paint,1.1));
+    box(leaf,[0,0,.2],[len/3,0,2.1],paint,.04);
     for(const u of [.6,len/2,len-.6]){
       const g=ground(a0+u,v),off=g-(g0+(g1-g0)*u/len);
-      parts.tube(leaf,[u,-.03,off+.06],[u,.03,off+.06],.06,rgb('2a2a2a'),{sides:10});
-      parts.box(leaf,[u-.05,-.045,off+.06],[u+.05,.045,.13],shade(steel,1.2),{skip:'top bottom',vary:.04});
+      box(leaf,[u-.06,-.03,off],[u+.06,.03,off+.12],rgb('2a2a2a'));
+      box(leaf,[u-.05,-.045,off+.12],[u+.05,.045,.12],shade(steel,1.2));
       touch('roller',a0+u,v,g);
     }
     // Its rail in the ground, across the opening and along the fence.
     for(let i=0;i<12;i++){
-      const u=-half+(i+.5)*(a1+half)/12,g=ground(u,v);
-      parts.plate(frame.at(u,v,g+.012),frame.dir(0,0,1),frame.dir(1,0,0),.025,(a1+half)/24+.01,shade(steel,1.3),{corners:.95});
+      const u0=-half+i*(a1+half)/12,u1=u0+(a1+half)/12,gu=ground((u0+u1)/2,v);
+      box(frame,[u0,v-.025,gu],[u1+.01,v+.025,gu+.024],shade(steel,1.3));
     }
-    // The barrier: its cabinet beside the lane and the boom raised.
-    const bu=-half+1.2,bv=-1.6,g=ground(bu,bv);
-    parts.box(frame,[bu-.2,bv-.17,g],[bu+.2,bv+.17,g+1.05],n=>n==='top'?rgb('d0cdc0'):rgb('e07b1f'),{skip:'bottom',vary:.03,split:[1,.55]});
+    // The barrier's cabinet beside the lane, its lid, the pivot and a sign at the tip.
+    box(frame,[bu-.2,bv-.17,g],[bu+.2,bv+.17,g+1.05],rgb('e07b1f'));
     touch('cabinet',bu,bv,g);
-    parts.box(frame,[bu-.22,bv-.19,g+1.05],[bu+.22,bv+.19,g+1.1],rgb('d9d6c8'),{skip:'bottom',vary:.03});
-    const tip=[bu+.75,bv,g+.9+5.6];
-    for(let k=0;k<14;k++){
-      const t0=k/14,t1=(k+1)/14,A=[bu+.75*t0,bv-.2,g+.9+5.6*t0],B=[bu+.75*t1,bv-.2,g+.9+5.6*t1];
-      parts.bar(frame,A,B,.05,k%2?rgb('c2332b'):rgb('eceadf'),{sides:2,vary:.03});
-    }
-    parts.plate(frame.at(tip[0]-.3,bv-.26,tip[2]-2.2),frame.dir(0,-1,0),frame.dir(.13,0,.99),.03,.03,rgb('c2332b'),{corners:.1});
-    parts.tube(frame,[bu,bv-.24,g+.9],[bu,bv-.16,g+.9],.09,rgb('2b2c2d'),{sides:8});
+    box(frame,[bu-.22,bv-.19,g+1.05],[bu+.22,bv+.19,g+1.1],rgb('d9d6c8'));
+    box(frame,[bu-.09,bv-.26,g+.81],[bu+.09,bv-.14,g+.99],rgb('2b2c2d'));
+    box(frame,[bu+.42,bv-.28,g+4.23],[bu+.48,bv-.245,g+4.29],rgb('c2332b'));
   },{lean:false});
   for(const y of [G.y0,G.y1])obstacle(G.x,y,.3);
   for(let y=G.y1+.6;y<G.y1+12;y+=.8)obstacle(G.x-.36,y,.2);
@@ -826,13 +828,12 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   }
 
   // Sleepers carry the container stacks where the ground falls away under them.
-  const timber=makeParts((...a)=>cloud.add(...a),rand,{layer:12});
   for(const k of record.stacks){
     const f=makeFrame(k.x,k.y,0,k.along?0:Math.PI/2);
     for(const u of [-2.7,-.9,.9,2.7]){
       const under=Math.min(...[-1.3,0,1.3].map(v=>{const p=f.at(u,v,0);return height(p[0],p[1])}));
       if(k.z-under<.03)continue;
-      timber.box(f,[u-.13,-1.32,under-.04],[u+.13,1.32,k.z],shade(rgb('5b4a3a'),rand(.85,1.1)),{skip:'bottom top',vary:.05});
+      cloud.boxUpright(...f.at(u,0,0).slice(0,2),under-.04,k.z,f.yaw,.13,1.32,shade(rgb('5b4a3a'),rand(.85,1.1)),{layer:12});
       for(const v of [-1.32,1.32]){const p=f.at(u,v,0);contacts.push({kind:'sleeper',x:p[0],y:p[1],z:under})}
     }
   }

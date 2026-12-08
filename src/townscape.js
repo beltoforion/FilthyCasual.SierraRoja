@@ -2,13 +2,16 @@
 // old town and the coast, an industrial quarter on the south-western edge
 // towards the farmland, and a water tower at the western entrance.
 //
-// Walls are facade templates (town-templates.js), placed storey by storey;
-// roofs, parapets, chimneys and the water tower are ordinary land splats; the
-// yard of the industrial quarter with its vehicles is built in industry-yard.js. Every building is a set of contact points for the
-// car and a rain shelter.
+// Everything built here is made of boxes (cloud.js box; README "Quader"):
+// walls are facade templates (town-templates.js), placed storey by storey;
+// corners, parapets, roofs, gables, the chimney and the water tower are boxes
+// in the land, none longer than 10 m (light, haze and wetness are taken once
+// per box). Only lights stay soft. The yard of the industrial quarter with its
+// vehicles is built in industry-yard.js. Every building is a set of contact
+// points for the car and a rain shelter.
 import {random,rgb,shade,TAU} from './cloud.js';
 import {M} from './materials.js';
-import {addTownTemplates,officeStorey,hallStorey,exposure,stones} from './town-templates.js';
+import {addTownTemplates,officeStorey,hallStorey,stones,frustum} from './town-templates.js';
 import {addIndustryYard} from './industry-yard.js';
 
 // Street blocks [i,j] of the old grid that the new quarters take over.
@@ -46,8 +49,10 @@ export function townscapeAt(x,y){
   return eastTowers.some(t=>Math.abs(x-t.x)<t.w/2+plazaMargin&&Math.abs(y-t.y)<t.d/2+plazaMargin);
 }
 
-const steel=rgb('3b3d3b'),concrete=rgb('a7a198'),paving=rgb('aaa49a'),tarmac=rgb('6f6c68');
+const steel=rgb('3b3d3b'),concrete=rgb('a7a198'),paving=rgb('aaa49a');
 const brickRed=rgb('9c4e37'),roofSheet=rgb('9fa19c'),bitumen=rgb('5d5b58');
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 
 export function addTownscape(cloud,route,height,facades,obstacle){
   const kit=addTownTemplates(facades.models),inst=facades.instances,rand=random(80431);
@@ -57,48 +62,86 @@ export function addTownscape(cloud,route,height,facades,obstacle){
   // ---- shared pieces -------------------------------------------------
   const add=(x,y,z,sx,sy,sz,c,angle=0,opacity=.98,layer=8,gx=0,gy=0,material=0)=>
     cloud.add(x,y,z,sx,sy,sz,c,angle,opacity,layer,gx,gy,material);
-  // A member of a frame, cut into overlapping pieces so it keeps a straight outline.
-  function beam(a,b,r,c){
-    const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],span=Math.hypot(dx,dy),len=Math.hypot(span,dz);
-    const n=Math.max(1,Math.ceil(len/Math.min(.8,Math.max(.15,2*r)))),piece=len/n*.62;
-    for(let i=0;i<n;i++){
-      const t=(i+.5)/n,x=a[0]+dx*t,y=a[1]+dy*t,z=a[2]+dz*t;
-      if(span<1e-4)add(x,y,z,r,r,piece,c);
-      else add(x,y,z,piece,r,r,c,Math.atan2(dy,dx),.98,8,dz*dx/(span*span),dz*dy/(span*span));
-    }
-  }
-  // A vertical panel between two ground points, from z0 to z1.
-  function panel(ax,ay,bx,by,z0,z1,step,c,thick=.07,tone=()=>1){
-    const len=Math.hypot(bx-ax,by-ay),n=Math.max(1,Math.round(len/step)),m=Math.max(1,Math.round((z1-z0)/step));
-    const angle=Math.atan2(by-ay,bx-ax),nx=(by-ay)/len,ny=-(bx-ax)/len;
-    for(let i=0;i<n;i++)for(let j=0;j<m;j++){
-      const t=(i+.5)/n;
-      add(ax+(bx-ax)*t,ay+(by-ay)*t,z0+(j+.5)*(z1-z0)/m,len/n*.62,thick,(z1-z0)/m*.62,
-        shade(c,exposure(nx,ny)*tone(i,j)),angle);
-    }
-  }
-  // A horizontal surface; slope (gx,gy) tilts it about z at (x,y).
-  // With follow, each splat lies in the slope of the ground beneath it.
-  function sheet(x0,y0,x1,y1,z,step,c,{gx=0,gy=0,layer=8,thick=.07,tone=()=>1,opacity=.98,follow=false}={}){
+  // A horizontal surface of soft splats (the paving round the towers); with follow, each
+  // splat lies in the slope of the ground beneath it.
+  function sheet(x0,y0,x1,y1,z,step,c,{layer=8,thick=.07,tone=()=>1,opacity=.98,follow=false}={}){
     const n=Math.max(1,Math.round((x1-x0)/step)),m=Math.max(1,Math.round((y1-y0)/step));
+    let gx=0,gy=0;
     for(let i=0;i<n;i++)for(let j=0;j<m;j++){
       const x=x0+(i+.5)*(x1-x0)/n,y=y0+(j+.5)*(y1-y0)/m;
       if(follow){gx=(z(x+.5,y)-z(x-.5,y));gy=(z(x,y+.5)-z(x,y-.5))}
       add(x,y,z(x,y),(x1-x0)/n*.62,(y1-y0)/m*.62,thick,shade(c,tone(i,j,x,y)),0,opacity,layer,gx,gy);
     }
   }
-  // Contact points along the outline and a roof against rain.
-  function solid(cx,cy,w,d,top,kind){
-    for(const [nx,ny,len,depth] of [[0,-1,w,d],[0,1,w,d],[-1,0,d,w],[1,0,d,w]]){
-      const tx=-ny,ty=nx;
-      for(let u=-len/2;u<=len/2;u+=.8)obstacle(cx+tx*u+nx*depth/2,cy+ty*u+ny*depth/2,.27);
+  // An upright box over a rectangle, in pieces of at most 10 m (light, haze and wetness are
+  // taken once per box; buildings/kit.js slab).
+  function block(cx,cy,z0,z1,angle,hl,hw,c,options){
+    const n=Math.ceil(2*hl/10),m=Math.ceil(2*hw/10),k=Math.ceil((z1-z0)/10),ca=Math.cos(angle),sa=Math.sin(angle);
+    for(let i=0;i<n;i++)for(let j=0;j<m;j++)for(let l=0;l<k;l++){
+      const u=-hl+(2*i+1)*hl/n,v=-hw+(2*j+1)*hw/m;
+      cloud.boxUpright(cx+ca*u-sa*v,cy+sa*u+ca*v,z0+(z1-z0)*l/k,z0+(z1-z0)*(l+1)/k,angle,hl/n,hw/m,c,options);
     }
-    route.rainShelters.push([cx-w/2-.4,cy-d/2-.4,cx+w/2+.4,cy+d/2+.4,top+1.4]);
-    record.buildings.push({x0:cx-w/2,y0:cy-d/2,x1:cx+w/2,y1:cy+d/2,top,kind});
   }
-  // Wall modules round a rectangle: pick(side,bay,level,bays) gives a model or null.
-  // Sheet metal bays and roller doors have no window: no light falls from them at night.
-  const blind=new Set([...kit.metal,kit.door]);
+  // A member from A to B with a square section w wide, in pieces of at most 10 m.
+  function rod(A,B,w,c){
+    const n=Math.ceil(Math.hypot(...sub(B,A))/10);
+    for(let i=0;i<n;i++){
+      const P=A.map((v,k)=>v+(B[k]-v)*i/n),Q=A.map((v,k)=>v+(B[k]-v)*(i+1)/n);
+      cloud.boxBeam(P,Q,w,w,c);
+    }
+  }
+  // A plate whose upper face has its middle at P, spans ha along the level direction A and
+  // hs along S (which may climb), t thick; in pieces of at most 10 m along A.
+  function plate(P,A,S,ha,hs,t,c){
+    let N=unit(cross(A,S));
+    if(N[2]<0)N=N.map(v=>-v);
+    const n=Math.ceil(2*ha/10);
+    for(let i=0;i<n;i++){
+      const u=-ha+(2*i+1)*ha/n;
+      cloud.box([P[0]+A[0]*u-N[0]*t/2,P[1]+A[1]*u-N[1]*t/2,P[2]+A[2]*u-N[2]*t/2],[ha/n,hs,t/2],{x:A,z:N},c);
+    }
+  }
+  // The four sides of a rectangle as walls from z0 to z1: their outer faces `out` beyond the
+  // outline, `thick` deep. The sides along x run past the corners; those along y fit between.
+  function ring(cx,cy,w,d,z0,z1,out,thick,c){
+    for(const s of [-1,1]){
+      block(cx,cy+s*(d/2+out-thick/2),z0,z1,0,w/2+out,thick/2,c);
+      block(cx+s*(w/2+out-thick/2),cy,z0,z1,Math.PI/2,d/2+out-thick,thick/2,c);
+    }
+  }
+  // A parapet with its coping.
+  function parapet(cx,cy,w,d,z,h,c,{out=0,thick=.12,coping=shade(c,1.12)}={}){
+    ring(cx,cy,w,d,z,z+h,out,thick,c);
+    ring(cx,cy,w,d,z+h,z+h+.08,out+.03,thick+.06,coping);
+  }
+  function corners(cx,cy,w,d,z0,z1,half,c){
+    for(const [a,b] of [[-1,-1],[-1,1],[1,-1],[1,1]])block(cx+a*w/2,cy+b*d/2,z0,z1,0,half,half,c);
+  }
+  // A gable: the triangle in the plane of a wall over the foot from s0 to s1 along it (O a
+  // point of the wall's outline at the height z, T its direction, N its outward normal),
+  // rising from nothing at s0 to h over s1; out: its outer face beyond the outline. A box is
+  // no triangle: the triangle is an upright box under its high half and two triangles of half
+  // the size, and so on; the smallest are boxes turned into the slope, whose rest hides a
+  // centimetre (set) behind what lies under them.
+  function gable(O,T,N,s0,s1,z,h,out,thick,c,levels=2,set=.01){
+    const at=(s,o)=>[O[0]+T[0]*s+N[0]*o,O[1]+T[1]*s+N[1]*o];
+    if(levels>0){
+      const mid=(s0+s1)/2,[x,y]=at((mid+s1)/2,out-thick/2);
+      block(x,y,z,z+h/2,Math.atan2(T[1],T[0]),Math.abs(s1-mid)/2,thick/2,c);
+      gable(O,T,N,s0,mid,z,h/2,out,thick,c,levels-1,set);
+      gable(O,T,N,mid,s1,z+h/2,h/2,out,thick,c,levels-1,set);
+      return;
+    }
+    const ds=s1-s0,hyp=Math.hypot(ds,h),sign=Math.sign(ds);
+    // Along the slope from the low end, and across it towards the right angle under the high end.
+    const E=[T[0]*ds/hyp,T[1]*ds/hyp,h/hyp],Q=[T[0]*sign*h/hyp,T[1]*sign*h/hyp,-Math.abs(ds)/hyp];
+    const D=Math.abs(ds)*h/hyp+.02,[x,y]=at((s0+s1)/2,out-set-thick/2);
+    cloud.box([x+Q[0]*D/2,y+Q[1]*D/2,z+h/2+Q[2]*D/2],[hyp/2,thick/2,D/2],{x:E,z:Q},c);
+  }
+  // Wall modules round a rectangle: pick(side,bay,level,bays) gives a model or null. The
+  // modules are boxes, lit per face: the tint is the building's own, without the light.
+  // Sheet metal bays, plain brick and roller doors have no window: no light falls from them at night.
+  const blind=new Set([...kit.metal,kit.brick,kit.door,kit.doorOpen]);
   function walls(cx,cy,w,d,z0,from,to,storey,pick,tint=1){
     [[0,-1,w,d],[0,1,w,d],[-1,0,d,w],[1,0,d,w]].forEach(([nx,ny,len,depth],side)=>{
       const tx=-ny,ty=nx,bays=Math.max(1,Math.round(len/3.3)),bay=len/bays;
@@ -107,37 +150,28 @@ export function addTownscape(cloud,route,height,facades,obstacle){
         if(model==null)continue;
         const u=(k+.5)*bay-len/2;
         inst.push({x:cx+tx*u+nx*depth/2,y:cy+ty*u+ny*depth/2,z:z0+level*storey,c:tx,s:ty,scale:1,
-          width:bay/3.3,tint:exposure(nx,ny)*tint,model,unlit:blind.has(model)});
+          width:bay/3.3,tint,model,unlit:blind.has(model)});
       }
     });
-  }
-  function corners(cx,cy,w,d,z0,z1,c,r=.17){
-    for(const [a,b] of [[-1,-1],[-1,1],[1,-1],[1,1]])for(let z=z0+.3;z<z1;z+=.55)
-      add(cx+a*w/2,cy+b*d/2,z,r,r,.34,shade(c,exposure(a*.7,b*.7)));
-  }
-  function parapet(cx,cy,w,d,z,h,c){
-    for(const [ax,ay,bx,by] of [[-1,-1,1,-1],[1,-1,1,1],[1,1,-1,1],[-1,1,-1,-1]])
-      panel(cx+ax*w/2,cy+ay*d/2,cx+bx*w/2,cy+by*d/2,z,z+h,.55,c,.12);
-    for(const [ax,ay,bx,by] of [[-1,-1,1,-1],[1,-1,1,1],[1,1,-1,1],[-1,1,-1,-1]])
-      panel(cx+ax*w/2,cy+ay*d/2,cx+bx*w/2,cy+by*d/2,z+h,z+h+.12,.6,shade(c,1.12),.2);
-  }
-  function flatRoof(cx,cy,w,d,z,c){
-    sheet(cx-w/2,cy-d/2,cx+w/2,cy+d/2,()=>z,1.3,c,{tone:()=>rand(.9,1.06)});
   }
   function aviationLamp(x,y,z){
     add(x,y,z,.16,.16,.16,rgb('ff3a22'),0,.98,8,0,0,M.aviationLight);
     add(x,y,z,1.1,1.1,1.1,rgb('ff3a22'),0,.30,8,0,0,M.aviationLight);
   }
   function floodlight(x,y,z,h){
-    beam([x,y,z],[x,y,z+h],.08,steel);
+    block(x,y,z-.3,z+h,0,.08,.08,steel);
+    block(x,y,z+h-.06,z+h+.02,0,.5,.06,steel);
     for(const dx of [-.35,.35]){
-      add(x+dx,y,z+h+.1,.24,.12,.2,rgb('5f6466'));
-      add(x+dx,y-.1,z+h,.16,.05,.12,rgb('fff0cf'),0,.98,8,0,0,M.streetlampBulb);
+      block(x+dx,y,z+h-.1,z+h+.3,0,.2,.1,rgb('5f6466'));
+      add(x+dx,y-.12,z+h,.16,.05,.12,rgb('fff0cf'),0,.98,8,0,0,M.streetlampBulb);
     }
     add(x,y,z+h-.3,1.6,1.6,.9,rgb('ffdeb3'),0,.16,8,0,0,M.streetlampGlow);
   }
 
   // ---- office towers -------------------------------------------------
+  // How far the outer face of a skin stands beyond the wall line, and the corners round it.
+  const stoneGrid=new Set(Object.values(kit.grid)),stoneRibbon=new Set(Object.values(kit.ribbon));
+  const skinFace=model=>stoneGrid.has(model)?.16:stoneRibbon.has(model)?.1:0;
   function storeyModel(skin,tint,stone){
     return skin==='curtain'?kit.curtain[tint]:skin==='ribbon'?kit.ribbon[stone]:kit.grid[stone];
   }
@@ -157,31 +191,39 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     }else sections.push([w,d,0,floors,body]);
     for(const [sw,sd,from,to,model] of sections){
       walls(x,y,sw,sd,z0,from,to,officeStorey,(side,k,level)=>level===0?kit.curtain[2]:model,look);
-      const top=z0+to*officeStorey;
-      corners(x,y,sw,sd,z0+from*officeStorey,top+.9,trim);
-      flatRoof(x,y,sw-.3,sd-.3,top+.05,rgb('8f8b84'));
-      parapet(x,y,sw,sd,top,t.skin==='curtain'?1.4:.9,trim);
+      const top=z0+to*officeStorey,face=skinFace(model),h=face>0?.9:1.4;
+      corners(x,y,sw,sd,z0+from*officeStorey,top+h,Math.max(.17,face+.07),trim);
+      block(x,y,top-.1,top+.05,0,sw/2-.15,sd/2-.15,rgb('8f8b84'));
+      parapet(x,y,sw,sd,top,h,trim,{out:face});
     }
     const [tw,td,,last]=sections.at(-1),top=z0+last*officeStorey;
-    // Plant room with louvres, a lift overrun and the mast.
-    const pw=tw*.46,pd=td*.42,px=x-tw*.12,py=y+td*.1;
-    for(const [ax,ay,bx,by] of [[-1,-1,1,-1],[1,-1,1,1],[1,1,-1,1],[-1,1,-1,-1]])
-      panel(px+ax*pw/2,py+ay*pd/2,px+bx*pw/2,py+by*pd/2,top,top+3.4,.62,rgb('9a9b97'),.08,(i,j)=>j%2?.82:1.04);
-    flatRoof(px,py,pw,pd,top+3.45,rgb('7e7c78'));
-    for(let k=0;k<3;k++)add(x+tw*.24,y-td*.22+k*1.4,top+.9,.55,.55,.6,rgb('b7b9b6'));
+    // The plant room: a box with louvre bands, its roof slab, three units on the roof, the mast.
+    const pw=tw*.46,pd=td*.42,px=x-tw*.12,py=y+td*.1,plant=rgb('9a9b97');
+    block(px,py,top,top+3.4,0,pw/2,pd/2,plant);
+    for(let z=top+.45;z<top+3.2;z+=.62)block(px,py,z,z+.22,0,pw/2+.03,pd/2+.03,shade(plant,.82));
+    block(px,py,top+3.4,top+3.5,0,pw/2+.05,pd/2+.05,rgb('7e7c78'));
+    for(let k=0;k<3;k++)block(x+tw*.24,y-td*.22+k*1.4,top+.3,top+1.5,0,.55,.55,rgb('b7b9b6'));
     const mast=[x+tw*.18,y+td*.2];
-    beam([...mast,top],[...mast,top+t.mast],.11,rgb('d8d8d4'));
-    for(let z=top+2;z<top+t.mast;z+=2.4)add(...mast,z,.2,.2,.05,rgb('c73b2c'));
+    block(...mast,top,top+t.mast,0,.11,.11,rgb('d8d8d4'));
+    for(let z=top+2;z<top+t.mast;z+=2.4)block(...mast,z-.05,z+.05,0,.18,.18,rgb('c73b2c'));
     aviationLamp(...mast,top+t.mast+.2);
     aviationLamp(px-pw/2,py-pd/2,top+3.7);
     // Entrance canopy towards the main street.
     const [cx,cy]=t.entrance,tx=-cy,ty=cx;
     const ex=x+cx*(sections[0][0]/2+1.6),ey=y+cy*(sections[0][1]/2+1.6),canopyZ=z0+3.55;
-    for(let u=-4;u<=4;u+=.8)for(let v=-1.2;v<=1.2;v+=.8)
-      add(ex+tx*u+cx*v,ey+ty*u+cy*v,canopyZ,.55,.55,.08,rgb('d9dad6'));
-    for(const u of [-3.6,3.6])beam([ex+tx*u+cx*1.2,ey+ty*u+cy*1.2,z0],[ex+tx*u+cx*1.2,ey+ty*u+cy*1.2,canopyZ],.07,steel);
+    block(ex,ey,canopyZ-.08,canopyZ+.08,Math.atan2(ty,tx),4.5,1.3,rgb('d9dad6'));
+    for(const u of [-3.6,3.6])block(ex+tx*u+cx*1.2,ey+ty*u+cy*1.2,z0,canopyZ-.08,0,.07,.07,steel);
     solid(x,y,sections[0][0],sections[0][1],top+3.5,'office');
     return top;
+  }
+  // Contact points along the outline and a roof against rain.
+  function solid(cx,cy,w,d,top,kind){
+    for(const [nx,ny,len,depth] of [[0,-1,w,d],[0,1,w,d],[-1,0,d,w],[1,0,d,w]]){
+      const tx=-ny,ty=nx;
+      for(let u=-len/2;u<=len/2;u+=.8)obstacle(cx+tx*u+nx*depth/2,cy+ty*u+ny*depth/2,.27);
+    }
+    route.rainShelters.push([cx-w/2-.4,cy-d/2-.4,cx+w/2+.4,cy+d/2+.4,top+1.4]);
+    record.buildings.push({x0:cx-w/2,y0:cy-d/2,x1:cx+w/2,y1:cy+d/2,top,kind});
   }
 
   // Business district: the eastern column of old-town blocks and the plots
@@ -205,29 +247,24 @@ export function addTownscape(cloud,route,height,facades,obstacle){
   }
 
   // ---- industrial halls ----------------------------------------------
-  // A hall of wall modules on a plinth, with a shallow pitched roof whose
-  // ridge runs along x (alongX) or y.
-  function pitchedRoof(cx,cy,w,d,eave,alongX,pitch,c,gable){
-    const half=(alongX?d:w)/2+.35,len=(alongX?w:d)/2+.35;
-    let row=0;
-    for(let a=-len;a<=len;a+=.9,row++)for(let b=-half+.35;b<half;b+=.7){
-      const h=eave+(half-Math.abs(b))*pitch,s=-Math.sign(b)*pitch,rib=row%2?.92:1.04;
-      // Light falls on the slope that faces the sun.
-      const light=1+6*(alongX?.135*-s:-.105*-s);
-      if(alongX)add(cx+a,cy+b,h,.55,.45,.06,shade(c,rib*light),0,.98,8,0,s);
-      else add(cx+b,cy+a,h,.45,.55,.06,shade(c,rib*light),0,.98,8,s,0);
+  // A shallow pitched roof of sheet over a hall, its ridge along x (alongX) or y, with the
+  // gables under it in the end walls.
+  function pitchedRoof(cx,cy,w,d,eave,alongX,pitch,c,gableColour){
+    const span=alongX?d:w,length=alongX?w:d,half=span/2+.35,len=length/2+.35,ridge=eave+half*pitch;
+    const A=alongX?[1,0,0]:[0,1,0],B=alongX?[0,1,0]:[1,0,0];
+    for(const s of [-1,1]){
+      const S=unit([B[0]*s,B[1]*s,-pitch]),m=half/2;
+      plate([cx+B[0]*s*m,cy+B[1]*s*m,ridge-m*pitch],A,S,len,Math.hypot(m,m*pitch),.08,shade(c,s>0?.97:1.03));
     }
-    // Gable triangles above the eaves.
-    for(const end of [-1,1])for(let b=-half+.5;b<half-.4;b+=.6)
-      for(let h=.25;h<(half-Math.abs(b))*pitch;h+=.5){
-        if(alongX)add(cx+end*w/2,cy+b,eave+h,.08,.4,.32,shade(gable,exposure(end,0)));
-        else add(cx+b,cy+end*d/2,eave+h,.4,.08,.32,shade(gable,exposure(0,end)));
-      }
+    block(cx,cy,ridge-.02,ridge+.07,alongX?0:Math.PI/2,len,.22,shade(c,.9));
+    // Gables at both ends, each two halves rising to the ridge.
+    for(const end of [-1,1]){
+      const O=[cx+A[0]*end*length/2,cy+A[1]*end*length/2],N=[A[0]*end,A[1]*end];
+      gable(O,[B[0],B[1]],N,-span/2,0,eave,(span/2+.3)*pitch,0,.1,gableColour,2,.01);
+      gable(O,[B[0],B[1]],N,span/2,0,eave,(span/2+.3)*pitch,0,.1,gableColour,2,.016);
+    }
   }
-  function plinth(cx,cy,w,d,z0,h){
-    for(const [ax,ay,bx,by] of [[-1,-1,1,-1],[1,-1,1,1],[1,1,-1,1],[-1,1,-1,-1]])
-      panel(cx+ax*w/2,cy+ay*d/2,cx+bx*w/2,cy+by*d/2,z0-.4,z0+h,.7,concrete,.1);
-  }
+  function metalsGable(i){return [rgb('a9b2b4'),rgb('7d95a3'),rgb('bcb29a'),rgb('99573f')][i]}
 
   // F1: brick weaving shed with a saw-tooth roof; north lights face the street.
   {
@@ -235,41 +272,46 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     walls(cx,cy,w,d,z0,0,2,hallStorey,(side,k,level,bays)=>{
       if(level===0&&side===3&&(k===2||k===bays-3))return kit.door;
       if(level===0&&side===1&&k===3)return kit.doorOpen;
-      return level===1?kit.brickWindow:kit.brick;
+      return level===1?kit.brickWindow[(k+side)%3]:kit.brick;
     });
-    parapet(cx,cy,w,d,eave,.5,brickRed);
-    const teeth=5,span=d/teeth,rise=3.1;
+    corners(cx,cy,w,d,z0,eave+.5,.22,shade(brickRed,.94));
+    parapet(cx,cy,w,d,eave,.5,brickRed,{out:.1,thick:.24,coping:concrete});
+    const teeth=5,span=d/teeth,rise=3.1,base=eave+.5,glazing=rgb('55665f');
     for(let t=0;t<teeth;t++){
-      const y0=cy-d/2+t*span;
+      const y0=cy-d/2+t*span,crest=base+rise;
       // Roof slope rising to the north, then the glazed face back down.
-      sheet(cx-w/2+.3,y0+.1,cx+w/2-.3,y0+span-.25,(x,y)=>eave+.5+rise*(y-y0)/span,1.25,roofSheet,
-        {gy:rise/span,tone:(i)=>i%2?.9:1.04});
-      for(let x=cx-w/2+.65;x<cx+w/2-.5;x+=1.3)for(let j=0;j<3;j++)
-        add(x,y0+span-.12,eave+.95+j*.95,.78,.04,.55,shade(rgb('55665f'),rand(.85,1.15)*1.1));
-      for(let x=cx-w/2+1.3;x<cx+w/2;x+=2.6)beam([x,y0+span-.08,eave+.5],[x,y0+span-.08,eave+.5+rise],.05,steel);
-      beam([cx-w/2,y0+span-.05,eave+.5+rise],[cx+w/2,y0+span-.05,eave+.5+rise],.09,steel);
-      // Brick gables follow the teeth, under a concrete coping.
-      for(const end of [-1,1])beam([cx+end*w/2,y0+.1,eave+.55],[cx+end*w/2,y0+span-.1,eave+.55+rise],.13,concrete);
-      for(const end of [-1,1])for(let v=.3;v<span-.2;v+=.6)
-        for(let h=.25;h<.5+rise*v/span;h+=.5)
-          add(cx+end*w/2,y0+v,eave+h,.08,.38,.32,shade(brickRed,exposure(end,0)*rand(.88,1.08)));
+      const S=unit([0,span,rise]),run=span-.12;
+      plate([cx,y0+run/2,base+rise*run/span/2],[1,0,0],S,w/2+.05,Math.hypot(run,rise*run/span)/2,.08,roofSheet);
+      block(cx,y0+span-.12,base,crest,0,w/2,.03,glazing);
+      for(let x=cx-w/2+1.3;x<cx+w/2;x+=2.6)block(x,y0+span-.08,base,crest,0,.05,.05,steel);
+      block(cx,y0+span-.06,crest-.09,crest+.09,0,w/2,.09,steel);
+      // Brick gables follow the teeth, under a concrete coping, with a pier at each crest.
+      for(const end of [-1,1]){
+        const O=[cx+end*w/2,cy-d/2],N=[end,0];
+        gable(O,[0,1],N,t*span,(t+1)*span,base,rise,.1,.2,brickRed,3);
+        block(cx+end*w/2,y0+span,eave,crest+.1,0,.2,.2,shade(brickRed,.94));
+        cloud.boxBeam([cx+end*w/2,y0+.1,base+.05+rise*.1/span],[cx+end*w/2,y0+span-.2,base+.05+rise*(span-.2)/span],.3,.14,concrete);
+      }
     }
     solid(cx,cy,w,d,eave+rise+.5,'factory');
   }
-  // F1's boiler-house chimney.
+  // F1's boiler-house chimney: a tapering brick shaft with two pale bands, a cap, a concrete
+  // foot and a ladder.
   {
-    const x=343,y=-149,z0=height(x,y)-.1,h=36;
-    for(let z=.15;z<h;z+=.32){
-      const r=1.75-.75*z/h,n=Math.ceil(TAU*r/.5),band=(z>h-4.6&&z<h-3.4)||(z>h-1.3);
-      for(let i=0;i<n;i++){
-        const a=TAU*(i+.5*(Math.round(z/.32)%2))/n,nx=Math.cos(a),ny=Math.sin(a);
-        add(x+r*nx,y+r*ny,z0+z,TAU*r/n*.62,.09,.21,
-          shade(band?rgb('d2cbbd'):brickRed,exposure(nx,ny)*rand(.86,1.08)),a+Math.PI/2);
-      }
+    const x=343,y=-149,z0=height(x,y)-.1,h=36,radius=z=>1.75-.75*z/h,pale=rgb('d2cbbd');
+    const cuts=[.15,6.5,13,19.5,26,31.4,32.6,34.7,h];
+    for(let i=0;i<cuts.length-1;i++){
+      const a=cuts[i],b=cuts[i+1],band=i===5||i===7;
+      frustum(cloud,x,y,radius(a),z0+a,radius(b),z0+b,16,.3,band?pale:shade(brickRed,rand(.95,1.04)));
     }
-    for(let i=0;i<16;i++){const a=TAU*i/16;add(x+1.1*Math.cos(a),y+1.1*Math.sin(a),z0+h+.1,.32,.12,.14,rgb('2d2b29'),a+Math.PI/2)}
-    for(let i=0;i<14;i++){const a=TAU*i/14;add(x+1.95*Math.cos(a),y+1.95*Math.sin(a),z0+.6,.6,.12,.6,concrete,a+Math.PI/2)}
-    for(let z=1;z<h;z+=.42)add(x-1.8+.75*z/h-.12,y,z0+z,.03,.22,.02,steel);
+    frustum(cloud,x,y,radius(h)+.1,z0+h-.25,radius(h)+.1,z0+h+.1,16,.4,shade(pale,.9));
+    block(x,y,z0+h-.6,z0+h-.1,0,radius(h)-.3,radius(h)-.3,rgb('2d2b29'));
+    frustum(cloud,x,y,1.95,z0-.5,1.95,z0+1.2,16,.5,concrete);
+    for(let z=1.4;z<h;z+=.42){
+      const r=radius(z)+.15;
+      block(x-r,y,z0+z-.015,z0+z+.015,0,.015,.22,steel);
+    }
+    for(const s of [-1,1])rod([x-radius(1.4)-.15,y+s*.24,z0+1.2],[x-radius(h)-.15,y+s*.24,z0+h],.05,steel);
     obstacle(x,y,2.1);
     route.rainShelters.push([x-1.8,y-1.8,x+1.8,y+1.8,z0+h]);
     record.buildings.push({x0:x-1.8,y0:y-1.8,x1:x+1.8,y1:y+1.8,top:z0+h,kind:'chimney'});
@@ -278,33 +320,34 @@ export function addTownscape(cloud,route,height,facades,obstacle){
   const docks=[];
   {
     const cx=389,cy=-127,w=30,d=38,dock=1.2,z0=lowest(cx,cy,w,d)-.05,base=z0+dock,eave=base+2*hallStorey;
-    plinth(cx,cy,w,d,z0,dock);
+    ring(cx,cy,w,d,z0-.4,base,.08,.3,concrete);
     walls(cx,cy,w,d,base,0,2,hallStorey,(side,k,level)=>{
       if(level===0&&side===0&&k%2===1)return k===3?kit.doorOpen:kit.door;
       if(level===0&&side===2&&k===5)return kit.door;
       return kit.metal[1];
     });
+    corners(cx,cy,w,d,base,eave,.1,shade(metalsGable(1),.85));
     pitchedRoof(cx,cy,w,d,eave,false,.1,roofSheet,metalsGable(1));
-    for(const side of [-1,1])beam([cx-w/2,cy+side*(d/2+.15),eave-.05],[cx+w/2,cy+side*(d/2+.15),eave-.05],.09,rgb('8e9496'));
+    for(const side of [-1,1])block(cx,cy+side*(d/2+.15),eave-.14,eave+.04,0,w/2,.09,rgb('8e9496'));
     // Dock levellers; the apron, its bays and the trailer at the open dock are
     // the yard's (industry-yard.js).
     for(let k=1;k<9;k+=2){
       const x=cx-w/2+(k+.5)*w/9;
       docks.push(x);
-      if(k!==3)for(let i=-2;i<=2;i++)add(x+i*.55,cy-d/2-.9,z0+dock-.05,.36,.7,.05,rgb('6b6d6a'));
+      if(k!==3)block(x,cy-d/2-.75,base-.1,base-.02,0,1.3,.75,rgb('6b6d6a'));
     }
     solid(cx,cy,w,d,eave+1.6,'warehouse');
   }
-  function metalsGable(i){return [rgb('a9b2b4'),rgb('7d95a3'),rgb('bcb29a'),rgb('99573f')][i]}
   // W2: a beige workshop hall south of the silos, its doors towards the yard.
   {
     const cx=323,cy=-184,w=34,d=26,z0=lowest(cx,cy,w,d)-.05,eave=z0+2*hallStorey;
-    plinth(cx,cy,w,d,z0,.35);
+    ring(cx,cy,w,d,z0-.4,z0+.35,.08,.3,concrete);
     walls(cx,cy,w,d,z0+.35,0,2,hallStorey,(side,k,level)=>{
       if(level===0&&side===3&&(k===2||k===5))return k===2?kit.doorOpen:kit.door;
       // (No door in the north wall: the ground there lies 60 cm above the floor.)
       return kit.metal[2];
     });
+    corners(cx,cy,w,d,z0+.35,eave+.35,.1,shade(metalsGable(2),.85));
     pitchedRoof(cx,cy,w,d,eave+.35,true,.14,rgb('8c4f3d'),metalsGable(2));
     solid(cx,cy,w,d,eave+2.5,'workshop');
   }
@@ -315,16 +358,19 @@ export function addTownscape(cloud,route,height,facades,obstacle){
       if(level===0&&((side===1&&(k===2||k===6))||(side===2&&k===4)))return side===2?kit.doorOpen:kit.door;
       return level===0?kit.brick:kit.metal[0];
     });
-    parapet(cx,cy,w,d,eave,.6,metalsGable(0));
-    flatRoof(cx,cy,w-.3,d-.3,eave+.05,bitumen);
+    corners(cx,cy,w,d,z0,z0+hallStorey,.22,shade(brickRed,.94));
+    corners(cx,cy,w,d,z0+hallStorey,eave+.6,.1,shade(metalsGable(0),.85));
+    parapet(cx,cy,w,d,eave,.6,metalsGable(0),{out:.04,thick:.2});
+    block(cx,cy,eave-.1,eave+.05,0,w/2-.1,d/2-.1,bitumen);
     // Roof lights and vents.
     for(let i=0;i<4;i++)for(const v of [-6,0,6]){
       const x=cx-9+i*6,y=cy+v;
-      for(const s of [-1,1])add(x+s*.6,y,eave+.45,.5,1.6,.06,shade(rgb('8fa3a6'),s>0?.85:1.1),0,.98,8,-s*.5,0);
+      block(x,y,eave+.05,eave+.3,0,1.25,1.7,rgb('8d908e'));
+      for(const s of [-1,1])plate([x+s*.55,y,eave+.57],[0,1,0],unit([s,0,-.5]),1.6,.62,.06,s>0?rgb('7b8c8f'):rgb('8fa3a6'));
     }
     for(const [u,v] of [[-11,-9],[9,8],[2,-10]]){
-      for(let z=.2;z<1.4;z+=.3)add(cx+u,cy+v,eave+z,.32,.32,.2,rgb('b0b3b1'));
-      add(cx+u,cy+v,eave+1.55,.48,.48,.08,rgb('8d908e'));
+      block(cx+u,cy+v,eave+.05,eave+1.5,0,.3,.3,rgb('b0b3b1'));
+      block(cx+u,cy+v,eave+1.5,eave+1.6,0,.48,.48,rgb('8d908e'));
     }
     solid(cx,cy,w,d,eave+1.6,'depot');
   }
@@ -338,19 +384,16 @@ export function addTownscape(cloud,route,height,facades,obstacle){
     route.rainShelters.push([x-3.3,y-3.3,x+3.3,y+3.3,z+17.4]);
     record.buildings.push({x0:x-3.2,y0:y-3.2,x1:x+3.2,y1:y+3.2,top:z+17.4,kind:'silo'});
   }
-  // A conveyor bridge from the silo tops to the shed roof.
+  // A conveyor bridge from the silo tops to the shed roof: two trusses, the deck and its roof.
   {
     const a=[322.2,-149.5,height(322,-150)+17.2],b=[322.2,-139,height(322,-139)+8.6];
-    for(const s of [-.7,.7]){
-      beam([a[0]+s,a[1],a[2]],[b[0]+s,b[1],b[2]],.07,steel);
-      beam([a[0]+s,a[1],a[2]+1.6],[b[0]+s,b[1],b[2]+1.6],.07,steel);
-    }
+    for(const s of [-.7,.7])for(const lift of [0,1.6])rod([a[0]+s,a[1],a[2]+lift],[b[0]+s,b[1],b[2]+lift],.14,steel);
     for(let t=0;t<=1;t+=.1){
       const p=a.map((v,k)=>v+(b[k]-v)*t);
-      for(const s of [-.7,.7])beam([p[0]+s,p[1],p[2]],[p[0]+s,p[1],p[2]+1.6],.05,steel);
-      add(p[0],p[1],p[2]+1.65,.8,.55,.05,rgb('8f9496'));
-      add(p[0],p[1],p[2]-.02,.8,.55,.05,rgb('6e7274'));
+      for(const s of [-.7,.7])rod([p[0]+s,p[1],p[2]],[p[0]+s,p[1],p[2]+1.6],.1,steel);
     }
+    cloud.boxBeam([a[0],a[1],a[2]+1.68],[b[0],b[1],b[2]+1.68],1.6,.08,rgb('8f9496'));
+    cloud.boxBeam([a[0],a[1],a[2]-.06],[b[0],b[1],b[2]-.06],1.6,.08,rgb('6e7274'));
   }
 
   // ---- the yard: containers and lights; the rest in industry-yard.js ----
@@ -385,54 +428,59 @@ export function addTownscape(cloud,route,height,facades,obstacle){
       const a=TAU*(i+.5)/legs,r=waterTower.legs-(waterTower.legs-4.3)*z/legTop;
       return [x+r*Math.cos(a),y+r*Math.sin(a),z0+z];
     };
+    const rings=[0,7.5,15.5,legTop];
     for(let i=0;i<legs;i++){
-      beam(legAt(i,0),legAt(i,legTop),.2,rgb('a9aea5'));
-      add(...legAt(i,.3),.55,.55,.35,concrete);
-      obstacle(...legAt(i,0).slice(0,2),.5);
+      for(let k=0;k<3;k++)cloud.boxBeam(legAt(i,rings[k]),legAt(i,rings[k+1]),.4,.4,rgb('a9aea5'));
+      const [fx,fy]=legAt(i,0);
+      block(fx,fy,z0-.3,z0+.65,TAU*(i+.5)/legs,.55,.55,concrete);
+      obstacle(fx,fy,.5);
     }
     // Ring girders and crossed tension rods between the legs.
-    for(const z of [7.5,15.5,legTop])for(let i=0;i<legs;i++)beam(legAt(i,z),legAt(i+1,z),.1,rgb('9ea39b'));
-    for(const [za,zb] of [[0,7.5],[7.5,15.5],[15.5,legTop]])for(let i=0;i<legs;i++){
-      beam(legAt(i,za),legAt(i+1,zb),.035,rgb('6f736d'));
-      beam(legAt(i+1,za),legAt(i,zb),.035,rgb('6f736d'));
+    for(const z of rings.slice(1))for(let i=0;i<legs;i++)cloud.boxBeam(legAt(i,z),legAt(i+1,z),.2,.2,rgb('9ea39b'));
+    for(let k=0;k<3;k++)for(let i=0;i<legs;i++){
+      rod(legAt(i,rings[k]),legAt(i+1,rings[k+1]),.07,rgb('6f736d'));
+      rod(legAt(i+1,rings[k]),legAt(i,rings[k+1]),.07,rgb('6f736d'));
     }
-    beam([x,y,z0],[x,y,z0+legTop],.45,rgb('b8bdb4'));
+    // The riser: two square pipes turned against each other read as one round one.
+    for(const turn of [0,Math.PI/4])block(x,y,z0,z0+legTop-1.6,turn,.4,.4,rgb('b8bdb4'));
     // The bowl, the cylinder, the roof cone and a ball finial.
-    const ring=(z,r,sz,c,slope=0,step=.6)=>{
-      const n=Math.max(6,Math.ceil(TAU*r/step));
-      for(let i=0;i<n;i++){
-        const a=TAU*(i+.5*(Math.round(z*4)%2))/n,nx=Math.cos(a),ny=Math.sin(a);
-        add(x+r*nx,y+r*ny,z0+z,TAU*r/n*.62,.09,sz,shade(c,exposure(nx,ny)*(1+.06*slope)),a+Math.PI/2,.99,8,slope*nx,slope*ny);
-      }
-    };
-    for(let k=0;k<7;k++){const t=k/7;ring(legTop-1.6+1.6*t,tank*Math.sin(.35+1.22*t),.3,paint,-1.6*(1-t))}
-    for(let z=legTop;z<legTop+tankH;z+=.4)ring(z,tank,.26,paint);
-    for(let k=0;k<8;k++){const t=k/8;ring(legTop+tankH+.15+2.2*t,(tank+.25)*(1-t)+.2,.25,shade(rgb('9fa8a4'),.95),-.42)}
-    for(let k=0;k<5;k++)add(x,y,z0+legTop+tankH+2.5+k*.16,.3,.3,.12,rgb('9fa8a4'));
+    const bowl=[0,.3,.6,1].map(t=>[tank*Math.sin(.35+1.22*t),legTop-1.6+1.6*t]);
+    for(let k=0;k<3;k++)frustum(cloud,x,y,bowl[k][0],z0+bowl[k][1],bowl[k+1][0],z0+bowl[k+1][1],k?24:12,.12,paint);
+    frustum(cloud,x,y,.05,z0+bowl[0][1]+.05,bowl[0][0]+.05,z0+bowl[0][1]+.05,12,.12,paint);
+    frustum(cloud,x,y,tank,z0+legTop,tank,z0+legTop+tankH,24,.15,paint);
+    const roof=rgb('9fa8a4'),cone=[0,.35,.7,1].map(t=>[(tank+.25)*(1-t)+.2,legTop+tankH+.05+2.3*t]);
+    for(let k=0;k<3;k++)frustum(cloud,x,y,cone[k][0],z0+cone[k][1],cone[k+1][0],z0+cone[k+1][1],[24,16,8][k],.1,roof,{phase:.5*(k%2)});
+    block(x,y,z0+legTop+tankH+2.3,z0+legTop+tankH+2.9,0,.24,.24,roof);
+    block(x,y,z0+legTop+tankH+2.9,z0+legTop+tankH+3.05,Math.PI/4,.3,.3,roof);
     aviationLamp(x,y,z0+legTop+tankH+3.4);
     // The balcony round the tank with its railing.
-    ring(legTop+.15,tank+.75,.06,rgb('7d827c'),0,.7);
-    for(let i=0;i<40;i++){
-      const a=TAU*i/40,b=TAU*(i+1)/40,r=tank+1.35;
-      beam([x+r*Math.cos(a),y+r*Math.sin(a),z0+legTop+1.2],[x+r*Math.cos(b),y+r*Math.sin(b),z0+legTop+1.2],.035,steel);
-      beam([x+r*Math.cos(a),y+r*Math.sin(a),z0+legTop+.15],[x+r*Math.cos(a),y+r*Math.sin(a),z0+legTop+1.2],.03,steel);
+    frustum(cloud,x,y,tank-.1,z0+legTop+.2,tank+1.45,z0+legTop+.2,24,.08,rgb('7d827c'));
+    const rail=TAU/24,r=tank+1.38;
+    for(let i=0;i<24;i++){
+      const a=i*rail,b=(i+1)*rail,P=[x+r*Math.cos(a),y+r*Math.sin(a)],Q=[x+r*Math.cos(b),y+r*Math.sin(b)];
+      cloud.boxBeam([...P,z0+legTop+1.2],[...Q,z0+legTop+1.2],.06,.06,steel);
+      cloud.boxBeam([...P,z0+legTop+.65],[...Q,z0+legTop+.65],.04,.04,steel);
+      block(...P,z0+legTop+.2,z0+legTop+1.23,a,.03,.03,steel);
     }
     // A ladder up the leg facing the road.
-    const l0=legAt(0,0),l1=legAt(0,legTop);
-    for(let z=.5;z<legTop;z+=.4){const t=z/legTop;add(l0[0]+(l1[0]-l0[0])*t+.35,l0[1]+(l1[1]-l0[1])*t,z0+z,.04,.22,.025,steel)}
-    // The town's name in large letters towards the farmland road.
+    const l0=legAt(0,0),l1=legAt(0,legTop),along=(t,dy)=>[l0[0]+(l1[0]-l0[0])*t+.35,l0[1]+(l1[1]-l0[1])*t+dy,l0[2]+(l1[2]-l0[2])*t];
+    for(const dy of [-.22,.22])rod(along(.5/legTop,dy),along(1,dy),.05,steel);
+    for(let z=.5;z<legTop;z+=.4){const [px,py,pz]=along(z/legTop,0);block(px,py,pz-.015,pz+.015,0,.015,.22,steel)}
+    // The town's name in large letters towards the farmland road: each run of dots in a row
+    // of a letter is one plate, thick enough to stand proud of the tank's flat staves.
     const glyphs={S:'111100111001111',O:'111101101101111',L:'100100100100111'};
-    const word='SOL',cell=.66,facing=Math.PI;
-    for(let m=0;m<word.length;m++)for(let n=0;n<15;n++)if(glyphs[word[m]][n]==='1'){
-      const u=(m*4+n%3-(word.length*4-2)/2)*cell,a=facing+u/tank;
-      const z=legTop+tankH*.5+(2-Math.floor(n/3))*cell;
-      add(x+(tank+.07)*Math.cos(a),y+(tank+.07)*Math.sin(a),z0+z,cell*.5,.04,cell*.5,shade(rgb('2f4d6c'),.95),a+Math.PI/2);
+    const word='SOL',cell=.66,facing=Math.PI,blue=rgb('2f4d6c');
+    for(let m=0;m<word.length;m++)for(let row=0;row<5;row++)for(let col=0;col<3;col++){
+      const g=glyphs[word[m]];
+      if(g[row*3+col]!=='1')continue;
+      let run=1;
+      while(col+run<3&&g[row*3+col+run]==='1')run++;
+      const u=(m*4+col+(run-1)/2-(word.length*4-2)/2)*cell,a=facing+u/tank,z=legTop+tankH*.5+(2-row)*cell;
+      block(x+tank*Math.cos(a),y+tank*Math.sin(a),z0+z-cell/2,z0+z+cell/2,a,.14,run*cell/2,blue);
+      col+=run-1;
     }
     // Painted bands round the tank above and below the lettering.
-    for(const z of [legTop+.75,legTop+tankH-.55])for(let i=0;i<70;i++){
-      const a=TAU*i/70;
-      add(x+(tank+.06)*Math.cos(a),y+(tank+.06)*Math.sin(a),z0+z,.34,.04,.16,shade(rgb('2f4d6c'),exposure(Math.cos(a),Math.sin(a))),a+Math.PI/2);
-    }
+    for(const z of [legTop+.75,legTop+tankH-.55])frustum(cloud,x,y,tank+.04,z0+z-.16,tank+.04,z0+z+.16,24,.1,blue);
     route.rainShelters.push([x-tank,y-tank,x+tank,y+tank,z0+legTop+tankH+2.4]);
     record.waterTower={x,y,z:z0,top:z0+legTop+tankH+3.4,legs:waterTower.legs};
   }

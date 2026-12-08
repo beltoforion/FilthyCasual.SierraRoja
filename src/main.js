@@ -346,9 +346,11 @@ function updateMetrics(m,ms){
 function bindRenderControls(settings){
   const opacity=el('transparency'),size=el('splat-size');
   const azimuth=el('sun-azimuth'),altitude=el('sun-elevation'),realistic=el('realistic-light'),clouds=el('cloud-height');
-  // Quality (render.js qualityLevels): Hoch is the full look, Mittel cheaper shadows, occlusion and shafts; kept.
-  const quality=el('quality');
-  try{const saved=localStorage.getItem('splatdrive-quality');if(saved==='hoch'||saved==='mittel')quality.value=saved}catch{}
+  // Quality (render.js qualityLevels): Hoch is the full look, Mittel (the default) cheaper shadows,
+  // occlusion and shafts, Niedrig also without shafts and surface variation. Only a choice of the
+  // player is kept, under a key of its own: the old key held whatever was shown at every start.
+  const quality=el('quality'),qualityKey='splatdrive-quality-choice',qualityDefault=quality.querySelector('option[selected]')?.value??'mittel';
+  try{const saved=localStorage.getItem(qualityKey);if(['hoch','mittel','niedrig'].includes(saved))quality.value=saved}catch{}
   // The light model, haze, wet roads and tone curve (lighting.js) switch together, for before and after.
   const lightSwitches=['grade','bloom','skylight','aerial','wet'],lightDefaults=lightSwitches.map(k=>settings.realism[k]);
   azimuth.value=azimuth.defaultValue=settings.sunAzimuth.toFixed(1);
@@ -359,7 +361,6 @@ function bindRenderControls(settings){
     settings.cloudHeight=clouds.valueAsNumber/100;el('cloud-height-value').value=clouds.value+'%';
     lightSwitches.forEach((k,i)=>{settings.realism[k]=realistic.checked?lightDefaults[i]:0});
     settings.quality=quality.value;
-    try{localStorage.setItem('splatdrive-quality',quality.value)}catch{}
     el('transparency-value').value=opacity.value+'%';el('size-value').value=size.value+'%';
     el('sun-azimuth-value').value=pos(settings.sunAzimuth)+'°';el('sun-elevation-value').value=pos(settings.sunElevation)+'°';
   }
@@ -375,9 +376,10 @@ function bindRenderControls(settings){
   for(const control of controls)control.oninput=apply;
   // Give the keys back to driving: a focused checkbox would take the space bar (handbrake).
   realistic.onchange=()=>{apply();realistic.blur()};
-  quality.onchange=()=>{apply();quality.blur()};
+  quality.onchange=()=>{try{localStorage.setItem(qualityKey,quality.value)}catch{}apply();quality.blur()};
   el('reset-render').onclick=()=>{
-    for(const control of controls)control.value=control.defaultValue;realistic.checked=true;quality.value='hoch';
+    for(const control of controls)control.value=control.defaultValue;realistic.checked=true;quality.value=qualityDefault;
+    try{localStorage.removeItem(qualityKey)}catch{}
     primitive.value=settings.primitive='gauss';usualSize();apply();
   };
   apply();

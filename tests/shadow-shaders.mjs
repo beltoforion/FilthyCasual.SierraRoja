@@ -22,8 +22,9 @@ function pairs(gl){
 const programs=[];
 { // The game's splat shader: sky, terrain, car, trees and facades in the passes that shade or cast.
   const gl=fakeGl(),{vertex,fragment}=buildSplatShader(splatHooks);
-  const family=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',batchKind:'int'});
-  for(const pass of [0,2,6])for(const batchKind of [-1,1,3,5])family.variant({pass,countOnly:false,batchKind});
+  // As engine/renderer.js builds it: gaussOnly every program has, both ways (with and without the boxes' code).
+  const family=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',gaussOnly:'bool',batchKind:'int'});
+  for(const pass of [0,2,6])for(const batchKind of [-1,1,3,5])for(const gaussOnly of [true,false])family.variant({pass,countOnly:false,gaussOnly,batchKind});
   programs.push(...pairs(gl).map(p=>['splat',...p]));
 }
 { // Composite, occlusion and blur.

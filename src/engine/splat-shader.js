@@ -42,7 +42,10 @@
 //                 box face that was hit), shapeHit (the place on the shape in metres along
 //                 its axes, from its centre) and shapeExtent (its half sizes; w the hook's value)
 //
-// Switches every program gets: pass (see passes) and countOnly.
+// Switches every program gets: pass (see passes), countOnly and gaussOnly. gaussOnly true compiles
+// a program without the hard shapes (below): for batches that hold no box and whose splats no hook
+// turns into a shape. The shapes' code, even where no splat runs it, takes registers from every
+// splat of a program, so that the GPU runs fewer at once (about half the speed in v387).
 //
 // Hard shapes (boxes, and what the shape hook turns into one; every program can draw them): the
 // fragment shader meets the sight line with the splat's box or ellipsoid, the unit cube
@@ -125,7 +128,7 @@ void main() {
   faceTone=mat3(1.,1.,1.,1.,1.,1.,1.,1.,1.);shapeFrame=vec4(1.,1.,1.,0.);shapeExtent=vec4(0);
 ${hook('source')}
   // A box keeps exactly its half sizes; the splat size of the style is for Gaussians.
-  bool box=s.w==${boxType}.;
+  bool box=!gaussOnly&&s.w==${boxType}.;
   if(!box)s.xyz*=splatStyle.y;
   p.w*=splatStyle.x;
   vec3 world=worldDir(p.xyz,rigid)+(rigid?origin:vec3(0));
@@ -166,6 +169,7 @@ ${hook('axes')}
 ${hook('medium')}
   int shape=box?1:0;float shapeSize=1.,shapeLayer=0.;vec3 shapeShift=vec3(0);
 ${hook('shape')}
+  if(gaussOnly)shape=0;
   if(shape>0){
     // A hard shape has no density to integrate. It may lie beside the splat's centre.
     thick=false;
@@ -322,7 +326,7 @@ void main(){
   vec3 tint=pigment.rgb;
   vec2 depthSlope=vec2(0);
   vec3 shapeHit=vec3(0);float faceValue=0.;
-  if(exact>2){
+  if(!gaussOnly&&exact>2){
     // A hard shape: where the sight line enters the unit cube or sphere of the splat's frame.
     // "inside" is positive within the outline; its slope across the pixels tells how far.
     // The sun's rays (pass 6) are parallel: they start in the plane through the shape's centre.
@@ -415,7 +419,7 @@ ${hook('groundDepth')}
   }else if(pass==2){
     ivec2 at=ivec2(gl_FragCoord.xy);
     float nearest=texelFetch(nearestSurface,at,0).r*2400.;
-    if(exact>2){
+    if(!gaussOnly&&exact>2){
       // The nearest shape wins. One behind it keeps a share of the colour only within a pixel of the line
       // where its face crosses the nearest one: there the gap between the two closes at the
       // rate their slopes differ. The slope of the nearest surface is taken from the side

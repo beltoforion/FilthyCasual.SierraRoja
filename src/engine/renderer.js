@@ -7,7 +7,8 @@
 // options:
 //   hooks        content hooks of the splat shader (see splat-shader.js)
 //   switches     further compile-time switches {name:'int'|'bool'|...}; a batch
-//                names its values in batch.switches
+//                names its values in batch.switches. gaussOnly (bool, splat-shader.js) every
+//                program has: a batch that sets it true is drawn without the hard shapes' code
 //   stages       stages of the opaque world before the volume (see pipeline.js)
 //   capacity     number of splats the store holds; extraTexels adds helper data;
 //                `texels` instead sets the store's total size directly; without any
@@ -27,7 +28,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',...context});
   if(!gl)throw Error('WebGL 2 with hardware acceleration is required.');
   const {vertex,fragment}=buildSplatShader(hooks);
-  const shader=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',...switches});
+  const shader=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',gaussOnly:'bool',...switches});
   let store=texels>0?makeSplatStore(gl,texels):null;
   const pipeline=makePipeline(gl,{stages,family:shader,forceFallback,noTimer,godrays,...(atmosphere?{atmosphere}:{})});
   // Program handles per switch set and pass. Reuse a batch's `switches` object

@@ -71,7 +71,10 @@ const along=(a,b)=>Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]);
 }
 { // The shader: the box type switches the hard path on in every program, the sun view included.
   const {vertex,fragment}=buildSplatShader({shape:'/*shape*/',shapeTint:'/*shapeTint*/'});
-  assert.ok(vertex.includes(`bool box=s.w==${boxType}.;`));
+  assert.ok(vertex.includes(`bool box=!gaussOnly&&s.w==${boxType}.;`));
+  // gaussOnly (a compile-time switch of the batches without boxes) leaves no shape in the program.
+  assert.ok(vertex.includes('if(gaussOnly)shape=0;')&&vertex.indexOf('if(gaussOnly)shape=0;')>vertex.indexOf('/*shape*/'));
+  assert.equal(fragment.split('if(!gaussOnly&&exact>2){').length,3,'beide Formzweige des Fragmentshaders hängen am Schalter');
   assert.ok(vertex.includes('int shape=box?1:0;'),'ein Quader ist ohne Zutun des Spiels eine harte Form');
   assert.ok(vertex.indexOf('/*shape*/')>vertex.indexOf('int shape=box?1:0;'));
   assert.ok(!vertex.includes('if(pass==6)shape=0;'),'Quader werfen ihren Schatten als Quader');

@@ -4,7 +4,7 @@ import {sphereVisible} from './engine/visibility.js';
 import {landmarkLayer,landmarkReach} from './suspension-bridge.js';
 import {wildCell,wildLimits} from './wilds.js';
 import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
-import {packSplat} from './engine/splat-format.js';
+import {packSplat,boxType,isBox} from './engine/splat-format.js';
 import {dustLimit} from './wheel-dust.js';
 import {makeTrackWindow,trackShader,trackFragmentShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
@@ -56,10 +56,14 @@ import {primitiveShader,primitiveUniform} from './primitive.js';
 const sunVector='sunDirection';
 const unit=v=>Math.min(1,Math.max(0,v));
 // What the quality setting (settings.quality) changes: size of the near light map, ambient
-// occlusion, steps and screen taps of the light shafts (null: those of engine/godrays.js).
+// occlusion, steps and screen taps of the light shafts (null: those of engine/godrays.js),
+// whether the light shafts are drawn at all (shafts) and whether surfaces get their per-splat
+// variation and material detail (variation, realism-detail.js; boxes their grain, primitive.js).
+// The game starts at 'mittel' (index.html); the renderer's own default stays 'hoch' for the bench.
 export const qualityLevels={
-  hoch:{nearMap:sunCascades[0].size,occlusion:true,godrays:null},
-  mittel:{nearMap:1024,occlusion:false,godrays:{steps:10}},
+  hoch:{nearMap:sunCascades[0].size,occlusion:true,godrays:null,shafts:true,variation:true},
+  mittel:{nearMap:1024,occlusion:false,godrays:{steps:10},shafts:true,variation:true},
+  niedrig:{nearMap:1024,occlusion:false,godrays:null,shafts:false,variation:false},
 };
 const shadowLimit=14;
 const rockSamples=32;
@@ -1494,8 +1498,8 @@ light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPain
       // Per pixel (trackTint): what a wheel leaves of the splat's snow. Thin snow is pushed
       // aside down to the wet ground, deep snow is packed to a greyer, shaded lane.
       float left=cover*clamp(.65*snow.x-.3,0.,1.);
-      vec3 packed=mix(color*(road?1.-.25*snow.x:.80),lying*vec3(.80,.83,.88),left);
-      trackSnow=vec4(clamp(packed/max(mix(color,lying,cover),vec3(.03)),.2,1.6),1.);
+      vec3 pressed=mix(color*(road?1.-.25*snow.x:.80),lying*vec3(.80,.83,.88),left);
+      trackSnow=vec4(clamp(pressed/max(mix(color,lying,cover),vec3(.03)),.2,1.6),1.);
     }
     color=mix(color,lying,cover);
   }
@@ -2040,9 +2044,13 @@ function prepareDrive(engine){
     ...(floating?main.map(kind=>[1,kind]):[]),...main.map(kind=>[colour,kind]),
     // The casters of the sun's light maps.
     ...(floating?[0,1,2,3,5,8,9].map(kind=>[6,kind]):[])];
-  // Another primitive (primitive.js) draws the stages' splats in the volume as well.
-  if(floating)keys.push(...[-1,-2,6,7].flatMap(kind=>[[1,kind],[2,kind]]));
-  engine.shader.prepare(keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false})));
+  // Those without the hard shapes' code serve the batches without boxes (gaussOnly, see switchesOf);
+  // with it the land, the facades and the player's car, which may hold boxes.
+  const full=[[0,0],...[1,colour,...(floating?[6]:[])].flatMap(pass=>[0,1,5].map(kind=>[pass,kind]))];
+  // Another primitive (primitive.js) draws the stages' splats in the volume as well, all with shapes.
+  if(floating)full.push(...[-1,-2,6,7].flatMap(kind=>[[1,kind],[2,kind]]));
+  engine.shader.prepare([...keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false,gaussOnly:true})),
+    ...full.map(([pass,batchKind])=>({pass,batchKind,countOnly:false,gaussOnly:false}))]);
   if(floating)engine.shader.prepare([{pass:2,countOnly:true}]);
   engine.pipeline.prepare({marches:Object.values(qualityLevels).map(q=>q.godrays).filter(Boolean)});
 }
@@ -2183,7 +2191,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const d=land.data,k=i*15,x=d[k],y=d[k+1],z=d[k+2];
     const ix=Math.floor(x/cell),iy=Math.floor(y/cell),r=Math.max(d[k+3],d[k+4],d[k+5])*2.8;
     const layer=d[k+11];
-    const g=group(ix+','+iy+','+layer,(ix+.5)*cell,(iy+.5)*cell,z,r);
+    // The boxes of a cell get a group of their own, so that its other splats are drawn by the
+    // programs without the hard shapes' code (gaussOnly, see switchesOf): in a street of box
+    // houses the paving, trees and lamps beside them stay as fast as anywhere else. Only in the
+    // layers of the volume, which is blended without order; the stages keep their drawing order.
+    const own=layer>=8&&layer!==waterLayer&&isBox(d,i);
+    const g=group(ix+','+iy+','+layer+(own?',box':''),(ix+.5)*cell,(iy+.5)*cell,z,r);
     g.layer=layer;g.members.push(i);
   }
   const bounds=groupBounds;
@@ -2294,6 +2307,18 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   splats.uniform1i('duneOffset',duneData?duneOffset:-1);
   morphSet?.pack(texture,morphOffset);
   if(supercell){texture.set(supercell.records,cellAt*16);splats.uniform1f('cellZ',supercell.groundZ)}
+  // Where the store holds boxes (engine/splat-format.js boxType), counted per row of 512 splats:
+  // boxesBefore[r] is the number of rows before row r that hold one. A batch without boxes is drawn
+  // by programs compiled without the hard shapes' code (gaussOnly, engine/splat-shader.js), which run
+  // every other splat about twice as fast. What is written later (cover tiles, dust, the fire's pool,
+  // the far land, the ground lattice) holds no boxes.
+  const storeRows=Math.ceil(texture.length/(16*512)),boxesBefore=new Uint32Array(storeRows+1);
+  for(let row=0;row<storeRows;row++){
+    if((row&255)===0&&due())yield;
+    let found=0;
+    for(let i=row*8192+7,end=Math.min(texture.length,(row+1)*8192);i<end;i+=16)if(texture[i]===boxType){found=1;break}
+    boxesBefore[row+1]=boxesBefore[row]+found;
+  }
   yield* store.commitParts();
   if(pondMirror){pondMirror.place(mirrorOffset,poseOffset);pondMirror.uniforms(splats)}
   // Sun shadows: light maps from the splats and the terrain's horizon (only with a composite).
@@ -2383,6 +2408,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // 'hoch' the full look; 'mittel' a cheaper setup of the same features: the near light map
     // at 1024² instead of 2048², no ambient occlusion, light shafts with 10 instead of 20 steps
     // (qualityLevels); the screen taps stay, with fewer the shafts would miss far occluders and brighten.
+    // 'niedrig' as 'mittel' without light shafts and without the per-splat surface variation.
     quality:'hoch',
     // The primitive every splat is drawn with, for comparison (primitive.js): 'gauss' (default),
     // 'box', 'hard', 'hybrid' or 'allbox'; boxSize is the shapes' size in half axes (null: the mode's own).
@@ -2445,7 +2471,25 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // per refresh: the player's car and traffic first, then built objects, rocks and plants.
   // The cars move: they are drawn every frame over the still map (movingCasters, shadow-map.js
   // live), the rest only when the map moves on; `moving` splats of the budget go to the cars.
-  const switchesOf=b=>{b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch;return b};
+  // Whether the splats a batch draws may include a box: the rows of the store its records come
+  // from, as the source hook reads them (instanced kinds a template, 4/7/9 one record per run of
+  // `length`, the far view every air-th splat). The player's car takes its type from its forms
+  // (engine/morph.js), so it keeps the shapes; generated kinds (ground, cover, grains, rain, the
+  // supercell) never are boxes. With another primitive (primitive.js) any splat may become a shape.
+  const fullSwitches=[];let anyShape=false;
+  function holdsBoxes(b){
+    if(anyShape||b.kind===1)return true;
+    if(b.kind<0||b.kind===4||b.kind===7||b.kind===10||b.kind===11)return false;
+    const stride=Math.max(1,b.air??0);
+    const span=b.kind===9?Math.ceil(b.count/b.length):b.kind>=2&&b.kind!==6?b.length*stride:b.count*stride;
+    const a=Math.max(0,Math.floor(b.first/512)),z=Math.min(storeRows,Math.ceil((b.first+span)/512));
+    return z>a&&boxesBefore[z]>boxesBefore[a];
+  }
+  const switchesOf=b=>{
+    const k=b.kind+3;
+    b.switches=holdsBoxes(b)?fullSwitches[k]??={batchKind:b.kind,gaussOnly:false}:kindSwitches[k]??={batchKind:b.kind,gaussOnly:true};
+    b.bind=bindBatch;return b;
+  };
   function movingCasters(view,cam,vehicle){
     const out=[];
     const inside=(x,y,z,r)=>sunMap.covers(view,x,y,z,r);
@@ -2538,6 +2582,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   let stormLift=null;
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
+    anyShape=primitiveUniform(settings)[0]>0;
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
     // The lighthouse (layer 10) is lit at night, in a thunderstorm and from dusk (harbourDark in harbour.js).
     const beaconLit=night||rain>0||(!!route&&settings.sunElevation<10);
@@ -2802,7 +2847,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       // Above 300 m over the ground fewer splats stand for a tree, down to half at 800 m: more
       // trees are in sight from there, and each is smaller.
       const thin=1+Math.min(1,Math.max(0,(lift-300)/500));
-      const stride=g.kind===5?3:Math.max(1,Math.round(g.coarse/40*thin)),n=Math.ceil(g.coarse/stride);
+      // A facade's far level of a few dozen boxes is drawn whole: every third box would leave holes in its walls.
+      const stride=g.kind===5?(g.coarse>48?3:1):Math.max(1,Math.round(g.coarse/40*thin)),n=Math.ceil(g.coarse/stride);
       batches.push({first:g.first,count:n*count,kind:g.kind,length:n,firstTree:chosenFirst+chosen.first(farFirst+model),fade:farFade,coarse:g.coarse,air:stride});
     }
     // Light maps of the sun: choose casters for each cascade whose refresh starts now.
@@ -2936,7 +2982,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     meta.kinds=farKinds;
     meta.total=baseCount+loadedCover+(cellShown?supercell.count:0);meta.submitted=sky.count+[...cellSky,...cellLate,...all].reduce((n,b)=>n+b.count,0);
     const sunAt=sunlightAt(cam);
-    const godrays=floating?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began,
+    const godrays=floating&&tier.shafts?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began,
       showers:showerPower?{unit:showerUnit,place:showerPlace,deck:showerDeck}:null,cloudRise}):null;
     if(godrays&&tier.godrays)Object.assign(godrays,tier.godrays);
     splats.uniform1f('godrayShafts',godrays?1:0);
@@ -2988,7 +3034,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform1f(u.seconds,seconds);
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     const realism=settings.realism;
-    splats.uniform4f('realism',realism.variation,0,0,0);
+    splats.uniform4f('realism',tier.variation?realism.variation:0,0,0,0);
     // Light, sky, haze and wet roads by the time of day and the weather (lighting.js).
     const litClock=began*.001,lit=lighting.update(settings,{night,storm:!!rain,snowing:!!snowing,snowCover},
       lightClock===null?0:Math.min(1,litClock-lightClock));
@@ -3025,7 +3071,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // The far smoke columns of the fire, drawn with the sky beyond the reach of the world.
     if(firePool?.sky.count){backdrop.push({first:firePool.sky.first,count:firePool.sky.count,kind:0,length:1,firstTree:0});meta.submitted+=firePool.sky.count}
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
-    for(const b of [...backdrop,...cellSky,...cellLate,...all,...waterBatches]){b.switches=kindSwitches[b.kind+3]??={batchKind:b.kind};b.bind=bindBatch}
+    for(const b of [...backdrop,...cellSky,...cellLate,...all,...waterBatches])switchesOf(b);
     // Another primitive (primitive.js): the solid world's shapes are all drawn in the volume, where
     // the nearest wins; the stages keep what stays a Gaussian of theirs (water), and their detail
     // (markings, grains, the car's shadow blobs) joins the volume whole.

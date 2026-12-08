@@ -61,6 +61,8 @@ uniform vec4 primitive;
 // the most, which the light hook lights it with, and its snow: bare colour, fresh snow,
 // the cover of an upright and of a level face.
 vec3 boxFacing=vec3(0,0,1),boxBare=vec3(0),boxFresh=vec3(0),boxSnow=vec3(0);
+// Which of boxNormals' three faces boxFacing is (boxTones reuses its light).
+int boxChief=2;
 // How the batch is drawn while shapes are on: 0 a batch of the volume; 1 a stage (its
 // shapes are left out, they are drawn in the volume) and -1 the stage of the details
 // (markings, stains, grains, shadow blobs); 2 a stage batch drawn in the volume (only its
@@ -96,15 +98,18 @@ mat3 boxNormals(vec3 ax,vec3 ay,vec3 az,vec3 toEye){
   return mat3(dot(n0,toEye)<0.?-n0:n0,dot(n1,toEye)<0.?-n1:n1,dot(n2,toEye)<0.?-n2:n2);
 }
 float boxSnowOn(float up){return mix(boxSnow.x,boxSnow.y,smoothstep(.35,.93,max(0.,up)));}
-// Colour factors of a box's faces: chief (boxFacing) was lit by the light hook with all it
-// knows; the other two take the sun, sky and ground light of their own normals relative to
-// it, and their own share of snow.
-mat3 boxTones(mat3 n,vec3 chief,bool dark){
-  vec3 base=max(faceLight(chief,0.,dark),vec3(.0001)),curve=vec3(dark||litSwitch.x<.5?1.:1./2.2);
+// Colour factors of a box's faces: face "chief" (boxFacing, one of the three in n) was lit by the
+// light hook with all it knows; the other two take the sun, sky and ground light of their own
+// normals relative to it, and their own share of snow. The chief's own light is one of the three,
+// so the light model runs three times, not four (it runs in each of the quad's four corners).
+mat3 boxTones(mat3 n,int chief,bool dark){
+  vec3 light[3];
+  for(int i=0;i<3;i++)light[i]=faceLight(n[i],0.,dark);
+  vec3 base=max(light[chief],vec3(.0001)),curve=vec3(dark||litSwitch.x<.5?1.:1./2.2);
   mat3 tone;
   for(int i=0;i<3;i++){
-    tone[i]=clamp(pow(faceLight(n[i],0.,dark)/base,curve),.3,3.);
-    if(boxSnow.z>.5)tone[i]*=mix(boxBare,boxFresh,boxSnowOn(n[i].z))/max(mix(boxBare,boxFresh,boxSnowOn(chief.z)),vec3(.02));
+    tone[i]=clamp(pow(light[i]/base,curve),.3,3.);
+    if(boxSnow.z>.5)tone[i]*=mix(boxBare,boxFresh,boxSnowOn(n[i].z))/max(mix(boxBare,boxFresh,boxSnowOn(n[chief].z)),vec3(.02));
   }
   return tone;
 }
@@ -132,7 +137,8 @@ mat3 shapeFaces(vec3 ax,vec3 ay,vec3 az,vec3 toEye,vec3 reference,float wrap,boo
     mat3 n=boxNormals(ax,ay,az,-delta);
     vec3 lens=vec3(length(ax),length(ay),length(az));
     vec3 seen=vec3(dot(n[0],-delta),dot(n[1],-delta),dot(n[2],-delta))*lens.yzx*lens.zxy;
-    boxFacing=seen.x>=seen.y&&seen.x>=seen.z?n[0]:seen.y>=seen.z?n[1]:n[2];
+    boxChief=seen.x>=seen.y&&seen.x>=seen.z?0:seen.y>=seen.z?1:2;
+    boxFacing=n[boxChief];
     shapeLayer=2.;
   }else if(primitive.x>0.){
     bool airy=airySplat(surfaceType,batchKind,sky)||mirrorIndex>=0;
@@ -165,8 +171,13 @@ mat3 shapeFaces(vec3 ax,vec3 ay,vec3 az,vec3 toEye,vec3 reference,float wrap,boo
     // Its faces by their own normals; the sun's shadow falls on them per pixel, by the sun
     // each face receives (shapeTint). The grain of the faces is part of the surface detail.
     mat3 n=boxNormals(ax,ay,az,-delta);
-    faceTone=boxTones(n,boxFacing,night);
+    faceTone=boxTones(n,boxChief,night);
     shapeFrame.xyz=litSwitch.x>.5&&!night?vec3(sunReach(n[0],0.),sunReach(n[1],0.),sunReach(n[2],0.))*(1.-mist):vec3(stageShade);
+    // The boxes of the instanced facades (the town houses' bays, facades.js; the towers and
+    // halls, town-templates.js) keep the light of the Gaussian facades they replace: those were
+    // darker, in the shade most of all (measured against them by day).
+    if(batchKind==5&&litSwitch.x>.5&&!night)
+      for(int i=0;i<3;i++)faceTone[i]*=.86;
     // 1: the grain; 2: inside a house; from 10: a surface of a house (buildings/house-shader.js).
     shapeExtent.w=surfaceType==M_houseRoom?2.:realism.x>.5&&!liquid?(surfaceType==M_plain&&fract(surface.a)>.03?10.+floor(fract(surface.a)*16.+.5):1.):0.;
   }else if(shape>0&&!sky&&!glows){
@@ -211,7 +222,8 @@ vec3 shapeSunShadow(float depth,float own,bool caster){
   return mix(vec3(1),shadowTint,max(clamp(own,0.,1.),thrown));
 }`,
   shapeTint:`      if(shapeFrame.w>.5)tint*=shapeSunShadow(depth,exact==3?faceValue:stageShade,shapeFrame.w>1.5);
-      if(shapeExtent.w>.5)tint*=boxGrain(shapeHit+7.3*shapeExtent.xyz,depth/focal);
+      // The plaster of the facades' bays runs on from box to box: its stains are fixed to the world.
+      if(shapeExtent.w>.5)tint*=boxGrain(batchKind==5&&abs(shapeExtent.w-11.)<.1?eye+depth*(forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal):shapeHit+7.3*shapeExtent.xyz,depth/focal);
       if(shapeExtent.w>9.5){
         vec3 sight=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
         tint*=houseSurface(int(shapeExtent.w-9.5),shapeHit,shapeExtent.xyz,eye+depth*sight,depth/focal);
