@@ -48,5 +48,17 @@ set(100,'foliageMass','barkGrain','nearFoliage');
 set(104,'duneSand',          // also given to every third bark furrow in foliage.js
   'cornCrown','cornPlant','cornDetail');
 
-export const materials=makeMaterials(names);
+// Groups the shader asks for by what the materials are, one definition for every effect.
+const groups=`
+// No ground: the surfaces of water (sea, surf and foam, the inland waters, pools, the moat,
+// the falls) and what only flies (wheel dust and smoke, mist banks, rain). What changes the
+// ground (meteor craters, lava, fire: meteor.js, lava-shader.js, fire-shader.js) leaves it.
+bool noGround(int m){
+  return m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_cliffSurf||m==M_pondWater||m==M_pondRipple
+    ||m==M_moatWater||m==M_inlandWater||(m>=M_waterfallRivulet&&m<=M_waterfallSheet)
+    ||m==M_wheelDust||m==M_mistBank||m==M_rainDrop;
+}
+`;
+const named=makeMaterials(names);
+export const materials={...named,glsl:()=>named.glsl()+groups};
 export const M=materials.id;

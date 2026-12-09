@@ -8,28 +8,33 @@ import {setupScreenshots} from './screenshot.js';
 import {programVersion} from './version.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
-import {setupAtlas,drawZones} from './atlas.js';
+import {setupAtlas,drawZones,nearestRoadPoint} from './atlas.js';
 import {zoneText} from './zones.js';
 import {startRenderer,rendererSteps} from './render.js';
+import {runSteps,nextFrame} from './engine/steps.js';
 import {primitiveModes,primitiveSizes} from './primitive.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
-import {makePlayerCar,morphSpec,sportsForm} from './sports-car.js';
+import {playerCarSteps,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
-import {addBoatForm} from './boat-form.js';
+import {boatFormSteps} from './boat-form.js';
 import {makeBoatControl,knots} from './boat.js';
-import {addPlaneForm} from './plane-form.js';
-import {makePlaneControl,roofedAt} from './plane.js';
+import {planeFormSteps} from './plane-form.js';
+import {makePlaneControl,roofedAt,planeBody} from './plane.js';
 import {placePlane} from './plane-physics.js';
 import {makeFlightPanel} from './flight-hud.js';
-import {paceCompiles} from './engine/gl.js';
+import {paceCompiles,linkBatches} from './engine/gl.js';
+import {makeStartReport} from './start-report.js';
 import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
-import {resetVehicle,stepVehicle} from './physics.js';
+import {resetVehicle,stepVehicle,lavaTyreSmoke,arriveFlying} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
+import {makeFreeCamera,worldFloor,attachFreeCamera} from './free-camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
 import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
 import {makeHealWave} from './heal.js';
 import {makeWorldFire} from './fire-world.js';
+import {makeEruption} from './eruption.js';
+import {volcanoSite} from './volcano.js';
 import {makeIntro} from './intro.js';
 import {makeRoamingStorm} from './tornado-here.js';
 import {setupPlayground,makeMeteorShower} from './playground.js';
@@ -54,6 +59,9 @@ const meteors=makeMeteors(route,wheelDust);
 const fire=route.fire=makeWorldFire(route,{tracks});
 // What the fire is told about the game each frame (fire-world.js).
 const fireGame={weather:'day',supercell:false,foot:null,seconds:0,showers:null,showersOn:true,snowCover:0,sunElevation:45,night:false,eye:[0,0,0]};
+// The Volcán Tizón: its eruptions and the lava they leave, read by shader, physics and traffic (eruption.js).
+const eruption=route.lava=makeEruption(route,{fire});
+const lavaGame={seconds:0,night:false,eye:[0,0,0],wind:[0,0]};
 // The tornado travels through the world while the supercell is on, by its own clock
 // (storm time, seconds), and leaves its trail of devastation in the impact map (storm-track.js).
 route.storm=makeRoamingStorm(makeStormTrack(route));
@@ -65,7 +73,7 @@ let stormTime=0,stormReady=false;
 // It heals them with a wave that runs out from the car through the whole world
 // (heal.js): what the front passes re-forms. The store is emptied at once, and the
 // storm goes back to where it was born. What is damaged during the wave stays.
-const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}},fire});
+const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}},fire,lava:eruption});
 let pageTime=0,snowMelted=true;
 worldMemory.ready.then(()=>{
   stormTime=worldMemory.stormTime??0;stormDamage.resume(stormTime);stormReady=true;
@@ -73,7 +81,7 @@ worldMemory.ready.then(()=>{
   if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
   worldMemory.page(vehicle.x,vehicle.y);
 });
-const healWave=route.heal=makeHealWave([tracks,route.impacts,fire],route.impacts.reach);
+const healWave=route.heal=makeHealWave([tracks,route.impacts,fire,eruption],route.impacts.reach);
 // Pressed again while the wave runs: another wave follows it, for what has been damaged since.
 let healAgain=false;
 function healWorld(){
@@ -122,15 +130,48 @@ function tell(msg){
 }
 function changeCamera(){
   mouseLook.reset();
+  // From the free camera C goes back to the driving camera it left.
+  if(freeCam.active){toggleFree();return}
   mode=(mode+1)%modes.length;
   el('camera-label').textContent=modes[mode];
 }
+// The free camera (free-camera.js; key G or its button): the eye leaves the vehicle, which
+// stays parked just as it is, and flies through the world to inspect it. The driving keys
+// move it, a drag turns it, the wheel sets its speed; the world draws around the eye as it
+// does for any camera. G (or C) returns to the driving camera chosen before; Enter instead
+// brings the vehicle here by fast travel (bringVehicleHere).
+const freeFloor=worldFloor(route),freeCam=makeFreeCamera({floor:freeFloor});
+attachFreeCamera(canvas,freeCam);
+// The camera pose shown last: where the free camera starts.
+let lastView=null;
+function toggleFree(pose=null){
+  mouseLook.reset();pressed.clear();
+  if(freeCam.active&&!pose){freeCam.leave();el('camera-label').textContent=modes[mode];tell(modes[mode]+' camera')}
+  else{
+    if(!pose&&!intro.released)return;
+    const from=pose??lastView;
+    if(!from)return;
+    freeCam.enter(from.eye,from.forward);el('camera-label').textContent='Free';
+    tell('Free camera · W A S D move · E Q up, down · SHIFT fast · wheel: speed · ENTER: bring the vehicle here');
+  }
+  el('free-cam').setAttribute('aria-pressed',String(freeCam.active));
+  document.body.classList.toggle('free',freeCam.active);
+}
+// Enter in the free camera: back to the vehicle, which comes here by fast travel: the car to
+// the nearest road below the eye, the plane to the very point, flying (travelTo).
+function bringVehicleHere(){
+  const [x,y]=freeCam.eye,spot=nearestRoadPoint(route,x,y);
+  toggleFree();
+  travelTo({...spot,name:zoneText(spot.x,spot.y,route.wilds),free:{x,y,name:zoneText(x,y,route.wilds)}});
+}
 function reset(){
-  // During a fast travel: the journey ends at once, the car stands at its destination.
+  // During a fast travel: the journey ends at once, the car stands at its destination; a
+  // plane flies on there.
+  const flown=planeTrip();
   travel.finish();
   mouseLook.reset();
-  resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
-  follow=spawn.angle;pressed.clear();tell('Vehicle reset');showModel();
+  if(!flown){resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();follow=spawn.angle}
+  pressed.clear();tell(flown?'Arrived':'Vehicle reset');showModel();
 }
 // The plane in the air from the address, for pictures of the flight and its warnings:
 // #aloft=x,y,angle,agl,speed[,throttle] (metres, radians, metres above the ground, m/s);
@@ -143,11 +184,22 @@ function aloftFromAddress(){
   vehicle.placed=true;follow=a[2];pressed.clear();
   return true;
 }
+// The free camera from the address: #free=x,y,z[,yaw,pitch] (metres above the sea, radians;
+// yaw 0 looks north, pitch below 0 down). The vehicle stays where it is.
+function freeFromAddress(){
+  const m=/^#free=([-\d.,e]+)$/.exec(window.location.hash),a=m?m[1].split(',').map(Number):[];
+  if(a.length<3||!a.every(Number.isFinite))return false;
+  const yaw=a[3]??0,pitch=a[4]??-.3;
+  toggleFree({eye:a.slice(0,3),forward:[Math.sin(yaw)*Math.cos(pitch),Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch)]});
+  return true;
+}
 window.addEventListener('hashchange',()=>{
   if(aloftFromAddress()){travel.finish();wheelDust.clear();tracks.clearPath();return}
+  if(freeFromAddress())return;
   const place=photoLocations.get(window.location.hash);
   if(!place)return;
   travel.finish();
+  if(freeCam.active)toggleFree();
   if(place.weather)selectWeather(place.weather);
   if(place.supercell)showSupercell(true);
   spawn=atStorm(place);mode=place.mode??mode;
@@ -182,36 +234,51 @@ function pilotChoice(key,on,off){
   pilot[key]=!pilot[key];tell(pilot[key]?on:off);
   try{localStorage.setItem('splatdrive-pilot',JSON.stringify(pilot))}catch{}
 }
-function fly(){
-  if(travel.active){tell('No flying during a fast travel');return}
-  const why=plane.toggle(vehicle,route,{afloat:vehicle.afloat||boat.boating,roofed:!vehicle.flying&&roofedAt(route,vehicle.x,vehicle.y,vehicle.z)});
-  tell(why===null?(vehicle.flying?'Transforming into the aeroplane · hold W for take-off':plane.land===sportsForm?'Transforming into the sports car':'Transforming into the rally car')
-    :why==='afloat'?'No take-off from the water: drive ashore first'
-    :why==='airborne'?'Land first: on the ground and stopped the plane becomes the car again'
-    :why==='rolling'?'Stop first: S or SPACE brake'
-    :why==='roof'?'No room for the wings here':'Not now');
-  showModel();
+// The one button and key T for every form of the vehicle, in turn: rally car, sports car,
+// plane, and the rally car again. The plane becomes the car wherever it is: on the ground it
+// rolls on, in the air it falls. Where the plane cannot be (afloat, under a roof) the turn
+// goes on to the rally car. Afloat, and during a fast travel, T chooses the car the boat or
+// the journey ends as; on the plane's journey, the car the plane becomes.
+const formName=f=>f==='plane'?'plane':f===sportsForm?'sports car':'rally car';
+// The form the vehicle has (or is on its way to), and the one T gives next.
+function formNow(){
+  if(planeTrip())return 'plane';
+  if(travel.active)return travel.home;
+  if(boat.boating)return boat.land;
+  return vehicle.flying?'plane':carShape.goal===sportsForm?sportsForm:0;
 }
+function formNext(){
+  const now=formNow();
+  if(travel.active||boat.boating)return planeTrip()?(plane.land===sportsForm?0:sportsForm):now===sportsForm?0:sportsForm;
+  return now==='plane'?0:now===sportsForm?'plane':sportsForm;
+}
+function keepCar(form){try{localStorage.setItem('splatdrive-vehicle',form===sportsForm?'sports':'rally')}catch{}}
 function showModel(){
-  el('fly').setAttribute('aria-pressed',String(!!vehicle.flying));
-  el('fly-label').textContent=vehicle.flying?'Car':'Fly';
-  const sports=(travel.active?travel.home:plane.involved?plane.land:boat.boating?boat.land:carShape.goal)===sportsForm;
-  el('transform').setAttribute('aria-pressed',String(sports));
-  el('transform-label').textContent=sports?'Rally car':'Sports car';
+  const next=formNext(),label=next==='plane'?'Plane':next===sportsForm?'Sports car':'Rally car';
+  el('transform').setAttribute('aria-pressed','false');
+  el('transform-label').textContent=label;
 }
 function transform(){
-  // During a fast travel the car arrives in the other form; afloat the boat lands as it.
-  const afloat=!travel.active&&boat.boating,aloft=!travel.active&&plane.involved;
-  const sports=(travel.active?travel.home:aloft?plane.land:afloat?boat.land:carShape.goal)!==sportsForm;
-  if(travel.active)travel.home=sports?sportsForm:0;
-  else if(aloft)plane.choose(sports?sportsForm:0);
-  else if(afloat)boat.choose(sports?sportsForm:0);
-  else carShape.goTo(sports?sportsForm:0);
-  showModel();
-  try{localStorage.setItem('splatdrive-vehicle',sports?'sports':'rally')}catch{}
-  tell(aloft?(sports?'Landed the plane becomes the sports car':'Landed the plane becomes the rally car')
-    :afloat?(sports?'Ashore the boat becomes the sports car':'Ashore the boat becomes the rally car')
-    :sports?'Transforming into the sports car':'Transforming into the rally car');
+  const next=formNext();
+  if(planeTrip()){plane.choose(next);showModel();tell(`Landed the plane becomes the ${formName(next)}`);return}
+  if(travel.active){travel.home=next;showModel();keepCar(next);tell(`Arriving as the ${formName(next)}`);return}
+  if(boat.boating){boat.choose(next);showModel();keepCar(next);tell(`Ashore the boat becomes the ${formName(next)}`);return}
+  if(next==='plane'){
+    if(freeCam.active){carShape.goTo(0);keepCar(0);showModel();tell('Transforming into the rally car (the plane waits until you leave the free camera, G)');return}
+    const why=plane.toggle(vehicle,route,{afloat:vehicle.afloat,roofed:roofedAt(route,vehicle.x,vehicle.y,vehicle.z)});
+    if(why===null){showModel();tell('Transforming into the aeroplane · hold W for take-off');return}
+    // No plane here: on to the rally car.
+    carShape.goTo(0);keepCar(0);showModel();
+    tell('Transforming into the rally car · '+(why==='afloat'?'no plane on the water':why==='roof'?'no room for the wings here':'no plane now'));
+    return;
+  }
+  if(vehicle.flying){
+    plane.choose(next);plane.toggle(vehicle,route);keepCar(next);showModel();
+    tell(vehicle.airborne?`The plane becomes the ${formName(next)} – and falls`:`Transforming into the ${formName(next)}`);
+    return;
+  }
+  carShape.goTo(next);keepCar(next);showModel();
+  tell(`Transforming into the ${formName(next)}`);
 }
 // Fast travel (fast-travel.js): the car comes apart into its swarm, which runs off towards
 // the destination; there it streams in and builds the car again, in the form it had. The
@@ -219,20 +286,28 @@ function transform(){
 // it runs the car is not driven, leaves no track and no dust; other cars ignore the place
 // it has left once it is all swarm, and heed the place it arrives at. A new destination
 // meanwhile redirects it; reset ends it at once.
+// The plane travels as the plane, from the ground or from the air (planeTrip): its swarm
+// builds the plane again, which arrives flying (arriveFlying, physics.js) high over the
+// destination, or over the very point clicked on the map (the map's choice of road for a
+// car is p.road then: where a reset puts the car).
 function arriveAt(p){
   const distance=vehicle.distance;
   mouseLook.reset();
   if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
   if(p.supercell)showSupercell(true);
-  spawn=atStorm(p);resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();
-  vehicle.distance=distance;follow=spawn.angle;accumulator=0;showModel();
-  return spawn;
+  spawn=atStorm(p.road??p);
+  const spot=planeTrip()?arriveFlying(vehicle,route,p.road?p:spawn):(resetVehicle(vehicle,route,spawn),spawn);
+  wheelDust.clear();tracks.clearPath();
+  vehicle.distance=distance;follow=spot.angle;accumulator=0;showModel();
+  return spot;
 }
-const travel=makeFastTravel({shape:carShape,place:arriveAt});
+// Whether the journey under way is the plane's: it arrives as the plane.
+const planeTrip=()=>travel.active&&plane.form>0&&travel.home===plane.form;
+const travel=makeFastTravel({shape:carShape,place:arriveAt,body:form=>form===plane.form?planeBody:null});
 const nobody={x:1e9,y:1e9,angle:0,speed:0};
 let accumulator=0;
 showModel();
-el('transform').onclick=transform;el('fly').onclick=fly;
+el('transform').onclick=transform;
 function dropMeteor(){
   if(travel.active)return;
   const done=meteors.drop(vehicle,performance.now()/1000);
@@ -266,7 +341,16 @@ function lightFire(){
   else tell('Fire in the '+lit.name+' ahead');
 }
 el('fire').onclick=lightFire;
-el('camera').onclick=changeCamera;el('reset').onclick=reset;
+// The Eruption button: the Volcán Tizón erupts, wherever the car is (eruption.js).
+function erupt(){
+  const done=eruption.start();
+  if(done==='healing'){tell('The volcano rests while the world heals');return}
+  if(done==='erupting'){tell(volcanoSite.name+' is erupting');return}
+  const dx=volcanoSite.x-vehicle.x,dy=volcanoSite.y-vehicle.y,d=Math.hypot(dx,dy);
+  tell(volcanoSite.name+' erupts'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
+}
+el('volcano').onclick=erupt;
+el('camera').onclick=changeCamera;el('free-cam').onclick=()=>toggleFree();el('reset').onclick=reset;
 el('help').onclick=()=>{pressed.clear();mouseLook.reset();dialog.showModal()};
 el('close').onclick=()=>dialog.close();
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
@@ -284,9 +368,10 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();canvas.focus({preventScroll:true});pressed.add(e.code);
   }
   if(!e.repeat&&e.code==='KeyC')changeCamera();
+  if(!e.repeat&&e.code==='KeyG')toggleFree();
+  if(!e.repeat&&e.code==='Enter'&&freeCam.active){e.preventDefault();bringVehicleHere()}
   if(!e.repeat&&e.code==='KeyL')toggleLights();
   if(!e.repeat&&e.code==='KeyT')transform();
-  if(!e.repeat&&e.code==='KeyF')fly();
   if(!e.repeat&&e.code==='KeyH')pilotChoice('autoLevel','Auto-level on: the plane levels itself when no key is held','Auto-level off: the plane keeps its bank and its path');
   if(!e.repeat&&e.code==='KeyI')pilotChoice('invertPitch','Pitch keys inverted: W pulls up, S pushes down','Pitch keys: S pulls up, W pushes down');
   if(!e.repeat&&e.code==='KeyR')reset();
@@ -299,7 +384,7 @@ for(const button of document.querySelectorAll('.touch button')){
   button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);pressed.add(button.dataset.key)};
   button.onlostpointercapture=()=>pressed.delete(button.dataset.key);
 }
-canvas.addEventListener('wheel',e=>{if(mode===1){e.preventDefault();radius=clamp(radius*Math.exp(e.deltaY*.001),3.7,13)}},{passive:false});
+canvas.addEventListener('wheel',e=>{if(mode===1&&!freeCam.active){e.preventDefault();radius=clamp(radius*Math.exp(e.deltaY*.001),3.7,13)}},{passive:false});
 
 const atlas=el('world-atlas');
 function toggleAtlas(){
@@ -308,15 +393,25 @@ function toggleAtlas(){
 }
 el('open-atlas').onclick=toggleAtlas;el('map').onclick=toggleAtlas;el('close-atlas').onclick=()=>atlas.close();
 atlas.addEventListener('close',()=>canvas.focus({preventScroll:true}));
-const map=setupAtlas(route,locations,p=>{
-  mouseLook.reset();pressed.clear();atlas.close();tell(p.name);
+const map=setupAtlas(route,locations,travelTo);
+// Fast travel to a place of the map, a point clicked on it or the free camera's (bringVehicleHere).
+// The free camera gives way: the journey is watched from the vehicle.
+function travelTo(p){
+  if(freeCam.active)toggleFree();
+  mouseLook.reset();pressed.clear();atlas.close();
   // A boat that travels arrives as the car it was (boat.js): the destination decides, and
   // a car set down in water floats up there by itself.
-  // A plane that travels arrives as the car it was, too.
-  const land=plane.flying?plane.land:boat.boating?boat.land:-1;
+  // A plane travels as the plane (arriveAt): a click on the map takes it to the very point
+  // (p.free), over land or sea, heading the way it travelled.
+  const flying=travel.active?planeTrip():plane.flying,land=!flying&&boat.boating?boat.land:-1;
+  if(flying&&p.free){
+    const dx=p.free.x-vehicle.x,dy=p.free.y-vehicle.y;
+    p={...p.free,angle:Math.hypot(dx,dy)>1?Math.atan2(dx,dy):vehicle.angle,road:p};
+  }
+  tell(p.name);
   travel.go(atStorm(p),vehicle);
   if(land>=0&&travel.active)travel.home=land;
-});
+}
 el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
 function toggleDebug(){
   el('debug').hidden=!el('debug').hidden;
@@ -385,15 +480,18 @@ function bindRenderControls(settings){
   apply();
 }
 function camera(now){
-  let {eye,target,fov,roll}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
+  if(freeCam.active){const v=freeCam.view();return lastView=cameraFrame(v.eye,v.target,.86,canvas.clientWidth<canvas.clientHeight)}
+  let {eye,target,fov,roll,pivot}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
   travelView(eye,target,travel.flight);
-  const shake=meteors.shakeAt(eye[0],eye[1],now/1000);
-  for(let i=0;i<3;i++){eye[i]+=shake[i];target[i]+=.4*shake[i]}
-  if(mouseLook.apply(eye,target,mode===2,now)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
+  // The quakes of the eruption and of a meteor's blast shake the ground: they reach the camera
+  // through the vehicle's contact with it (physics.js, groundContact), little afloat, none in flight.
+  const shake=meteors.shakeAt(eye[0],eye[1],now/1000),rumble=eruption.shakeAt(eye[0],eye[1],now/1000),felt=vehicle.contact??1;
+  for(let i=0;i<3;i++){const d=felt*(shake[i]+rumble[i]);eye[i]+=d;target[i]+=.4*d}
+  if(mouseLook.apply(eye,target,mode===2,now,mode===1,pivot)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
   fov=intro.view(eye,target,fov,vehicle);
-  return cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight,roll);
+  return lastView=cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight,roll);
 }
-let gaugeAfloat=false,gaugeAloft=false,gaugeAirborne=false;
+let gaugeAfloat=false,gaugeAloft=false,gaugeAirborne=false,lavaWarned=false;
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
 const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -403,6 +501,12 @@ function locationText(cam){
   const [dx,dy,dz]=cam.forward;
   const yaw=(degrees(Math.atan2(dx,dy))+360)%360,pitch=degrees(Math.asin(clamp(dz,-1,1)));
   const compass=['N','NE','E','SE','S','SW','W','NW'][Math.round(yaw/45)%8];
+  // The free camera tells where the eye is, how high above land or water, and its speed.
+  if(freeCam.active){
+    const [x,y,z]=freeCam.eye;
+    return ['Free · X '+pos(x)+' · Y '+pos(y)+' · Z '+pos(z)+' m · '+Math.round(z-freeFloor(x,y))+' m up',
+      'Heading '+pos(yaw)+'° '+compass+' · Pitch '+pos(pitch)+'° · '+Math.round(freeCam.speed)+' m/s'];
+  }
   return ['X '+pos(vehicle.x)+' · Y '+pos(vehicle.y)+' · Z '+pos(vehicle.z)+' m',
     // (Afloat the second number is the boat's trim, bow up; ashore how the camera looks down.)
     'Heading '+pos(yaw)+'° '+compass+(vehicle.afloat?' · Trim '+pos(degrees(vehicle.pitch??0))+'°':' · Pitch '+pos(pitch)+'°')];
@@ -443,48 +547,50 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
   'Sky, car and traffic':700,'Uploading the splats to the GPU':700,'Compiling the shaders':8000,'Drawing the first frame':100};
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
-// Marks the previous step done, shows the next one and lets the browser paint.
-function loadingStep(label){
+const startReport=makeStartReport(programVersion);
+// Marks the previous step done and shows the next one.
+function showStep(label){
+  startReport.step(label);
   if(loadingLabel)loadingDone+=loadingWeights[loadingLabel]??150;
   loadingLabel=label;
   const percent=Math.min(99,Math.round(100*loadingDone/loadingTotal));
-  el('loading-fill').style.width=percent+'%';el('loading-percent').textContent=percent+' %';
+  el('loading-fill').style.transform=`scaleX(${percent/100})`;el('loading-percent').textContent=percent+' %';
   el('loading-step').textContent=label;el('loading').setAttribute('aria-valuenow',percent);
-  // Two frames, or a twentieth of a second where the driver shows none while it compiles.
-  return new Promise(resolve=>{requestAnimationFrame(()=>requestAnimationFrame(resolve));setTimeout(resolve,50)});
 }
+// The same, and lets the browser draw a frame.
+function loadingStep(label){showStep(label);return nextFrame()}
 // Moves the bar within the current step (share 0 to 1).
 function loadingShare(share){
   const percent=Math.min(99,Math.round(100*(loadingDone+share*(loadingWeights[loadingLabel]??150))/loadingTotal));
-  el('loading-fill').style.width=percent+'%';el('loading-percent').textContent=percent+' %';
+  el('loading-fill').style.transform=`scaleX(${percent/100})`;el('loading-percent').textContent=percent+' %';
   el('loading').setAttribute('aria-valuenow',percent);
 }
-// Ends the task, so that no piece of the start-up blocks the page for long.
-const breathe=()=>new Promise(resolve=>setTimeout(resolve,0));
+// The start-up's work in steps (steps.js): the world, the sky, the car with its forms, the
+// splats packed and uploaded. runSteps (in start) cuts it into slices of about 30 ms with a
+// pause in between, so that the bar and the page keep moving while it runs.
+function* startup(engine){
+  const land=yield* landscapeSteps(route);
+  yield 'Sky, car and traffic';
+  const sky=makeSky();yield;
+  const car=yield* playerCarSteps();
+  boat.attach(yield* boatFormSteps(car));
+  plane.attach(yield* planeFormSteps(car));
+  travel.swarm=car.morph.index(swarmName);
+  const fleet=makeTrafficFleet();
+  yield 'Uploading the splats to the GPU';
+  return yield* rendererSteps(canvas,sky,land,car,traffic,fleet,route,{engine});
+}
 async function start(){
   await intro.begin();
   await loadingStep('Laying out the roads');
   // The graphics first: the driver compiles the shader programs in the background
-  // while the world is generated (render.js startRenderer).
-  paceCompiles(intro.on);
+  // while the world is generated (render.js startRenderer), a few at a time, with or without
+  // the intro: all at once they silence the browser's GPU process for longer than it survives.
+  paceCompiles(true);
   const engine=startRenderer(canvas);
-  await breathe();
-  const steps=landscapeSteps(route);
-  let step;
-  while(!(step=steps.next()).done)await loadingStep(step.value);
-  await loadingStep('Sky, car and traffic');
-  const sky=makeSky();await breathe();
-  const car=makePlayerCar();await breathe();
-  boat.attach(addBoatForm(car));await breathe();
-  plane.attach(addPlaneForm(car));await breathe();
+  await nextFrame();
+  const renderer=await runSteps(startup(engine),{label:showStep});
   const waterAt=boat.level(route);
-  travel.swarm=car.morph.index(swarmName);
-  const fleet=makeTrafficFleet();
-  await loadingStep('Uploading the splats to the GPU');
-  const building=rendererSteps(canvas,sky,step.value,car,traffic,fleet,route,{engine});
-  let built;
-  while(!(built=building.next()).done)await breathe();
-  const renderer=built.value;
   // Realism switches from the address, for before and after: ?realism=sunShadows:0,terrainShadows:0,occlusion:0
   for(const pair of (new URLSearchParams(location.search).get('realism')??'').split(',').filter(Boolean)){
     const [key,value]=pair.split(':');
@@ -492,18 +598,29 @@ async function start(){
   }
   {const prim=new URLSearchParams(location.search).get('prim');if(primitiveModes.includes(prim))renderer.settings.primitive=prim}
   bindRenderControls(renderer.settings);
-  aloftFromAddress();
+  aloftFromAddress();freeFromAddress();
   // The shader programs of the first frame, ready before it is drawn: nothing in it waits
-  // for the driver, and the bar shows how far the compile has come.
+  // for the driver, and the bar shows how far the compile has come. ?shaders=first waits only
+  // for the programs of the first frame and compiles the others while the game runs
+  // (render.js prepare).
   await loadingStep('Compiling the shaders');
   renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;
-  await renderer.prepare(camera(performance.now()),vehicle,loadingShare);
+  await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:new URLSearchParams(location.search).get('shaders')==='first'});
   await loadingStep('Drawing the first frame');
   // The bar goes when the first frame has been drawn and shown, at the start of the next one.
   let drawn=false,shown=false;
   function finishLoading(){
     shown=true;el('loading').hidden=true;shots.ready();
     intro.open(vehicle);
+    {
+      // The account of this start for the development server (start-report.js).
+      const gl=canvas.getContext('webgl2'),names=gl?.getExtension('WEBGL_debug_renderer_info');
+      let swarm=null;try{swarm=JSON.parse(el('stage').dataset.intro??'null')}catch{}
+      startReport.shown({driver:names?gl.getParameter(names.UNMASKED_RENDERER_WEBGL):gl?.getParameter(gl.RENDERER),
+        batches:gl?linkBatches(gl):[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
+        splats:renderer.modelCount,quality:renderer.settings.quality,laps,
+        weather:weatherMode,supercell:supercellOn,stormTime:Math.round(stormTime),form:formName?.(formNow?.())??null});
+    }
     if(intro.on&&!intro.still&&savedModel==='sports'){carShape.goTo(sportsForm);showModel()}
     // Zones on the maps, worked out in idle time now that the open country exists.
     drawZones(route,map,locations).catch(e=>console.error(e));
@@ -511,7 +628,11 @@ async function start(){
   }
   el('splats').textContent=numbers.format(renderer.modelCount);
   let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
+  // Until the world shows, where the time of each frame goes (for the start report).
+  const laps=[];let lapAt=performance.now();
+  const lap=name=>{if(shown||laps.length>240)return;const t=performance.now();laps.push([name,Math.round(t-lapAt)]);lapAt=t};
   const loop=now=>{
+    lap('wait');
     if(drawn&&!shown&&intro.warm(now))finishLoading();
     const dt=Math.min(.10,(now-prev)/1000);prev=now;
     if(!dialog.open&&!atlas.open){
@@ -531,8 +652,12 @@ async function start(){
       boat.sea(route,now*.001,weatherMode);
       const wasAfloat=vehicle.afloat;
       vehicle.spec=morphSpec(vehicle.morph);
-      // During a fast travel the car stands as it is: no driving, no dust, no track.
-      const driving=!travel.active;
+      // During a fast travel the car stands as it is: no driving, no dust, no track. With the
+      // free camera it stays parked just as it was (a plane hangs where it flew) and the keys
+      // move the eye.
+      if(freeCam.active)freeCam.step(dt,{forward:Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown')),
+        right:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),up:Number(down('KeyE','Space'))-Number(down('KeyQ')),boost:down('ShiftLeft','ShiftRight')});
+      const driving=!travel.active&&!freeCam.active;
       accumulator=driving?accumulator+dt:0;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
@@ -549,9 +674,14 @@ async function start(){
       }
       carShape.step(dt);travel.step(dt);
       vehicle.morphLeg=travel.leg(carShape.leg());vehicle.swarm=travel.flight;
-      vehicle.morph=plane.involved?plane.sportsShare():boat.sportsShare();vehicle.boat=boat.share();vehicle.planeShare=plane.share();
+      // (On the plane's journey the camera stays the plane's while it is a swarm.)
+      vehicle.morph=plane.involved||planeTrip()?plane.sportsShare():boat.sportsShare();vehicle.boat=boat.share();vehicle.planeShare=planeTrip()?1:plane.share();
       if(driving){if(vehicle.flying)wheelDust.emitPlane(vehicle,dt,snowCover);else wheelDust.emit(vehicle,dt,snowCover)}
       if(driving)wheelDust.emitWake(vehicle,dt,waterAt);
+      // On hot lava the tyres smoke; molten lava stops the car (physics.js).
+      if(driving)lavaTyreSmoke(wheelDust,vehicle,dt);
+      if(vehicle.lavaWall&&!lavaWarned)tell('Molten lava: no way through');
+      lavaWarned=!!vehicle.lavaWall;
       shower.step(vehicle,now/1000);
       meteors.step(dt,now/1000);
       wheelDust.step(dt,waterAt);
@@ -573,6 +703,7 @@ async function start(){
     }
     intro.step(dt);
     const cam=camera(now);
+    lap('drive');
     // The fire burns on, here or far away: spread, light, flames and smoke (fire-world.js).
     if(!dialog.open&&!atlas.open){
       fireGame.weather=weatherMode;fireGame.supercell=supercellOn;fireGame.foot=route.stormFoot;fireGame.seconds=now/1000;
@@ -581,24 +712,33 @@ async function start(){
       fire.frame(dt,fireGame);
       // Hook: soot gathers on a car that stands in the flames (vehicle.soot 0..1; nothing draws it yet).
       fire.soot(vehicle,dt);
+      lap('fire');
+      // The volcano: the eruption, the flows, the buildings they bring down, the fountain and the column.
+      lavaGame.seconds=now/1000;lavaGame.night=fireGame.night;lavaGame.eye=cam.eye;
+      const w=fire.air.wind(volcanoSite.x,volcanoSite.y);lavaGame.wind[0]=w[0];lavaGame.wind[1]=w[1];
+      eruption.frame(dt,lavaGame);
+      lap('eruption');
     }
     renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;renderer.settings.stormTime=stormTime;
     // Snow builds up over about two and a half minutes and thaws in one and a half once it stops.
     snowCover=Math.min(1,Math.max(0,snowCover+dt*(weatherMode==='snow'?1/150:-1/90)));
     renderer.settings.snowCover=snowCover;
     thunder(now*.001,cam.eye[0],cam.eye[1],weatherMode==='storm');
+    lap('weather');
     renderer.draw(cam,vehicle,!el('debug').hidden);frames++;drawn=true;
+    lap('draw');
     compass.update(bearing(cam.forward[0],cam.forward[1]));
     if(now-uiTime>70||shots.pending){
       const [coords,look]=locationText(cam);
       el('coordinates').textContent=coords;el('view-angle').textContent=look;
-      if(shots.pending)shots.capture([el('biome').textContent+'   '+modes[mode]+'   '+coords,
+      if(shots.pending)shots.capture([el('biome').textContent+'   '+(freeCam.active?'Free':modes[mode])+'   '+coords,
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(vehicle.flying?(vehicle.airborne?'Airborne · ':'Aeroplane · '):vehicle.afloat?'Afloat · ':'')+zoneText(vehicle.x,vehicle.y,route.wilds)
-      const burning=fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
-    if(now-pageTime>1000){worldMemory.page(vehicle.x,vehicle.y);pageTime=now}
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=freeCam.active?'Free camera · '+zoneText(freeCam.eye[0],freeCam.eye[1],route.wilds):(vehicle.flying?(vehicle.airborne?'Airborne · ':'Aeroplane · '):vehicle.afloat?'Afloat · ':'')+zoneText(vehicle.x,vehicle.y,route.wilds)
+      const burning=eruption.status()??fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
+    // The stored changes of the world are paged in around the eye of the free camera too.
+    if(now-pageTime>1000){const at=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];worldMemory.page(at[0],at[1]);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);
   };

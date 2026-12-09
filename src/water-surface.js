@@ -19,13 +19,15 @@
 import {waterRegions} from './waters.js';
 import {M} from './materials.js';
 import {skyDomeShader} from './lighting.js';
+import {finishSteps} from './engine/steps.js';
 
 export const waterLayer=13,waterUnit=12,waterLampLimit=12;
 // (The pitch is a whole number of cells of the fields, which are 2 m.)
 const pitch=6,skylineLevels=4;
 
 // The carriers. Returns how many were laid.
-export function addWaterSurface(land){
+export function addWaterSurface(...args){return finishSteps(addWaterSurfaceSteps(...args))}
+export function* addWaterSurfaceSteps(land){
   let count=0;
   waterRegions().forEach((r,index)=>{
     const cells=Math.max(1,Math.round(pitch/r.step)),reach=Math.ceil(cells*.75);

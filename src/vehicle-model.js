@@ -30,6 +30,10 @@ export const defaultCar={
   clearance:.15,
   // Tyres: peak friction, rear bias for stability, share of rear grip left under the handbrake.
   grip:[2.1,1.55],rearGrip:1.07,slideGrip:.62,tyreStiffness:9.5,tyreShape:1.35,
+  // A tyre that has just come down grips with at most landingGrip times its share of the
+  // weight, and only after `bite` seconds on the ground with all the load on it: the blow
+  // of a landing presses the springs far harder, but it does not wrench the car round.
+  landingGrip:2,bite:.2,
   // Aerodynamic load per unit mass and (m/s)^2: more grip at speed.
   downforce:.0055,
   // Drive and resistance per unit mass.
@@ -54,7 +58,7 @@ export function newCar(spec=defaultCar){
   return {spec,x:0,y:0,z:spec.ride,angle:0,vx:0,vy:0,vz:0,yawRate:0,
     pitch:0,roll:0,pitchRate:0,rollRate:0,steer:0,steerAngle:0,speed:0,groundSpeed:0,
     reverseDelay:0,brakeLights:false,airborne:false,
-    frame:[1,0,0,0,1,0,0,0,1],ground:new Float64Array(n),load:new Float64Array(n),
+    frame:[1,0,0,0,1,0,0,0,1],ground:new Float64Array(n),load:new Float64Array(n),bite:new Float64Array(n).fill(1),
     wheels:{steering:new Float64Array(n),rotation:new Float64Array(n),travel:new Float64Array(n),
       slip:new Float64Array(n),spin:new Float64Array(n)}};
 }
@@ -66,6 +70,15 @@ export function bodyAxes(heading,pitch,roll){
   return [c*u-s*q*v,-s*u-c*q*v,p*v,s*p,c*p,q,-c*v-s*q*u,s*v-c*q*u,p*u];
 }
 
+// The vertical speed of the ground under a point moving at (vx, vy) over it: the slope of the
+// terrain along that way (a central difference over slopeReach metres) times the speed.
+const slopeReach=.05;
+function groundRise(terrain,x,y,vx,vy){
+  const speed=Math.hypot(vx,vy);
+  if(speed<1e-6)return 0;
+  const ux=vx/speed*slopeReach,uy=vy/speed*slopeReach;
+  return (terrain.height(x+ux,y+uy)-terrain.height(x-ux,y-uy))/(2*slopeReach)*speed;
+}
 function contacts(car,terrain){
   const s=Math.sin(car.angle),c=Math.cos(car.angle),{wheels}=car.spec;
   for(let i=0;i<wheels.length;i++){
@@ -91,7 +104,7 @@ export function placeCar(car,spawn,terrain){
   }
   car.pitch=Math.atan(sy/yy);car.roll=Math.atan(sx/xx);
   car.z=mean-cy*Math.sin(car.pitch)+spec.ride;
-  car.wheels.steering.fill(0);car.wheels.rotation.fill(0);car.wheels.travel.fill(0);car.load.fill(0);
+  car.wheels.steering.fill(0);car.wheels.rotation.fill(0);car.wheels.travel.fill(0);car.load.fill(0);car.bite.fill(1);
   car.frame=bodyAxes(car.angle,car.pitch,car.roll);
   return car;
 }
@@ -108,12 +121,14 @@ function substep(car,control,terrain,h){
   let lift=0,pitchMoment=0,rollMoment=0,grounded=0;
   let gFront=0,gRear=0,gLeft=0,gRight=0;
   for(let i=0;i<n;i++){
-    const {x,y}=wheels[i],before=car.ground[i];
-    const g=terrain.height(car.x+c*x+s*y,car.y-s*x+c*y);
+    const {x,y}=wheels[i],px=car.x+c*x+s*y,py=car.y-s*x+c*y;
+    const g=terrain.height(px,py);
     car.ground[i]=g;
     const weight=mass*gravity*(y>0?-rear:front)/length/2;
     const u=g+spec.ride-(car.z+y*sp+x*cp*sr);
-    const rate=clamp((g-before)/h,-6,6)-(car.vz+y*cp*car.pitchRate+x*cp*cr*car.rollRate);
+    // How fast the ground under the wheel rises: its slope along the wheel's way times its
+    // speed over the ground (a jump of the height function between two steps is no speed).
+    const rate=groundRise(terrain,px,py,car.vx+r*(c*y-s*x),car.vy-r*(c*x+s*y))-(car.vz+y*cp*car.pitchRate+x*cp*cr*car.rollRate);
     let force=weight+spec.spring*u+spec.damper*rate;
     if(u>spec.bump)force+=spec.bumpSpring*(u-spec.bump);
     force=clamp(force,0,9*weight);
@@ -122,6 +137,7 @@ function substep(car,control,terrain,h){
     car.wheels.travel[i]=clamp(u,-spec.droop,spec.bump+.03);
     lift+=force;pitchMoment+=force*y;rollMoment+=force*x;
     if(force>0)grounded++;
+    car.bite[i]=force>0?Math.min(1,car.bite[i]+h/spec.bite):0;
     if(y>0)gFront+=g/2;else gRear+=g/2;
     if(x>0)gRight+=g/2;else gLeft+=g/2;
   }
@@ -164,7 +180,8 @@ function substep(car,control,terrain,h){
     car.wheels.slip[i]=car.load[i]>0?Math.abs(across):0;
     if(!(car.load[i]>0))continue;
     // A pulled handbrake leaves the rear tyres a fraction of their grip.
-    const limit=mu*(steers?1:spec.rearGrip)*(locked?spec.slideGrip:1)*(car.load[i]+mass*aero/n);
+    const carried=Math.min(car.load[i],mix([spec.landingGrip,9],car.bite[i])*mass*gravity*(y>0?-rear:front)/length/2);
+    const limit=mu*(steers?1:spec.rearGrip)*(locked?spec.slideGrip:1)*(carried+mass*aero/n);
     const slipAngle=Math.atan2(across,Math.max(Math.abs(along),2));
     let fy=-limit*Math.sin(spec.tyreShape*Math.atan(spec.tyreStiffness*slipAngle));
     fy=clamp(fy,-quarter*Math.abs(across),quarter*Math.abs(across));
@@ -188,14 +205,20 @@ function substep(car,control,terrain,h){
   // carry beyond the car's weight also pushes it back out of a bank.
   const shove=Math.max(0,lift/mass-gravity);
   // Road camber and gentle rises leave the line alone; banks do not.
-  af-=shove*clamp(along,-1.2,1.2)*smoothstep(.12,.30,Math.abs(along));
-  ar-=shove*clamp(across,-1.2,1.2)*smoothstep(.12,.30,Math.abs(across));
+  const pushF=-shove*clamp(along,-1.2,1.2)*smoothstep(.12,.30,Math.abs(along));
+  const pushR=-shove*clamp(across,-1.2,1.2)*smoothstep(.12,.30,Math.abs(across));
   if(control.moving){
     af-=gravity*along*hold;
     // A gentle camber does not pull the car aside; a hillside does.
     ar-=gravity*across*hold*smoothstep(.08,.25,Math.abs(across));
   }
   car.vx+=(af*s+ar*c)*h;car.vy+=(af*c-ar*s)*h;
+  // That push turns the car out of a bank and slows it, but it never speeds it up:
+  // a hard landing on a downslope does not throw the car on.
+  const before=Math.hypot(car.vx,car.vy);
+  car.vx+=(pushF*s+pushR*c)*h;car.vy+=(pushF*c-pushR*s)*h;
+  const after=Math.hypot(car.vx,car.vy);
+  if(after>before){car.vx*=before/after;car.vy*=before/after}
   const v=Math.hypot(car.vx,car.vy);
   if(v>0){
     const loss=Math.min(v,(mix(spec.rolling,dirt)*hold+mix(spec.drag,dirt)*v*v)*h);
@@ -232,10 +255,19 @@ function substep(car,control,terrain,h){
   // The belly rests on ground that rises between the wheels.
   const floor=Math.max(Math.min(...car.ground)-.30,terrain.height(car.x,car.y)-spec.clearance);
   if(car.z<floor){
-    // Ground that lifts the body takes the matching share of its speed.
-    const kick=Math.max(0,-car.vz),fx=clamp(along,-1.2,1.2),fy=clamp(across,-1.2,1.2);
-    car.vx-=kick*(fx*s+fy*c);car.vy-=kick*(fx*c-fy*s);
-    car.z=floor;car.vz=Math.max(0,car.vz);
+    // On a downslope the ground sinks away under a car moving down it (m/s): the body
+    // stops falling faster than that, but it is not thrown off the slope either.
+    const fx=clamp(along,-1.2,1.2),fy=clamp(across,-1.2,1.2);
+    const sink=Math.min(0,fx*(car.vx*s+car.vy*c)+fy*(car.vx*c-car.vy*s));
+    // Ground that lifts the body takes the matching share of its speed: a face that
+    // rises ahead brakes the car. The blow only takes speed, it never adds any, so a
+    // belly landing on a downslope does not turn the fall into a shove forwards.
+    const kick=Math.max(0,sink-car.vz),pace=Math.hypot(car.vx,car.vy);
+    if(pace>0){
+      const brake=clamp(-kick*((fx*s+fy*c)*car.vx+(fx*c-fy*s)*car.vy)/pace,-pace,0);
+      car.vx+=brake*car.vx/pace;car.vy+=brake*car.vy/pace;
+    }
+    car.z=floor;car.vz=Math.max(sink,car.vz);
   }
 }
 

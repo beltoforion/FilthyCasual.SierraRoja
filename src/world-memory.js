@@ -21,17 +21,21 @@ import {tileSpan} from './tracks.js';
 // storm: {time} the storm's clock to store; after ready, memory.stormTime holds the stored one.
 // fire: the fire map (fire.js). Its changed blocks are stored like the storm's, with the fire's
 // clock; all of them are loaded (the map has a fixed size), and a fire that was burning burns on.
-export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null,fire=null}={}){
-  const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear()};
+// lava: the volcano (eruption.js). The changed blocks of its lava map are stored the same way,
+// with the eruption's state; all are loaded, a flow or an eruption that was running runs on,
+// and the buildings the lava has reached are down again.
+export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null}={}){
+  const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear();lava?.clear()};
   const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){},stormTime:0};
   if(!globalThis.indexedDB)return memory;
   const opened=new Promise((resolve,reject)=>{
-    const request=indexedDB.open(name,4);
+    const request=indexedDB.open(name,5);
     request.onupgradeneeded=()=>{
       const db=request.result;
-      for(const store of ['tracks','impacts','storm','fire'])if(!db.objectStoreNames.contains(store))db.createObjectStore(store,{keyPath:'key'});
+      for(const store of ['tracks','impacts','storm','fire','lava'])if(!db.objectStoreNames.contains(store))db.createObjectStore(store,{keyPath:'key'});
     };
-    request.onsuccess=()=>resolve(request.result);
+    // A newer version opened in another tab waits for this one: let it go rather than block it.
+    request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();resolve(db)};
     request.onerror=()=>reject(request.error);
   });
   // The keys of all stored tiles; the tiles themselves are read when needed.
@@ -63,6 +67,12 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
       if(clock>fire.clock)fire.clock=clock;
       for(const r of blocks)if(r.key!=='clock')fire.restore(r);
       if(blocks.length)fire.resume(fire.clock);
+      n+=blocks.length;
+    }
+    if(lava){
+      const blocks=await all(db,'lava');
+      for(const r of blocks)lava.restore(r);
+      if(blocks.length)lava.resume();
       n+=blocks.length;
     }
     return n;
@@ -101,6 +111,13 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
           store.put({key:'clock',t:fire.clock});fireClock=fire.clock;
         }
       }
+      if(lava){
+        const blocks=lava.takeChanges();
+        if(blocks.length){
+          const store=db.transaction('lava','readwrite').objectStore('lava');
+          for(const r of blocks)if(r.gone)store.delete(r.key);else store.put(r);
+        }
+      }
     }).catch(()=>{});
     return saving;
   }
@@ -135,14 +152,16 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
       if(impacts)db.transaction('impacts','readwrite').objectStore('impacts').clear();
       if(impacts&&storm)db.transaction('storm','readwrite').objectStore('storm').clear();
       if(fire)db.transaction('fire','readwrite').objectStore('fire').clear();
+      if(lava)db.transaction('lava','readwrite').objectStore('lava').clear();
     }).catch(()=>{});
     return saving;
   }
   function clear(){
     forget();epoch++;
     saving=saving.then(()=>opened).then(db=>{
-      tracks.takeChanges();impacts?.takeNew();impacts?.takeStorm();fire?.takeChanges();
+      tracks.takeChanges();impacts?.takeNew();impacts?.takeStorm();fire?.takeChanges();lava?.takeChanges();
       if(fire)db.transaction('fire','readwrite').objectStore('fire').clear();
+      if(lava)db.transaction('lava','readwrite').objectStore('lava').clear();
       db.transaction('tracks','readwrite').objectStore('tracks').clear();
       if(impacts)db.transaction('impacts','readwrite').objectStore('impacts').clear();
       if(impacts&&storm)db.transaction('storm','readwrite').objectStore('storm').clear();

@@ -1,7 +1,8 @@
 // Puerto del Faro, laid as splats (the plan is in harbour.js). Everything is
 // built once: paving and masonry, the rock armour with its surf, the lighthouse
-// on the head of the mole, jetties, boats and buoys (harbour-boats.js), and the
-// sheds and gear of a fishing quay (harbour-quay.js).
+// on the head of the mole (lighthouse.js, of boxes), jetties, boats and buoys
+// (harbour-boats.js), and the sheds and gear of a fishing quay (harbour-quay.js;
+// the buildings there are boxes too).
 //
 // Nearly everything here is hard-edged: setts, ashlar, planks, boards and the
 // faces of the armour rocks are flat rectangles like the castle's stones
@@ -23,7 +24,8 @@ import {addLighthouse} from './lighthouse.js';
 import {quayLevel as Q,moleLevel,mole,pier,facePath,molePath,pierPath,lighthouseAt,pierHead,moleHeight,moleWall,slip,slipHeight,
   jetties,deckAt,partAt,basinInside,quayPoint,harbourSpan,apronInland,harbourCode,harbourKinds,harbourLamps,lampShape,quayPlan,harbourHall,harbourStores,harbourPlumes,harbourHazards} from './harbour.js';
 import {addBoats} from './harbour-boats.js';
-import {furnishQuay} from './harbour-quay.js';
+import {furnishQuay,boxesIn} from './harbour-quay.js';
+import {due} from './engine/steps.js';
 
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const lerp=(A,B,t)=>A.map((v,i)=>v+(B[i]-v)*t);
@@ -57,7 +59,7 @@ const G=300;
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
 
-export function addHarbour(land,route,{forest,obstacle,elevation}){
+export function* addHarbour(land,route,{forest,obstacle,elevation}){
   let rand=random(90417);
   const first=land.count;
   const pick=list=>list[Math.floor(rand(0,list.length))];
@@ -142,14 +144,13 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   const ground=(x,y)=>elevation(x,y);
 
   // ---- Clear what grew or stood here before ----
+  yield;
   {
     const cleared=(x,y)=>harbourSpan(x,y)<0&&shoreline(y)-x<apronInland-.6&&x>636;
-    const keepWhere=(list,ok)=>{let n=0;for(const it of list)if(ok(it))list[n++]=it;list.length=n};
-    keepWhere(forest.trees,t=>!cleared(t.x,t.y));
-    if(forest.understory)keepWhere(forest.understory,t=>!cleared(t.x,t.y));
-    for(const list of route.obstacles.values())keepWhere(list,o=>!cleared(o.x,o.y));
+    const gone=it=>cleared(it.x,it.y);
+    forest.fell(route.obstacles,gone,{solids:gone});
     const d=land.data;let n=0;
-    for(let i=0;i<land.count;i++){
+    for(let i=0;i<land.count;i++){if(due())yield;
       const k=15*i,x=d[k],y=d[k+1],layer=d[k+11],m=Math.floor(d[k+14]);
       let gone=false;
       if(x>636&&x<800&&y>-70&&y<130){
@@ -299,6 +300,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   };
 
   // ---- Paving ----
+  yield;
   {
     const from=land.count,strip=quayPlan.strip;
     // The beds: one lattice under all the stone, level with each deck.
@@ -342,7 +344,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     };
     // Two lattices: a close one for the slab, a wider one of broader beds under the stones
     // (they are seen from afar only, and through the joints).
-    for(const [step,size,slab] of [[.6,.52,true],[.76,.66,false]])for(let x=638;x<784;x+=step)for(let y=-60;y<118;y+=step){
+    for(const [step,size,slab] of [[.6,.52,true],[.76,.66,false]]){if(due())yield;for(let x=638;x<784;x+=step){if(due())yield;for(let y=-60;y<118;y+=step){
       const pb0=backOf(x,y);
       if((pb0>slabFrom)!==slab)continue;
       const j=slab?.04:.12,px=x+rand(-j,j),py=y+rand(-j,j),pz=paved(px,py),pb=backOf(px,py);
@@ -353,7 +355,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         const qx=x+(i-(fine-1)/2)*cell,qy=y+(k-(fine-1)/2)*cell,qz=paved(qx,qy);
         if(qz!==null&&within(qx,qy,small-(slab?.04:.08),qz))layBed(qx,qy,small);
       }
-    }
+    }}}
     tally('pavingBeds',from);
     // The seal under the joints: flat, dark, a hand below the stones.
     const sealFrom=land.count;
@@ -363,7 +365,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       for(const [i,j] of [[1,1],[1,-1],[-1,1],[-1,-1]]){const q=paved(x+i*r,y+j*r);if(q===null||Math.abs(q-z)>.12)return null}
       return z;
     };
-    for(let x=638.5;x<784;x+=1)for(let y=-60;y<118;y+=1){
+    for(let x=638.5;x<784;x+=1){if(due())yield;for(let y=-60;y<118;y+=1){if(due())yield;
       // None under the concrete: the slab lies in the ground's stage, and all else shows over it.
       const stone=(sx,sy,r)=>[[1,1],[1,-1],[-1,1],[-1,-1]].every(([i,j])=>backOf(sx+i*r,sy+j*r)<strip+.1);
       const z=level(x,y,.56);
@@ -378,7 +380,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
           if(level(rx,ry,.14)!==null&&stone(rx,ry,.15))flag(rx,ry,qz-.2,0,.15,.15,jointTone,sealMark);
         }
       }
-    }
+    }}
     tally('seal',sealFrom);
     const stones=land.count;
     // The quay's working strip: a coping of long stones along the edge, dead straight, and
@@ -402,7 +404,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         }
       }
     });
-    for(let s=0;s<facePath.len;){
+    for(let s=0;s<facePath.len;){if(due())yield;
       const L=Math.min(rand(1,1.35),facePath.len-s),p=quayPoint(s+L/2,.265);s+=L;
       if(Math.abs(s-L/2-slip.s)<slip.half+.1)continue;
       copingStone(p.x,p.y,Q,Math.atan2(p.ty,p.tx),L/2-.011,.255);
@@ -432,13 +434,13 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         const x=(A[0]+B[0])/2,y=(A[1]+B[1])/2;
         if(onConcrete(x,y))add(x,y,top(x,y)-.003,Math.hypot(B[0]-A[0],B[1]-A[1])*.72,.045,.004,jointGrey,Math.atan2(B[1]-A[1],B[0]-A[0]),.34,6,0,0,M.mountainRoadPaint);
       };
-      for(let bv=strip+4;bv<27;bv+=4)for(let sv=-14;sv<facePath.len+12;sv+=2)joint(at(sv,bv),at(sv+2,bv));
-      for(let sv=-12;sv<facePath.len+12;sv+=4)for(let bv=strip+.25;bv<27;bv+=2)joint(at(sv,bv),at(sv,Math.min(bv+2,27)));
+      for(let bv=strip+4;bv<27;bv+=4){if(due())yield;for(let sv=-14;sv<facePath.len+12;sv+=2){if(due())yield;joint(at(sv,bv),at(sv+2,bv));}}
+      for(let sv=-12;sv<facePath.len+12;sv+=4){if(due())yield;for(let bv=strip+.25;bv<27;bv+=2){if(due())yield;joint(at(sv,bv),at(sv,Math.min(bv+2,27)));}}
       // One straight row of granite kerb stones, a metre long and a hand wide, parts the strip
       // from the concrete; the slab runs on under it, so nothing shows between them but the
       // dark of the joints (lines on the slab). Another row parts the paving from the road.
       const kerbGrey=rgb('8d8a84');
-      for(let s=-14;s<facePath.len+12;s+=1){
+      for(let s=-14;s<facePath.len+12;s+=1){if(due())yield;
         const sm=s+.5,p=quayPoint(clamp(sm,0,facePath.len),strip+.115),over=sm-clamp(sm,0,facePath.len);
         const x=p.x+p.tx*over,y=p.y+p.ty*over;
         if(partAt(x,y)!=='apron'||Math.abs(sm-slip.s)<slip.half+.3)continue;
@@ -451,7 +453,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
           flag(x+p.nx*.118,y+p.ny*.118,z,a,.51,.011,jointGrey,.3);
           flag(x-p.nx*.135,y-p.ny*.135,z,a,.51,.035,jointGrey,.3);
           // The slab's straight edge under that joint.
-          for(let i=0;i<10;i++){
+          for(let i=0;i<10;i++){if(due())yield;
             const u=i*.1-.45,qx=x+p.tx*u-p.nx*.145,qy=y+p.ty*u-p.ny*.145;
             add(qx,qy,z-.093,.14,.14,.008,slabTone(qx,qy),0,.985,4,0,0,M.asphalt);
           }
@@ -460,7 +462,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         line(at(s,strip-.005),at(s+1,strip-.005),.02,jointGrey);
         line(at(s,strip+.245),at(s+1,strip+.245),.016,jointGrey);
       }
-      for(let y=-52;y<116;){
+      for(let y=-52;y<116;){if(due())yield;
         const L=rand(.9,1.2),ym=y+L/2,x=shoreline(ym)-apronInland+.2,slope=(shoreline(ym+.5)-shoreline(ym-.5));y+=L;
         if(partAt(x+.1,ym)!=='apron')continue;
         flag(x,ym,paved(x+.1,ym)+.006,Math.atan2(1,slope),L/2-.009,.17,mix(wear(shade(copingTone,rand(.9,1.02)),x,ym),sand,.25*rand(0,1)),.9);
@@ -468,39 +470,39 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       // What a working apron carries. Stains are soft and thin: they tint the slab.
       const stain=(x,y,rx,ry,c,op,a=rand(0,TAU))=>{if(onConcrete(x,y))add(x,y,top(x,y),rx,ry,.004,c,a,op,6,0,0,M.mountainRoadPaint)};
       // Damp and old water in broad patches.
-      for(let k=0;k<70;k++){
+      for(let k=0;k<70;k++){if(due())yield;
         const [x,y]=at(rand(0,facePath.len),rand(strip+1.5,24));
         stain(x,y,rand(1.2,2.8),rand(.8,1.8),shade(concrete,rand(0,1)<.6?rand(.72,.84):rand(1.1,1.18)),rand(.1,.17));
       }
       // Sand has blown in over the first two metres from the road, most by the way in.
-      for(let k=0;k<150;k++){
+      for(let k=0;k<150;k++){if(due())yield;
         const y=rand(-41,-10),d=2.4*rand(0,1)**1.6,x=shoreline(y)-apronInland+.3+d;
         stain(x,y,rand(.25,.8),rand(.15,.4),shade(sand,rand(.92,1.05)),rand(.25,.5)*(1-d/3)*(y<-22?1:.6),Math.atan2(1,shoreline(y+.5)-shoreline(y-.5))+rand(-.3,.3));
       }
       // Oil where engines stood, rust where iron lay.
-      for(let k=0;k<46;k++){
+      for(let k=0;k<46;k++){if(due())yield;
         const lane=k%3===0,[x,y]=at(rand(4,facePath.len-4),lane?rand(quayPlan.lane[0]+1,quayPlan.lane[1]-1):rand(13.5,21));
-        for(let j=0;j<3;j++)stain(x+rand(-.5,.5),y+rand(-.5,.5),rand(.14,.5),rand(.12,.4),k%4===3?shade(rust,rand(.7,.95)):shade(rgb('2f2d29'),rand(.85,1.15)),rand(.12,.24));
+        for(let j=0;j<3;j++){if(due())yield;stain(x+rand(-.5,.5),y+rand(-.5,.5),rand(.14,.5),rand(.12,.4),k%4===3?shade(rust,rand(.7,.95)):shade(rgb('2f2d29'),rand(.85,1.15)),rand(.12,.24));}
       }
       // Tyres: two dark bands down the lane, and arcs where cars turn in to the stores and the hall.
-      for(let sv=4;sv<facePath.len-6;sv+=1.5)for(const side of [-.76,.76])for(const mid of [8.3,11.2]){
+      for(let sv=4;sv<facePath.len-6;sv+=1.5){if(due())yield;for(const side of [-.76,.76]){if(due())yield;for(const mid of [8.3,11.2]){
         const [x,y]=at(sv,mid+side+.25*noise(sv*.05,mid)),[x1,y1]=at(sv+1,mid+side+.25*noise((sv+1)*.05,mid));
         stain(x,y,1.1,.11,rgb('2b2a28'),.05+.08*noise(sv*.3,mid*2),Math.atan2(y1-y,x1-x));
-      }
-      for(const [s0,turn] of [[35,1],[46,-1],[62,1],[78,-1],[101,1],[112,-1],[20,1]])for(const side of [-.76,.76])for(let k=0;k<7;k++){
+      }}}
+      for(const [s0,turn] of [[35,1],[46,-1],[62,1],[78,-1],[101,1],[112,-1],[20,1]]){if(due())yield;for(const side of [-.76,.76]){if(due())yield;for(let k=0;k<7;k++){
         const t0=k/7*1.45,t1=(k+.5)/7*1.45,R=5.2+side;
         const P=t=>at(s0+turn*R*Math.sin(t),9.8+5.2-R*Math.cos(t)),[x,y]=P(t0),[x1,y1]=P(t1);
         stain(x,y,.75,.1,rgb('2b2a28'),.16,Math.atan2(y1-y,x1-x));
-      }
+      }}}
       // Cracks, and patches of newer concrete with a seam of tar.
-      for(let k=0;k<9;k++){
+      for(let k=0;k<9;k++){if(due())yield;
         let [sv,bv]=[rand(6,facePath.len-8),rand(strip+1,22)],dir=rand(0,TAU);
-        for(let j=0;j<rand(4,8);j++){
+        for(let j=0;j<rand(4,8);j++){if(due())yield;
           const len=rand(.35,.9),A=at(sv,bv);sv+=len*Math.cos(dir);bv+=len*Math.sin(dir);dir+=rand(-.7,.7);
           line(A,at(sv,bv),.012,rgb('35332f'),{op:.75,corners:.4});
         }
       }
-      for(const [sv,bv,L,W,tone] of [[57,9.6,1.6,1.1,.86],[88,11.5,2.2,.9,1.1],[26.5,14.5,1.3,1.3,.88],[118,9,1.9,1.2,1.08],[70.5,13.6,1.2,.8,.84]]){
+      for(const [sv,bv,L,W,tone] of [[57,9.6,1.6,1.1,.86],[88,11.5,2.2,.9,1.1],[26.5,14.5,1.3,1.3,.88],[118,9,1.9,1.2,1.08],[70.5,13.6,1.2,.8,.84]]){if(due())yield;
         const [x,y]=at(sv,bv),q=quayPoint(sv,bv),along=Math.atan2(q.ty,q.tx);
         if(!onConcrete(x,y))continue;
         // A repair: a slightly darker panel of newer concrete; its edge shows as a thin line, broken.
@@ -517,19 +519,19 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       }
       // Close by the slab is not smooth: cloudy where it was floated, and the aggregate shows
       // as fine dark and pale grains. Most of it where one walks and drives; near detail.
-      for(let k=0;k<2500;k++){
+      for(let k=0;k<2500;k++){if(due())yield;
         const near=rand(0,1)<.8,[x,y]=at(rand(-1,facePath.len+1),near?rand(strip+.4,15.5):rand(15.5,26));
         if(!onConcrete(x,y))continue;
         if(k%5<2)add(x,y,top(x,y)+.001,rand(.18,.5),rand(.14,.36),.004,shade(concrete,rand(0,1)<.6?rand(.84,.92):rand(1.05,1.1)),rand(0,TAU),rand(.1,.2),6,0,0,M.mountainRoadPaint);
-        else for(let j=Math.floor(rand(1,3.99));j>0;j--){
+        else for(let j=Math.floor(rand(1,3.99));j>0;j--){if(due())yield;
           const r=rand(.012,.03),gx=x+rand(-.25,.25),gy=y+rand(-.25,.25);
           flag(gx,gy,top(x,y)+.003,rand(0,TAU),r,r*rand(.6,1),shade(concrete,rand(0,1)<.7?rand(.6,.8):rand(1.1,1.2)),rand(0,.5),12,.8);
         }
       }
       // A drain channel in front of the fish hall and the stores, with grates.
       for(const [s0,s1,bv] of [[harbourHall.s-harbourHall.halfLength-1,harbourHall.s+harbourHall.halfLength+1,harbourHall.back-harbourHall.halfDepth-1.1],
-        [harbourStores.s[0]-2.6,harbourStores.s[4]+2.6,harbourStores.back-harbourStores.halfDepth-.55]]){
-        for(let sv=s0;sv<s1;sv+=1){
+        [harbourStores.s[0]-2.6,harbourStores.s[4]+2.6,harbourStores.back-harbourStores.halfDepth-.55]]){if(due())yield;
+        for(let sv=s0;sv<s1;sv+=1){if(due())yield;
           const [x,y]=at(sv+.5,bv),q=quayPoint(clamp(sv+.5,0,facePath.len),bv),along=Math.atan2(q.ty,q.tx);
           if(!onConcrete(x,y))continue;
           flag(x,y,top(x,y)+.003,along,.5,.11,shade(concrete,.72),.95,7);
@@ -544,22 +546,22 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         const h=harbourHall,b0=h.back-h.halfDepth-4.2,b1=h.back-h.halfDepth-1.5,s0=h.s-h.halfLength+.5,s1=h.s+h.halfLength-.5;
         line(at(s0,b0),at(s1,b0),.05,yellow,{worn:.12,op:.85});line(at(s0,b1),at(s1,b1),.05,yellow,{worn:.12,op:.85});
         line(at(s0,b0),at(s0,b1),.05,yellow,{worn:.1,op:.85});line(at(s1,b0),at(s1,b1),.05,yellow,{worn:.1,op:.85});
-        for(let sv=s0+.3;sv<s1-2.7;sv+=1.35){
+        for(let sv=s0+.3;sv<s1-2.7;sv+=1.35){if(due())yield;
           const n=3;
-          for(let i=0;i<n;i++)if(rand(0,1)>.14){
+          for(let i=0;i<n;i++){if(due())yield;if(rand(0,1)>.14){
             const t0=(i+.08)/n,t1=(i+.92)/n,A=at(sv+2.7*t0,b0+(b1-b0)*t0),B=at(sv+2.7*t1,b0+(b1-b0)*t1);
             line(A,B,.05,shade(yellow,rand(.82,1.05)),{op:.82});
-          }
+          }}
         }
         const st=harbourStores,front=st.back-st.halfDepth,sa=st.s[0]-2.1,sb=st.s[4]+2.1;
         line(at(sa,front-2.5),at(sb,front-2.5),.045,paint,{worn:.2,op:.8});
-        for(let sv=sa;sv<=sb+.1;sv+=(sb-sa)/4)line(at(sv,front-2.5),at(sv,front-.75),.045,paint,{worn:.15,op:.8});
+        for(let sv=sa;sv<=sb+.1;sv+=(sb-sa)/4){if(due())yield;line(at(sv,front-2.5),at(sv,front-.75),.045,paint,{worn:.15,op:.8});}
       }
     }
     // The mole and the pier: setts in courses across, a coping along the open edge.
-    for(const [path,half,from0,to0,height,name] of [[molePath,mole.half,moleWall.from,moleWall.to,moleHeight,'mole'],[pierPath,pier.half,23.6,pierPath.len-pierRight.s,()=>Q,'pier']]){
+    for(const [path,half,from0,to0,height,name] of [[molePath,mole.half,moleWall.from,moleWall.to,moleHeight,'mole'],[pierPath,pier.half,23.6,pierPath.len-pierRight.s,()=>Q,'pier']]){if(due())yield;
       const side=name==='mole'?-1:1;
-      for(let s=0;s<path.len;s+=row){
+      for(let s=0;s<path.len;s+=row){if(due())yield;
         const p=path.at(s+row/2),q=path.at(Math.min(path.len,s+row/2+1)),across=Math.atan2(p.ny,p.nx),edge=s>=from0&&s<=to0;
         // In a bend the courses fan out: wider outside, narrower inside.
         const bend=Math.atan2(p.tx*q.ty-p.ty*q.tx,p.tx*q.tx+p.ty*q.ty);
@@ -576,7 +578,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
           flag(x,y,z,across,(o1-o0)/2-.011,row/2*(1+bend*om)-.011,shade(sett(x,y,Math.min(om-lo,hi-om+3)),track),rand(.88,.95));
         }
       }
-      for(let s=from0;s<to0;){
+      for(let s=from0;s<to0;){if(due())yield;
         const L=Math.min(rand(1,1.35),to0-s),p=path.at(s+L/2),o=side*(half-.265);s+=L;
         const along=Math.atan2(p.ty,p.tx)+(side<0?Math.PI:0);
         copingStone(p.x+p.nx*o,p.y+p.ny*o,height(s),along,L/2-.011,.255);
@@ -588,8 +590,8 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       return Math.abs(dx*Math.cos(a)+dy*Math.sin(a))<1.62&&Math.abs(-dx*Math.sin(a)+dy*Math.cos(a))<1.92;
     };
     // The heads: rings of setts round the lighthouse and round the pier's light.
-    for(const [c,R,z,inner,arc] of [[lighthouseAt,mole.head,moleLevel,3.02,inParapetArc],[pierHead,pier.head,Q,.0,inPierArc]]){
-      for(let r=inner;r<R-.02;r+=row){
+    for(const [c,R,z,inner,arc] of [[lighthouseAt,mole.head,moleLevel,3.02,inParapetArc],[pierHead,pier.head,Q,.0,inPierArc]]){if(due())yield;
+      for(let r=inner;r<R-.02;r+=row){if(due())yield;
         const coping=r+row*1.7>=R,ring=coping?R-r:row,rm=r+ring/2,n=Math.max(5,Math.round(TAU*rm/(coping?1.15:rand(.34,.4)))),a0=rand(0,TAU);
         for(let k=0;k<n;k++){
           const a=a0+TAU*k/n,x=c.x+rm*Math.cos(a),y=c.y+rm*Math.sin(a);
@@ -605,11 +607,11 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     // the water, between two low kerbs.
     {
       const centre=quayPoint(slip.s),along=Math.atan2(centre.ty,centre.tx),rib=.3;
-      for(let off=-slip.back;off<slip.out;off+=rib){
+      for(let off=-slip.back;off<slip.out;off+=rib){if(due())yield;
         const z=slipHeight(off+rib/2);
         if(z<-.12)break;
         // The ribs are of one grey, each with a dark groove above it; darker and greener towards the water.
-        for(const [u0,u1] of [[-slip.half+.3,-1.2],[-1.2,1.2],[1.2,slip.half-.3]]){
+        for(const [u0,u1] of [[-slip.half+.3,-1.2],[-1.2,1.2],[1.2,slip.half-.3]]){if(due())yield;
           const um=(u0+u1)/2,x=centre.x+centre.tx*um+centre.nx*(off+rib/2),y=centre.y+centre.ty*um+centre.ny*(off+rib/2);
           let c=shade(concrete,.93*rand(.985,1.015)*(.58+.42*smooth((z-.15)/1.1)));
           c=mix(c,weed,.7*(1-smooth((z-.1)/.75))*(.6+.4*noise(x*1.3,y*1.3)));
@@ -623,15 +625,15 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
           const x=centre.x+centre.tx*u+centre.nx*off,y=centre.y+centre.ty*u+centre.ny*off,z=paved(x,y);
           if(z!==null)flag(x,y,z+.007,a,hl,hw,shade(concrete,rand(1,1.05)),.95);
         };
-        for(const side of [-1,1])for(let b=quayPlan.strip+.25;b<slip.back+.44;b+=1.2){
+        for(const side of [-1,1]){if(due())yield;for(let b=quayPlan.strip+.25;b<slip.back+.44;b+=1.2){if(due())yield;
           const L=Math.min(1.2,slip.back+.46-b);
           collar(side*(slip.half+.23),-(b+L/2),along+Math.PI/2,L/2-.012,.22);
-        }
-        for(let u=-slip.half;u<slip.half-.01;u+=1.2)collar(u+.6,-(slip.back+.23),along,.588,.22);
+        }}
+        for(let u=-slip.half;u<slip.half-.01;u+=1.2){if(due())yield;collar(u+.6,-(slip.back+.23),along,.588,.22);}
       }
-      for(const side of [-1,1]){
+      for(const side of [-1,1]){if(due())yield;
         // The kerbs, and the cheeks cut into the quay.
-        for(let off=-slip.back+.4;off<slip.out;off+=.8){
+        for(let off=-slip.back+.4;off<slip.out;off+=.8){if(due())yield;
           const z=slipHeight(off);
           if(z<.05)break;
           const u=side*(slip.half-.15),x=centre.x+centre.tx*u+centre.nx*off,y=centre.y+centre.ty*u+centre.ny*off;
@@ -646,6 +648,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   }
 
   // ---- Walls ----
+  yield;
   {
     const from=land.count;
     // The quay face, open at the slipway.
@@ -680,24 +683,24 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       flag(x,y,z+.012,along,hl-.011,hw,wear(shade(copingTone,rand(.94,1.05)),x,y),.9);
       add(x,y,z-.03,hl*1.1,hw*.7,.004,shade(copingTone,rand(.9,1)),along,.99,8,0,0,M.masonryBed+.5);
     };
-    for(let s=parapetFrom+.5;s<molePath.len-headOut.s;){
+    for(let s=parapetFrom+.5;s<molePath.len-headOut.s;){if(due())yield;
       const L=Math.min(rand(.8,1.1),molePath.len-headOut.s-s+.2),p=molePath.at(s+L/2),o=mole.half+mole.parapet/2;s+=L;
       cope(p.x+p.nx*o,p.y+p.ny*o,moleHeight(s)+mole.wall,Math.atan2(p.ty,p.tx),L/2,mole.parapet/2+.04);
     }
     {
       const r=mole.head-mole.parapet/2,n=Math.round(parapetArc*r/.95);
-      for(let k=0;k<n;k++){
+      for(let k=0;k<n;k++){if(due())yield;
         const a=headOut.a+parapetArc*(k+.5)/n;
         cope(lighthouseAt.x+r*Math.cos(a),lighthouseAt.y+r*Math.sin(a),moleLevel+mole.wall,a+Math.PI/2,parapetArc*r/n/2,mole.parapet/2+.04);
       }
     }
-    for(let s=pFrom+.5;s<pierPath.len-pierOut.s;){
+    for(let s=pFrom+.5;s<pierPath.len-pierOut.s;){if(due())yield;
       const L=Math.min(rand(.8,1.1),pierPath.len-pierOut.s-s+.2),p=pierPath.at(s+L/2),o=-(pier.half+pier.parapet/2);s+=L;
       cope(p.x+p.nx*o,p.y+p.ny*o,Q+pier.wall,Math.atan2(p.ty,p.tx),L/2,pier.parapet/2+.04);
     }
     {
       const r=pier.head-pier.parapet/2,n=Math.round(pierArc*r/.95);
-      for(let k=0;k<n;k++){
+      for(let k=0;k<n;k++){if(due())yield;
         const a=pierOut.a-pierArc*(k+.5)/n;
         cope(pierHead.x+r*Math.cos(a),pierHead.y+r*Math.sin(a),Q+pier.wall,a+Math.PI/2,pierArc*r/n/2,pier.parapet/2+.04);
       }
@@ -726,9 +729,9 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     }
     // Where the paving ends on the beach, south of the mole's root and north of the
     // pier's, a kerb of long stones holds its edge.
-    for(const [path,side,off,upTo] of [[molePath,1,outer,parapetFrom-.5],[pierPath,-1,pOuter,pFrom-.42]]){
+    for(const [path,side,off,upTo] of [[molePath,1,outer,parapetFrom-.5],[pierPath,-1,pOuter,pFrom-.42]]){if(due())yield;
       const p0=path.at(0);
-      for(let s=upTo;s>-44;){
+      for(let s=upTo;s>-44;){if(due())yield;
         const L=rand(.8,1.15);s-=L;
         const sm=s+L/2,p=sm>0?path.at(sm):{x:p0.x+p0.tx*sm,y:p0.y+p0.ty*sm,tx:p0.tx,ty:p0.ty,nx:p0.nx,ny:p0.ny};
         const nx=side*p.nx,ny=side*p.ny,x=p.x+nx*(off-.1),y=p.y+ny*(off-.1),z=paved(x-nx*.4,y-ny*.4);
@@ -740,10 +743,10 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       }
     }
     // The parapets stop a car, and so does the wall where the quay stands above the beach.
-    for(let s=parapetFrom;s<molePath.len-headOut.s;s+=.7){const p=molePath.at(s),o=mole.half+mole.parapet/2;obstacle(p.x+p.nx*o,p.y+p.ny*o,.42)}
-    for(let a=0;a<parapetArc;a+=.7/mole.head){const r=mole.head-mole.parapet/2;obstacle(lighthouseAt.x+r*Math.cos(headOut.a+a),lighthouseAt.y+r*Math.sin(headOut.a+a),.42)}
-    for(let s=pFrom;s<pierPath.len-pierOut.s;s+=.6){const p=pierPath.at(s),o=pier.half+pier.parapet/2;obstacle(p.x-p.nx*o,p.y-p.ny*o,.36)}
-    for(let a=0;a<pierArc;a+=.6/pier.head){const r=pier.head-pier.parapet/2;obstacle(pierHead.x+r*Math.cos(pierOut.a-a),pierHead.y+r*Math.sin(pierOut.a-a),.36)}
+    for(let s=parapetFrom;s<molePath.len-headOut.s;s+=.7){if(due())yield;const p=molePath.at(s),o=mole.half+mole.parapet/2;obstacle(p.x+p.nx*o,p.y+p.ny*o,.42)}
+    for(let a=0;a<parapetArc;a+=.7/mole.head){if(due())yield;const r=mole.head-mole.parapet/2;obstacle(lighthouseAt.x+r*Math.cos(headOut.a+a),lighthouseAt.y+r*Math.sin(headOut.a+a),.42)}
+    for(let s=pFrom;s<pierPath.len-pierOut.s;s+=.6){if(due())yield;const p=pierPath.at(s),o=pier.half+pier.parapet/2;obstacle(p.x-p.nx*o,p.y-p.ny*o,.36)}
+    for(let a=0;a<pierArc;a+=.6/pier.head){if(due())yield;const r=pier.head-pier.parapet/2;obstacle(pierHead.x+r*Math.cos(pierOut.a-a),pierHead.y+r*Math.sin(pierOut.a-a),.36)}
     // What the basin mirrors of them: the quay face, the mole's wall with the parapet behind it, the pier.
     const band=(path,off,s0,s1,top,extra=0)=>{
       for(let s=s0;s<s1;s+=1.5){
@@ -757,11 +760,12 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
     band(molePath,-mole.half,moleWall.from,moleWall.to,moleHeight,2*mole.half);
     band(pierPath,pier.half,24,pierPath.len-pierRight.s,()=>Q,-2*pier.half);
     for(let a=headLeft.a;a>headOut.a+parapetArc;a-=1.5/mole.head)
-      mirror(lighthouseAt.x+mole.head*Math.cos(a),lighthouseAt.y+mole.head*Math.sin(a),1.2,.9,.9,1,shade(ashlar,1.2),.7);
+      {if(due())yield;mirror(lighthouseAt.x+mole.head*Math.cos(a),lighthouseAt.y+mole.head*Math.sin(a),1.2,.9,.9,1,shade(ashlar,1.2),.7);}
     tally('walls',from);
   }
 
   // ---- Rock armour and its surf ----
+  yield;
   {
     const from=land.count;
     // A quarried block, tipped: five flat faces with their own light, a few patches and
@@ -913,36 +917,24 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       (pierArc-.1)*(pier.head+2),pier.armour,2,1.5,.85);
     tally('armour',from);
     // A car cannot climb the rocks from the beach.
-    for(let s=seaStart;s<34;s+=1){const p=molePath.at(s);for(const u of [1.2,3.2,5.2])obstacle(p.x+p.nx*(outer+u),p.y+p.ny*(outer+u),1.1)}
-    for(let s=pStart;s<26;s+=1){const p=pierPath.at(s);for(const u of [1,3])obstacle(p.x-p.nx*(pOuter+u),p.y-p.ny*(pOuter+u),1)}
+    for(let s=seaStart;s<34;s+=1){if(due())yield;const p=molePath.at(s);for(const u of [1.2,3.2,5.2]){if(due())yield;obstacle(p.x+p.nx*(outer+u),p.y+p.ny*(outer+u),1.1)}}
+    for(let s=pStart;s<26;s+=1){if(due())yield;const p=pierPath.at(s);for(const u of [1,3]){if(due())yield;obstacle(p.x-p.nx*(pOuter+u),p.y-p.ny*(pOuter+u),1)}}
   }
 
   // ---- The lighthouse on the head of the mole ----
+  yield;
   {
     const from=land.count,{x,y}=lighthouseAt;
-    addLighthouse(land,x,y,moleLevel);
-    // Its soft base course and steps make way for a plinth and steps of cut stone (harbour-quay.js).
-    {
-      const d=land.data,doorFace=Math.atan2(-.15,-1);let n=from;
-      for(let i=from;i<land.count;i++){
-        const k=15*i,r=Math.hypot(d[k]-x,d[k+1]-y),z=d[k+2]-moleLevel;
-        if((z<.82&&r>2.8)||(z<1.2&&r>3.08))continue;
-        // The door's soft infill: a door of planks takes its place.
-        if(r<2.64&&z>.9&&z<3.5&&Math.abs(Math.atan2(Math.sin(Math.atan2(d[k+1]-y,d[k]-x)-doorFace),Math.cos(Math.atan2(d[k+1]-y,d[k]-x)-doorFace)))<.3)continue;
-        // Up to the first window the shaft is cut stone near by (harbour-quay.js): the soft
-        // shell, the door's soft trim and the flecks on it step back behind it, for afar.
-        if(z>.8&&z<7.36&&r>2.1){const f=(r-.24)/r;d[k]=x+(d[k]-x)*f;d[k+1]=y+(d[k+1]-y)*f}
-        if(n!==i)d.copyWithin(15*n,k,k+15);
-        n++;
-      }
-      land.count=n;
-    }
+    // All of boxes, with its plinth, steps and door (lighthouse.js).
+    // (Which splats it is made of: tests/harbour-houses.mjs.)
+    const glassAndLight=addLighthouse(land,x,y,moleLevel);
+    (route.harbourHouses??=[]).push({name:'lighthouse',glassAndLight,...boxesIn(land,from,land.count)});
     route.rainShelters.push([x-2.15,y-2.15,x+2.15,y+2.15,moleLevel+23]);
     obstacle(x,y,2.45);
     // Its mirror image: the red and cream bands from the wall's waterline up, the
     // gallery and the lantern; and the lamp's streak.
     const cream=rgb('e1cfad'),red=rgb('a44734');
-    for(let z=-1.6;z<19.4;z+=.8){
+    for(let z=-1.6;z<19.4;z+=.8){if(due())yield;
       const band=(z>4.25&&z<7.5)||(z>10.9&&z<14.25),r=z<.3?3.1:2.73-1.1*Math.max(0,z-.74)/18;
       mirror(x,y,moleLevel+z,r*.8,r*.8,.95,z<.3?shade(ashlar,1.2):band?red:cream,.92);
     }
@@ -1198,29 +1190,34 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   const beside=(s,list)=>list.some(v=>Math.abs(s-v)<2.4);
   const busy=[slip.s-2,slip.s,slip.s+2,...jetties.map(j=>j.s)];
   for(let s=5,k=0;s<facePath.len-2;s+=9.5,k++){
+    if(due())yield;
     if(beside(s,busy))continue;
     const p=quayPoint(s,.78);bollard(p.x,p.y,Q,k%2===0);
   }
   for(let s=3.5;s<facePath.len-2;s+=6.4){
+    if(due())yield;
     if(beside(s,busy))continue;
     const p=quayPoint(s);ring(p.x,p.y,1.2,p.nx,p.ny);
   }
   for(let s=moleWall.from+7,k=0;s<moleWall.to-2;s+=11.5,k++){
+    if(due())yield;
     const p=molePath.at(s),o=mole.half-.8;bollard(p.x-p.nx*o,p.y-p.ny*o,moleHeight(s),k%3===1);
   }
   for(let s=moleWall.from+4;s<moleWall.to;s+=7.3){
+    if(due())yield;
     const p=molePath.at(s);ring(p.x-p.nx*mole.half,p.y-p.ny*mole.half,1.35,-p.nx,-p.ny);
   }
-  for(let s=27;s<pierPath.len-6;s+=8){const p=pierPath.at(s);bollard(p.x+p.nx*(pier.half-.7),p.y+p.ny*(pier.half-.7),Q)}
-  for(const a of [150,185,222])bollard(lighthouseAt.x+(mole.head-.8)*Math.cos(a*Math.PI/180),lighthouseAt.y+(mole.head-.8)*Math.sin(a*Math.PI/180),moleLevel);
-  for(const s of [52,113,140]){const p=quayPoint(s);ladder(p.x,p.y,p.nx,p.ny,Q)}
-  for(const s of [58,102,141,181]){const p=molePath.at(s);ladder(p.x-p.nx*mole.half,p.y-p.ny*mole.half,-p.nx,-p.ny,moleHeight(s))}
+  for(let s=27;s<pierPath.len-6;s+=8){if(due())yield;const p=pierPath.at(s);bollard(p.x+p.nx*(pier.half-.7),p.y+p.ny*(pier.half-.7),Q)}
+  for(const a of [150,185,222]){if(due())yield;bollard(lighthouseAt.x+(mole.head-.8)*Math.cos(a*Math.PI/180),lighthouseAt.y+(mole.head-.8)*Math.sin(a*Math.PI/180),moleLevel);}
+  for(const s of [52,113,140]){if(due())yield;const p=quayPoint(s);ladder(p.x,p.y,p.nx,p.ny,Q)}
+  for(const s of [58,102,141,181]){if(due())yield;const p=molePath.at(s);ladder(p.x-p.nx*mole.half,p.y-p.ny*mole.half,-p.nx,-p.ny,moleHeight(s))}
   {const a=200*Math.PI/180;ladder(lighthouseAt.x+mole.head*Math.cos(a),lighthouseAt.y+mole.head*Math.sin(a),Math.cos(a),Math.sin(a),moleLevel)}
   // Lamps: along the mole by the parapet, round the head, on the quay and on the pier.
   // Three of them carry a gull (below): two on the ladder bar, one on the cap of a lantern that has lost its finial.
   // (The first lamps each took six numbers from the harbour's stream, the lower one on the pier five.)
   const perches=harbourLamps.map((l,k)=>apart(()=>lampPost(l,{finial:k!==5}),k===harbourLamps.length-1?5:6));
   // Red on the mole's head, green on the pier's: port and starboard for a boat coming in.
+  yield;
   {
     const a=140*Math.PI/180,r=mole.head-1.7;
     entranceLight(lighthouseAt.x+r*Math.cos(a),lighthouseAt.y+r*Math.sin(a),moleLevel,rgb('b3261d'));
@@ -1230,6 +1227,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   tally('ironAndLamps',furniture);
 
   // ---- Jetties ----
+  yield;
   {
     const from=land.count;
     // A round timber pile: plain, its top cut level under an iron band, weed and
@@ -1252,26 +1250,26 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       obstacle(x,y,.14);
       mirror(x,y,.9,.14,.14,.8,oldTimber,.6);
     }
-    for(const j of jetties){
+    for(const j of jetties){if(due())yield;
       const o=quayPoint(j.s),at=(u,v,z)=>[o.x+o.nx*u+o.tx*v,o.y+o.ny*u+o.ty*v,z];
       const across=Math.atan2(o.ty,o.tx),out=Math.atan2(o.ny,o.nx);
       // The deck from afar, then every plank.
-      for(let u=.25;u<j.len;u+=.45)for(let v=-j.half+.22;v<j.half;v+=.45){
+      for(let u=.25;u<j.len;u+=.45){if(due())yield;for(let v=-j.half+.22;v<j.half;v+=.45){
         const [x,y]=at(u,v);
         add(x,y,Q-.06,.34,.34,.004,shade(timber,rand(.82,1.02)),out,.99,8,0,0,M.masonryBed+.5);
-      }
-      for(let u=.6;u<j.len;u+=1.1){const [x,y]=at(u,0);flag(x,y,Q-.14,across,j.half-.05,.57,jointTone,sealMark)}
-      for(let u=.09;u<j.len;u+=.19){
+      }}
+      for(let u=.6;u<j.len;u+=1.1){if(due())yield;const [x,y]=at(u,0);flag(x,y,Q-.14,across,j.half-.05,.57,jointTone,sealMark)}
+      for(let u=.09;u<j.len;u+=.19){if(due())yield;
         const worn=noise(u*.7+j.s,3)*.25,c=shade(mix(timber,rgb('a39680'),.35+worn),rand(.8,1.08));
         const [x,y]=at(u,rand(-.03,.03));
         flag(x,y,Q+rand(-.006,.006),across,j.half-rand(0,.05),.082,c,.9);
       }
-      for(const side of [-1,1]){
+      for(const side of [-1,1]){if(due())yield;
         bar(at(0,side*(j.half-.06),Q-.13),at(j.len,side*(j.half-.06),Q-.13),.07,oldTimber,{step:.6,thick:.1});
         bar(at(.2,side*(j.half-.03),Q+.05),at(j.len-.1,side*(j.half-.03),Q+.05),.05,shade(timber,.8),{step:.6,layer:12});
       }
       // Piles in pairs, braced under the deck.
-      for(let u=1.6;u<j.len+.5;u+=3.3){
+      for(let u=1.6;u<j.len+.5;u+=3.3){if(due())yield;
         const end=Math.min(u,j.len-.15);
         for(const side of [-1,1]){const [x,y]=at(end,side*(j.half+.16));pile(x,y,Q+.42)}
         stroke(at(end,-j.half,.35),at(end,j.half,Q-.2),.045,oldTimber,{layer:12});
@@ -1279,14 +1277,14 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
         mirror(...at(end,0,Q-.1),.3,j.half,.12,shade(timber,.7),.6);
       }
       // Cleats, and old tyres hung over the side as fenders.
-      for(let u=4;u<j.len;u+=5.5)for(const side of [-1,1]){
+      for(let u=4;u<j.len;u+=5.5){if(due())yield;for(const side of [-1,1]){
         const [x,y]=at(u,side*(j.half-.2));
         add(x,y,Q+.07,.05,.14,.035,iron,out,.97,12);
         if(Math.round(u)%2)for(let k=0;k<8;k++){
           const a=TAU*k/8,[tx,ty]=at(u+2+.26*Math.cos(a),side*(j.half+.07));
           add(tx,ty,Q-.55+.26*Math.sin(a),.07,.06,.07,shade(rgb('1c1c1d'),rand(.9,1.3)),out,.97,12);
         }
-      }
+      }}
       ladder(...at(j.len,0,0).slice(0,2),o.nx,o.ny,Q);
     }
     tally('jetties',from);
@@ -1298,10 +1296,12 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
   // What floats is in the way of whatever else floats (harbourHazards): the hulls and the
   // buoys are obstacles too. (The piles are, from the jetties.)
   for(const h of harbourHazards){
+    if(due())yield;
     if(h.kind==='hull')blockLine(h.x0,h.y0,h.x1,h.y1,h.r-.1,Math.max(.5,h.r));
     else if(h.kind==='buoy')obstacle(h.x0,h.y0,h.r);
   }
   // Gulls sit on the parapet, on lamps and on the jetties' piles, most of them head to the wind.
+  yield;
   {
     const from=land.count,white=rgb('e9e7e0'),grey=rgb('9aa3ab');
     const gull=(x,y,z,a)=>{
@@ -1315,16 +1315,16 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
       add(...at(.15,.262),.008,.008,.008,rgb('1c1c1c'),a,.995,12);
     };
     const wind=3.55;
-    for(const s of [51,54.2,96.5,131,133.4,172.5]){
+    for(const s of [51,54.2,96.5,131,133.4,172.5]){if(due())yield;
       const p=molePath.at(s),o=mole.half+mole.parapet/2;
       gull(p.x+p.nx*o,p.y+p.ny*o,moleHeight(s)+mole.wall+.1,wind+rand(-.5,.5));
     }
     // On a ladder bar a gull sits across it, facing the way that is nearer to the wind.
-    for(const [k,where] of [[2,'bar'],[5,'top'],[10,'bar']]){
+    for(const [k,where] of [[2,'bar'],[5,'top'],[10,'bar']]){if(due())yield;
       const [gx,gy,gz,across]=perches[k][where],turn=rand(-.4,.4);
       gull(gx,gy,gz,across==null?wind+turn:across+(Math.cos(wind-across)<0?Math.PI:0)+.5*turn);
     }
-    for(const [k,u,side] of [[0,24.85,1],[0,18.1,-1],[1,24.85,-1],[1,11.5,1]]){
+    for(const [k,u,side] of [[0,24.85,1],[0,18.1,-1],[1,24.85,-1],[1,11.5,1]]){if(due())yield;
       const j=jetties[k],p=quayPoint(j.s),o=side*(j.half+.16);
       gull(p.x+p.nx*u+p.tx*o,p.y+p.ny*u+p.ty*o,Q+.42,wind+rand(-.5,.5));
     }
@@ -1334,7 +1334,7 @@ export function addHarbour(land,route,{forest,obstacle,elevation}){
 
   count.total=land.count-first;
   let near=0;
-  for(let i=first;i<land.count;i++)if(land.data[15*i+11]===12)near++;
+  for(let i=first;i<land.count;i++){if(due())yield;if(land.data[15*i+11]===12)near++;}
   count.nearOnly=near;count.always=count.total-near;
   route.harbourCount=count;
   return count;

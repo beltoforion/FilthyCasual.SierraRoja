@@ -13,6 +13,7 @@ import {clamp,random,rgb,shade,TAU} from './cloud.js';
 import {M} from './materials.js';
 import {inlandWater} from './waters.js';
 import {oldBridge,lakeJetty,tarnJetty} from './bridges.js';
+import {due} from './engine/steps.js';
 
 // The edge of a masonryStone rectangle in authored sigma (castle.js).
 const stoneEdge=.4375;
@@ -819,7 +820,7 @@ function buildTarnPier(land,route,works,kit,rand){
 }
 
 // Builds all the works; returns what was laid.
-export function addBridges(land,route,works){
+export function* addBridges(land,route,works){
   const began=performance.now(),before=land.count,rand=random(0x9b1d6e),kit=makeKit(land,rand),parts={},slips={};
   const part=(name,build)=>{const n=land.count;build();parts[name]=land.count-n};
   part('puenteViejo',()=>buildOldBridge(land,route,works,kit,rand));
@@ -847,6 +848,6 @@ export function addBridges(land,route,works){
   part('muelleLaguna',()=>buildTarnPier(land,route,works,kit,rand));
   part('vados',()=>{buildFord(land,route,works,kit,rand,-766,-1296);buildFord(land,route,works,kit,rand,-1164,-1283)});
   let near=0,night=0;
-  for(let i=before;i<land.count;i++){const layer=land.data[15*i+11];if(layer===12)near++;else if(layer===10)night++}
+  for(let i=before;i<land.count;i++){if(due())yield;const layer=land.data[15*i+11];if(layer===12)near++;else if(layer===10)night++}
   return {splats:land.count-before,near,night,always:land.count-before-near-night,parts,slips,ms:performance.now()-began};
 }

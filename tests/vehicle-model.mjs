@@ -114,9 +114,11 @@ const finite=car=>['x','y','z','vx','vy','vz','angle','pitch','roll','yawRate'].
 {
   const wall={height:(x,y)=>clamp01((y-30)/14)*12,dirt:1};
   const car=fresh(wall);car.vy=28;car.speed=28;
-  let top=0,rise=0,slowest=99;
-  drive(car,5,{gas:true},wall,c=>{top=Math.max(top,c.z-wall.height(c.x,c.y));rise=Math.max(rise,c.vz);if(c.y>30&&c.y<50)slowest=Math.min(slowest,c.groundSpeed)});
-  assert.ok(rise<14,`die Wand schleudert das Auto mit ${rise.toFixed(1)} m/s nach oben`);
+  // (It rises hardly faster than the face carries it at the speed it has left: the springs,
+  // pressed hard by the blow, give back a little of it, but it is not thrown up the wall.)
+  let top=0,thrown=-99,slowest=99;
+  drive(car,5,{gas:true},wall,c=>{top=Math.max(top,c.z-wall.height(c.x,c.y));if(c.y>30&&c.y<44)thrown=Math.max(thrown,c.vz-12/14*c.groundSpeed);if(c.y>30&&c.y<50)slowest=Math.min(slowest,c.groundSpeed)});
+  assert.ok(thrown<3,`die Wand schleudert das Auto ${thrown.toFixed(1)} m/s schneller nach oben, als ihre Fläche steigt`);
   assert.ok(slowest<19,`die Wand bremst kaum (${slowest.toFixed(1)} m/s)`);
   assert.ok(top<5.5,`Flughöhe ${top.toFixed(1)} m`);
 }
@@ -128,5 +130,24 @@ const finite=car=>['x','y','z','vx','vy','vz','angle','pitch','roll','yawRate'].
   drive(car,12,{gas:true},crest,c=>{sunk=Math.max(sunk,crest.height(c.x,c.y)-c.z)});
   assert.ok(sunk<.2,`der Wagenboden taucht ${sunk.toFixed(2)} m in die Kuppe`);
   assert.ok(car.y>24,'und das Auto kommt über die Kuppe');
+}
+// Fast down a steep slope: the ground under each wheel falls as fast as its slope along the
+// wheel's way times the speed, with no limit; so the dampers do not pull the wheels off it.
+for(const grade of [.35,.45])for(const speed of [20,25]){
+  const slope={height:(x,y)=>-grade*y,dirt:.5},car=fresh(slope);
+  car.vy=speed;car.vz=-grade*speed;
+  let off=0;
+  drive(car,2,{},slope,c=>{if(c.load.some(l=>!(l>0)))off++});
+  assert.equal(off,0,`mit ${speed} m/s ${Math.round(grade*100)} % bergab bleiben alle Räder am Boden (${off} Schritte mit einem Rad in der Luft)`);
+  assert.ok(Math.abs(car.pitch+Math.atan(grade))<.05,'und der Wagen liegt im Hang');
+}
+// A jump of the height function between two steps (a deck, a crater, the lava) is no speed of
+// the ground: on flat ground lifted at once by 5 cm the car only takes the step on its springs.
+{
+  let lift=0;const step={height:()=>lift,dirt:0},car=fresh(step);
+  drive(car,.5,{},step);
+  lift=.05;let most=0;
+  drive(car,1,{},step,c=>{most=Math.max(most,c.vz)});
+  assert.ok(most<1.5,`kein Stoß aus dem Sprung der Höhe (${most.toFixed(2)} m/s)`);
 }
 console.log('Fahrmodell: Federung je Rad, Sprung, Hang, Aufrichten und Böschungen geprüft (keine Vorgaben zum Fahrgefühl).');

@@ -8,6 +8,7 @@ import {barkGrain,treeLods} from './foliage.js';
 import {autumnBirch} from './indian-summer.js';
 import {cypressTree,highlandConifers,sugiTree} from './conifers.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
+import {finishSteps,due} from './engine/steps.js';
 
 const leafy=15;   // crown material: lit by the sun as one rounded mass
 const colours=list=>list.map(rgb);
@@ -550,7 +551,8 @@ function mushrooms(seed){
 
 // Appends the templates to a list of models and returns, per name, the
 // indices they got there.
-export function addWildFlora(models){
+export function addWildFlora(...args){return finishSteps(addWildFloraSteps(...args))}
+export function* addWildFloraSteps(models){
   const index={},put=(name,...made)=>{index[name]=made.map(m=>models.push(m)-1)};
   const sage=colours(['777650','8a8862','b49d68']),straw=colours(['d6b45a','c79d42','e3c877']),dune=colours(['9aa26a','b7b47c','c9c08a']);
   put('boulderRed',boulder(8101,rock.red),boulder(8102,rock.red),boulder(8103,rock.red));
@@ -575,7 +577,7 @@ export function addWildFlora(models){
   const yoshino=colours(['fbe4ea','f7d2dc','ffffff','f1c4d1']),kanzan=colours(['f0a6bf','f6c1d2','e488a8','fbd6e1']);
   put('cherry',cherry(8701,yoshino),cherry(8702,yoshino),cherry(8703,kanzan),cherry(8704,colours(['f5bccd','fad9e3','efa9c0']),true));
   // The conifers of the snowy highland: spruces, firs, young, weathered, dead and fallen trees (conifers.js).
-  for(const [name,made] of Object.entries(highlandConifers()))put(name,...made);
+  for(const [name,made] of Object.entries(highlandConifers())){if(due())yield;put(name,...made);}
   put('cypress',cypressTree(8901),cypressTree(8902));
   put('termite',termiteMound(9001));
   put('menhir',menhir(9101),menhir(9102),menhir(9103));
@@ -593,9 +595,9 @@ export function addWildFlora(models){
   const maple=colours(['7fa83c','94b84a','6a9432','a7c55a']),redMaple=colours(['a8322b','c0432f','8e2a2a','d0603a']);
   put('momiji',momiji(8721,maple),momiji(8722,maple));
   put('momijiRed',momiji(8731,redMaple));
-  for(const made of Object.values(index))for(const i of made){
+  for(const made of Object.values(index)){if(due())yield;for(const i of made){if(due())yield;
     const c=models[i].cloud;
-    for(const key of Object.keys(c))if(key!=='data'&&key!=='count'&&key!=='refined')delete c[key];
-  }
+    for(const key of Object.keys(c)){if(due())yield;if(key!=='data'&&key!=='count'&&key!=='refined')delete c[key];}
+  }}
   return index;
 }

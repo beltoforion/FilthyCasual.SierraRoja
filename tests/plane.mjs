@@ -5,14 +5,16 @@ import {makePlayerCar,sportsForm,carMorphShader} from '../src/sports-car.js';
 import {makeMorphState,formFloats} from '../src/engine/morph.js';
 import {addBoatForm} from '../src/boat-form.js';
 import {addPlaneForm,planeLines,planeParts,planeSeconds,planeShader,planeChange,planeHubShare} from '../src/plane-form.js';
-import {planeSpec,stallSpeed,liftAt,newPlaneState,launchPlane,placePlane,stepPlane,nearestRoad,planeStopped,bridgeHit} from '../src/plane-physics.js';
+import {planeSpec,stallSpeed,liftAt,newPlaneState,launchPlane,placePlane,stepPlane,nearestRoad,planeStopped,bridgeHit,arrivalFlight,travelFlight} from '../src/plane-physics.js';
 import {greatBridge,makeDecks} from '../src/bridges.js';
 import {bridgePlan} from '../src/suspension-bridge.js';
 import {makePlaneControl,roofedAt} from '../src/plane.js';
 import {newCar,defaultCar,placeCar} from '../src/vehicle-model.js';
 import {makeCourse} from '../src/world.js';
 import {shoreline} from '../src/regions.js';
-import {resetVehicle,stepVehicle} from '../src/physics.js';
+import {resetVehicle,stepVehicle,arriveFlying} from '../src/physics.js';
+import {makeLocations} from '../src/locations.js';
+import {waterLevel} from '../src/boat-physics.js';
 import {makeWheelDust,dustLimit} from '../src/wheel-dust.js';
 import {cameraTarget,cameraFrame} from '../src/camera.js';
 
@@ -332,11 +334,13 @@ for(const home of [0,sportsForm]){
   for(let i=0;i<Math.ceil(planeSeconds.out*60)+2;i++){control.step(v);shape.step(1/60)}
   assert.equal(shape.form,planeForm,`nach ${planeSeconds.out} s ist es das Flugzeug`);
   assert.equal(control.share(),1);assert.equal(control.sportsShare(),home===sportsForm?1:0);
-  // In the air key F does nothing; landed and stopped it gives the car back, the one it was.
+  // The plane becomes the car wherever it is, the one it was: in the air (it falls) and rolling,
+  // keeping its way along the nose.
   placePlane(v,flat,{x:0,y:0,agl:50,speed:40});
-  assert.equal(control.toggle(v,flat),'airborne');assert.ok(v.flying);
+  assert.equal(control.toggle(v,flat),null,'auch in der Luft wird das Flugzeug zum Auto');assert.ok(!v.flying);
+  assert.ok(Math.abs(v.speed-40)<1e-6&&v.pitchRate===0&&v.rollRate===0,'das Auto übernimmt die Fahrt des Flugzeugs');
   placePlane(v,flat,{x:0,y:0,agl:0,speed:20});
-  assert.equal(control.toggle(v,flat),'rolling');
+  assert.equal(control.toggle(v,flat),null,'auch rollend');assert.ok(!v.flying);
   placePlane(v,flat,{x:0,y:0,agl:0,speed:0});
   assert.equal(control.toggle(v,flat),null);assert.ok(!v.flying);
   control.step(v);
@@ -375,6 +379,25 @@ const route=makeCourse();
   void ended;
 }
 {
+  // The plane turned into the car high over the desert: the car falls, lands and comes to rest
+  // on the ground, without gaining speed and without a rescue.
+  const v={},shape=makeMorphState({form:0,seconds:1.2}),control=makePlaneControl(shape,{sports:sportsForm});
+  control.attach(addPlaneForm(makePlayerCar()));
+  resetVehicle(v,route,{x:100.7,y:1.1,angle:90.45*deg});v.placed=false;
+  placePlane(v,route,{x:v.x,y:v.y,agl:120,speed:45,angle:v.angle,bank:.4});
+  assert.equal(control.toggle(v,route),null);assert.ok(!v.flying);
+  const start=Math.hypot(v.vx,v.vy);let most=0,hit=null;
+  for(let i=0;i<120*9;i++){
+    stepVehicle(v,{},route,1/120);
+    assert.ok([v.x,v.y,v.z,v.vx,v.vy,v.vz].every(Number.isFinite),'der Fall rechnet ohne Fehler');
+    if(hit===null&&!v.airborne)hit=i/120;
+    if(hit!==null)most=Math.max(most,Math.hypot(v.vx,v.vy));
+  }
+  assert.ok(hit!==null&&hit>3&&hit<8,`das Auto fällt aus 120 m und schlägt nach ${hit?.toFixed(1)} s auf`);
+  assert.ok(most<=start+.5,`beim Aufschlag wird es nicht schneller (${start.toFixed(1)} → höchstens ${most.toFixed(1)} m/s)`);
+  assert.ok(!v.flying&&!v.recovered&&Math.abs(v.z-route.surface(v.x,v.y))<2,'es rollt danach auf dem Boden weiter');
+}
+{
   // Ditching: down in the sea, the car is put back on the road by the shore.
   const v={};resetVehicle(v,route,{x:100.7,y:1.1,angle:0});
   const x=shoreline(0)+400;
@@ -403,6 +426,44 @@ const route=makeCourse();
   let hit=false;
   for(let i=0;i<120*4&&v.flying;i++){stepVehicle(v,{},route,1/120);if(v.crash>0)hit=true}
   assert.ok(hit,'ins Haus geflogen: Absturz');
+}
+
+// Fast travel as the plane (physics.js arriveFlying, plane-physics.js arrivalFlight): the plane
+// arrives flying high over every place of the world map, over the sea and over the very point
+// clicked, inside the world, heading the place's way, and flies on without a hand on the keys.
+{
+  const {locations}=makeLocations(route);
+  const sea={name:'sea',x:shoreline(300)+600,y:300,angle:1},outside={name:'outside',x:planeSpec.west[1]-500,y:0,angle:0};
+  const level=x=>waterLevel(route,x,300);
+  for(const p of [...locations,sea,outside]){
+    const v={};resetVehicle(v,route,{x:100.7,y:1.1,angle:0});
+    // From the ground too: a plane that stands on its wheels arrives flying as well.
+    launchPlane(v,route);
+    const air=arriveFlying(v,route,p);
+    assert.ok(v.flying&&v.airborne&&!v.crash&&v.placed,`${p.name}: in der Luft`);
+    assert.ok(air.x>planeSpec.west[0]&&air.y>planeSpec.south[0]&&air.y<planeSpec.north[0]&&air.x<shoreline(air.y)+planeSpec.east[0],`${p.name}: innerhalb der Welt`);
+    if(p!==outside)assert.ok(Math.hypot(air.x-p.x,air.y-p.y)<1e-6,`${p.name}: genau über dem Ort`);
+    const floor=p===sea?level(air.x):route.surface(air.x,air.y);
+    assert.ok(v.z-floor>=travelFlight.agl-1&&v.agl<=travelFlight.most+1,`${p.name}: ${Math.round(v.z-floor)} m hoch`);
+    const turn=Math.abs(Math.atan2(Math.sin(air.angle-p.angle),Math.cos(air.angle-p.angle)));
+    assert.ok(turn<1e-6||p.name==='Volcán Tizón'&&turn<=Math.PI/3+1e-6,`${p.name}: in Blickrichtung (${Math.round(turn/deg)}°)`);
+    assert.ok(Math.abs(v.angle-air.angle)<1e-6&&Math.abs(v.airspeed-travelFlight.speed)<1.5&&v.throttle===travelFlight.throttle&&v.propSpeed>150,`${p.name}: Fahrt und Gas`);
+    let low=Infinity,slow=Infinity;
+    for(let i=0;i<120*12;i++){stepVehicle(v,{},route,1/120);low=Math.min(low,v.agl);slow=Math.min(slow,v.airspeed)}
+    assert.ok(v.flying&&v.airborne&&!v.crash&&low>20&&slow>1.3*stallSpeed(0),`${p.name}: fliegt weiter (tiefste Höhe ${Math.round(low)} m, langsamste Fahrt ${Math.round(slow*kmh)} km/h)`);
+  }
+  // Over a roof: as high above the roof as elsewhere above the ground.
+  const box=route.rainShelters[0],cx=(box[0]+box[2])/2,cy=(box[1]+box[3])/2;
+  const v={};resetVehicle(v,route,{x:100.7,y:1.1,angle:0});
+  arriveFlying(v,route,{x:cx,y:cy,angle:0});
+  assert.ok(v.z-box[4]>=travelFlight.agl-1,'über dem Dach');
+  // Land rising ahead: higher, or turned away from it.
+  const wall={surface:(x,y)=>y>300?(y-300)*.8:0,obstacles:new Map()};
+  const up=arrivalFlight(wall,{x:0,y:0,angle:0});
+  assert.ok(Math.abs(up.angle)>=Math.PI/6-1e-9||up.agl>=(700-300)*.8+travelFlight.clear-travelFlight.climb*700-1,'steigendes Land voraus: höher oder abgedreht');
+  const cliff={surface:(x,y)=>y>200?400:0,obstacles:new Map()};
+  const away=arrivalFlight(cliff,{x:0,y:0,angle:0});
+  assert.ok(Math.abs(away.angle)>Math.PI/2-1e-9&&away.agl>=travelFlight.agl,'vor einer Wand: abgedreht');
 }
 
 // Trunks stop the plane below their crowns only; a broad rock or butte stands the higher the broader it is.

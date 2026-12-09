@@ -5,6 +5,7 @@ import {valleyTreeCover} from './yosemite-forest.js';
 import {approachHeight,approachWeight} from './wawona-relief.js';
 import {portalRockWeight,graniteColour,addApproachRocks} from './wawona-granite.js';
 import {boreXY,boreLength,tunnelHeading,terrace,createRoadGrade} from './yosemite-road.js';
+import {due} from './engine/steps.js';
 
 export const mouth=[-1350,-1010];
 function borePose(s,u,angle){
@@ -65,23 +66,26 @@ export const graniteTone=(x,y,z)=>.62*valueNoise(x*.21,y*.21,z*.21)+.38*valueNoi
 const pale=rgb('bcb6a6'),blue=rgb('687075'),lichen=rgb('9f986b'),floor=rgb('999267'),
   woods=rgb('515c44'),snow=rgb('dae2e3');
 
-export function addGraniteValley(land,base,route,detail){
+export function* addGraniteValley(land,base,route,detail){
   const rnd=random(583022),pitch=grid.step;
   const hs=new Float32Array(n);
-  for(let j=0;j<grid.height;j++)for(let i=0;i<grid.width;i++){
+  for(let j=0;j<grid.height;j++){if(due())yield;for(let i=0;i<grid.width;i++){
+    if(due())yield;
     const k=j*grid.width+i;hs[k]=base(grid.x+i*pitch,grid.y+j*pitch);
-  }
+  }}
   land.valleyHeights=hs;
   // Gradients at the grid points from central differences. Interpolated across
   // each cell they turn the splats smoothly; the per-cell planes alone left a
   // facet with its own light on every cell, which read as scales on the cliffs.
   const W=grid.width,GX=new Float32Array(n),GY=new Float32Array(n);
-  for(let j=0;j<grid.height;j++)for(let i=0;i<W;i++){
+  for(let j=0;j<grid.height;j++){if(due())yield;for(let i=0;i<W;i++){
+    if(due())yield;
     const k=j*W+i,l=Math.max(0,i-1),r=Math.min(W-1,i+1),d=Math.max(0,j-1),t=Math.min(grid.height-1,j+1);
     GX[k]=(hs[j*W+r]-hs[j*W+l])/((r-l)*pitch);GY[k]=(hs[t*W+i]-hs[d*W+i])/((t-d)*pitch);
-  }
+  }}
   const corner=(A,k,u,v)=>(1-v)*(A[k]+(A[k+1]-A[k])*u)+v*(A[k+W]+(A[k+W+1]-A[k+W])*u);
-  for(let j=1;j<grid.height-1;j++)for(let i=1;i<grid.width-1;i++){
+  for(let j=1;j<grid.height-1;j++){if(due())yield;for(let i=1;i<grid.width-1;i++){
+    if(due())yield;
     const k=j*grid.width+i,w=blend[k];
     if(w<.002)continue;
     const x=grid.x+i*pitch,y=grid.y+j*pitch;
@@ -137,7 +141,7 @@ export function addGraniteValley(land,base,route,detail){
       land.add(px,py,z-.11-(1-verge)*.14,.96*Math.sqrt(long2),.96*Math.sqrt(short2),.075,pigment,
         angle,density,2,gx,gy,49);
     }
-  }
+  }}
   if(detail)addApproachRocks(land,route,detail);
   // Ground and lip on a transect through the USGS Bridalveil Fall coordinate.
   // Intersect each intermediate stream height with the same interpolated cliff.

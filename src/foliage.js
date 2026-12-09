@@ -55,13 +55,18 @@ export function leafyTwig(cloud,root,a,len,up,r,leaf,rand,needle=false){
   }
 }
 
-export function makeEvergreenOak(seed){
+// look (optional): bark colours {bark, ridge, crease}, five leaf colours `greens`, and
+// `stripped`, the colour of a trunk whose bark was harvested (a cork oak's red-brown foot and
+// main limbs). Without it the evergreen oak of the Pinar slope.
+export function makeEvergreenOak(seed,look={}){
   const cloud=new Cloud(4800),rand=random(seed),stems=[],sprays=[];
-  const cork=rgb('655340'),ridge=rgb('8d785d'),crease=rgb('443d30');
-  const green=['3d4934','505f40','62724a','788254','929264'].map(rgb);
+  const cork=rgb(look.bark??'655340'),ridge=rgb(look.ridge??'8d785d'),crease=rgb(look.crease??'443d30');
+  const green=(look.greens??['3d4934','505f40','62724a','788254','929264']).map(rgb);
+  const stripped=look.stripped?rgb(look.stripped):null;
   const at=(p,a,r,z)=>[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a),p[2]+z];
   const branch=(a,b,r)=>{
-    cloud.stroke(a,b,r,cork,.99);
+    // The harvested part of a cork oak: the trunk and the thick foot of its limbs.
+    cloud.stroke(a,b,r,stripped&&r>.14&&a[2]<2.2?stripped:cork,.99);
     stems.push([a,b,r]);
   };
   const lean=rand(0,TAU),foot=[0,0,-.12],heel=at(foot,lean,.16,1.30);
@@ -92,7 +97,10 @@ export function makeEvergreenOak(seed){
     }
   }
   const coarse=cloud.count;
-  for(const [a,b,r] of stems)barkGrain(cloud,a,b,r,rand,ridge,crease,r>.19?12:r>.09?6:3);
+  for(const [a,b,r] of stems){
+    const bare=stripped&&r>.14&&a[2]<2.2;
+    barkGrain(cloud,a,b,r,rand,bare?shade(stripped,1.12):ridge,bare?shade(stripped,.72):crease,r>.19?12:r>.09?6:3);
+  }
   for(const [p,bearing,size,c] of sprays){
     for(let i=0;i<8;i++){
       const a=bearing+i*2.400+rand(-.68,.68),r=size*rand(.27,1.33);
@@ -247,8 +255,8 @@ export function refineCrown(model,seed=1,{clumps=true}={}){
   return added;
 }
 // Refines every template of a list once; returns how many near leaves were added.
-export function refineTemplates(models,{keepShape=new Set()}={}){
+export function* refineTemplates(models,{keepShape=new Set()}={}){
   let added=0;
-  models.forEach((m,i)=>{added+=refineCrown(m,0x51ed+977*i,{clumps:!keepShape.has(i)})});
+  for(const [i,m] of models.entries()){added+=refineCrown(m,0x51ed+977*i,{clumps:!keepShape.has(i)});yield}
   return added;
 }

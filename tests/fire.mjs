@@ -1,10 +1,10 @@
 // Wildfire: the fire map and its spread on synthetic fuel maps (fire.js), the world's
 // fuels and weather (fire-world.js), the fixed pool (fire-pool.js), the shader text.
 import assert from 'node:assert/strict';
-import {makeFireMap,calm,fuels,fuelIndex,headRate,windShape,slopeFactor,fireCell,fireBlock,fireCurve,burnOf,burnCode} from '../src/fire.js';
+import {makeFireMap,calm,fuels,fuelIndex,headRate,windShape,slopeFactor,fireCell,fireBlock,fireCurve,burnOf,burnCode,energies} from '../src/fire.js';
 import {makeFirePool,firePoolLimit,poolSlots} from '../src/fire-pool.js';
 import {fireShader} from '../src/fire-shader.js';
-import {makeWorldFire} from '../src/fire-world.js';
+import {makeWorldFire,igniters} from '../src/fire-world.js';
 import {makeHealWave} from '../src/heal.js';
 import {makeCourse} from '../src/world.js';
 import {inlandWater} from '../src/waters.js';
@@ -103,6 +103,22 @@ function extent(map,x,y){
   m.ignite(300,400,6,w);m.advance(900,w);
   assert.ok(m.embers>0,'Funkenflug bei starkem Wind');
   assert.ok(extent(m,300,400).east>95,'Funken tragen das Feuer über die Straße');
+}
+
+// Every ignition brings an energy: the moisture it still overcomes. A cell catches where it is
+// drier; ground under snow counts as soaked. One rule for every source, no weather of its own.
+{
+  const at=m=>air({moist:()=>m}),lit=(m,energy,snow=0)=>makeFireMap(box,grass).ignite(300,400,1,{...at(m),snow},.2,energy)>0;
+  assert.ok(lit(.69,energies.flame)&&!lit(.72,energies.flame),'eine Flamme zündet bis 0,7 Feuchte');
+  assert.ok(lit(.44,energies.ember)&&!lit(.46,energies.ember),'ein Funke nur unter 0,45');
+  assert.ok(lit(1,igniters.lightning)&&lit(0,igniters.lightning,1),'der Blitz zündet auch nass und im Schnee');
+  assert.ok(lit(1,igniters.lava)&&lit(1,igniters.lava,1),'die Lava zündet, was sie bedeckt');
+  assert.ok(!lit(0,energies.flame,1),'im Schnee zündet keine Flamme');
+  assert.ok(lit(.55,igniters.bomb)&&!lit(.65,igniters.bomb),'eine Bombe zündet, wo der Boden nicht zu feucht ist');
+  // What it catches burns by its own moisture: a fire lit by lightning in the rain does not run.
+  const m=makeFireMap(box,grass);
+  m.ignite(300,400,1,at(1),.2,igniters.lightning);m.advance(120,at(1));
+  assert.ok(m.burntCells<=4,'was der Blitz im Regen entzündet, läuft nicht');
 }
 
 // Rain: wet fuel slows the fire, soaked fuel stops it, and it cannot be lit; snow blocks it.

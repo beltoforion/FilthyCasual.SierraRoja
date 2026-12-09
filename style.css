@@ -84,7 +84,7 @@ main{background:#0b0c0d}
 #loading[hidden]{display:none}
 #loading strong{grid-column:1/-1;font:600 10px var(--mono);letter-spacing:.32em;text-transform:uppercase;color:#b4b1a6;text-align:center;padding-left:.32em}
 #loading .loading-bar{grid-column:1/-1;height:1px;background:#ffffff26}
-#loading-fill{display:block;height:1px;width:0;background:#f4e6cc;box-shadow:0 0 7px #ffdcae99;transition:width .6s ease-out}
+#loading-fill{display:block;height:1px;width:100%;transform:scaleX(0);transform-origin:left;background:#f4e6cc;box-shadow:0 0 7px #ffdcae99;transition:transform .6s ease-out}
 #loading-step{font-size:12px;color:#cdc9be}
 #loading-percent{font:11px var(--mono);color:#8e9089;font-variant-numeric:tabular-nums}
 main:has(#intro-scene) .title-block{z-index:5}
@@ -144,8 +144,11 @@ main:has(#intro-scene) .title-block :is(p,.view-readout){opacity:0;transition:no
 
 /* Flying (flight-hud.js): the flight instruments above the speed gauge, and the key hints of the plane. */
 .flight-keys,.ground-keys{display:none}body.aloft.airborne .flight-keys,body.aloft:not(.airborne) .ground-keys{display:flex}body.aloft .drive-keys{display:none}body.aloft .gear-box{visibility:hidden}
+/* The free camera (free-camera.js): its own row of key hints instead of the vehicle's. */
+.free-keys{display:none}body.free .free-keys{display:flex}body.free :is(.drive-keys,.ground-keys,.flight-keys){display:none !important}
+@media(max-width:800px),(pointer:coarse){body.free .free-keys{display:none}}
 /* The hint rows of the plane stand on a dark band: they must be read over sand and snow too. */
-.flight-keys,.ground-keys{padding:5px 12px;background:#161b19c9;border:1px solid #eeefdb2e;border-radius:5px}
+.flight-keys,.ground-keys,.free-keys{padding:5px 12px;background:#161b19c9;border:1px solid #eeefdb2e;border-radius:5px}
 .flight{position:absolute;right:35px;bottom:178px;width:224px;box-sizing:border-box;padding:9px 11px 7px;display:grid;grid-template-columns:86px 1fr;gap:4px 10px;align-items:center;color:#f6f3ea;pointer-events:none;background:#161b19c9;border:1px solid #eeefdb33;border-radius:5px}
 .flight[hidden]{display:none}
 .flight .horizon{display:block;width:86px!important;height:86px!important;stroke:none!important;fill:none;overflow:visible}

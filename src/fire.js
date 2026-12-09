@@ -91,6 +91,13 @@ export const slopeFactor=rise=>Math.min(5,Math.max(.35,Math.exp(3.5*rise)));
 
 // Still air, dry and flat: the weather of a map without a world (tests).
 export const calm={wind:()=>[0,0],moist:()=>0,slope:()=>[0,0],snow:0,dry:1};
+// What an ignition brings to a cell: the moisture it still overcomes (0 dry .. 1 soaked; ground
+// under snow counts as soaked). A cell catches where it is drier than that. A flame (a match,
+// a burning neighbour) brings .7, a flying ember .45; the world's other sources bring their own
+// (fire-world.js: lightning, lava, a volcano's bombs).
+export const energies={flame:.7,ember:.45};
+// How wet a cell is for the fire, by the weather `env`.
+const wetness=(env,x,y,t)=>env.snow>=.25?1:env.moist(x,y,t);
 
 // The fire map over the rectangle box ({x0,y0,nx,ny} in cells of fireCell metres).
 // fuelOf(x,y) names the fuel of a cell (an index into fuels, 0: does not burn);
@@ -263,7 +270,7 @@ export function makeFireMap(box,fuelOf=()=>2){
       // An ember lands: it takes if the cell has not burnt meanwhile and is dry enough.
       fuel[c]&=~QUEUED;
       const [x,y]=centre(c);
-      if(!burntAt(c)&&env.snow<.25&&env.moist(x,y,T)<.45){const [wx,wy]=env.wind(x,y,T);ignite(c,T,Math.hypot(wx,wy))}
+      if(!burntAt(c)&&wetness(env,x,y,T)<energies.ember){const [wx,wy]=env.wind(x,y,T);ignite(c,T,Math.hypot(wx,wy))}
       return;
     }
     const r=rec[c];
@@ -277,10 +284,10 @@ export function makeFireMap(box,fuelOf=()=>2){
     const gust=1+.35*Math.sin(T*.37+x*.011+1.7*Math.sin(T*.11+y*.013));
     const U=Math.hypot(wx,wy)*gust,w=Math.hypot(wx,wy)||1;
     wx/=w;wy/=w;
-    const moist=env.snow>=.25?1:env.moist(x,y,T),[sx,sy]=env.slope(x,y);
+    const moist=wetness(env,x,y,T),[sx,sy]=env.slope(x,y);
     const sev=r>>>24&SEV,flame=flameOf(fA,sev);
-    // Wet fuel burns slower and above 0.7 not at all; a crown fire runs before the wind.
-    const air=moist>.7?0:(1-moist)*(1-moist)*(fA===fuelIndex.wet?.75+.25*env.dry:env.dry);
+    // Wet fuel burns slower, and wetter than a flame overcomes not at all; a crown fire runs before the wind.
+    const air=moist>energies.flame?0:(1-moist)*(1-moist)*(fA===fuelIndex.wet?.75+.25*env.dry:env.dry);
     const rateA=headRate(fA,U)*(sev===3?1.8:1)*air;
     // Soaked or snowed under, the cell is out as a source: it burns down and lights nothing
     // more, even when the rain stops. (What the rain did not reach burns on.)
@@ -368,10 +375,10 @@ export function makeFireMap(box,fuelOf=()=>2){
     }
   }
   // Sets fire to the burnable cells within `radius` metres of (x,y): the middle at once, the
-  // rest `pace` seconds later per metre from it. Returns how many caught.
-  function igniteAt(x,y,radius=3,weather=env,pace=.4){
+  // rest `pace` seconds later per metre from it; those that are drier than the ignition's
+  // `energy` overcomes (energies, above). Returns how many caught.
+  function igniteAt(x,y,radius=3,weather=env,pace=.4,energy=energies.flame){
     env=weather;
-    if(env.snow>=.25)return 0;
     let n=0;
     const r=Math.ceil(radius/cell),ci=Math.floor((x-x0)/cell),cj=Math.floor((y-y0)/cell);
     for(let j=cj-r;j<=cj+r;j++)for(let i=ci-r;i<=ci+r;i++){
@@ -379,7 +386,7 @@ export function makeFireMap(box,fuelOf=()=>2){
       const px=x0+(i+.5)*cell,py=y0+(j+.5)*cell,d=Math.hypot(px-x,py-y);
       if(d>Math.max(radius,cell*.75))continue;
       const c=j*nx+i;
-      if(burntAt(c)||!fuelAt(c)||env.moist(px,py,map.clock)>.7)continue;
+      if(burntAt(c)||!fuelAt(c)||wetness(env,px,py,map.clock)>energy)continue;
       const [wx,wy]=env.wind(px,py,map.clock);
       if(ignite(c,map.clock+.5+pace*d,Math.hypot(wx,wy),-1,1,px-x,py-y))n++;
     }

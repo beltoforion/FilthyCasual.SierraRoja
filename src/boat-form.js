@@ -21,6 +21,7 @@ import {TAU,clamp,rgb} from './cloud.js';
 import {morphWave,formFloats} from './engine/morph.js';
 import {boatHull} from './boat-physics.js';
 import {lampMount} from './headlights.js';
+import {finishSteps,due} from './engine/steps.js';
 
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp3=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
@@ -297,7 +298,8 @@ export const boatName='SIERRA ROJA',boatPort='PUERTO SOL';
 
 // ---- the boat ----------------------------------------------------------------------
 // `step` is the spacing of the splats on the broad surfaces; fine parts scale with it.
-export function buildBoat(step=.021){
+export function buildBoat(step=.021){return finishSteps(boatSteps(step))}
+function* boatSteps(step){
   const out=makeCollector(),sides=[-1,1],f=step/.021;
   const outboard=side=>p=>[side,0,.15];
 
@@ -319,8 +321,9 @@ export function buildBoat(step=.021){
   const bands=[[L.stern,1.2],[1.2,2.05],[2.05,2.55],[2.55,2.85],[2.85,2.968]];
   // One colour of the skin between two heights, from the stern to the stem; it is laid in
   // two parts, below the chine and above it, so the knuckle stays a knuckle.
-  const zone=(lo,hi,paint,{across=1,sizeV=1.45,fine=1}={})=>{
+  const zone=function*(lo,hi,paint,{across=1,sizeV=1.45,fine=1}={}){
     for(const side of sides)for(const [y0,y1] of bands)for(const below of [true,false]){
+      if(due())yield;
       const range=y=>{
         const c=chineZ(y),a=clamp(lo(y),keelZ(y),sheer(y)),b=clamp(hi(y),keelZ(y),sheer(y));
         return below?[Math.min(a,c),Math.min(b,c)]:[Math.max(a,c),Math.max(b,c)];
@@ -335,8 +338,8 @@ export function buildBoat(step=.021){
     }
   };
   const water=[.30,.50,.55],skyline=[.98,.86,.74];
-  zone(keelZ,boot0,(p,n,side)=>[scaleC(antifoul,p[2]<chineZ(p[1])?.62+.3*Math.max(0,n[0]*side):.85+.3*Math.max(0,n[2]+.4)),0]);
-  zone(boot0,boot1,(p,n)=>[coat(white,n,.98),12],{across:.6});
+  (yield* zone(keelZ,boot0,(p,n,side)=>[scaleC(antifoul,p[2]<chineZ(p[1])?.62+.3*Math.max(0,n[0]*side):.85+.3*Math.max(0,n[2]+.4)),0]));
+  (yield* zone(boot0,boot1,(p,n)=>[coat(white,n,.98),12],{across:.6}));
   // The orange topsides: five strakes, each a shade of its own, a hairline of shadow in
   // every seam. The lacquer mirrors the water low down, the sky high up, and the far shore
   // as a pale line between them.
@@ -348,27 +351,27 @@ export function buildBoat(step=.021){
     c=mixC(c,skyline,.16*Math.exp(-(((h-.5)/.045)**2)));
     return coat(c,n);
   };
-  for(let k=0;k<strakes;k++){
+  for(let k=0;k<strakes;k++){if(due())yield;
     const lo=y=>mix(boot1(y),pin0(y),k/strakes)+(k?seam:0),hi=y=>mix(boot1(y),pin0(y),(k+1)/strakes);
-    zone(lo,hi,(p,n)=>fromRoundel(p)<roundel.r+roundel.ring?null:[lacquer(p,n,k),12]);
-    if(k)zone(y=>mix(boot1(y),pin0(y),k/strakes),lo,(p,n)=>fromRoundel(p)<roundel.r+roundel.ring?null:[scaleC(orange,.52),12],{sizeV:.7});
+    (yield* zone(lo,hi,(p,n)=>fromRoundel(p)<roundel.r+roundel.ring?null:[lacquer(p,n,k),12]));
+    if(k)(yield* zone(y=>mix(boot1(y),pin0(y),k/strakes),lo,(p,n)=>fromRoundel(p)<roundel.r+roundel.ring?null:[scaleC(orange,.52),12],{sizeV:.7}));
   }
   // Two white coach lines under the sheer, the paint between and above them.
   const high=(p,n)=>[coat(scaleC(orange,1.12),n),12],line0=(p,n)=>[coat(white,n,.97),12];
-  zone(pin0,pin1,line0,{sizeV:.7});
-  zone(pin1,coach0,high,{sizeV:.7});
-  zone(coach0,coach1,line0,{across:.6,sizeV:.8});
-  zone(coach1,top,high,{across:.7});
+  (yield* zone(pin0,pin1,line0,{sizeV:.7}));
+  (yield* zone(pin1,coach0,high,{sizeV:.7}));
+  (yield* zone(coach0,coach1,line0,{across:.6,sizeV:.8}));
+  (yield* zone(coach1,top,high,{across:.7}));
   // The chine: a narrow light edge where the bottom turns up into the side.
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     const chine=[];
-    for(let k=0;k<=90;k++){const y=mix(L.stern,2.3,k/90);if(chineZ(y)<boot0(y)-.012)chine.push([side*(chineX(y)+.003),y,chineZ(y)])}
+    for(let k=0;k<=90;k++){if(due())yield;const y=mix(L.stern,2.3,k/90);if(chineZ(y)<boot0(y)-.012)chine.push([side*(chineX(y)+.003),y,chineZ(y)])}
     line(out,chine,.006,scaleC(antifoul,1.45),0,()=>[side*.7,0,-.7],.024*f);
   }
   // The roundel with the rally car's 7, where the door carried it: a ring of the paint
   // round it, the disc, and the two strokes of the numeral, each with rows of its own.
   const disc=rgb('f4f1e8'),ink=rgb('1a1a1a');
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     out.kind='roundel'+side;
     const on=(h,v)=>skin(side,roundel.y+side*h,roundel.z+v);
     const bar=[[-.086,.090],[.092,.090]],slant=[[.074,.100],[-.036,-.112]],half=.025;
@@ -390,7 +393,7 @@ export function buildBoat(step=.021){
       const h=side*(p[1]-roundel.y),v=p[2]-roundel.z;
       return Math.min(outside(h,v,bar),outside(h,v,slant))<.003?null:[coat(disc,[side,0,.4],.97),12];
     },{face:outboard(side),crisp:false,size:1.45});
-    for(const [a,b] of [bar,slant]){
+    for(const [a,b] of [bar,slant]){if(due())yield;
       const d=unit([b[0]-a[0],b[1]-a[1],0]),nx=-d[1]*half,ny=d[0]*half;
       patch(out,(u,v)=>on(mix(a[0],b[0],u)+nx*(2*v-1),mix(a[1],b[1],u)+ny*(2*v-1)),.0085,()=>[ink,0],{face:outboard(side),crisp:true,size:1.4,bricks:true});
     }
@@ -401,13 +404,13 @@ export function buildBoat(step=.021){
     const w=z=>halfWidth(L.stern+.06,Math.min(z,sheer(L.stern)));
     // The painted name: capitals drawn with a round brush, the wood left out under them.
     const strokes=[];
-    for(const [text,z0,high,half] of [[boatName,.722,.105,.0085],[boatPort,.628,.046,.0042]]){
+    for(const [text,z0,high,half] of [[boatName,.722,.105,.0085],[boatPort,.628,.046,.0042]]){if(due())yield;
       let wide=0;
-      for(const ch of text)wide+=letters[ch].w;
+      for(const ch of text){if(due())yield;wide+=letters[ch].w;}
       let x=-wide*high/2;
-      for(const ch of text){
-        for(const run of letters[ch].runs)for(let k=0;k+1<run.length;k++)
-          strokes.push([x+run[k][0]*high,z0+run[k][1]*high,x+run[k+1][0]*high,z0+run[k+1][1]*high,half]);
+      for(const ch of text){if(due())yield;
+        for(const run of letters[ch].runs){if(due())yield;for(let k=0;k+1<run.length;k++)
+          strokes.push([x+run[k][0]*high,z0+run[k][1]*high,x+run[k+1][0]*high,z0+run[k+1][1]*high,half]);}
         x+=letters[ch].w*high;
       }
     }
@@ -431,9 +434,9 @@ export function buildBoat(step=.021){
     },{face:[0,-1,0],bricks:true,size:1.4});
     out.kind='tail';
     for(const [ax,az,bx,bz,half] of strokes)
-      line(out,[[ax,tr(az,ax)-.002,az],[bx,tr(bz,bx)-.002,bz]],half,rgb('d9b45a'),0,()=>[0,-1,.17],.007);
+      {if(due())yield;line(out,[[ax,tr(az,ax)-.002,az],[bx,tr(bz,bx)-.002,bz]],half,rgb('d9b45a'),0,()=>[0,-1,.17],.007);}
     // Two exhaust tips above the waterline.
-    for(const x of [-.52,.52]){
+    for(const x of [-.52,.52]){if(due())yield;
       const c=[x,tr(.475,x)-.012,.475];
       revolve(out,add(c,[0,.05,0]),add(c,[0,-.03,0]),()=>.034,.009*f,(p,n)=>[chromed(n),0]);
       roundFace(out,add(c,[0,-.012,0]),[0,-1,0],.029,.009*f,()=>[rgb('060607'),0]);
@@ -442,15 +445,15 @@ export function buildBoat(step=.021){
 
   // ---- the rub rail round the sheer: black rubber with a bright steel strip.
   out.kind='hull';
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     const rail=[];
-    for(let k=0;k<=150;k++){const y=mix(tr(sheer(L.stern)-.012,beam(L.stern)),L.bow-.004,k/150);rail.push([side*(beam(y)+.012),y,sheer(y)-.012])}
+    for(let k=0;k<=150;k++){if(due())yield;const y=mix(tr(sheer(L.stern)-.012,beam(L.stern)),L.bow-.004,k/150);rail.push([side*(beam(y)+.012),y,sheer(y)-.012])}
     tube(out,rail,.017,rubber,.016*f);
     line(out,rail.map(p=>[p[0]+side*.016,p[1],p[2]+.002]),.0045,chromeTop,0,()=>[side,0,.2],.02*f);
   }
   {
     const z=sheer(L.stern)-.012,wide=beam(L.stern),rail=[];
-    for(let k=0;k<=14;k++){const x=mix(-wide,wide,k/14);rail.push([x,tr(z,x)-.012,z])}
+    for(let k=0;k<=14;k++){if(due())yield;const x=mix(-wide,wide,k/14);rail.push([x,tr(z,x)-.012,z])}
     tube(out,rail,.017,rubber,.016*f);
   }
 
@@ -471,13 +474,13 @@ export function buildBoat(step=.021){
     };
     const paint=(p,n)=>[coat(white,n,.8),12],edge=y=>beam(y)-board;
     strip(y=>-stripeHalf*taper(y),y=>stripeHalf*taper(y),paint,'stripe',{across:.7});
-    for(const side of sides){
+    for(const side of sides){if(due())yield;
       const span=(a,b)=>side>0?[a,b]:[y=>-b(y),y=>-a(y)];
       const inner=y=>Math.min(pinOut,edge(y));
       strip(...span(y=>stripeHalf*taper(y),y=>Math.min(pinIn*taper(y),edge(y))),(p,n)=>[wood(mahogany,side,p[1],p[0]),12],'stripe',{sizeV:1.1});
       strip(...span(y=>Math.min(pinIn*taper(y),edge(y)),y=>Math.min(pinOut*taper(y),edge(y))),paint,'stripe',{sizeV:.8});
       strip(...span(y=>Math.min(pinOut*taper(y),edge(y)),inner),(p,n)=>[wood(mahogany,2*side,p[1],p[0]),12],'deck');
-      for(let k=0;pinOut+k*plankW<.93;k++){
+      for(let k=0;pinOut+k*plankW<.93;k++){if(due())yield;
         const x0=pinOut+k*plankW;
         strip(...span(y=>Math.min(x0,edge(y)),y=>Math.min(x0+seamW,edge(y))),()=>[holly,12],'deck',{sizeV:.8});
         strip(...span(y=>Math.min(x0+seamW,edge(y)),y=>Math.min(x0+plankW,edge(y))),(p,n)=>[wood(mahogany,side*(k+3),p[1],p[0]),12],'deck',{across:.8});
@@ -492,7 +495,7 @@ export function buildBoat(step=.021){
   // ---- cockpit: sole, lined sides, the dash, the bulkhead behind the bench.
   out.kind='cockpit';
   const sole=L.sole,ch=C.half-.012;
-  for(let k=0;-ch+k*.066<ch;k++){
+  for(let k=0;-ch+k*.066<ch;k++){if(due())yield;
     const x0=-ch+k*.066,x1=Math.min(ch,x0+.059),x2=Math.min(ch,x0+.066);
     patch(out,(u,v)=>[mix(x0,x1,v),mix(C.aft+.01,C.fore-.01,u),sole],step*1.5,(p)=>
       [scaleC(rgb('a9793f'),1.12*(.90+.16*hash(k,9))*(.96+.07*hash(Math.floor(p[1]*40),k))),0],{face:[0,0,1],across:.5,bricks:true});
@@ -500,8 +503,8 @@ export function buildBoat(step=.021){
   }
   const lining=(p,n,v)=>v>.9?[wood(mahogany,70,p[1],p[2]),12]:[scaleC(cream,(.80+.14*v)*(.96+.06*Math.cos(p[1]*TAU/.09+p[0]*TAU/.09))),0];
   for(const side of sides)
-    patch(out,(u,v)=>{const y=mix(C.aft+.02,C.fore-.02,u);return [side*(ch+.002),y,mix(sole,deckZ(C.half,y)+.012,v)]},step*1.25,
-      (p,n,u,v)=>lining(p,n,v),{face:[-side,0,0]});
+    {if(due())yield;patch(out,(u,v)=>{const y=mix(C.aft+.02,C.fore-.02,u);return [side*(ch+.002),y,mix(sole,deckZ(C.half,y)+.012,v)]},step*1.25,
+      (p,n,u,v)=>lining(p,n,v),{face:[-side,0,0]});}
   // Behind the bench.
   patch(out,(u,v)=>{const x=mix(-ch,ch,u);return [x,C.aft+.012,mix(sole,deckZ(x,C.aft)+.012,v)]},step*1.4,(p,n,u,v)=>lining(p,n,v),{face:[0,1,0]});
   // The dash: a dark footwell under a mahogany fascia that leans towards the helmsman.
@@ -514,7 +517,7 @@ export function buildBoat(step=.021){
   patch(out,(u,v)=>{const x=mix(-ch,ch,u);return [x,mix(C.fore-.065,C.fore+.0,v),deckZ(x,C.fore)+.010]},step,(p)=>[wood(mahoganyDark,61,p[0],p[1]),12],{face:[0,0,1]});
   out.kind='helm';
   const dashNormal=unit([0,-1,.25]);
-  for(const [gx,gv,r] of gauges){
+  for(const [gx,gv,r] of gauges){if(due())yield;
     const c=add(dashPoint(gx,gv),scale(dashNormal,.004));
     roundFace(out,c,dashNormal,r,.0065*f,(p,n,u,v)=>{
       // A pale dial with dark ticks round its rim and a red needle.
@@ -523,7 +526,7 @@ export function buildBoat(step=.021){
       return [needle?rgb('c2271b'):tick?rgb('1a1a1b'):scaleC(rgb('ece6d4'),.9+.1*v),0];
     });
     const ring=[];
-    for(let k=0;k<=40;k++){const a=TAU*k/40;ring.push(add(dashPoint(gx+r*Math.cos(a),gv+r*Math.sin(a)/.2),scale(dashNormal,.006)))}
+    for(let k=0;k<=40;k++){if(due())yield;const a=TAU*k/40;ring.push(add(dashPoint(gx+r*Math.cos(a),gv+r*Math.sin(a)/.2),scale(dashNormal,.006)))}
     line(out,ring,.0045,chromeLight,0,()=>dashNormal,.008*f);
   }
   // The steering wheel on its column: a dark wooden rim, three bright spokes, a chrome hub.
@@ -532,12 +535,12 @@ export function buildBoat(step=.021){
     const hub=[-.39,.385,1.035],foot=dashPoint(-.39,.42),axis=unit(sub(hub,foot));
     const e1=[1,0,0],e2=cross(axis,e1),R=.178;
     tube(out,[add(foot,scale(axis,.0)),hub],.016,chrome,.012*f);
-    for(let k=0;k<64;k++){
+    for(let k=0;k<64;k++){if(due())yield;
       const a=TAU*k/64,p=add(hub,add(scale(e1,R*Math.cos(a)),scale(e2,R*Math.sin(a))));
       const t=add(scale(e1,-Math.sin(a)),scale(e2,Math.cos(a)));
       out.bead(p,t,R*TAU/64*.8,.016,scaleC(rgb('5a3418'),.85+.75*Math.max(0,Math.sin(a))),12);
     }
-    for(const a of [Math.PI/2,Math.PI*7/6,Math.PI*11/6]){
+    for(const a of [Math.PI/2,Math.PI*7/6,Math.PI*11/6]){if(due())yield;
       const tip=add(hub,add(scale(e1,(R-.012)*Math.cos(a)),scale(e2,(R-.012)*Math.sin(a))));
       tube(out,[add(hub,scale(axis,.004)),add(tip,scale(axis,.004))],.0065,chrome,.011*f);
     }
@@ -689,13 +692,13 @@ export function buildBoat(step=.021){
     const edge=(v,lift)=>{const pts=[];for(let k=0;k<=64;k++){const q=screenPoint(mix(-1,1,k/64),v);pts.push([q[0],q[1],q[2]+lift])}return pts};
     tube(out,edge(1,.006),.010,chrome,.011*f);
     tube(out,edge(0,.008),.011,chrome,.011*f);
-    for(const u of [-1,-screen.post/screen.half,screen.post/screen.half,1])tube(out,[screenPoint(u,0),screenPoint(u,1)],.009,chrome,.011*f);
+    for(const u of [-1,-screen.post/screen.half,screen.post/screen.half,1]){if(due())yield;tube(out,[screenPoint(u,0),screenPoint(u,1)],.009,chrome,.011*f);}
   }
   // Coaming: a rounded wooden lip round the cockpit opening.
   out.kind='deck';
   {
     const loop=[],cy=(C.aft+C.fore)/2,hy=(C.fore-C.aft)/2;
-    for(let k=0;k<=160;k++){
+    for(let k=0;k<=160;k++){if(due())yield;
       const a=TAU*k/160,cx=Math.cos(a),sy=Math.sin(a),e=6;
       const x=(C.half+.012)*Math.sign(cx)*Math.pow(Math.abs(cx),2/e),y=cy+(hy+.012)*Math.sign(sy)*Math.pow(Math.abs(sy),2/e);
       loop.push([x,y,deckZ(x,y)+.014]);
@@ -711,8 +714,8 @@ export function buildBoat(step=.021){
     const rect=[[-hx,y0],[hx,y0],[hx,y1],[-hx,y1],[-hx,y0]].flatMap(([x,y],i,a)=>i+1<a.length?Array.from({length:12},(_,k)=>{
       const t=k/12,q=a[i+1];return [mix(x,q[0],t),mix(y,q[1],t)]}):[[x,y]]).map(([x,y])=>[x,y,z(x,y)]);
     line(out,rect,.004,scaleC(mahoganyDark,.35),12,()=>[0,0,1],.018*f);
-    for(const side of sides){
-      for(let k=0;k<9;k++){
+    for(const side of sides){if(due())yield;
+      for(let k=0;k<9;k++){if(due())yield;
         const y=-2.24+k*.062;
         line(out,[[side*.335,y,z(.335,y)+.002],[side*.545,y,z(.545,y)+.002]],.011,rgb('0d0d0e'),0,()=>[0,0,1],.02*f);
         line(out,[[side*.335,y+.017,z(.335,y)+.004],[side*.545,y+.017,z(.545,y)+.004]],.004,scaleC(chrome,.9),0,()=>[0,0,1],.02*f);
@@ -721,7 +724,7 @@ export function buildBoat(step=.021){
       tube(out,[[side*.40,y1-.03,z(.4,y1)+.008],[side*.40,y1+.05,z(.4,y1)+.008]],.008,chrome,.011*f);
     }
     tube(out,[[-.07,y0+.06,z(0,y0)+.02],[.07,y0+.06,z(0,y0)+.02]],.007,chrome,.011*f);
-    for(const x of [-.07,.07])tube(out,[[x,y0+.06,z(0,y0)],[x,y0+.06,z(0,y0)+.02]],.006,chrome,.011*f);
+    for(const x of [-.07,.07]){if(due())yield;tube(out,[[x,y0+.06,z(0,y0)],[x,y0+.06,z(0,y0)+.02]],.006,chrome,.011*f);}
     // Fuel filler.
     roundFace(out,[.74,-2.12,deckZ(.74,-2.12)+.006],[0,0,1],.036,.008*f,(p,n,u,v)=>[v>.7?chromeDark:chromeLight,0]);
   }
@@ -738,25 +741,25 @@ export function buildBoat(step=.021){
   out.kind='bow';
   {
     const band=[];
-    for(let k=0;k<=40;k++){const y=mix(2.995,2.42,k/40);band.push([0,y+.004,keelZ(y)-.002])}
+    for(let k=0;k<=40;k++){if(due())yield;const y=mix(2.995,2.42,k/40);band.push([0,y+.004,keelZ(y)-.002])}
     line(out,band,.019,rgb('c9ced2'),0,p=>[0,.8,-.6],.012*f);
     line(out,band.map(p=>[p[0],p[1]+.002,p[2]]),.004,chromeLight,0,p=>[0,.8,-.6],.014*f);
     cleat(0,2.56);
     patch(out,(u,v)=>{const y=mix(2.88,2.995,u),w=(beam(y)+.004)*(2*v-1);return [w,y,deckZ(w,y)+.006]},.009*f,(p,n,u,v)=>[mixC(rgb('b4bec6'),rgb('7f8a94'),Math.abs(2*v-1)),0],{face:[0,0,1],crisp:false});
-    for(const side of sides)tube(out,[[side*.05,2.86,deckZ(.05,2.86)+.012],[side*.11,2.80,deckZ(.11,2.8)+.02],[side*.07,2.73,deckZ(.07,2.73)+.012]],.008,chrome,.008*f);
+    for(const side of sides){if(due())yield;tube(out,[[side*.05,2.86,deckZ(.05,2.86)+.012],[side*.11,2.80,deckZ(.11,2.8)+.02],[side*.07,2.73,deckZ(.07,2.73)+.012]],.008,chrome,.008*f);}
   }
   // Bow rail: a low steel rail from the stem back to abreast of the windscreen.
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     out.kind='lamp'+side;
     const railAt=y=>{const x=Math.max(0,beam(y)-.075);return [side*x,y,deckZ(x,y)]};
     const top=[];
-    for(let k=0;k<=70;k++){
+    for(let k=0;k<=70;k++){if(due())yield;
       const y=mix(.92,2.9,k/70),q=railAt(y),rise=.135*smooth(.92,1.12,y);
       top.push([q[0],q[1],q[2]+rise]);
     }
     if(side>0)top.push([0,2.93,deckZ(0,2.93)+.135]);
     tube(out,top,.0105,chrome,.011*f);
-    for(const y of [1.12,1.62,2.1,2.5,2.8]){
+    for(const y of [1.12,1.62,2.1,2.5,2.8]){if(due())yield;
       const q=railAt(y);
       tube(out,[[q[0],q[1],q[2]],[q[0],q[1],q[2]+.135]],.008,chrome,.011*f);
       roundFace(out,[q[0],q[1],q[2]+.004],[0,0,1],.02,.01*f,()=>[chromeDark,0]);
@@ -777,17 +780,17 @@ export function buildBoat(step=.021){
     const [sx,sy]=searchAt,z0=deckZ(sx,sy),head=[boatLamp[0],boatLamp[1]-.075,boatLamp[2]];
     roundFace(out,[sx,sy,z0+.005],[0,0,1],.05,.009*f,(p,n,u,v)=>[v>.75?chromeDark:chrome,0]);
     tube(out,[[sx,sy,z0],[sx,sy,head[2]-.07]],.014,chrome,.010*f);
-    for(const s of sides)tube(out,[[s*.085,sy,head[2]-.075],[s*.085,sy,head[2]]],.007,chrome,.010*f);
+    for(const s of sides){if(due())yield;tube(out,[[s*.085,sy,head[2]-.075],[s*.085,sy,head[2]]],.007,chrome,.010*f);}
     tube(out,[[-.085,sy,head[2]-.075],[.085,sy,head[2]-.075]],.007,chrome,.010*f);
     revolve(out,add(head,[0,-.07,0]),add(head,[0,.07,0]),t=>.044+.022*Math.sin(Math.PI*clamp(t*1.4,0,.5)),.0075*f,
       (p,n)=>[scaleC(chromed(n),.72),0]);
     roundFace(out,add(head,[0,-.07,0]),[0,-1,0],.044,.008*f,(p,n,u,v)=>[scaleC(chrome,.6+.3*v),0]);
     roundFace(out,boatLamp,[0,1,0],.062,.006*f,(p,n,u,v)=>[scaleC(rgb('7d8d96'),.92+.16*Math.cos(v*30)+.5*Math.max(0,.25-v)),2]);
     const rim=[];
-    for(let k=0;k<=48;k++){const a=TAU*k/48;rim.push([boatLamp[0]+.066*Math.cos(a),boatLamp[1]+.004,boatLamp[2]+.066*Math.sin(a)])}
+    for(let k=0;k<=48;k++){if(due())yield;const a=TAU*k/48;rim.push([boatLamp[0]+.066*Math.cos(a),boatLamp[1]+.004,boatLamp[2]+.066*Math.sin(a)])}
     line(out,rim,.006,chromeLight,0,()=>[0,1,0],.008*f);
     // Two horns beside it.
-    for(const s of sides){
+    for(const s of sides){if(due())yield;
       const a=[s*.20,1.30,deckZ(.2,1.3)+.05],b=[s*.20,1.56,deckZ(.2,1.56)+.062];
       revolve(out,a,b,t=>.011+.030*t*t,.008*f,(p,n)=>[chromed(n),0]);
       roundFace(out,b,[0,1,0],.038,.008*f,(p,n,u,v)=>[scaleC(rgb('17181a'),1+v),0]);
@@ -814,7 +817,7 @@ export function buildBoat(step=.021){
   }
   // Vents on the aft deck: two chrome clam shells opening aft.
   out.kind='hatch';
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     const x=side*.76,y=-1.62,z=deckZ(.76,y);
     revolve(out,[x,y+.07,z],[x,y-.07,z],t=>.012+.036*Math.sin(Math.PI*clamp(.5*t+.5,0,1))**1.2*(.4+.6*t),.008*f,
       (p,n)=>p[2]<z+.002?null:[chromed(n),0]);
@@ -844,7 +847,7 @@ export function buildBoat(step=.021){
     tube(out,[[0,-2.02,keelZ(-2.02)],[0,-2.06,.05]],.012,bronze,.012*f);
     revolve(out,add(hub,[0,.04,0]),add(hub,[0,-.06,0]),t=>.028*(1-.6*t*t),.008*f,(p,n)=>[scaleC(bronze,.7+.4*Math.max(0,n[2])),0]);
     out.kind='wheel3';
-    for(let b=0;b<3;b++){
+    for(let b=0;b<3;b++){if(due())yield;
       const a0=TAU*b/3+.4;
       patch(out,(u,v)=>{
         const r=.03+.085*v,a=a0+(u-.5)*(.95-.35*v);
@@ -872,11 +875,12 @@ function rotationOf(a,b,n){
 
 // Builds the boat with a spacing that uses about `share` of `count` splats.
 let lastStep=.021;
-function fittedBoat(count,share=.985){
-  let step=lastStep,boat=buildBoat(step);
+function* fittedBoat(count,share=.985){
+  let step=lastStep,boat=yield* boatSteps(step);
   for(let k=0;k<7&&(boat.length>count||boat.length<(share-.02)*count);k++){
+    if(due())yield;
     step*=Math.pow(boat.length/(share*count),.62);
-    boat=buildBoat(step);
+    boat=yield* boatSteps(step);
   }
   lastStep=step;
   if(boat.length>count)throw Error(`Das Boot braucht ${boat.length} Splats, das Auto hat nur ${count}.`);
@@ -900,13 +904,15 @@ function sided(q,both){
 // from the bow to the stern with the car on one side and the boat on the other
 // (sports-car.js), and a splat that had to be in both at once would leave a hole in one.
 // So a splat changes in the slab of the length it is in.
-export function makeBoatTargets(car,base){
+export function makeBoatTargets(car,base){return finishSteps(boatTargetSteps(car,base))}
+// makeBoatTargets in steps (steps.js).
+function* boatTargetSteps(car,base){
   const count=car.count,records=new Float32Array(count*formFloats),partner=new Int32Array(count).fill(-1);
   const cone=new Uint8Array(count);
   for(const part of car.parts)if(part.name==='beam'||part.name==='brakeGlow')cone.fill(1,part.first,part.first+part.count);
   const free=[];
   for(let i=0;i<count;i++)if(!cone[i])free.push(i);
-  const boat=fittedBoat(free.length);
+  const boat=yield* fittedBoat(free.length);yield;
   // Slab by slab along the length a car splat becomes the boat splat of the same slab,
   // high ones high and low ones low. The car has more in every slab: the ones left over
   // become the boat's bow and stern, which reach beyond the car, and what the boat has more
@@ -920,6 +926,7 @@ export function makeBoatTargets(car,base){
   boat.forEach((s,j)=>boatIn[slabOf(s.p[1])].push(j));
   const spare=[],wanting=[];
   for(let k=0;k<170;k++){
+    if(due())yield;
     const c=carIn[k],b=boatIn[k],n=Math.min(c.length,b.length);
     const keep=i=>wheel(i)?hash(i,7):carZ(i)<.34?carZ(i)-10:2+hash(i,7);
     c.sort((p,q)=>keep(q)-keep(p));
@@ -968,6 +975,7 @@ export function makeBoatTargets(car,base){
   late.push(...idle);
   let m=0;
   for(const j of places)if(!taken[j])partner[late[m++]]=j;
+  yield;
   for(let i=0;i<count;i++){
     const k=i*formFloats,b=partner[i];
     if(b>=0){
@@ -1005,7 +1013,9 @@ export const boatWave=morphWave({from:[0,boatSeam.bow,0],to:[0,boatSeam.stern,0]
 
 // Adds the boat to the forms of the player's car (makePlayerCar in sports-car.js), before
 // the renderer is made. Returns the number of the form.
-export function addBoatForm(car){
-  const base=car.morph.forms[0].records,{records,partner,count}=makeBoatTargets(car,base);
+export function addBoatForm(car){return finishSteps(boatFormSteps(car))}
+// addBoatForm in steps (steps.js), for the loading screen.
+export function* boatFormSteps(car){
+  const base=car.morph.forms[0].records,{records,partner,count}=yield* boatTargetSteps(car,base);
   return car.morph.add({name:'boat',records,partner,shown:count,wave:boatWave,lamp:boatLamp});
 }

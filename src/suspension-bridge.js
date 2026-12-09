@@ -18,6 +18,7 @@ import {clamp,random,rgb,shade} from './cloud.js';
 import {noise} from './biomes.js';
 import {M} from './materials.js';
 import {greatBridge as G} from './bridges.js';
+import {finishSteps,due} from './engine/steps.js';
 
 // Land layer of the far set and the lamps: its groups are drawn up to landmarkReach.
 export const landmarkLayer=14,landmarkReach=1600;
@@ -86,7 +87,8 @@ export function plateFrame(normal,up){
   return [Math.atan2(v[1],v[0]),-ez[0]/ez[2],-ez[1]/ez[2]];
 }
 
-export function addSuspensionBridge(land,route,works){
+export function addSuspensionBridge(...args){return finishSteps(addSuspensionBridgeSteps(...args))}
+export function* addSuspensionBridgeSteps(land,route,works){
   const began=performance.now(),first=land.count,rand=random(0x9a17e5);
   const [ax,ay]=G.a,tx=G.tx,ty=G.ty,U=[tx,ty,0],V=[-ty,tx,0],Z=[0,0,1],heading=Math.atan2(ty,tx);
   const at=(u,v,z)=>[ax+u*tx-v*ty,ay+u*ty+v*tx,z];
@@ -342,7 +344,7 @@ export function addSuspensionBridge(land,route,works){
   // ---- The deck: roadway, walkways, kerbs, railings, the truss under it ----
   // Panel points of the truss between the anchorages.
   const points=[anchorU];
-  for(let u=towerN-Math.floor((towerN-anchorU-.5)/panel)*panel;u<L-anchorU-.5;u+=panel)points.push(u);
+  for(let u=towerN-Math.floor((towerN-anchorU-.5)/panel)*panel;u<L-anchorU-.5;u+=panel){if(due())yield;points.push(u);}
   points.push(L-anchorU);
   const nearTower=u=>Math.min(Math.abs(u-towerN),Math.abs(u-towerS));
   function deck(){
@@ -594,7 +596,7 @@ export function addSuspensionBridge(land,route,works){
     }
   }
 
-  for(const uT of [towerN,towerS]){tower(uT);pierBlock(uT)}
+  for(const uT of [towerN,towerS]){if(due())yield;tower(uT);pierBlock(uT)}
   deck();truss();cables();
   anchorage(0);anchorage(1);
   lamps();
@@ -603,7 +605,7 @@ export function addSuspensionBridge(land,route,works){
   // ---- What the game asks ----
   // A meteor or the tornado brings the bridge down as a whole (meteor.js): its boxes share one
   // group, and their tops are the deck, under which no rain falls.
-  for(let u=house.rear;u<L-house.rear;u+=25.4){
+  for(let u=house.rear;u<L-house.rear;u+=25.4){if(due())yield;
     const p=at(u,-10.2,0),q=at(Math.min(u+25.4,L-house.rear),10.2,0);
     route.rainShelters?.push([Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1]),deckZ(u+12.7)-.4,bridgeGroup]);
   }
@@ -627,7 +629,7 @@ export function addSuspensionBridge(land,route,works){
     route.decks.ground=(x,y,below,z)=>fallen(x,y)?below:ground(x,y,below,z);
   }
   const layers={};
-  for(let i=first;i<land.count;i++){const l=land.data[15*i+11];layers[l]=(layers[l]??0)+1}
+  for(let i=first;i<land.count;i++){if(due())yield;const l=land.data[15*i+11];layers[l]=(layers[l]??0)+1}
   return {splats:land.count-first,near:layers[12]??0,far:layers[landmarkLayer]??0,always:land.count-first-(layers[12]??0)-(layers[landmarkLayer]??0),
     ...stats,ms:performance.now()-began};
 }

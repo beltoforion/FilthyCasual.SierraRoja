@@ -10,7 +10,7 @@ import {makeStormTrack,stormSpeed} from '../src/storm-track.js';
 import {makeMeteorShower} from '../src/playground.js';
 import {makeCourse} from '../src/world.js';
 import {shoreline} from '../src/regions.js';
-import {compileProgram,checkProgram,settlePrograms,paceCompiles} from '../src/engine/gl.js';
+import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms} from '../src/engine/gl.js';
 
 // ---- The wave: slow at the car, the whole world within 2.5 to 3.5 s ----
 {
@@ -144,9 +144,10 @@ import {compileProgram,checkProgram,settlePrograms,paceCompiles} from '../src/en
   assert.equal(gl.log.filter(l=>l==='link').length,6);
   await settlePrograms(gl);
   assert.ok(programs.every(p=>p.linked&&p.valid));
-  // Paced: nothing at once, then four at a time, each made ready before the next four start.
+  // Paced: nothing at once, then one alone, then as many as the clock allows (a driver that
+  // answers at once gets the widest batch, eight), each batch made ready before the next starts.
   paceCompiles(true);
-  gl=fake();programs=Array.from({length:10},()=>compileProgram(gl,'v','f'));
+  gl=fake();programs=Array.from({length:20},()=>compileProgram(gl,'v','f'));
   assert.equal(gl.log.length,0,'beim Anlegen geht noch nichts an den Treiber');
   checkProgram(gl,programs[7]);
   assert.ok(programs[7].linked,'ein Programm, das sofort gebraucht wird, wird sofort übersetzt');
@@ -154,11 +155,57 @@ import {compileProgram,checkProgram,settlePrograms,paceCompiles} from '../src/en
   await settlePrograms(gl,s=>{assert.ok(s>=share-1e-9);share=s});
   assert.equal(share,1);
   assert.ok(programs.every(p=>p.linked),'am Ende sind alle übersetzt');
-  assert.equal(programs.filter(p=>p.valid).length,9,'alle aus der Reihe sind einsatzbereit gemacht');
+  assert.equal(programs.filter(p=>p.valid).length,19,'alle aus der Reihe sind einsatzbereit gemacht');
   const order=gl.log.slice(1).join(' ');
-  assert.ok(order.startsWith('link link link link validate validate validate validate link'),'vier auf einmal, dann die nächsten: '+order);
+  assert.ok(order.startsWith('link validate '+Array(8).fill('link').join(' ')+' '+Array(8).fill('validate').join(' ')+' link'),'erst eines allein, dann acht auf einmal, dann die nächsten: '+order);
+  // A slow driver (3 s for a program) gets one program at a time, a middling one (1 s) four:
+  // no batch is with the driver for much longer than four seconds.
+  for(const [seconds,width] of [[3,1],[1,4]]){
+    const real=performance.now;let clock=0;
+    performance.now=()=>clock;
+    try{
+      gl=fake();
+      const link=gl.linkProgram;
+      gl.linkProgram=p=>{clock+=seconds*1000;link(p)};
+      programs=Array.from({length:10},()=>compileProgram(gl,'v','f'));
+      await settlePrograms(gl);
+    }finally{performance.now=real}
+    const runs=gl.log.join(' ').split('validate').map(r=>r.trim().split(' ').filter(Boolean).length).filter(Boolean);
+    assert.ok(programs.every(p=>p.linked&&p.valid)&&runs[0]===1&&Math.max(...runs)===width,`${seconds} s je Programm: höchstens ${width} auf einmal (${runs})`);
+  }
   paceCompiles(false);
   gl=fake();compileProgram(gl,'v','f');
   assert.equal(gl.log.length,1,'ohne Takt wie zuvor');
+}
+// ---- The first frame first (?shaders=first): its programs go to the front of the line and only they are waited for ----
+{
+  const fake=()=>{
+    const order=[],gl={VERTEX_SHADER:1,FRAGMENT_SHADER:2,SYNC_GPU_COMMANDS_COMPLETE:3,SYNC_STATUS:4,SIGNALED:5,LINK_STATUS:6,COMPILE_STATUS:7,order,
+      createProgram:()=>({linked:false,valid:false,checked:0}),createShader:()=>({}),shaderSource(){},compileShader(){},attachShader(){},deleteShader(){},
+      linkProgram(p){p.linked=true;order.push(p)},validateProgram(p){p.valid=true},
+      fenceSync:()=>({}),deleteSync(){},flush(){},getSyncParameter:()=>5,getExtension:()=>null,
+      getProgramParameter:(p,what)=>{if(what===6)p.checked++;return what===6?p.linked:true},getShaderParameter:()=>true,getShaderInfoLog:()=>'',getProgramInfoLog:()=>''};
+    return gl;
+  };
+  paceCompiles(true);
+  const gl=fake(),programs=Array.from({length:60},()=>compileProgram(gl,'v','f'));
+  const first=[programs[55],programs[56]];
+  preferPrograms(gl,first);
+  let share=0;
+  await settlePrograms(gl,s=>{assert.ok(s>=share-1e-9);share=s},first);
+  assert.equal(share,1,'der Fortschritt reicht bis 1');
+  assert.deepEqual(gl.order.slice(0,2),first,'die bevorzugten zuerst an den Treiber');
+  assert.ok(first.every(p=>p.linked&&p.valid&&p.checked===1),'die gewarteten sind einsatzbereit und geprüft');
+  assert.ok(!programs[59].linked,'die übrigen warten noch in der Reihe');
+  // The others go on compiling by themselves; a later settle waits for all.
+  await settlePrograms(gl);
+  assert.ok(programs.every(p=>p.linked&&p.valid&&p.checked===1),'am Ende alle fertig, jedes einmal geprüft');
+  paceCompiles(false);
+  // Unpaced, only those asked for are waited for and checked; the others are checked at their first use.
+  const plain=fake(),a=compileProgram(plain,'v','f'),b=compileProgram(plain,'v','f');
+  preferPrograms(plain,[b]);
+  await settlePrograms(plain,null,[b]);
+  assert.ok(b.valid&&b.checked===1&&!a.valid&&a.checked===0,'nur das gewünschte');
+  checkProgram(plain,a);assert.equal(a.checked,1);
 }
 console.log('intro-start: ok');

@@ -71,6 +71,15 @@ export function clearSky(elevation){
 const overcast={storm:{zenith:[.103,.125,.165],horizon:[.26,.292,.321]},snow:{zenith:[.56,.61,.67],horizon:[.75,.78,.81]},
   night:{zenith:[.010,.019,.050],horizon:[.054,.080,.125]}};
 
+// The height over which the haze of the air thins above its floor [m].
+export const hazeHeight=120;
+// Clouds lowered towards the ground (the cloud height of the F2 window below 60 %) lie on the
+// land as mist: its extinction per metre at the floor and the height over which it thins.
+export function mist(cloudHeight){
+  const settle=1-smoothstep(0,.6,cloudHeight);
+  return [.045*settle*settle+.004*settle,8+140*cloudHeight];
+}
+
 // Per frame: settings (renderer.settings) and weather {night, storm, snowing, snowCover};
 // dt in seconds drives how fast the roads get wet in rain and dry afterwards.
 export function makeLighting(){
@@ -105,10 +114,15 @@ export function makeLighting(){
     const sunDisplay=sunColour(elevation).map(v=>Math.pow(Math.max(v,0),1/2.2));
     const zenith=sky.zenith,horizon=sky.horizon,glow=quiet?[0,0,0,0]:sky.glow,anti=quiet?[0,0,0,0]:sky.anti,
       halo=quiet?[0,0,0,0]:[...sunDisplay,sky.halo];
-    // Per-channel extinction per metre (blue first) and the height over which the haze thins.
-    const haze=[...[.00180,.00220,.00270].map(k=>k*(1+.35*low)*(storm?1.3:snowing?1.15:1)),260];
-    // The night keeps its own dark mist in the splat shader.
-    const aerial=night?0:realism.aerial??0;
+    // The one atmosphere (hazeShader), the same at every height of the eye, by day and by night:
+    // per-channel extinction per metre at the floor of the air (blue first) and the height over
+    // which it thins; the floor is the land smoothed over some 800 m (cloud-floor.js), so a
+    // plateau has the same haze over its fields as the coast has.
+    const haze=[...[.00060,.00075,.00090].map(k=>k*(1+.35*low)*(storm?1.3:snowing?1.15:1)),hazeHeight];
+    // Falling rain and snow add a grey murk that fills the lowest air under the deck:
+    // extinction per metre at the floor and the height over which it thins.
+    const murk=storm?[.014,45]:snowing?[.0105,45]:[0,45];
+    const aerial=realism.aerial??0;
     return {
       sun,wetness,elevation,
       switches:[realism.skylight??0,aerial,(realism.wet??0)*wetness,realism.grade?1:0],
@@ -120,8 +134,8 @@ export function makeLighting(){
       // dark all over and keep their shade; the curve would only crush it.
       grading:night?[.08,1.04,.02,.13]:storm?[.16,1.02,.025,.14]:[.28,1.08,.035,.16],
       // Uniforms of the composite's aerial perspective (hazeShader); null when it is off.
-      atmosphere:aerial?{hazeSun:sun,hazeLevel:haze,skyZenith:zenith,skyHorizon:horizon,skyGlow:glow,skyAnti:anti,skyHalo:halo,
-        hazeGloom:[0,0,0,0],hazeGloomTone:[1,1,1,1]}:null};
+      atmosphere:aerial?{hazeSun:sun,hazeLevel:haze,hazeMurk:[...murk,...mist(settings.cloudHeight??1)],skyZenith:zenith,skyHorizon:horizon,
+        skyGlow:glow,skyAnti:anti,skyHalo:halo,hazeGloom:[0,0,0,0],hazeGloomTone:[1,1,1,1],hazeGloomTop:[0]}:null};
   }
   return {update,get wetness(){return wetness}};
 }
@@ -146,78 +160,100 @@ vec3 skyDome(vec3 d,vec3 sun,float halo){
   return c;
 }
 `;
-// Aerial perspective in the composite (engine/pipeline.js, option atmosphere). Per pixel,
-// from the depth of the frame: blue light scatters out first, the haze thins with height
-// (integrated along the sight line, so high ridges stand out against lower ones), and the
-// light scattered in takes the colour of the horizon in the same direction: warm towards
-// a low sun, bluish away from it. The frame is display-referred; so are both terms:
+// Aerial perspective in the composite (engine/pipeline.js, option atmosphere): the one
+// atmosphere of the game, the same for every height of the eye and every distance, for land,
+// sea, the volume, the cloud layer and smoke alike. Per pixel, from the depth of the frame:
+// blue light scatters out first; the air is densest at its floor, the land smoothed over some
+// 800 m (cloud-floor.js), and thins upwards, so the integral along the sight line lets high
+// ridges stand out against lower ones and leaves the land below a high eye clearer than the
+// land at the horizon. Rain and snow (hazeMurk xy) and clouds lowered to mist (hazeMurk zw) are
+// more of the same air: denser and lower. The light scattered in takes the colour of the sky at
+// the horizon in the same direction (warm towards a low sun, bluish away from it, grey under
+// an overcast, dark at night), so that whatever lies far enough off ends in the colour of the
+// sky behind it. The frame is display-referred; so are both terms:
 //   colour = colour*transmittance + inscatter
+// The sky dome is this air seen to its end. A pixel with nothing drawn (distance 60000 and more)
+// above the horizon is the dome: only murk and mist lie over it. Below the horizon it is the
+// earth beyond what is drawn, at the floor of the air, hazed by its distance.
 export const hazeShader=`
 uniform vec3 hazeSun;
-// x, y, z extinction per metre for red, green and blue; w the height over which the haze thins.
+// x, y, z extinction per metre for red, green and blue at the floor of the air; w the height over
+// which it thins.
 uniform vec4 hazeLevel;
+// Rain or snow: x extinction per metre at the floor, y the height over which it thins; mist of
+// lowered clouds: z and w alike.
+uniform vec4 hazeMurk;
+// The floor of the air (cloud-floor.js: g, the land smoothed over some 800 m) and where it lies.
+uniform highp sampler2D hazeFloor;
+uniform vec3 hazeFloorBox;
 // A storm that shades the air below it (supercell.js): xy the centre of its dark, z how strongly
 // it darkens the haze (0 none), w the radius of its full dark; hazeGloomTone: rgb the share of
-// the light left in the air there, w the distance over which the dark fades out.
+// the light left in the air there, w the distance over which the dark fades out; hazeGloomTop:
+// the height of its anvil (the shade lies below it).
 uniform vec4 hazeGloom,hazeGloomTone;
+uniform float hazeGloomTop;
 // Rain showers (showers.js): their map (r the rain) and where it lies: xy its offset, z one
 // over its period, w the strength of the showers (0 none). Rain on the sight line veils
 // what lies behind it in grey.
 uniform highp sampler2D hazeShowerMap;
 uniform vec4 hazeShowers;
-// The view from the air (far-land.js): x 0 on the ground .. 1 in the air, where the land reaches
-// the horizon and has to fade into the sky there.
-uniform vec2 hazeAir;
+// The floor of the clouds at the eye (cloud-floor.js): the showers' rain falls below 130 m over it.
+uniform float hazeCloudFloor;
 ${skyDomeShader}
-// How far a sight line points at the storm: 1 within the angle its deck takes up as seen from
-// the eye (or anywhere under the deck), falling off beside it.
-float cellToward(vec2 from,vec2 along,vec2 centre){
-  vec2 to=centre-from;float far=length(to);
-  if(far<1900.)return 1.;
-  float rim=sqrt(1.-1900.*1900./(far*far));
-  return smoothstep(rim-.24,rim+.02,dot(normalize(along+vec2(1e-6,0.)),to/far));
+float hazeGround(vec2 xy){return textureLod(hazeFloor,(xy-hazeFloorBox.xy)*hazeFloorBox.z,0.).g;}
+// The mean density exp(-max(h,0)/scale) along a path whose height over the floor runs
+// straight from a to b (below the floor the air is as dense as at it).
+float hazeMean(float a,float b,float scale){
+  float low=min(a,b),high=max(a,b);
+  if(high<=0.)return 1.;
+  float below=low<0.?-low/(high-low):0.,x=max(low,0.)/scale,y=high/scale,e=exp(-x);
+  float above=y-x>.001?(e-exp(-y))/(y-x):e*(1.-.5*(y-x));
+  return below+(1.-below)*above;
 }
 
 void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,out vec3 inscatter){
+  bool open=distance>59999.;
+  // Nothing drawn below the horizon: the earth at the floor of the air beyond the drawn land.
+  float floorEye=hazeGround(eye.xy);
+  if(open)distance=ray.z<-.0001?min(1e6,max(0.,eye.z-floorEye)/-ray.z):1e6;
+  bool dome=open&&ray.z>=-.0001;
   // The first 12 metres stay clear.
   float d=max(0.,distance-12.);
-  vec3 start=eye+ray*min(distance,12.);
-  float density=exp(-max(0.,start.z-8.)/hazeLevel.w),k=max(ray.z/hazeLevel.w*d,-30.);
-  // Integral of density*exp(-k t) over the path; the haze is never denser than at the valley floor.
-  float path=min(d,density*d*(abs(k)>.001?(1.-exp(-k))/k:1.-.5*k));
-  // At most about 60 % veil: the open sea and the farthest ridges keep some of their own colour.
-  // From the air the veil closes with the distance: the farthest land is the sky at the horizon.
-  transmittance=max(exp(-hazeLevel.rgb*path),vec3(.38*(1.-hazeAir.x*smoothstep(900.,3000.,distance))));
-  // Past 3.7 km nothing of the land or the sea is left: they end in the haze of the horizon, level
-  // all round, and not at the rim of what is drawn.
-  transmittance*=1.-hazeAir.x*smoothstep(1600.,3700.,distance);
-  // Less of the sun's halo than in the sky itself, or towards a low sun the land would vanish.
-  float rise=.02+.3*max(ray.z,0.);
-  // Seen from above, far land lies below the horizon: there the haze is the sky drawn behind it.
-  rise=mix(rise,min(rise,ray.z),hazeAir.x*smoothstep(1200.,3000.,distance));
-  vec3 tone=skyDome(normalize(vec3(ray.xy,rise)),hazeSun,.55);
+  vec3 start=eye+ray*min(distance,12.),end=start+ray*d;
+  float h0=start.z-floorEye-8.,h1=end.z-(dome?floorEye:hazeGround(end.xy))-8.;
+  // The dome is the clear air seen to its end: only murk and mist lie over it.
+  vec3 tau=dome?vec3(0):hazeLevel.rgb*d*hazeMean(h0,h1,hazeLevel.w);
+  if(hazeMurk.x>0.)tau+=hazeMurk.x*d*hazeMean(h0,h1,hazeMurk.y);
+  if(hazeMurk.z>0.)tau+=hazeMurk.z*d*hazeMean(h0,h1,hazeMurk.w);
+  transmittance=exp(-min(tau,vec3(60.)));
+  // The colour of the air: the sky at the horizon in this direction. A sight line that rises
+  // meets less air than the sky above it: its haze stays near the horizon's colour.
+  vec3 tone=skyDome(normalize(vec3(ray.xy,min(ray.z,.02+.3*max(ray.z,0.)))),hazeSun,1.),shade=vec3(1);
   if(hazeGloom.z>0.){
-    // Under the storm the air is in its shade: the haze there is dark and greenish grey, as the
-    // land the storm darkens, not the bright horizon. Four samples along the sight line.
-    float g=0.,reach=min(d,4000.);
-    for(int i=0;i<4;i++){
-      vec2 at=start.xy+ray.xy*reach*(float(i)+.5)*.25;
-      float r=max(0.,length(at-hazeGloom.xy)-hazeGloom.w);
-      g+=.25*exp(-r*r/(hazeGloomTone.w*hazeGloomTone.w));
+    // Under the storm the air is in its shade: it scatters only the light the storm lets through,
+    // dark and greenish grey. Six samples along the sight line as far as it runs below the
+    // storm's anvil (12 km at most), each by the share of the light that comes from there. The
+    // dome is this air seen to its end: it darkens alike, so land and sky meet in one colour.
+    float under=ray.z>.0001?max(0.,hazeGloomTop-start.z)/ray.z:1e6;
+    float reach=min(min(d,12000.),under),g=0.,left=1.,step=hazeLevel.g*reach/6.;
+    for(int i=0;i<6;i++){
+      vec2 at=start.xy+ray.xy*reach*(float(i)+.5)/6.;
+      float r=max(0.,length(at-hazeGloom.xy)-hazeGloom.w),next=left*exp(-step);
+      g+=(left-next+.001)*exp(-r*r/(hazeGloomTone.w*hazeGloomTone.w));
+      left=next;
     }
-    // From the air the land reaches the horizon: what lies far off towards the storm is under
-    // its deck and dark like it, not a bright rim below a black cloud.
-    g=max(g,hazeAir.x*smoothstep(600.,2200.,distance)*cellToward(eye.xy,ray.xy,hazeGloom.xy));
-    tone=mix(tone,mix(tone,vec3(dot(tone,vec3(.27,.58,.15))),.4)*hazeGloomTone.rgb,clamp(g*hazeGloom.z,0.,1.));
+    shade=mix(vec3(1),hazeGloomTone.rgb,clamp(g/(1.-left+.006)*hazeGloom.z,0.,1.));
+    tone*=shade;
   }
   inscatter=tone*(1.-transmittance);
-  if(hazeShowers.w>0.){
-    // Four places along the sight line, as far as the land is drawn; rain falls below the cloud
-    // base (about 120 m).
-    float rain=0.,reach=min(d,560.);
-    for(int i=0;i<4;i++){
-      vec3 at=start+ray*reach*(float(i)+.5)*.25;
-      rain+=.25*textureLod(hazeShowerMap,at.xy*hazeShowers.z-hazeShowers.xy,0.).r*step(at.z,130.);
+  if(dome)transmittance*=shade;
+  if(hazeShowers.w>0.&&!dome){
+    // Six places along the sight line within 1.2 km (beyond, and before the open sky, the showers'
+    // own shafts in the cloud layer show their rain); rain falls below the cloud base (about 120 m).
+    float rain=0.,reach=min(d,1200.);
+    for(int i=0;i<6;i++){
+      vec3 at=start+ray*reach*(float(i)+.5)/6.;
+      rain+=textureLod(hazeShowerMap,at.xy*hazeShowers.z-hazeShowers.xy,0.).r*step(at.z,hazeCloudFloor+130.)/6.;
     }
     float veil=.85*(1.-exp(-rain*reach*.0075));
     // The veil has the grey of the rain in the shower's dim light, a little of the horizon in it.

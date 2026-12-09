@@ -24,7 +24,7 @@ const near=(a,b,eps=.02)=>a.every((v,i)=>Math.abs(v-b[i])<eps);
     assert.ok(near(a.zenith,b.zenith,.03)&&near(a.horizon,b.horizon,.05),`Himmel springt bei ${e}°`);
   }
 }
-{ // Per frame: switches, haze for the composite only by day, the grade per weather.
+{ // Per frame: switches, the one haze for the composite by day and night, the grade per weather.
   const settings={sunAzimuth:290,sunElevation:40,realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1},wetness:null};
   const lighting=makeLighting();
   const day=lighting.update(settings,{});
@@ -32,8 +32,9 @@ const near=(a,b,eps=.02)=>a.every((v,i)=>Math.abs(v-b[i])<eps);
   assert.equal(day.atmosphere.hazeLevel.length,4);
   assert.ok(day.atmosphere.hazeLevel[2]>day.atmosphere.hazeLevel[0],'Blau wird zuerst gestreut');
   const night=lighting.update(settings,{night:true});
-  assert.equal(night.atmosphere,null,'nachts bleibt der eigene Nachtdunst im Splat-Shader');
-  assert.equal(night.switches[1],0);
+  assert.ok(night.atmosphere,'auch nachts derselbe Dunst im Composite');
+  assert.equal(night.switches[1],1);
+  assert.deepEqual(night.atmosphere.hazeLevel,day.atmosphere.hazeLevel,'nachts dieselbe Dichte, nur dunkler gefärbt');
   assert.ok(night.grading[0]<day.grading[0],'nachts drückt die Kurve die Schatten kaum');
   const off=makeLighting().update({...settings,realism:{}},{});
   assert.deepEqual(off.switches,[0,0,0,0]);assert.equal(off.atmosphere,null);
@@ -66,7 +67,7 @@ const near=(a,b,eps=.02)=>a.every((v,i)=>Math.abs(v-b[i])<eps);
   const sources=gl.calls.filter(c=>c[0]==='shaderSource').map(c=>c[2]);
   const composite=sources.find(s=>s.includes('aerialPerspective(cameraEye'));
   assert.ok(composite&&composite.includes('uniform vec4 hazeLevel;'),'der Dunst sitzt im Composite');
-  assert.match(composite,/c=c\*transmittance\+inscatter\*sunlitSight;/,'Einstreuung getrennt, für Lichtstrahlen skalierbar');
+  assert.match(composite,/c=mix\(volumeColour\*frontT\+frontIn,stageColour\*backT\+backIn,transmission\);/,'Volumen und Stufen je nach eigener Tiefe gedunstet, Einstreuung getrennt');
   const camera={eye:[0,0,2],right:[1,0,0],up:[0,0,1],forward:[0,1,0]};
   const frame=post=>({width:64,height:32,clear:[0,0,0],content:{},volume:[],now:0,draw(){},post});
   const atmosphere={hazeSun:[0,.6,.8],hazeLevel:[.0018,.0022,.0027,260],skyZenith:[.4,.58,.73],skyHorizon:[.8,.85,.86],

@@ -4,6 +4,7 @@
 // laying them out, so the rest of the town stays as it was) is divided into two or three
 // houses that share party walls; each house is a description for buildHouse (house.js).
 import {buildHouse} from './house.js';
+import {finishSteps,due} from '../engine/steps.js';
 
 // The sides of the street grid's blocks [i,j] that the new houses take over: block column 1
 // with its east side (side 1) and column 2 with its west side (side -1), in every row.
@@ -136,10 +137,11 @@ const cover=s=>s.floors.reduce((z,f)=>z+f.h,0)+(s.roof.type==='terrace'?.95:0);
 
 // Builds the pilot street. footprints: Map 'i,j' -> {cx,cy,w,d,side} of the old building
 // each row of houses replaces (its middle, its extent across and along the street).
-export function addOldTown(cloud,route,height,obstacle,facades,footprints){
+export function addOldTown(...args){return finishSteps(addOldTownSteps(...args))}
+export function* addOldTownSteps(cloud,route,height,obstacle,facades,footprints){
   facades.lamps??=[];
   const env={height,obstacle,shelters:route.rainShelters,lamps:facades.lamps},houses=[];
-  for(const [key,list] of Object.entries(plan)){
+  for(const [key,list] of Object.entries(plan)){if(due())yield;
     const p=footprints.get(key);
     if(!p)continue;
     const west=p.side>0,front=p.cx+p.side*p.w/2,angle=west?Math.PI/2:-Math.PI/2;

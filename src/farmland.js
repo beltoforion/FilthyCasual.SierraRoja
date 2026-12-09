@@ -11,6 +11,7 @@ import {mesaValley} from './mesa-habitat.js';
 import {groveDensity} from './mediterranean-grove.js';
 import {duneField} from './dunes.js';
 import {cornBounds} from './cornfield.js';
+import {finishSteps,due} from './engine/steps.js';
 
 // rows: direction of the plant rows, as an angle from +X.
 export const fields=[
@@ -24,9 +25,14 @@ export const fields=[
   {label:'Barley',crop:'barley',x0:-104,x1:48,y0:-326,y1:-232,rows:-.22},
   {label:'Rye',crop:'rye',x0:226,x1:390,y0:206,y1:274,rows:.4},
   {label:'Rapeseed',crop:'rapeseed',x0:-360,x1:-206,y0:-262,y1:-158,rows:1.2},
+  // The fields of the Cortijo del Romero in the heath (buildings/cortijo.js), walled in dry stone.
+  {label:'Cortijo · Lavender',crop:'lavender',x0:-1990,x1:-1928,y0:-1009,y1:-963,rows:0,margin:3,farm:'Cortijo del Romero'},
+  {label:'Cortijo · Wheat',crop:'wheat',x0:-1990,x1:-1928,y0:-1066,y1:-1018,rows:0,margin:3,farm:'Cortijo del Romero'},
 ];
 export const fieldAt=(x,y)=>fields.find(f=>x>=f.x0&&x<=f.x1&&y>=f.y0&&y<=f.y1)??null;
-export const inFarmland=(x,y)=>fields.some(f=>x>f.x0-22&&x<f.x1+22&&y>f.y0-22&&y<f.y1+22);
+// The fields with the open land round them (margin, 22 m unless the field says otherwise), where
+// the open country grows nothing of its own.
+export const inFarmland=(x,y)=>fields.some(f=>{const m=f.margin??22;return x>f.x0-m&&x<f.x1+m&&y>f.y0-m&&y<f.y1+m});
 
 // Footprint of one plant group: along the rows and across them, in metres.
 const footprint={sunflower:[2.5,2.4],lavender:[2.6,2.8],wheat:[2.6,2.4],barley:[2.6,2.4],rye:[2.6,2.4],rapeseed:[2.6,2.4],
@@ -313,16 +319,17 @@ const ground={
   wheat:['b3924a','a8873f'],barley:['979a52','8b8f49'],rye:['aba672','9f9a66'],rapeseed:['a9a436','8f9a3a'],sunflower:['6f7a3c','7a6247'],
   lavender:['75649a','8a7256'],vine:['86705a','7c8a4c'],cabbage:['5f7f63','7a644a'],hay:['c2aa68','b79f5c']};
 
-export function addFarmland(land,route,height){
+export function addFarmland(...args){return finishSteps(addFarmlandSteps(...args))}
+export function* addFarmlandSteps(land,route,height){
   const forest=land.forest,templates=cropTemplates(),first={};
-  for(const [crop,list] of Object.entries(templates)){first[crop]=forest.models.length;forest.models.push(...list)}
+  for(const [crop,list] of Object.entries(templates)){if(due())yield;first[crop]=forest.models.length;forest.models.push(...list)}
   // Wild shrubs and stones planted earlier make way for the crops.
   const planted=f=>f&&f.crop!=='corn',wild=forest.understory;
   let kept=0;
-  for(const t of wild)if(!planted(fieldAt(t.x,t.y)))wild[kept++]=t;
+  for(const t of wild){if(due())yield;if(!planted(fieldAt(t.x,t.y)))wild[kept++]=t;}
   wild.length=kept;
   const trunks=new Map();
-  for(const t of forest.trees??[]){
+  for(const t of forest.trees??[]){if(due())yield;
     const key=Math.floor(t.x/8)+','+Math.floor(t.y/8);
     if(!trunks.has(key))trunks.set(key,[]);
     trunks.get(key).push(t);
@@ -332,14 +339,14 @@ export function addFarmland(land,route,height){
     for(let j=iy-1;j<=iy+1;j++)for(let i=ix-1;i<=ix+1;i++)for(const t of trunks.get(i+','+j)??[])if(Math.hypot(t.x-x,t.y-y)<2.6)return true;
     return false;
   };
-  for(const [n,field] of fields.entries()){
+  for(const [n,field] of fields.entries()){if(due())yield;
     if(!footprint[field.crop])continue;
     const rand=random(0x51f0+n*7919),[along,across]=footprint[field.crop];
     const c=Math.cos(field.rows),s=Math.sin(field.rows),cx=(field.x0+field.x1)/2,cy=(field.y0+field.y1)/2;
     const reach=Math.hypot(field.x1-field.x0,field.y1-field.y0)/2;
     const colours=ground[field.crop].map(rgb),cereal=['wheat','barley','rye','rapeseed'].includes(field.crop);
     const lanes=Math.ceil(reach/across),steps=Math.ceil(reach/along);
-    for(let j=-lanes;j<=lanes;j++)for(let i=-steps;i<=steps;i++){
+    for(let j=-lanes;j<=lanes;j++){if(due())yield;for(let i=-steps;i<=steps;i++){if(due())yield;
       const u=(i+.5)*along,v=(j+.5)*across,x=cx+u*c-v*s,y=cy+u*s+v*c;
       const edge=Math.min(x-field.x0,field.x1-x,y-field.y0,field.y1-y);
       // Fields end where roads, the town, the red desert valley, groves and dunes begin.
@@ -372,6 +379,6 @@ export function addFarmland(land,route,height){
       // A negative tint lets a car bend the plants over (see trackBend).
       const tint=-rand(.90,1.08);
       forest.understory.push({model:first[field.crop]+variant,x,y,z:z-.02,scale,c:Math.cos(a),s:Math.sin(a),tint,grade});
-    }
+    }}
   }
 }

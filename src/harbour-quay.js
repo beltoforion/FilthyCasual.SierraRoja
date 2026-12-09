@@ -5,14 +5,24 @@
 // the strip along the edge; the lane behind it stays clear. Also the foot of the
 // lighthouse: its plinth, steps, door and the keeper's store.
 //
-// Walls are plaster in flat boards with stone at the corners; roofs are rows of
-// tiles; doors are planks. Everything is hard-edged (plate in harbour-build.js).
-import {TAU,rgb,shade} from './cloud.js';
+// The buildings are boxes (README "Quader", buildings/kit.js): walls of plaster with stone
+// at the corners, roofs of tiles or iron, doors of planks. The gear is hard-edged plates
+// (plate in harbour-build.js).
+import {TAU,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {quayLevel as Q,moleLevel,mole,molePath,moleHeight,lighthouseAt,slip,slipHeight,quayPoint,partAt,harbourHut,harbourStores,harbourHall,hauledBoat,
   hutLamp,wallLamps,quayPlan} from './harbour.js';
 import {buildBoat} from './harbour-boats.js';
 import {boxDemoOn,addBoxDemo} from './box-demo.js';
+import {makeFrame as kitFrame,pierce,roofPlane,ridge as ridgeTiles,FAR,NEAR,CLOSE,PLASTER} from './buildings/kit.js';
+import {roomCode} from './buildings/house-shader.js';
+import {lighthouseDoor,lighthouseRadius} from './lighthouse.js';
+import {isBox} from './engine/splat-format.js';
+// How many boxes and soft splats lie in the land from one index to another.
+export function boxesIn(land,from,to){
+  let boxes=0;for(let n=from;n<to;n++)if(isBox(land.data,n))boxes++;
+  return {boxes,soft:to-from-boxes};
+}
 
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=v=>{const l=Math.hypot(...v)||1;return v.map(c=>c/l)};
@@ -27,48 +37,66 @@ export function furnishQuay(kit){
   const frame=(s,back)=>{const p=quayPoint(s,back);return frameAt(p.x,p.y,p.tx,p.ty,p.nx,p.ny)};
   // An upright board in a frame: its middle, the wall's outward normal, half width and height.
   const wallBoard=(P,n,hw,hh,c,o={})=>plate(P,n,[0,0,1],hw,hh,o.flat?c:shade(c,lit(n[0],n[1])),{corners:o.corners??.93,layer:o.layer??12,op:o.op??.97});
-  // What lies under something else on a wall (plaster under corner stones, the dark behind a
-  // door's planks) is marked by its corner value: render.js leaves the colour to what lies on it.
+  // What lies under something else (the board of the name sign by the mole's root, under its
+  // letters) is marked by its corner value: render.js leaves the colour to what lies on it.
   const under=.975;
-  // A soft stain on a wall: thin, it only tints the plaster.
-  const stain=(P,n,hw,hh,c,op)=>add(P[0]-n[0]*.022,P[1]-n[1]*.022,P[2],.012,hw,hh,shade(c,lit(n[0],n[1])),Math.atan2(n[1],n[0]),op,12);
 
   // ---- Buildings ----
-  // A plank door in a wall: P the middle of its foot, n the wall's normal, T along the wall.
-  function door(P,n,T,hw,h,tone,{leaves=2,lintel=true}={}){
-    const at=(t,z,out)=>[P[0]+T[0]*t+n[0]*out,P[1]+T[1]*t+n[1]*out,P[2]+z];
-    const planks=Math.max(2,Math.round(2*hw/.2)),w=2*hw/planks;
-    wallBoard(at(0,h/2,.006),n,hw+.03,h/2+.02,shade(jointTone,1.2),{flat:true,corners:under});
-    for(let k=0;k<planks;k++)wallBoard(at(-hw+(k+.5)*w,h/2,.014),n,w/2-.006,h/2-.012,shade(tone,rand(.86,1.08)*(1-.25*smooth((.5-rand(0,1)*h)/.5))));
-    // Sun and salt have taken the paint off the foot of the door.
-    for(let k=0;k<planks;k+=2)wallBoard(at(-hw+(k+.5)*w,.16,.017),n,w/2-.01,.14,shade(mix(tone,rgb('8a8171'),.6),rand(.85,1.05)),{corners:.4,op:.8});
-    for(const side of [-1,1]){
-      wallBoard(at(side*(hw+.05),h/2,.016),n,.05,h/2+.05,shade(oldTimber,1.05));
-      for(const z of [.35,h-.35])if(leaves===2||side<0)wallBoard(at(side*(hw-.32),z,.02),n,.3,.022,shade(iron,1.1));
+  // The hut, the stores, the hall and the keeper's store are boxes (README "Quader", the parts
+  // and surfaces of the building kit, buildings/kit.js): walls of plaster round their openings,
+  // gables, roofs of tiles or of corrugated iron, a stone plinth and stone at the corners,
+  // doors of planks, windows with frames, bars and shutters. Each part keeps the place, size
+  // and colour of the plates it replaces. They draw from a stream of their own; the harbour's
+  // stream moves on by as much as each took from it when it was built of plates, so that the
+  // gear after it keeps its place and colour.
+  const own=random(29411),skip=n=>{for(let i=0;i<n;i++)rand(0,1)};
+  // How many boxes and soft splats each building is made of (tests/harbour-houses.mjs).
+  const houses=route.harbourHouses??=[],tally=(h,from)=>{const t=boxesIn(land,from,land.count);h.boxes+=t.boxes;h.soft+=t.soft};
+  const house=(name,from)=>{const h={name,boxes:0,soft:0};tally(h,from);houses.push(h)};
+  const wallThick=.25;
+  // A plank door in the opening of a wall (w: a wall of a shed, t its place along the wall's T):
+  // planks set back in the reveal over the dark of the doorway, a frame, iron straps, a
+  // lintel board, and over it by choice a lintel of stone. flush: a hatch on the wall's face,
+  // where there is no opening.
+  function door(w,t,hw,h,tone,{leaves=2,lintel=true,z0=0,flush=false}={}){
+    const g=w.g,uc=w.u(t),d=flush?-.045:.1,e0=w.sign,f0=flush?-.06:-.016,f1=flush?-.008:wallThick;
+    if(!flush)g.slab(uc-hw-.03,uc+hw+.03,d+.04,d+.07,z0,z0+h,shade(jointTone,1.2),FAR);
+    const planks=Math.max(2,Math.round(2*hw/.2)),pw=2*hw/planks;
+    for(let k=0;k<planks;k++){
+      const a=uc-hw+k*pw;
+      g.slab(a+.006,a+pw-.006,d,d+.04,z0,z0+h-.012,shade(tone,own(.86,1.08)*(1-.25*smooth((.5-own(0,1)*h)/.5))),FAR);
+      // Sun and salt have taken the paint off the foot of the door.
+      if(k%2===0)g.slab(a+.01,a+pw-.01,d-.006,d,z0,z0+.3,shade(mix(tone,rgb('8a8171'),.6),own(.85,1.05)),NEAR);
     }
-    wallBoard(at(0,h+.05,.016),n,hw+.1,.05,shade(oldTimber,1.05));
-    if(lintel){
-      wallBoard(at(0,h+.215,.034),n,hw+.3,.115,shade(ashlar,1.12),{corners:.95});
-      wallBoard(at(0,h+.095,.036),n,hw+.3,.012,shade(ashlar,.6),{corners:.5});
-    }
-    plate(at(leaves===2?.07:hw-.14,h*.48,.024),n,[0,0,1],.03,.03,shade(iron,1.5),{corners:0});
-  }
-  // A window: a frame, glazing bars, a stone sill; shutters on request; warm light behind
-  // the glass when the lamps are on.
-  function windowIn(P,n,T,hw,hh,tone,{shutters=null,lit:on=true}={}){
-    const at=(t,z,out)=>[P[0]+T[0]*t+n[0]*out,P[1]+T[1]*t+n[1]*out,P[2]+z];
-    wallBoard(at(0,0,.008),n,hw,hh,rgb('1c262b'),{flat:true,corners:under});
-    // The sky in the upper panes.
-    wallBoard(at(-hw*.45,hh*.45,.012),n,hw*.38,hh*.36,rgb('5f7f8e'),{flat:true,corners:.5,op:.55});
-    if(on)glow(...at(0,0,.012),.02,hw*.9,hh*.9,rgb('ffcf8a'),.85,Math.atan2(n[1],n[0]));
     for(const e of [-1,1]){
-      wallBoard(at(e*hw,0,.018),n,.035,hh+.035,tone);
-      wallBoard(at(0,e*hh,.018),n,hw+.035,.035,tone);
+      g.slab(uc+e*(hw+.05)-.05,uc+e*(hw+.05)+.05,f0,f1,z0,z0+h+.1,shade(oldTimber,1.05),NEAR);
+      for(const z of [.35,h-.35])if(leaves===2||e*e0<0)g.slab(uc+e*(hw-.32)-.3,uc+e*(hw-.32)+.3,d-.012,d,z0+z-.022,z0+z+.022,shade(iron,1.1),NEAR);
     }
-    wallBoard(at(0,0,.02),n,.014,hh,tone);wallBoard(at(0,0,.02),n,hw,.014,tone);
-    wallBoard(at(0,-hh-.08,.03),n,hw+.12,.045,shade(ashlar,1.15));
-    for(const e of [-1,1])stain(at(e*(hw+.06),-hh-.42,.03),n,.045,rand(.22,.34),rgb('6f6d62'),.3);
-    if(shutters)for(const e of [-1,1])for(let k=0;k<3;k++)wallBoard(at(e*(hw+.06+(k+.5)*hw*.3),0,.02),n,hw*.15-.004,hh+.02,shade(shutters,rand(.88,1.06)));
+    g.slab(uc-hw-.1,uc+hw+.1,f0,f1,z0+h,z0+h+.1,shade(oldTimber,1.05),NEAR);
+    if(lintel){
+      g.slab(uc-hw-.3,uc+hw+.3,-.04,.05,z0+h+.1,z0+h+.33,shade(ashlar,1.12),NEAR);
+      g.slab(uc-hw-.3,uc+hw+.3,-.03,-.016,z0+h+.083,z0+h+.1,shade(ashlar,.6),CLOSE);
+    }
+    const knob=uc+e0*(leaves===2?.07:hw-.14);
+    g.slab(knob-.03,knob+.03,d-.024,d,z0+h*.48-.03,z0+h*.48+.03,shade(iron,1.5),CLOSE);
+  }
+  // A window: a pane of dark glass set back in the reveal (lit warm when it gets dark), the sky
+  // in its upper panes, a frame and a cross of glazing bars, a stone sill; shutters on request.
+  function windowIn(w,t,zc,hw,hh,tone,{shutters=null,lit:on=true}={}){
+    const g=w.g,uc=w.u(t),d=.08,pane={layer:8,material:roomCode({tone:1,lit:on,glow:true})};
+    g.slab(uc-hw,uc+hw,d+.02,d+.05,zc-hh,zc+hh,rgb('1c262b'),pane);
+    const sky=[uc+w.sign*-hw*.83,uc+w.sign*-hw*.07].sort((p,q)=>p-q);
+    g.slab(sky[0],sky[1],d+.012,d+.02,zc+hh*.09,zc+hh*.81,rgb('415761'),{...pane,layer:12});
+    for(const e of [-1,1]){
+      g.slab(uc+e*hw-.035,uc+e*hw+.035,-.018,d+.02,zc-hh-.035,zc+hh+.035,tone,NEAR);
+      g.slab(uc-hw-.035,uc+hw+.035,-.018,d+.02,zc+e*hh-.035,zc+e*hh+.035,tone,NEAR);
+    }
+    g.slab(uc-.014,uc+.014,d-.012,d+.012,zc-hh,zc+hh,tone,NEAR);g.slab(uc-hw,uc+hw,d-.012,d+.012,zc-.014,zc+.014,tone,NEAR);
+    g.slab(uc-hw-.12,uc+hw+.12,-.08,d+.02,zc-hh-.125,zc-hh-.035,shade(ashlar,1.15),NEAR);
+    if(shutters)for(const e of [-1,1])for(let k=0;k<3;k++){
+      const u=uc+e*(hw+.06+(k+.5)*hw*.3);
+      g.slab(u-hw*.15+.004,u+hw*.15-.004,-.04,-.018,zc-hh-.02,zc+hh+.02,shade(shutters,own(.88,1.06)),NEAR);
+    }
   }
   // A lamp on a wall (lit when the harbour's lamps are): a small lantern of the harbour's
   // kind on its bracket; under a roof (n upright) an enamel shade on its flex, and the bulb.
@@ -83,104 +111,93 @@ export function furnishQuay(kit){
   }
   // A shed with a pitched roof. f: its frame (front towards -v); hu, hv: half sizes along
   // u and v; ridge 'u' or 'v': which way the ridge runs. walls: which of front, back,
-  // left (-u), right (+u) to build.
-  function shed(f,{hu,hv,eave,rise,ridge='u',wall=whitewash,roof=tile,walls=['front','back','left','right'],sheet=false,quoins=true,overhang=.28,openings={}}){
-    const sides={front:{n:[f.nx,f.ny,0],T:f.U,c:f.at(0,-hv),hw:hu,gable:ridge==='v'},back:{n:[-f.nx,-f.ny,0],T:f.U,c:f.at(0,hv),hw:hu,gable:ridge==='v'},
-      left:{n:[-f.tx,-f.ty,0],T:f.V,c:f.at(-hu,0),hw:hv,gable:ridge==='u'},right:{n:[f.tx,f.ty,0],T:f.V,c:f.at(hu,0),hw:hv,gable:ridge==='u'}};
+  // left (-u), right (+u) to build; openings in each: [t0,t1,z0,z1] along its T. lining:
+  // the colour of a wall's inner face, where one sees it (the open hall).
+  // Returns its walls, each with its frame of the building kit (g: u along the wall from its
+  // middle, left to right seen from outside, v into the wall, z up from the quay) and u(t).
+  function shed(f,{hu,hv,eave,rise,ridge='u',wall=whitewash,roof=tile,walls=['front','back','left','right'],sheet=false,quoins=true,overhang=.28,openings={},lining={}}){
+    const sides={front:{n:[f.nx,f.ny],T:f.U,c:f.at(0,-hv),hw:hu,gable:ridge==='v'},back:{n:[-f.nx,-f.ny],T:f.U,c:f.at(0,hv),hw:hu,gable:ridge==='v'},
+      left:{n:[-f.tx,-f.ty],T:f.V,c:f.at(-hu,0),hw:hv,gable:ridge==='u'},right:{n:[f.tx,f.ty],T:f.V,c:f.at(hu,0),hw:hv,gable:ridge==='u'}};
+    for(const w of Object.values(sides)){
+      const U=[-w.n[1],w.n[0]];
+      w.sign=Math.sign(U[0]*w.T[0]+U[1]*w.T[1]);w.u=t=>w.sign*t;
+      w.g=kitFrame(land,w.c.slice(0,2),Math.atan2(U[1],U[0]),f.base);
+    }
+    const has=key=>walls.includes(key),wt=wallThick;
     for(const key of walls){
-      const w=sides[key],top=t=>eave+(w.gable?rise*(1-Math.abs(t)/w.hw):0);
-      // Plaster in broad boards between the openings (nothing lies behind a door or a window
-      // but its own dark); the gable above the eaves in narrow ones under a verge board,
-      // so the verge is straight.
-      const at=(t,z,out=0)=>[w.c[0]+w.T[0]*t+w.n[0]*out,w.c[1]+w.T[1]*t+w.n[1]*out,f.base+z];
-      const holes=openings[key]??[];
-      const clear=(t,z,ht,hz)=>!holes.some(([t0,t1,z0,z1])=>t+ht>t0-.03&&t-ht<t1+.03&&z+hz>z0-.03&&z-hz<z1+.03);
-      const boards=(t0,t1,lo,hi,most)=>{
-        const tm=(t0+t1)/2;
-        let spans=[[lo,hi]];
-        for(const [o0,o1,z0,z1] of holes)if(o0<tm&&o1>tm)spans=spans.flatMap(([l,h])=>[[l,Math.min(h,z0)],[Math.max(l,z1),h]].filter(([a,b])=>b-a>.03));
-        for(const [l,h] of spans){
-          const m=Math.ceil((h-l)/most);
-          for(let j=0;j<m;j++)wallBoard(at(tm,l+(h-l)*(j+.5)/m),w.n,(t1-t0)/2+.05,(h-l)/m/2+.05,wall,{layer:8,corners:under});
-        }
-      };
-      const cuts=[...new Set([-w.hw,w.hw,...holes.flatMap(o=>[o[0],o[1]])])].sort((p,q)=>p-q);
-      for(let i=0;i+1<cuts.length;i++){
-        const n=Math.max(1,Math.ceil((cuts[i+1]-cuts[i])/1.2)),cw=(cuts[i+1]-cuts[i])/n;
-        for(let k=0;k<n;k++)boards(cuts[i]+k*cw,cuts[i]+(k+1)*cw,0,eave,1.4);
-      }
+      const w=sides[key],g=w.g,hw=w.hw,side=key==='left'||key==='right';
+      // The side walls run between the front and the back; those carry the corners. An open
+      // front stands on posts at its corners (the hall): the side walls begin behind them.
+      const t0=side?-hw+wt:-hw,t1=side&&has('back')?hw-wt:hw;
+      const [ua,ub]=[w.u(t0),w.u(t1)].sort((p,q)=>p-q);
+      const holes=(openings[key]??[]).map(([a,b,z0,z1])=>{const [p,q]=[w.u(a),w.u(b)].sort((m,n)=>m-n);return {a0:p,a1:q,z0,z1}}).sort((p,q)=>p.a0-q.a0);
+      // Plaster round the openings, to the eaves; over them a gable to the roof.
+      // (pierce takes the openings side by side: only those below the eaves here.)
+      const low=holes.filter(o=>o.z0<eave);
+      pierce(ua,ub,-.08,eave,low,(a,b,z0,z1)=>g.slab(a,b,0,wt,z0,z1,wall,PLASTER));
+      if(lining[key])pierce(ua,ub,0,eave,low,(a,b,z0,z1)=>g.slab(a,b,wt,wt+.02,z0,z1,lining[key],FAR));
       if(w.gable){
-        const n=Math.ceil(2*w.hw/.14),cw=2*w.hw/n;
-        for(let k=0;k<n;k++){
-          const t0=-w.hw+k*cw,high=Math.min(top(t0),top(t0+cw))-.015;
-          if(high>eave+.02)boards(t0,t0+cw,eave-.02,high,3);
+        // A frame across the wall: u out of it, v along it from its left end.
+        const U=[-w.n[1],w.n[0]],gf=kitFrame(land,[w.c[0]-U[0]*hw,w.c[1]-U[1]*hw],Math.atan2(w.n[1],w.n[0]),f.base);
+        const pf=rise/hw,step=.22,cut=holes.filter(o=>o.z1>eave).map(o=>({...o,a0:o.a0+hw,a1:o.a1+hw}));
+        for(let z=0;z<rise-.05;z+=step){
+          const top=Math.min(rise,z+step),a=top/pf,b=2*hw-top/pf;
+          if(b-a>.3)pierce(a,b,eave+z,eave+top,cut,(p,q,z0,z1)=>gf.slab(-wt,0,p,q,z0,z1,wall,PLASTER));
         }
-        const len=Math.hypot(w.hw,rise),board=shade(rgb('d6cfbd'),.92);
-        for(const e of [-1,1]){
-          const Z=unit([-e*w.T[0]*w.hw,-e*w.T[1]*w.hw,rise]),m=at(e*w.hw/2,eave+rise/2-.1,.02);
-          plate(m,w.n,Z,.1,len/2+.06,shade(board,lit(w.n[0],w.n[1])),{corners:.95,layer:8});
-          plate(m.map((v,j)=>v+w.n[j]*.008-(j===2?.085:0)),w.n,Z,.012,len/2+.06,shade(board,.7*lit(w.n[0],w.n[1])),{corners:.9});
+        const len=Math.hypot(hw,rise),board=shade(rgb('d6cfbd'),.92);
+        for(const [v0,dir,proud] of [[0,1,.012],[2*hw,-1,.024]]){
+          // Under each slope a band a finger proud of the wall closes the steps of the courses
+          // (low ones, so that the band stays narrow; its top a little inside the roof), and the
+          // verge board lies on it with the dark of its shadow under it.
+          const s=[0,dir*hw/len,rise/len],nn=[0,-dir*rise/len,hw/len],P=(u,down)=>[u,v0+s[1]*len/2-nn[1]*down,eave+s[2]*len/2-nn[2]*down];
+          gf.free(P(-wt/2,.17),[len/2,wt/2+proud,.14],[0,dir*hw,rise],nn,wall,PLASTER);
+          gf.free(P(proud+.012,.15),[len/2+.06,.012,.1],[0,dir*hw,rise],nn,board,NEAR);
+          gf.free(P(proud+.006,.262),[len/2+.06,.006,.012],[0,dir*hw,rise],nn,shade(board,.7),CLOSE);
         }
       }
-      // The plaster is smooth: old damp and another day's whitewash show as broad soft stains,
-      // grey and green at the foot where the rain splashes, streaks under the eaves.
-      for(let k=0;k<Math.max(2,Math.round(w.hw*1.3));k++){
-        const t=rand(-.7,.7)*w.hw,z=rand(.8,eave-.5),ht=Math.min(rand(.45,1),(w.hw-Math.abs(t))/1.5),hz=Math.min(rand(.3,.6),z/1.6,(eave-z)/1.5);
-        stain(at(t,z,.03),w.n,ht,hz,shade(wall,rand(0,1)<.65?rand(.84,.92):1.06),rand(.1,.17));
+      // A course of stone at the foot; at the corners of the building it reaches round them.
+      const plinth=mix(wall,rgb('6a675f'),.6),doors=holes.filter(o=>o.z0<.3).map(o=>({...o,a0:o.a0-.06,a1:o.a1+.06}));
+      for(let t=-hw;t<hw-.05;){
+        const L=Math.min(own(.9,1.3),hw-t);
+        // (The front and the back reach round the corners where a side wall meets them.)
+        const ta=t-(!side&&t===-hw&&has('left')?.02:0),tb=t+L+(!side&&t+L>=hw-1e-9&&has('right')?.02:0);t+=L;
+        const [a,b]=[w.u(ta),w.u(tb)].sort((p,q)=>p-q);
+        pierce(a,b,-.08,.305,doors,(p,q,z0,z1)=>g.slab(p,q,-.02,.06,z0,z1,shade(plinth,own(.97,1.03)),NEAR));
       }
-      for(let t=-w.hw+.55;t<w.hw-.5;t+=rand(.7,1.2))if(clear(t,.3,.5,.3))
-        stain(at(t,.4,.03),w.n,rand(.35,.5),rand(.16,.24),mix(shade(wall,.8),mix(rgb('7d7b6c'),weed,.35),.5),rand(.14,.24));
-      if(!w.gable)for(let t=-w.hw+.4;t<w.hw-.3;t+=rand(.5,1.3)){
-        const len=rand(.3,.8);
-        if(clear(t,eave-len/2-.05,.1,len/2))stain(at(t,eave-len*.6-.05,.03),w.n,.05,len*.5,shade(wall,.74),.16);
-      }
-      // A course of stone at the foot, stone at the corners, and where the plaster has come off.
-      const plinth=mix(wall,rgb('6a675f'),.6);
-      for(let t=-w.hw;t<w.hw-.05;){
-        const L=Math.min(rand(.9,1.3),w.hw-t),tm=t+L/2;t+=L;
-        if(clear(tm,.15,L/2-.04,.14))wallBoard(at(tm,.15,.02),w.n,L/2+.03,.155,shade(plinth,rand(.97,1.03)),{corners:.95});
-        else for(const [t0,t1] of [[tm-L/2,Math.min(tm+L/2,...holes.filter(o=>o[2]<.3&&o[0]>tm-L/2).map(o=>o[0]-.06))],[Math.max(tm-L/2,...holes.filter(o=>o[2]<.3&&o[1]<tm+L/2).map(o=>o[1]+.06)),tm+L/2]])
-          if(t1-t0>.08&&clear((t0+t1)/2,.15,(t1-t0)/2-.03,.14))wallBoard(at((t0+t1)/2,.15,.02),w.n,(t1-t0)/2+.01,.155,shade(plinth,rand(.97,1.03)),{corners:.95});
-      }
+      // Stone at the corners, long and short in turn, the side walls' a little prouder.
       if(quoins)for(const e of [-1,1])for(let z=.3,k=0;z<eave-.2;z+=.3,k++){
-        const L=quoins==='straight'?.27:k%2?.2:.33;
-        wallBoard(at(e*(w.hw-L/2),z+.15,.012),w.n,L/2,.14,shade(ashlar,rand(1.02,1.2)));
+        const L=quoins==='straight'?.27:k%2?.2:.33,out=side?.036:.03;
+        const [a,b]=e>0?[hw-L,hw+out]:[-hw-out,-hw+L];
+        g.slab(a,b,-out,.05,z+.01,z+.29,shade(ashlar,own(1.02,1.2)),NEAR);
       }
+      // A patch where the plaster has come off.
       {
-        const t=rand(-.6,.6)*w.hw,z=rand(.6,eave-.6);
-        if(clear(t,z,.4,.3))for(let k=0;k<3;k++)wallBoard(at(t+rand(-.2,.2),z+(k-1)*.17,.01),w.n,rand(.12,.2),.075,shade(ashlar,rand(.95,1.15)),{corners:rand(.7,.9)});
+        const t=own(-.6,.6)*hw,z=own(.6,eave-.6),u=w.u(t);
+        if(!holes.some(o=>u+.4>o.a0-.03&&u-.4<o.a1+.03&&z+.3>o.z0-.03&&z-.3<o.z1+.03))
+          for(let k=0;k<3;k++){const c=u+own(-.2,.2),hl=own(.12,.2),zz=z+(k-1)*.17;g.slab(c-hl,c+hl,-.012,.02,zz-.075,zz+.075,shade(ashlar,own(.95,1.15)),NEAR)}
       }
     }
-    // The roof: two slopes of tiles in rows over a dark underlay, a ridge of half-round tiles;
-    // or sheets of corrugated iron.
-    const R=ridge==='u'?f.U:f.V,Sd=ridge==='u'?f.V:f.U,hs=ridge==='u'?hv:hu,hr=(ridge==='u'?hu:hv)+overhang;
-    const mid=f.at(0,0),run=hs+overhang,slopeLen=Math.hypot(run,rise*run/hs);
+    // The roof: two planes of tiles (SURFACE.tiles, with the tiles at the eaves and the verges)
+    // and a ridge of half-round tiles, or sheets of corrugated iron with their ribs; a dark
+    // underlay under it.
+    const R=ridge==='u'?[f.tx,f.ty]:[-f.nx,-f.ny],Sd=ridge==='u'?[-f.nx,-f.ny]:[f.tx,f.ty];
+    const hs=ridge==='u'?hv:hu,hr=(ridge==='u'?hu:hv)+overhang,mid=f.at(0,0);
+    const rf=kitFrame(land,mid.slice(0,2),Math.atan2(R[1],R[0]),f.base),across=Math.sign(-R[1]*Sd[0]+R[0]*Sd[1]);
+    const run=hs+overhang,ze=eave-rise*overhang/hs,zr=eave+rise;
     for(const e of [-1,1]){
-      const Z=unit([-e*Sd[0]*hs,-e*Sd[1]*hs,rise]),X=unit([e*Sd[0]*rise,e*Sd[1]*rise,hs]);
-      // r along the ridge, d down the slope from it, `out` above the slope.
-      const at=(r,d,out=0)=>[mid[0]+R[0]*r-Z[0]*d+X[0]*out,mid[1]+R[1]*r-Z[1]*d+X[1]*out,f.base+eave+rise-Z[2]*d+X[2]*out];
-      plate(at(0,slopeLen/2,-.04),X,Z,hr-.03,slopeLen/2-.03,shade(jointTone,1.1),{corners:.97,layer:8});
-      if(sheet){
-        for(let r=-hr;r<hr-.05;r+=.95)for(const [d0,d1] of [[0,slopeLen*.52],[slopeLen*.5,slopeLen]]){
-          const rm=Math.min(r+.475,hr-.2),n1=noise(rm*.7+mid[0],d0+mid[1]);
-          plate(at(rm,(d0+d1)/2,d0?0:.012),X,Z,.505,(d1-d0)/2+.02,mix(shade(roof,lit(X[0],X[1],X[2])*rand(.92,1.06)),rust,n1>.6?.5*(n1-.6)/.4:0),{corners:.96,layer:8});
-          for(const o of [-.24,0,.24])plate(at(rm+o,(d0+d1)/2,.018),X,Z,.02,(d1-d0)/2-.02,shade(roof,.72*lit(X[0],X[1],X[2])),{corners:.5,op:.7});
-        }
-      }else{
-        const rows=Math.ceil(slopeLen/.34),rd=slopeLen/rows;
-        for(let k=0;k<rows;k++)for(let r=-hr-(k%2?.13:0);r<hr;){
-          const L=rand(.44,.56),r0=Math.max(r,-hr),r1=Math.min(r+L,hr);r+=L;
-          if(r1-r0<.08)continue;
-          const moss=noise((r0+r1)*.8+mid[0],k*.7+mid[1]);
-          const c=mix(shade(roof,lit(X[0],X[1],X[2])*rand(.82,1.14)),rgb('5c5a44'),moss>.7?.5:0);
-          plate(at((r0+r1)/2,(k+.5)*rd,.006*(k%2)),X,Z,(r1-r0)/2-.006,rd/2+.012,c,{corners:.9,layer:k%2?12:8});
-        }
+      const ve=across*e*run,len=Math.hypot(run,zr-ze),s=[0,-ve/len,(zr-ze)/len],n=[0,Math.sign(ve)*(zr-ze)/len,run/len];
+      const at=(u,t,h)=>[u,ve+s[1]*t+n[1]*h,ze+s[2]*t+n[2]*h];
+      rf.free(at(0,len/2,-.13),[hr-.03,len/2-.03,.01],[1,0,0],n,shade(jointTone,1.1),FAR);
+      if(!sheet){roofPlane(rf,own,{u0:-hr,u1:hr,ve,ze,vr:0,zr,tile:roof,detail:true});continue}
+      for(let r=-hr;r<hr-.05;r+=.95)for(const [d0,d1] of [[0,len*.52],[len*.5,len]]){
+        const rm=Math.min(r+.475,hr-.2),n1=noise(rm*.7+mid[0],d0+mid[1]),lift=d0?0:.012;
+        const c=mix(shade(roof,own(.92,1.06)),rust,n1>.6?.5*(n1-.6)/.4:0);
+        rf.free(at(rm,len-(d0+d1)/2,lift+.01),[.505,(d1-d0)/2+.02,.01],[1,0,0],n,c,FAR);
+        for(const o of [-.24,0,.24])rf.free(at(rm+o,len-(d0+d1)/2,lift+.026),[.02,(d1-d0)/2-.02,.006],[1,0,0],n,shade(roof,.72),NEAR);
       }
     }
-    {
-      const a=f.at(...(ridge==='u'?[-hr,0]:[0,-hr]),eave+rise+.04),b=f.at(...(ridge==='u'?[hr,0]:[0,hr]),eave+rise+.04);
-      post(a,b,.075,shade(sheet?roof:tile,.9),{layer:8,vary:.06});
-    }
+    if(sheet)rf.slab(-hr,hr,-.12,.12,zr-.02,zr+.08,shade(roof,.9),FAR);
+    else ridgeTiles(rf,own,{u0:-hr,u1:hr,v:0,z:zr+.04,tile:shade(tile,.95)});
     // The walls stop a car; the meteor knows the shed as a building.
     const corner=[[-hu,-hv],[hu,-hv],[hu,hv],[-hu,hv]].map(([u,v])=>f.at(u,v));
     const lines={front:[0,1],right:[1,2],back:[2,3],left:[3,0]};
@@ -394,25 +411,39 @@ export function furnishQuay(kit){
 
   // ---- The hut, the stores, the hall ----
   {
-    const from=land.count;
+    const from=land.count,hutFrom=land.count;
     // The harbour master's hut: whitewashed, stone at the corners, a blue door and shutters.
     const f=frame(harbourHut.s,harbourHut.back),hl=harbourHut.halfLength,hw=harbourHut.halfWidth,front=[f.nx,f.ny,0];
-    shed(f,{hu:hl,hv:hw,eave:2.5,rise:1.2,openings:{front:[[-1.73,-.67,0,2.02],[-.02,.82,1,2],[1.68,2.52,1,2]],left:[[-.42,.42,1,2]],right:[[-.42,.42,1,2]]}});
-    const fp=(u,z)=>f.at(u,-hw,z);
-    door(fp(-1.2,0),front,f.U,.5,2,doorBlue,{leaves:1});
-    windowIn(fp(.4,1.5),front,f.U,.42,.5,rgb('d9d5c8'),{shutters:doorBlue});
-    windowIn(fp(2.1,1.5),front,f.U,.42,.5,rgb('d9d5c8'),{shutters:doorBlue});
-    windowIn(f.at(hl,0,1.5),f.U,f.V,.42,.5,rgb('d9d5c8'));
-    windowIn(f.at(-hl,0,1.5),f.U.map(v=>-v),f.V,.42,.5,rgb('d9d5c8'),{lit:false});
+    const hut=shed(f,{hu:hl,hv:hw,eave:2.5,rise:1.2,openings:{front:[[-1.73,-.67,0,2.02],[-.02,.82,1,2],[1.68,2.52,1,2]],left:[[-.42,.42,1,2]],right:[[-.42,.42,1,2]]}});
+    const fp=(u,z)=>f.at(u,-hw,z),F=hut.front,out=(P,d)=>P.map((v,j)=>v+front[j]*d);
+    door(F,-1.2,.5,2,doorBlue,{leaves:1});
+    windowIn(F,.4,1.5,.42,.5,rgb('d9d5c8'),{shutters:doorBlue});
+    windowIn(F,2.1,1.5,.42,.5,rgb('d9d5c8'),{shutters:doorBlue});
+    windowIn(hut.right,0,1.5,.42,.5,rgb('d9d5c8'));
+    windowIn(hut.left,0,1.5,.42,.5,rgb('d9d5c8'),{lit:false});
+    house('hut',hutFrom);
     wallLight(hutLamp,front);
-    // A sign over the door, a life ring, a chimney, a gutter, and what leans on the wall.
-    wallBoard(fp(-1.2,2.42).map((v,j)=>v+front[j]*.02),front,.62,.13,rgb('27405f'),{flat:true});
-    for(let k=0;k<7;k++)wallBoard(fp(-1.62+k*.14,2.42).map((v,j)=>v+front[j]*.03),front,.04,.055,rgb('e6e1d4'),{flat:true});
-    {const p=fp(-.25,1.45);plate(p.map((v,j)=>v+front[j]*.03),front,[0,0,1],.27,.27,rgb('d8521f'),{corners:0});plate(p.map((v,j)=>v+front[j]*.04),front,[0,0,1],.15,.15,shade(whitewash,lit(front[0],front[1])),{corners:0})}
-    {const [x,y]=f.at(1.9,.5);block(x,y,Q+2.9,Q+4.25,f.along,.22,.22,shade(whitewash,.97),{top:shade(tile,.8)});add(x,y,Q+3.5,.16,.16,.5,shade(whitewash,.8),0,.995,8)}
-    bar(fp(-hl-.25,2.47).map((v,j)=>v+front[j]*.3),fp(hl+.25,2.47).map((v,j)=>v+front[j]*.3),.04,rgb('3d4446'),{step:.8,layer:12});
-    stroke(fp(hl-.1,2.45).map((v,j)=>v+front[j]*.28),fp(hl-.1,.1).map((v,j)=>v+front[j]*.06),.035,rgb('3d4446'),{layer:12});
-    for(const [u,c] of [[2.75,'c9b88f'],[2.9,'c9b88f'],[-2.6,'6f5a44']])stroke(fp(u,0).map((v,j)=>v+front[j]*.45),fp(u+.05,2.3).map((v,j)=>v+front[j]*.05),.022,rgb(c),{layer:12});
+    const signFrom=land.count;
+    // A sign over the door, a life ring, a chimney, a gutter under the eaves and its pipe, and
+    // what leans on the wall.
+    {
+      const u=F.u(-1.2);F.g.slab(u-.62,u+.62,-.03,0,2.29,2.55,rgb('27405f'),NEAR);
+      for(let k=0;k<7;k++){const c=F.u(-1.62+k*.14);F.g.slab(c-.04,c+.04,-.036,-.03,2.365,2.475,rgb('e6e1d4'),CLOSE)}
+    }
+    {
+      const u=F.u(-.25);
+      for(const [t,d] of [[0,0],[Math.PI/4,.006]]){
+        const X=[Math.cos(t),0,Math.sin(t)],Z=[-Math.sin(t),0,Math.cos(t)];
+        F.g.free([u,-.018+d,1.45],[.25,.012,.25],X,Z,rgb('d8521f'),NEAR);
+        F.g.free([u,-.036+d,1.45],[.14,.006,.14],X,Z,whitewash,NEAR);
+      }
+    }
+    {const [x,y]=f.at(1.9,.5);land.box([x,y,Q+3.575],[.22,.22,.675],f.along,shade(whitewash,.97),PLASTER);land.box([x,y,Q+4.27],[.24,.24,.02],f.along,shade(tile,.8),NEAR)}
+    land.boxBeam(out(fp(-hl-.25,2.28),.3),out(fp(hl+.25,2.28),.3),.08,.07,rgb('3d4446'),NEAR);
+    land.boxBeam(out(fp(hl-.1,2.26),.28),out(fp(hl-.1,.1),.06),.07,.07,rgb('3d4446'),NEAR);
+    for(const [u,c] of [[2.75,'c9b88f'],[2.9,'c9b88f'],[-2.6,'6f5a44']])land.boxBeam(out(fp(u,0),.45),out(fp(u+.05,2.3),.05),.044,.044,rgb(c),NEAR);
+    tally(houses.at(-1),signFrom);
+    skip(872);
     {const [x,y]=fp(1.25,0);bench(x+front[0]*.45,y+front[1]*.45,front[0],front[1])}
     // A flagpole beside it.
     {
@@ -431,17 +462,18 @@ export function furnishQuay(kit){
     // The fishermen's stores: five gabled sheds in a row, their doors to the quay.
     const st=harbourStores,walls=[rgb('c6c1b4'),rgb('c9bfa6'),rgb('bfc0b8'),rgb('c8c2b2'),rgb('c4b9a2')];
     st.s.forEach((s,i)=>{
-      const g=frame(s,st.back),n=[g.nx,g.ny,0],last=st.s.length-1;
-      shed(g,{hu:st.halfWidth,hv:st.halfDepth,eave:2.45,rise:1.25,ridge:'v',wall:walls[i],roof:shade(tile,[1,.92,1.05,.96,1.02][i]),
+      const g=frame(s,st.back),n=[g.nx,g.ny,0],last=st.s.length-1,storeFrom=land.count;
+      const S=shed(g,{hu:st.halfWidth,hv:st.halfDepth,eave:2.45,rise:1.25,ridge:'v',wall:walls[i],roof:shade(tile,[1,.92,1.05,.96,1.02][i]),
         walls:['front','back',...(i===0?['left']:[]),...(i===last?['right']:[])],overhang:.12,quoins:i===0||i===last,
-        openings:{front:[[-.88,.88,0,2.07],[-.35,.35,2.55,3.19]]}});
-      const fp=(u,z)=>g.at(u,-st.halfDepth,z);
-      door(fp(0,0),n,g.U,.85,2.05,rgb(st.doors[i]));
+        openings:{front:[[-.88,.88,0,2.07]]}});
+      const fp=(u,z)=>g.at(u,-st.halfDepth,z),F=S.front;
+      door(F,0,.85,2.05,rgb(st.doors[i]));
       // A loft hatch in the gable under a hoist beam, and a number by the door.
-      door(fp(0,2.55),n,g.U,.32,.62,shade(rgb(st.doors[i]),.9),{leaves:1,lintel:false});
-      post(fp(0,3.4).map((v,j)=>v+n[j]*.02),fp(0,3.42).map((v,j)=>v+n[j]*.7),.045,oldTimber);
-      wallBoard(fp(1.25,1.75).map((v,j)=>v+n[j]*.02),n,.11,.08,rgb('e6e1d4'),{flat:true});
-      wallBoard(fp(1.25,1.75).map((v,j)=>v+n[j]*.03),n,.05,.045,rgb('27405f'),{flat:true});
+      door(F,0,.32,.62,shade(rgb(st.doors[i]),.9),{leaves:1,lintel:false,z0:2.55,flush:true});
+      land.boxBeam(fp(0,3.4).map((v,j)=>v+n[j]*.02),fp(0,3.42).map((v,j)=>v+n[j]*.7),.09,.09,oldTimber,NEAR);
+      {const u=F.u(1.25);F.g.slab(u-.11,u+.11,-.02,0,1.67,1.83,rgb('e6e1d4'),NEAR);F.g.slab(u-.05,u+.05,-.03,-.02,1.705,1.795,rgb('27405f'),CLOSE)}
+      house('store'+i,storeFrom);
+      skip([676,551,550,548,678][i]);
       // What hangs and leans outside: a net with its floats, an oar, a buoy on a nail.
       if(i%2)post(fp(-1.55,0).map((v,j)=>v+n[j]*.4),fp(-1.5,2.2).map((v,j)=>v+n[j]*.06),.02,rgb('c9b88f'));
       if(i===2){const [x,y]=fp(-1.2,0);barrel(x+n[0]*.5,y+n[1]*.5,rgb('7b5a3c'),rgb('4a4038'))}
@@ -452,32 +484,36 @@ export function furnishQuay(kit){
     wallLight(wallLamps[2],[frame(st.s[3],0).nx,frame(st.s[3],0).ny,0]);
 
     // The fish hall: open to the quay under a roof of corrugated iron on timber posts.
-    const h=harbourHall,g=frame(h.s,h.back),n=[g.nx,g.ny,0];
-    shed(g,{hu:h.halfLength,hv:h.halfDepth,eave:3.15,rise:1.3,wall:rgb('bdb8aa'),roof:rgb('6f7f78'),walls:['back','left','right'],sheet:true,overhang:.45});
+    const h=harbourHall,g=frame(h.s,h.back),n=[g.nx,g.ny,0],hallFrom=land.count;
+    const S=shed(g,{hu:h.halfLength,hv:h.halfDepth,eave:3.15,rise:1.3,wall:rgb('bdb8aa'),roof:rgb('6f7f78'),walls:['back','left','right'],sheet:true,overhang:.45,
+      lining:{back:rgb('59574f'),left:rgb('605e56'),right:rgb('605e56')}});
     for(let u=-h.halfLength+.15;u<=h.halfLength;u+=(2*h.halfLength-.3)/4){
       const [x,y]=g.at(u,-h.halfDepth+.15);
-      block(x,y,Q,Q+.3,g.along,.2,.2,shade(ashlar,1.1));
-      block(x,y,Q+.3,Q+3.15,g.along,.1,.1,shade(oldTimber,1.1),{top:null,layer:8});
+      land.box([x,y,Q+.15],[.2,.2,.15],g.along,shade(ashlar,own(1.06,1.14)),NEAR);
+      land.box([x,y,Q+1.725],[.1,.1,1.425],g.along,shade(oldTimber,own(1.06,1.14)),FAR);
       obstacle(x,y,.3);
     }
-    bar(g.at(-h.halfLength,-h.halfDepth+.15,3.05),g.at(h.halfLength,-h.halfDepth+.15,3.05),.1,shade(oldTimber,1.05),{step:1.2,thick:.14});
-    // Inside: the floor in the shade, the wall behind, boxes in stacks, an ice chest, scales, a cart.
-    for(let u=-h.halfLength+1;u<h.halfLength;u+=2)wallBoard(g.at(u,h.halfDepth-.14,1.56),n,1.05,1.6,rgb('59574f'),{flat:true,layer:8,corners:.95});
-    for(const e of [-1,1])for(let v=-h.halfDepth+.975;v<h.halfDepth-.2;v+=1.95)wallBoard(g.at(e*(h.halfLength-.14),v,1.56),[-e*g.tx,-e*g.ty,0],1.02,1.6,rgb('605e56'),{flat:true,layer:8,corners:.95});
-    // A dado of tiles along the back wall, and the rail the hooks hang from.
-    for(let u=-h.halfLength+.3;u<h.halfLength-.2;u+=.6)wallBoard(g.at(u+.3,h.halfDepth-.16,.6),n,.292,.59,shade(rgb('7f8a86'),rand(.7,.78)),{flat:true});
-    wallBoard(g.at(0,h.halfDepth-.17,2.25),n,h.halfLength-.4,.03,shade(iron,1.3),{flat:true});
+    for(const e of [-1,1])land.boxBeam(g.at(e*h.halfLength,-h.halfDepth+.15,3.05),g.at(0,-h.halfDepth+.15,3.05),.14,.2,shade(oldTimber,1.05),FAR);
+    // Inside: the floor in the shade, a dado of tiles along the back wall, the rail the hooks hang from.
+    const inner=h.halfDepth-wallThick-.02;
     for(let u=-h.halfLength+1;u<h.halfLength;u+=2)for(let v=-h.halfDepth+1;v<h.halfDepth;v+=2){
       const [x,y]=g.at(u,v);
-      flag(x,y,Q+.012,g.along,1.02,1.02,shade(rgb('55534e'),rand(.95,1.05)),.97,12,.7);
+      land.box([x,y,Q+.002],[1,1,.01],g.along,shade(rgb('55534e'),own(.95,1.05)),FAR);
     }
+    for(let u=-h.halfLength+.3;u<h.halfLength-.2;u+=.6){const [x,y]=g.at(u+.3,inner-.0075);land.box([x,y,Q+.6],[.292,.0075,.59],g.along,shade(rgb('7f8a86'),own(.7,.78)),NEAR)}
+    for(const e of [-1,1]){const [x,y]=g.at(e*(h.halfLength-.4)/2,inner-.02);land.box([x,y,Q+2.25],[(h.halfLength-.4)/2,.012,.03],g.along,shade(iron,1.3),NEAR)}
+    house('hall',hallFrom);
+    const hall=houses.at(-1);
+    skip(600);
     for(const [u,v,k] of [[-5.8,2.9,5],[-4.9,2.9,6],[-4,2.95,4],[-5.6,1.9,3],[1.2,3,5],[2.1,3,6],[3,2.95,5],[3.9,3,3],[5.6,1.2,4],[5.7,2.2,6]]){const [x,y]=g.at(u,v);trays(x,y,g.along+(Math.abs(u)>5?Math.PI/2:0),k)}
     {const [x,y]=g.at(-1.6,2.9);block(x,y,Q,Q+.95,g.along,.9,.5,rgb('d5d9d8'),{top:rgb('c3c9c9')});obstacle(x,y,.9)}
     {const [x,y]=g.at(-2.2,.6);block(x,y,Q,Q+.12,g.along,.45,.45,shade(iron,1.6));stroke([x,y,Q+.12],[x,y,Q+1.3],.035,shade(iron,1.4),{layer:12});disc(x,y,Q+1.32,.17,rgb('d9d5c8'));obstacle(x,y,.5)}
     {const [x,y]=g.at(4.2,.4);pallets(x,y,g.along+.2,2);trays(x+.05,y,g.along+.2,2)}
     wallLight(wallLamps[3],[0,0,1]);wallLight(wallLamps[4],[0,0,1]);
     // A board on the gable with the hall's name in pale marks.
-    {const end=[-g.tx,-g.ty,0],p=g.at(-h.halfLength,-1,2.6).map((v,j)=>v+end[j]*.02);wallBoard(p,end,1,.2,rgb('27405f'),{flat:true});for(let k=0;k<5;k++)wallBoard(g.at(-h.halfLength,-1.56+k*.28,2.6).map((v,j)=>v+end[j]*.03),end,.085,.1,rgb('e6e1d4'),{flat:true})}
+    const boardFrom=land.count;
+    {const L=S.left,u=L.u(-1);L.g.slab(u-1,u+1,-.025,0,2.4,2.8,rgb('27405f'),NEAR);for(let k=0;k<5;k++){const c=L.u(-1.56+k*.28);L.g.slab(c-.085,c+.085,-.033,-.025,2.5,2.7,rgb('e6e1d4'),CLOSE)}}
+    tally(hall,boardFrom);
     {const [mx,my]=g.at(0,0);mirror(mx,my,Q+1.6,6,3,1.5,rgb('bdb8aa'),.5);mirror(mx,my,Q+3.9,6.4,3.4,.6,rgb('6f7f78'),.55)}
     kit.count.buildings=land.count-from;
   }
@@ -753,135 +789,26 @@ export function furnishQuay(kit){
     kit.count.gear=land.count-from;
   }
 
-  // ---- The foot of the lighthouse ----
+  // ---- The foot of the lighthouse: the lantern over its door, the keeper's store ----
+  // (The tower with its plinth, steps and door is of boxes, lighthouse.js. Built of plates
+  // here, the foot took 10,083 draws from the harbour's stream and its lantern 17 more.)
   {
-    const from=land.count,{x,y}=lighthouseAt,z=moleLevel,face=Math.atan2(-.15,-1);
-    const P=(a,r,h)=>[x+r*Math.cos(a),y+r*Math.sin(a),z+h];
-    // A plinth of ashlar in two courses under a weathered capping; the door's side stays open for the steps.
-    const n=30;
-    for(let course=0;course<2;course++)for(let k=0;k<n;k++){
-      const a=TAU*(k+.5*course)/n,ca=Math.cos(a),sa=Math.sin(a);
-      panel(...P(a,2.96,.2+.4*course).slice(0,2),z+.2+.4*course,ca,sa,2.96*Math.tan(Math.PI/n)-.01,.19,shade(ashlar,lit(ca,sa)*rand(.98,1.14)),.9);
-      if(course)plate(P(a,2.92,.84),unit([ca*.5,sa*.5,1]),unit([-ca,-sa,.5]),2.92*Math.tan(Math.PI/n)+.01,.09,shade(copingTone,lit(ca,sa,1)*rand(.95,1.05)),{corners:.93});
-    }
-    for(let k=0;k<12;k++){const a=TAU*k/12;panel(...P(a,2.76,.4).slice(0,2),z+.4,Math.cos(a),Math.sin(a),.78,.4,jointTone,kit.sealMark)}
-    // Up to the first window the shaft is cut stone in courses, painted with the tower's cream
-    // and its red band: one sharp stone each, of mixed lengths, a few bare or chipped. They
-    // stop at the door's surround. (The soft shell of lighthouse.js stands a hand behind them.)
-    const ca=Math.cos(face),sa=Math.sin(face),sill=.97,doorW=.59,doorH=1.75,ringW=.34;
-    const cream=rgb('e1cfad'),red=rgb('a44734'),bare=rgb('8d8270'),trim=rgb('b1a38b');
-    const radius=h=>2.73-1.10*Math.max(0,h-.74)/18,pitch=.197;
-    // How far the surround reaches to either side of the door's middle at a height.
-    const surround=h=>{
-      const up=h-sill;
-      if(up<-.1)return 0;
-      if(up<doorH)return doorW+ringW;
-      return up<doorH+doorW+ringW?Math.sqrt((doorW+ringW)**2-(up-doorH)**2):0;
-    };
-    for(let row=0;row<33;row++){
-      const h=.84+(row+.5)*pitch,r=radius(h)+.02,gap=Math.max(0,surround(h)-.05)/r;
-      const from=face+gap,span=TAU-2*gap;
-      for(let a=from+(gap?0:rand(0,.3));a<from+span-.02;){
-        const L=Math.min(rand(.26,.5),(from+span-a)*r),am=a+L/r/2;a+=L/r;
-        if(L<.06)continue;
-        const band=h>4.25&&h<7.5,low=h<1.25,flaked=rand(0,1)<.07;
-        let c=low?shade(bare,1.12):band?red:cream;
-        if(flaked&&!low)c=mix(c,trim,rand(.4,.7));
-        const tone=(.87+.10*Math.cos(am-2.25))*rand(.93,1.07)*(rand(0,1)<.05?.86:1);
-        panel(x+r*Math.cos(am),y+r*Math.sin(am),z+h,Math.cos(am),Math.sin(am),L/2-.008,pitch/2-.008,shade(c,tone),rand(.84,.93));
-        // A chip or a speck on some faces.
-        if(rand(0,1)<.16)panel(x+(r+.006)*Math.cos(am+rand(-.3,.3)*L/r),y+(r+.006)*Math.sin(am+rand(-.3,.3)*L/r),z+h+rand(-.04,.04),Math.cos(am),Math.sin(am),rand(.02,.05),rand(.012,.03),shade(low?bare:trim,tone*rand(.75,1.1)),rand(.2,.6));
-      }
-    }
-    for(let k=0;k<14;k++)for(let j=0;j<4;j++){
-      const a=TAU*k/14,h=.84+(j+.5)*33*pitch/4,r=radius(h)-.06;
-      panel(x+r*Math.cos(a),y+r*Math.sin(a),z+h,Math.cos(a),Math.sin(a),r*Math.tan(Math.PI/14)+.03,33*pitch/8+.02,jointTone,kit.sealMark);
-    }
-    // Stone steps up to the door: a landing and four steps of three stones each between two cheeks,
-    // their front edges worn pale.
-    {
-      const rise=sill/5,S=(r,t,h)=>[x+ca*r-sa*t,y+sa*r+ca*t,z+h];
-      for(let k=0;k<5;k++){
-        const r0=2.7+(k?.6+(k-1)*.32:0),r1=k?r0+.32:3.3,h=sill-k*rise,rm=(r0+r1)/2;
-        flag(...S(rm,0,h-.006).slice(0,2),z+h-.006,face,(r1-r0)/2+.012,.95,jointTone,under);
-        const cutAt=[-.95,-.3+rand(-.1,.1),.33+rand(-.1,.1),.95];
-        for(let j=0;j<3;j++){
-          const t0=cutAt[j],t1=cutAt[j+1],tm=(t0+t1)/2,c=shade(copingTone,rand(.9,1.04));
-          flag(...S(rm,tm,h).slice(0,2),z+h,face,(r1-r0)/2+.006,(t1-t0)/2-.007,c,.9);
-          flag(...S(r1-.035,tm,h+.004).slice(0,2),z+h+.004,face,.03,(t1-t0)/2-.03,shade(c,rand(1.1,1.2)),.5,12,.8);
-          panel(...S(r1,tm,h-rise/2).slice(0,2),z+h-rise/2,ca,sa,(t1-t0)/2-.007,rise/2-.006,shade(ashlar,lit(ca,sa)*rand(.96,1.1)),.9);
-        }
-        panel(...S(r1-.004,0,h-rise/2).slice(0,2),z+h-rise/2,ca,sa,.95,rise/2,jointTone,under);
-        for(const e of [-1,1])panel(...S(rm,e*.95,h/2).slice(0,2),z+h/2,-sa*e,ca*e,(r1-r0)/2+.012,h/2,shade(ashlar,lit(-sa*e,ca*e)*rand(1,1.1)),.95);
-      }
-      for(let r=2.8;r<4.4;r+=.5)obstacle(x+ca*r,y+sa*r,.6);
-    }
-    // The door: a surround of cut stone that follows the round of the wall, jambs in long and
-    // short work, an arch of eleven wedge stones with its keystone; planks under the round
-    // head, strap hinges, a ring; a lantern over it and a plaque beside it.
-    {
-      const R=radius(sill+1)+.04;
-      // A place on the wall: `side` metres round it from the door's middle, `up` above the sill.
-      const W=(side,up,out=0)=>{const a=face+side/R;return [x+(R+out)*Math.cos(a),y+(R+out)*Math.sin(a),z+sill+up]};
-      const N=side=>{const a=face+side/R;return [Math.cos(a),Math.sin(a),0]},Tn=side=>{const a=face+side/R;return [-Math.sin(a),Math.cos(a),0]};
-      const stone=()=>shade(trim,rand(.94,1.12));
-      for(const e of [-1,1])for(let k=0;k<9;k++){
-        const w=k%2?.2:ringW,hh=doorH/9,side=e*(doorW+w/2),n=N(side);
-        plate(W(side,(k+.5)*hh,.012),n,[0,0,1],w/2-.006,hh/2-.006,shade(stone(),lit(n[0],n[1])),{corners:.9});
-        if(k%2)plate(W(e*(doorW+.2+(ringW-.2)/2),(k+.5)*hh,.006),N(e*(doorW+.27)),[0,0,1],(ringW-.2)/2+.02,hh/2-.006,shade(k%4===1?cream:shade(cream,.94),(.87+.10*Math.cos(face-2.25))),{corners:.9});
-      }
-      const wedges=11;
-      for(let k=0;k<wedges;k++){
-        const t=Math.PI*(k+.5)/wedges,key=k===(wedges-1)/2,c=key?shade(trim,1.18):stone();
-        for(const [rho,hz] of key?[[doorW+.09,.085],[doorW+.27,.1]]:[[doorW+ringW*.25,ringW*.25],[doorW+ringW*.75,ringW*.25]]){
-          const side=rho*Math.cos(t),n=N(side),T=Tn(side);
-          plate(W(side,doorH+rho*Math.sin(t),key?.035:.014),n,[T[0]*Math.cos(t),T[1]*Math.cos(t),Math.sin(t)],rho*Math.PI/wedges/2-.006,hz-(hz<.09?.003:.006),shade(c,lit(n[0],n[1])),{corners:.9});
-        }
-      }
-      // The sill, and the dark of the doorway behind the planks.
-      plate(W(0,-.05,.05),N(0),[0,0,1],doorW+ringW+.05,.05,shade(copingTone,lit(ca,sa)),{corners:.92});
-      const D=(t,h,out)=>W(t,h,-.1+out),nrm=N(0),green=rgb('3d5a4c');
-      plate(D(0,(doorH+doorW)/2,-.03),nrm,[0,0,1],doorW+.03,(doorH+doorW)/2+.02,jointTone,{corners:under});
-      for(const e of [-1,1]){
-        // The reveals: the thickness of the wall beside the door.
-        const side=e*doorW,n=Tn(side).map(v=>-e*v);
-        plate(W(side,doorH/2,-.045),n,[0,0,1],.055,doorH/2,shade(trim,.7*lit(n[0],n[1])),{corners:.9});
-      }
-      const planks=6,pw=2*doorW/planks;
-      for(let k=0;k<planks;k++){
-        const t=-doorW+(k+.5)*pw,top=doorH+Math.sqrt(Math.max(0,doorW**2-t*t))-.01;
-        plate(D(t,top/2,0),nrm,[0,0,1],pw/2-.005,top/2-.005,shade(green,lit(ca,sa)*rand(.86,1.08)),{corners:.92});
-        // Paint worn off at the foot.
-        plate(D(t,.14,.006),nrm,[0,0,1],pw/2-.012,.12,shade(mix(green,rgb('8a8171'),.55),rand(.85,1.05)),{corners:.4,op:.8});
-      }
-      for(const h of [.3,1.05,1.75]){
-        plate(D(-.08,h,.012),nrm,[0,0,1],doorW-.12,.028,shade(iron,1.25),{corners:.7});
-        for(let t=-doorW+.12;t<doorW-.25;t+=.19)plate(D(t,h,.018),nrm,[0,0,1],.012,.012,shade(iron,2),{corners:0});
-      }
-      plate(D(doorW-.16,.95,.016),nrm,[0,0,1],.05,.05,shade(iron,1.5),{corners:0});
-      plate(D(doorW-.16,.95,.022),nrm,[0,0,1],.028,.028,green,{corners:0});
-      plate(D(doorW-.16,1.16,.016),nrm,[0,0,1],.022,.05,shade(rgb('a8873f'),1.1),{corners:.6});
-      // The lantern on its bracket over the keystone.
-      wallLantern(W(0,doorH+doorW+ringW+.42,.34),N(0),.34,.56,17);
-      // The plaque: bronze, with lines of writing.
-      {
-        const side=doorW+ringW+.42,n=N(side),T=Tn(side);
-        plate(W(side,1.42,.012),n,[0,0,1],.2,.14,shade(rgb('6b5a36'),lit(n[0],n[1])),{corners:.9});
-        for(let k=0;k<4;k++)plate(W(side+(k===3?-.05:0),1.5-k*.055,.02),n,[0,0,1],k===3?.09:.15,.011,shade(rgb('c9b377'),rand(.9,1.05)),{corners:.4});
-        for(const [du,dv] of [[1,1],[1,-1],[-1,1],[-1,-1]])plate([W(side,1.42,.02)[0]+T[0]*du*.18,W(side,1.42,.02)[1]+T[1]*du*.18,z+sill+1.42+dv*.12],n,[0,0,1],.009,.009,shade(rgb('c9b377'),1.1),{corners:0});
-      }
-    }
+    const from=land.count,{x,y}=lighthouseAt,z=moleLevel,{face,sill,halfWidth:doorW,height:doorH,surround:ringW}=lighthouseDoor;
+    skip(10083);
+    const N=[Math.cos(face),Math.sin(face),0];
+    for(let r=2.8;r<4.4;r+=.5)obstacle(x+N[0]*r,y+N[1]*r,.6);
+    {const up=doorH+doorW+ringW+.42,r=lighthouseRadius(sill+up)+.34;wallLantern([x+r*N[0],y+r*N[1],z+sill+up],N,.34,.56,17)}
     // The keeper's store against the tower, on the side of the open sea: white, under tiles.
     {
       const a=62*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),r=4.35;
       // Its frame: u outwards from the tower, the front towards the way one comes.
-      const f=frameAt(x+r*ca,y+r*sa,ca,sa,sa,-ca,z);
-      shed(f,{hu:1.75,hv:2.05,eave:2.3,rise:1.05,ridge:'v',walls:['front','back','right'],overhang:.15,quoins:'straight',
+      const f=frameAt(x+r*ca,y+r*sa,ca,sa,sa,-ca,z),keeperFrom=land.count;
+      const S=shed(f,{hu:1.75,hv:2.05,eave:2.3,rise:1.05,ridge:'v',walls:['front','back','right'],overhang:.15,quoins:'straight',
         openings:{front:[[-.73,.33,0,1.97],[.7,1.3,1.07,1.83]],right:[[-.04,.64,1.05,1.85]]}});
-      const front=[f.nx,f.ny,0],fp=(u,h)=>f.at(u,-2.05,h);
-      door(fp(-.2,0),front,f.U,.5,1.95,rgb('3d5a4c'),{leaves:1});
-      windowIn(fp(1,1.45),front,f.U,.3,.38,rgb('d9d5c8'));
-      windowIn(f.at(1.75,.3,1.45),f.U,f.V,.34,.4,rgb('d9d5c8'),{shutters:rgb('3d5a4c')});
+      door(S.front,-.2,.5,1.95,rgb('3d5a4c'),{leaves:1});
+      windowIn(S.front,1,1.45,.3,.38,rgb('d9d5c8'));
+      windowIn(S.right,.3,1.45,.34,.4,rgb('d9d5c8'),{shutters:rgb('3d5a4c')});
+      house('keeper',keeperFrom);
     }
     // An old anchor on a block of stone, where the mole meets the head.
     {const a=228*Math.PI/180;anchor(x+7.9*Math.cos(a),y+7.9*Math.sin(a),a+1.9,z)}

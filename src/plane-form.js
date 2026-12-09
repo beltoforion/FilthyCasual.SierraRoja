@@ -25,6 +25,7 @@ import {TAU,clamp,rgb} from './cloud.js';
 import {morphWave,formFloats,pairByShares,modeStep} from './engine/morph.js';
 import {wheelLayout,wheelRadius} from './wheels.js';
 import {lampMount} from './headlights.js';
+import {finishSteps,due} from './engine/steps.js';
 
 const mix=(a,b,t)=>a+(b-a)*t;
 const lerp3=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
@@ -345,7 +346,8 @@ function write(out,text,place,stroke,c,material=0,spacing=.012){
 // ---- the aeroplane -----------------------------------------------------------------
 // `step` is the spacing of the splats on the broad surfaces; fine parts scale with it.
 // Built in the datum frame and set on its wheels at the end.
-export function buildPlane(step=.03){
+export function buildPlane(step=.03){return finishSteps(planeSteps(step))}
+function* planeSteps(step){
   const out=makeCollector(),fine=Math.min(.016,step*.55),detail=Math.min(.011,step*.38);
   // What sits behind the panes is seen through them and from the pilot's seat: coarser.
   const inner=Math.min(.03,step*.8),innerDetail=Math.min(.016,step*.5);
@@ -403,24 +405,24 @@ export function buildPlane(step=.03){
     return [fuselagePaint(p,n,v<=.5?v:1-v),12];
   },{crisp:false,face:p=>[p[0],0,p[2]-thrust]});
   // Louvres in the side panels: five slanted slots, dark inside, with a bright lip behind each.
-  for(const s of [-1,1])patch(out,(u,v)=>{const y=mix(louvre.y0,louvre.y1,u),z=mix(louvre.z0,louvre.z1,v);return [s*halfWidth(y,z),y,z]},step*.3,(p,n)=>{
+  for(const s of [-1,1]){if(due())yield;patch(out,(u,v)=>{const y=mix(louvre.y0,louvre.y1,u),z=mix(louvre.z0,louvre.z1,v);return [s*halfWidth(y,z),y,z]},step*.3,(p,n)=>{
     const [,y,z]=p;
     if(y>.875&&y<1.325&&z>1.125&&z<1.275){
       const q=((y-.86)+.45*(z-1.11))/.092,f=q-Math.floor(q);
       if(f<.34)return [f<.22?rgb('0d0c0c'):scaleC(orange,1.22),0];
     }
     return [fuselagePaint(p,n),12];
-  },{crisp:false,face:[s,0,0]});
+  },{crisp:false,face:[s,0,0]});}
   // Panel joints: the nose bowl, the firewall and the split of the side panels.
   {
     const radial=q=>unit([q[0],0,q[2]-thrust]),raised=q=>add(q,scale(radial(q),.002));
-    for(const y of [1.42,.735])line(out,Array.from({length:121},(_,k)=>raised(skinEven(y,k/120))),.0035,scaleC(seam,.55),0,radial,fine);
-    for(const s of [-1,1])line(out,Array.from({length:24},(_,k)=>{const y=mix(.735,1.42,k/23);return raised([s*halfWidth(y,1.335),y,1.335])}),.003,scaleC(seam,.55),0,radial,fine);
+    for(const y of [1.42,.735]){if(due())yield;line(out,Array.from({length:121},(_,k)=>raised(skinEven(y,k/120))),.0035,scaleC(seam,.55),0,radial,fine);}
+    for(const s of [-1,1]){if(due())yield;line(out,Array.from({length:24},(_,k)=>{const y=mix(.735,1.42,k/23);return raised([s*halfWidth(y,1.335),y,1.335])}),.003,scaleC(seam,.55),0,radial,fine);}
   }
   // Fasteners along the panel joints.
-  for(const s of [-1,1]){
-    for(let k=0;k<9;k++)roundFace(out,skin(.80+k*.068,s*(Math.PI/2-.05)),[s,0,.1],.009,detail,()=>[alloyLight,0]);
-    for(let k=0;k<7;k++){const a=s*(.25+k*.2);roundFace(out,skin(1.395,a),[Math.sin(a),0,Math.cos(a)],.008,detail,()=>[alloyLight,0])}
+  for(const s of [-1,1]){if(due())yield;
+    for(let k=0;k<9;k++){if(due())yield;roundFace(out,skin(.80+k*.068,s*(Math.PI/2-.05)),[s,0,.1],.009,detail,()=>[alloyLight,0]);}
+    for(let k=0;k<7;k++){if(due())yield;const a=s*(.25+k*.2);roundFace(out,skin(1.395,a),[Math.sin(a),0,Math.cos(a)],.008,detail,()=>[alloyLight,0])}
   }
   // The nose bowl: it rounds forward to the spinner; two air inlets show the cylinders'
   // fins, the landing lights sit low on either side, the carburettor scoop below.
@@ -436,7 +438,7 @@ export function buildPlane(step=.03){
     if(lamp<.066)return null;
     return [fuselagePaint([x,y,z],[n[0],0,Math.max(n[2],-.1)]),12];
   },{crisp:false,face:[0,1,0]});
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     const c=lampAt(s);
     out.kind='lamp'+s;
     roundFace(out,c,[0,1,0],.058,detail,(p)=>{const r=Math.hypot(p[0]-c[0],p[2]-c[2]);return [r<.016?rgb('fff6e0'):mixC(rgb('aeb8c2'),rgb('e8eef2'),r/.058),2]});
@@ -447,7 +449,7 @@ export function buildPlane(step=.03){
   box(out,[-.115,1.36,.985],[.115,1.72,1.10],fine*1.4,(p,n)=>n[1]>.5?[Math.abs(((p[0]+.115)/.02)%1)<.5?rgb('131313'):rgb('4a4b4d'),0]:[coat(orange,n,.9),12]);
   // Exhaust stubs: two short pipes out of the cowl's bottom, blued and sooty at the mouth.
   out.kind='engine';
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     const a=[s*.22,.86,.95],b=[s*.235,.74,.84];
     tube(out,[a,b],.03,rgb('6b5a4c'),fine);
     ring(out,b,sub(b,a),.03,.007,rgb('8d7b68'));
@@ -459,7 +461,7 @@ export function buildPlane(step=.03){
   const hub=[0,prop.y,thrust];
   revolve(out,[0,1.745,thrust],[0,2.02,thrust],t=>.158*(1-t*t)**.62+.004,fine,(p,n)=>[polish(n),0]);
   ring(out,[0,1.748,thrust],[0,1,0],.158,.008,alloyDark);
-  for(const s of [-1,1])for(const face of [1,-1]){
+  for(const s of [-1,1]){if(due())yield;for(const face of [1,-1]){if(due())yield;
     patch(out,(u,v)=>{
       const r=mix(.13,prop.radius,u),t=(r-.13)/(prop.radius-.13);
       const chord=(.062+.098*Math.sin(Math.PI*t**.72))*(t>.9?Math.sqrt(1-((t-.9)/.1)**2*.8):1),beta=Math.atan2(.34,r)+.05;
@@ -473,7 +475,7 @@ export function buildPlane(step=.03){
       if(Math.abs(r-.46)<.045&&Math.abs(p[2]-thrust)<.03)return [rgb('d9d4c6'),0];
       return [mixC(alloyDark,alloyLight,.45+.4*Math.sin(r*23)*.5+.25*n[2]),0];
     },{face:[0,face,0],thick:.003});
-  }
+  }}
   out.part=planeParts.disc;
   // The blur of the turning blades: a few rings of wide, soft splats that run into one
   // another, so it is one faint sheet without a grain and without a drawn rim. It is darker
@@ -481,11 +483,11 @@ export function buildPlane(step=.03){
   // two broad sectors are a little denser and turn slowly, as the eye catches the blades.
   {
     const rings=9,r0=.20,dr=(prop.radius-.02-r0)/(rings-1);
-    for(let k=0;k<rings;k++){
+    for(let k=0;k<rings;k++){if(due())yield;
       const r=r0+k*dr,count=Math.max(6,Math.round(TAU*r/(dr*1.05))),t=k/(rings-1);
       const c=t>.86?mixC(rgb('7d7f80'),yellow,.55):mixC(rgb('4f5256'),rgb('8f9295'),smooth(.15,.8,t));
       const density=(.10+.07*Math.sin(Math.PI*smooth(.05,.95,t)))*(k===rings-1?.7:1);
-      for(let i=0;i<count;i++){
+      for(let i=0;i<count;i++){if(due())yield;
         const a=TAU*(i+.5*(k%2))/count,sector=.75+.5*Math.cos(a)**4;
         out.disc([r*Math.sin(a),prop.y+.004,thrust+r*Math.cos(a)],[Math.cos(a),0,-Math.sin(a)],[Math.sin(a),0,Math.cos(a)],dr*1.25,dr*1.15,c,0,density*sector,.003,[0,1,0]);
       }
@@ -508,20 +510,20 @@ export function buildPlane(step=.03){
   hull(-4.70,coneFrom,hullRows/3);
   // The doors: a dark shut line round each, hinged at the front post, with two hinges and a handle.
   out.kind='fuselage';
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     const on=(y,z)=>[s*(halfWidth(y,z)+.002),y,z];
     const round=[[.285,1.52],[.285,1.012],[-.545,1.012],[-.545,1.52]].map(([y,z])=>on(y,z));
     line(out,round,.0035,scaleC(seam,.5),0,()=>[s,0,0],fine);
-    for(const z of [1.10,1.42])line(out,[on(.305,z-.03),on(.305,z+.03)],.007,scaleC(orange,.8),0,()=>[s,0,0],fine);
+    for(const z of [1.10,1.42]){if(due())yield;line(out,[on(.305,z-.03),on(.305,z+.03)],.007,scaleC(orange,.8),0,()=>[s,0,0],fine);}
     line(out,[on(-.47,1.36),on(-.40,1.36)],.008,alloyLight,0,()=>[s,0,0],fine);
   }
   // Stringers show through the fabric of the rear fuselage: a light line with a shade below.
   out.kind='tail';
-  for(const s of [-1,1])for(const a of [.42,.95,1.55,2.2,2.75]){
+  for(const s of [-1,1]){if(due())yield;for(const a of [.42,.95,1.55,2.2,2.75]){if(due())yield;
     const points=Array.from({length:24},(_,k)=>skin(mix(-1.5,-4.55,k/23),s*a));
     const normal=p=>unit([p[0],0,p[2]-(section(p[1])[1]+section(p[1])[2])/2]);
     line(out,points.map(p=>add(p,scale(normal(p),.003))),.006,scaleC(orange,1.1),12,normal,step*.9);
-  }
+  }}
   // The glass: a faint tint, thin enough to see the cabin through it.
   out.kind='glass';
   patch(out,(u,v)=>skinEven(mix(-1.40,.72,u),v),step*.9,(p,n)=>{
@@ -536,7 +538,7 @@ export function buildPlane(step=.03){
   // Frames: the windscreen's edge, its centre strip and the two bracing tubes behind it,
   // the door posts and the sills.
   out.kind='fuselage';
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     const post=(y,z0,z1)=>tube(out,[[s*(halfWidth(y,z0)+.004),y,z0],[s*(halfWidth(y,z1)+.004),y,z1]],.014,frame,fine);
     post(.285,1.50,1.95);post(-.54,1.50,1.95);
     line(out,Array.from({length:14},(_,k)=>{const y=mix(.72,-1.40,k/13),z=sill(y)-.006;return [s*(halfWidth(y,z)+.004),y,z]}),.012,frame,12,()=>[s,0,.2],fine);
@@ -573,21 +575,21 @@ export function buildPlane(step=.03){
       return [col,12,.98,part];
     },{face:[0,0,top?1:-1],thick:.003});
   };
-  for(const s of [-1,1]){wingSkin(s,true);wingSkin(s,false)}
+  for(const s of [-1,1]){if(due())yield;wingSkin(s,true);wingSkin(s,false)}
   // Tip lights sit in the rounded tips; the tip's edge is closed by the two skins.
   // Rib tapes on the fabric, the joint of the metal leading edge, corrugations on the
   // metal flaps and ailerons.
-  for(const s of [-1,1])for(const top of [1,-1]){
+  for(const s of [-1,1]){if(due())yield;for(const top of [1,-1]){if(due())yield;
     out.kind='wing';
     const nTop=()=>[0,0,top];
-    for(let x=W.root+.31;x<W.tip;x+=.31){
+    for(let x=W.root+.31;x<W.tip;x+=.31){if(due())yield;
       const until=wingPart(x,.9)?(x<W.flap[1]?W.flap[2]:W.aileron[2])-.012:.985;
       if(top>0&&Math.abs(x-roundel.x)<roundel.r)continue;
       const pts=Array.from({length:15},(_,k)=>{const q=wingPoint(s*x,mix(.03,until,k/14),top);return [q[0],q[1],q[2]+top*.0025]});
       line(out,pts,.011,scaleC(wingTint(x,top>0),top>0?1.07:.80),12,nTop,step*.95);
     }
     line(out,Array.from({length:40},(_,k)=>{const q=wingPoint(s*mix(W.root,W.tip,k/39),.17,top);return [q[0],q[1],q[2]+top*.002]}),.005,scaleC(seam,top>0?.9:.6),0,nTop,step);
-    for(const [x0,x1,h,part] of [[W.flap[0]+.03,W.flap[1]-.03,W.flap[2],planeParts.flap],[W.aileron[0]+.03,W.aileron[1]-.03,W.aileron[2],planeParts.aileron]]){
+    for(const [x0,x1,h,part] of [[W.flap[0]+.03,W.flap[1]-.03,W.flap[2],planeParts.flap],[W.aileron[0]+.03,W.aileron[1]-.03,W.aileron[2],planeParts.aileron]]){if(due())yield;
       out.part=part;
       for(let x=x0;x<x1;x+=top>0?.075:.15){
         const pts=[.03,.5,.97].map(t=>{const q=wingPoint(s*x,mix(h+.012,.99,t),top);return [q[0],q[1],q[2]+top*.0025]});
@@ -595,7 +597,7 @@ export function buildPlane(step=.03){
       }
       out.part=0;
     }
-  }
+  }}
   // The centre section over the cabin: white like the car's roof, with the skylight.
   out.kind='roof';
   patch(out,(u,v)=>wingPoint(mix(-W.root,W.root,u),v**1.45,1),step,(p,n,u,v)=>{
@@ -607,7 +609,7 @@ export function buildPlane(step=.03){
   patch(out,(u,v)=>wingPoint(mix(-.43,.43,u),mix(.12,.70,v),1),step*.9,(p,n,u,v)=>Math.abs(p[0])<.018||Math.abs(v-.5)<.02?null:[mixC(glassTint,rgb('6f8894'),.3),13,.55,0,2.],{face:[0,0,1],thick:.003});
   // The roundels with the 7 on the wings (to be read from behind) and on the fuselage sides.
   const seven=(place,size,stroke)=>write(out,'7',(u,v)=>place((u-.3)*size,(v-.5)*size),stroke,black,0,detail);
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     out.kind='roundel'+s;
     const at=(a,b)=>{const q=wingPoint(s*roundel.x+a,roundel.c-b/W.chord,1);return [[q[0],q[1],q[2]+.002],[0,0,1]]};
     patch(out,(u,v)=>at(mix(-roundel.r,roundel.r,u),mix(-roundel.r,roundel.r,v))[0],step*.5,(p,n,u,v)=>{
@@ -618,7 +620,7 @@ export function buildPlane(step=.03){
     ring(out,at(0,0)[0],[0,0,1],roundel.r,.006,scaleC(white,.8),12,fine);
     seven((a,b)=>{const m=at(a,b);return [[m[0][0],m[0][1],m[0][2]+.002],m[1]]},.44,.026);
   }
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     out.kind='roundel'+s;
     const at=(a,b)=>{const y=sideDisc.y+s*a,z=sideDisc.z+b,x=halfWidth(y,z);return [[s*x,y,z],unit([s,0,.12])]};
     const ink=(a,b)=>inkDistance('7',a/sideDisc.size+.3,b/sideDisc.size+.5)*sideDisc.size;
@@ -643,23 +645,23 @@ export function buildPlane(step=.03){
 
   // Struts: a V from the lower longeron to the two spars, with jury struts.
   out.kind='strut';
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     const foot=[s*.555,.10,.93];
-    for(const c of [.27,.66]){
+    for(const c of [.27,.66]){if(due())yield;
       const top=wingPoint(s*2.78,c,-1),mid=lerp3(foot,top,.56);
       strut(out,foot,top,.048,.017,orange,step);
       tube(out,[mid,wingPoint(s*(mid[0]*s),c,-1)],.009,rgb('c9c2b3'),fine);
     }
     box(out,[s*.555-.03,.05,.90],[s*.555+.03,.16,.96],fine,(p,n)=>[coat(orange,n,.85),12]);
     // Aileron and flap hinge brackets under the wing.
-    for(const x of [.9,1.75,2.6,3.3,4.0,4.6]){const q=wingPoint(s*x,x<2.93?W.flap[2]:W.aileron[2],-1);box(out,[q[0]-.012,q[1]-.05,q[2]-.035],[q[0]+.012,q[1]+.03,q[2]],detail*1.5,()=>[rgb('40403e'),0])}
+    for(const x of [.9,1.75,2.6,3.3,4.0,4.6]){if(due())yield;const q=wingPoint(s*x,x<2.93?W.flap[2]:W.aileron[2],-1);box(out,[q[0]-.012,q[1]-.05,q[2]-.035],[q[0]+.012,q[1]+.03,q[2]],detail*1.5,()=>[rgb('40403e'),0])}
   }
   // Pitot tube under the left wing, fuel caps, tie-down rings.
   out.kind='wing';
   {
     const q=wingPoint(-3.25,.22,-1);
     tube(out,[q,[q[0],q[1],q[2]-.11],[q[0],q[1]+.30,q[2]-.11]],.009,alloy,fine,true);
-    for(const s of [-1,1]){
+    for(const s of [-1,1]){if(due())yield;
       const cap=wingPoint(s*1.05,.30,1);
       roundFace(out,[cap[0],cap[1],cap[2]+.004],[0,0,1],.038,detail,(p)=>[Math.hypot(p[0]-cap[0],p[1]-cap[1])<.012?alloyDark:rgb('a8261c'),0]);
       const tie=wingPoint(s*2.78,.27,-1);
@@ -669,7 +671,7 @@ export function buildPlane(step=.03){
 
   // --- tail ---
   out.kind='tail';
-  for(const s of [-1,1])for(const top of [1,-1]){
+  for(const s of [-1,1]){if(due())yield;for(const top of [1,-1]){if(due())yield;
     patch(out,(u,v)=>{
       const x=s*mix(.03,stab.semi,u),[le,te]=stabEdges(x),y=mix(le,te,v);
       return [x,y,stab.z+top*(.006+.02*Math.sqrt(Math.max(0,1-(2*v-1)**2)))];
@@ -679,7 +681,7 @@ export function buildPlane(step=.03){
       const ax=Math.abs(p[0]);
       return [scaleC(coat(orange,n,top>0?.97:1.),1-.03*Math.cos(TAU*ax/.2)),12,.98,part];
     },{face:[0,0,top],thick:.003});
-    for(let x=.2;x<1.5;x+=.2){
+    for(let x=.2;x<1.5;x+=.2){if(due())yield;
       const [le,te]=stabEdges(x);
       for(const [a,b,part] of [[le-.03,stab.hinge+.012,0],[stab.hinge-.012,te+.02,planeParts.elevator]]){
         out.part=part;
@@ -687,8 +689,8 @@ export function buildPlane(step=.03){
       }
       out.part=0;
     }
-  }
-  for(const s of [-1,1]){
+  }}
+  for(const s of [-1,1]){if(due())yield;
     patch(out,(u,v)=>{
       const z=mix(fin.low,fin.top,u),[front,back]=finEdges(z),y=mix(front,back,v);
       return [s*(.004+.018*Math.sqrt(Math.max(0,1-(2*v-1)**2))),y,z];
@@ -699,7 +701,7 @@ export function buildPlane(step=.03){
       return [scaleC(coat(band?white:orange,[n[0],0,.25],.98),1-.03*Math.cos(TAU*z/.21)),12,.98,part];
     },{face:[s,0,0],thick:.003});
     out.part=planeParts.rudder;
-    for(let z=1.42;z<2.5;z+=.21){const [,back]=finEdges(z);line(out,[[s*.022,fin.hinge-.02,z],[s*.012,back+.03,z]],.008,scaleC(orange,1.07),12,()=>[s,0,0],step)}
+    for(let z=1.42;z<2.5;z+=.21){if(due())yield;const [,back]=finEdges(z);line(out,[[s*.022,fin.hinge-.02,z],[s*.012,back+.03,z]],.008,scaleC(orange,1.07),12,()=>[s,0,0],step)}
     out.part=0;
     // Bracing wires: fin to tailplane, tailplane to the fuselage's bottom.
     line(out,[[s*.02,-4.52,2.12],[s*.98,-4.48,stab.z+.03]],.004,steel,0,()=>[0,-1,0],fine);
@@ -711,14 +713,14 @@ export function buildPlane(step=.03){
   out.kind='tailwheel';
   {
     const axle=[0,tail.y,tail.hub];
-    for(const dz of [0,.012,.024])line(out,[[0,-4.32,1.262+dz],[0,-4.52,1.14+dz*.6]],.022-dz*.3,rgb('2d2f31'),0,()=>[0,-.5,-1],fine);
-    for(const s of [-1,1])tube(out,[[s*.035,-4.52,1.15],[s*.035,tail.y,tail.hub]],.008,steel,fine);
+    for(const dz of [0,.012,.024]){if(due())yield;line(out,[[0,-4.32,1.262+dz],[0,-4.52,1.14+dz*.6]],.022-dz*.3,rgb('2d2f31'),0,()=>[0,-.5,-1],fine);}
+    for(const s of [-1,1]){if(due())yield;tube(out,[[s*.035,-4.52,1.15],[s*.035,tail.y,tail.hub]],.008,steel,fine);}
     revolve(out,[-.03,tail.y,tail.hub],[.03,tail.y,tail.hub],t=>tail.r*(1-.5*(2*t-1)**4),detail*1.6,()=>[rubber,0]);
-    for(const s of [-1,1])roundFace(out,[s*.031,tail.y,tail.hub],[s,0,0],tail.r*.62,detail*1.5,(p)=>[Math.hypot(p[1]-tail.y,p[2]-tail.hub)<.02?alloyDark:alloy,0]);
+    for(const s of [-1,1]){if(due())yield;roundFace(out,[s*.031,tail.y,tail.hub],[s,0,0],tail.r*.62,detail*1.5,(p)=>[Math.hypot(p[1]-tail.y,p[2]-tail.hub)<.02?alloyDark:alloy,0]);}
   }
   // --- lights and aerials ---
   out.kind='light';
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     const tipAt=wingPoint(s*(W.semi-.035),.42,0),c=s<0?rgb('b4261c'):rgb('1e8a4a');
     ellipsoid(out,add(tipAt,[s*.03,0,0]),[.035,.06,.03],detail*1.3,()=>[c,1]);
     box(out,[tipAt[0]-.02,tipAt[1]-.075,tipAt[2]-.012],[tipAt[0]+.02,tipAt[1]+.075,tipAt[2]+.012],detail*1.6,(p,n)=>[polish(n),0]);
@@ -744,7 +746,7 @@ export function buildPlane(step=.03){
 
   // --- undercarriage ---
   out.kind='gear';
-  for(const s of [-1,1]){
+  for(const s of [-1,1]){if(due())yield;
     const axle=[s*.90,mainY,.40],front=[s*.50,.98,.935],rear=[s*.50,.22,.905],belly=[s*.10,.56,.90];
     strut(out,front,axle,.04,.016,orange,step*.9);
     strut(out,rear,axle,.04,.016,orange,step*.9);
@@ -766,7 +768,7 @@ export function buildPlane(step=.03){
   patch(out,(u,v)=>[mix(-.50,.50,u),.70,mix(.95,1.50,v)],step*1.2,()=>[scaleC(interior,.5),0],{face:[0,-1,0],crisp:false});
   patch(out,(u,v)=>[mix(-.50,.50,u),mix(-1.40,-.62,v),1.34],step*1.2,()=>[scaleC(interior,.75),0],{face:[0,0,1],crisp:false});
   patch(out,(u,v)=>[mix(-.52,.52,u),-.60,mix(.95,1.34,v)],step*1.2,()=>[scaleC(interior,.6),0],{face:[0,1,0],crisp:false});
-  for(const s of [-1,1])patch(out,(u,v)=>{const y=mix(-.56,.66,u),z=mix(.96,1.47,v);return [s*(halfWidth(y,z)-.012),y,z]},step*1.2,(p)=>[scaleC(interior,.85+.08*Math.sin(p[1]*40)),0],{face:[-s,0,0],crisp:false});
+  for(const s of [-1,1]){if(due())yield;patch(out,(u,v)=>{const y=mix(-.56,.66,u),z=mix(.96,1.47,v);return [s*(halfWidth(y,z)-.012),y,z]},step*1.2,(p)=>[scaleC(interior,.85+.08*Math.sin(p[1]*40)),0],{face:[-s,0,0],crisp:false});}
   // The panel: glare shield, six flight instruments before the pilot, engine gauges,
   // a radio and a row of switches.
   const panelY=.50;
@@ -782,12 +784,12 @@ export function buildPlane(step=.03){
   [[-.385,1.535,2.2],[-.27,1.535,1.2],[-.155,1.535,.4],[-.385,1.415,2.9],[-.27,1.415,1.57],[-.155,1.415,3.4]].forEach(([x,z,a])=>dial(x,z,.046,a));
   [[.10,1.55,1],[.185,1.55,2.4],[.27,1.55,.7],[.355,1.55,2.0],[.44,1.55,1.3]].forEach(([x,z,a])=>dial(x,z,.03,a,false));
   box(out,[-.085,panelY-.012,1.37],[.045,panelY,1.59],innerDetail*1.5,(p,n)=>n[1]<-.5?[p[2]>1.50&&p[2]<1.57&&Math.abs(p[0]+.02)<.05?rgb('3fb07a'):rgb('161718'),p[2]>1.50&&p[2]<1.57&&Math.abs(p[0]+.02)<.05?4:0]:[rgb('161718'),0]);
-  for(let k=0;k<9;k++)box(out,[.09+k*.045,panelY-.022,1.335],[.105+k*.045,panelY,1.365],innerDetail*1.6,()=>[k%3?rgb('c9c6bd'):rgb('b4261c'),0]);
+  for(let k=0;k<9;k++){if(due())yield;box(out,[.09+k*.045,panelY-.022,1.335],[.105+k*.045,panelY,1.365],innerDetail*1.6,()=>[k%3?rgb('c9c6bd'):rgb('b4261c'),0]);}
   // Compass on the glare shield.
   ellipsoid(out,[0,panelY-.02,1.675],[.04,.035,.035],innerDetail*1.5,(p,n)=>[n[1]<-.3?rgb('e8e2cf'):rgb('151516'),0]);
   // Rudder pedals, sticks (they move with the controls), the throttle on the left wall.
-  for(const x of [-.27,.27]){
-    for(const dx of [-.11,.11])box(out,[x+dx-.04,.56,.98],[x+dx+.04,.585,1.09],innerDetail*1.8,()=>[rgb('8b8d8f'),0]);
+  for(const x of [-.27,.27]){if(due())yield;
+    for(const dx of [-.11,.11]){if(due())yield;box(out,[x+dx-.04,.56,.98],[x+dx+.04,.585,1.09],innerDetail*1.8,()=>[rgb('8b8d8f'),0]);}
     out.part=planeParts.stick;
     tube(out,[[x,.22,.94],[x,.20,1.30]],.011,rgb('1d1e20'),inner);
     tube(out,[[x,.20,1.30],[x,.185,1.42]],.019,rgb('101011'),inner);
@@ -798,7 +800,7 @@ export function buildPlane(step=.03){
   ellipsoid(out,[-.50,.235,1.545],[.02,.02,.02],innerDetail,()=>[rgb('16171a'),0]);
   // Seats: leather with an orange stripe, harness.
   out.kind='seat';
-  for(const x of [-.27,.27]){
+  for(const x of [-.27,.27]){if(due())yield;
     box(out,[x-.215,-.36,1.075],[x+.215,.06,1.13],inner*1.3,(p,n)=>[scaleC(Math.abs(p[0]-x)<.05?scaleC(orange,.8):leather,.8+.25*Math.max(0,n[2])),0]);
     patch(out,(u,v)=>[x+mix(-.21,.21,u),-.36-.11*v-.012,1.10+.60*v],inner*1.3,(p,n,u,v)=>[scaleC(Math.abs(p[0]-x)<.05?scaleC(orange,.8):leather,.7+.2*Math.sin(v*38)**2),0],{face:[0,-1,.2],crisp:false});
     patch(out,(u,v)=>[x+mix(-.21,.21,u),-.36-.11*v+.03,1.10+.60*v],inner*1.3,(p,n,u,v)=>[scaleC(Math.abs(p[0]-x)<.05?scaleC(orange,.85):leather,.9+.2*Math.sin(v*38)**2),0],{face:[0,1,-.2],crisp:false});
@@ -854,7 +856,7 @@ export function buildPlane(step=.03){
   out.part=0;
 
   // On its wheels, in the car's frame.
-  for(const s of out){s.p=toCar(s.p);s.a=turn(s.a);s.b=turn(s.b);s.n=turn(s.n)}
+  for(const s of out){if(due())yield;s.p=toCar(s.p);s.a=turn(s.a);s.b=turn(s.b);s.n=turn(s.n)}
   return out;
 }
 
@@ -892,11 +894,12 @@ function rotationOf(a,b,n){
 }
 // Builds the plane with a spacing that uses about `share` of `count` splats.
 let lastStep=.0325;
-function fittedPlane(count,share=.985){
-  let step=lastStep,plane=buildPlane(step);
+function* fittedPlane(count,share=.985){
+  let step=lastStep,plane=yield* planeSteps(step);
   for(let k=0;k<8&&(plane.length>count||plane.length<(share-.02)*count);k++){
+    if(due())yield;
     step*=Math.pow(plane.length/(share*count),.6);
-    plane=buildPlane(step);
+    plane=yield* planeSteps(step);
   }
   lastStep=step;
   if(plane.length>count)throw Error(`Das Flugzeug braucht ${plane.length} Splats, das Auto hat nur ${count}.`);
@@ -946,11 +949,13 @@ export const planeHubShare=t=>smooth(0,C.hubsBy,t);
 // wanted by car and plane at once, or one of them would show a hole: a plane splat takes
 // the car splat the seam let go last before it is needed itself (so stations correspond).
 // deficit counts the plane splats for which the car had none to give in time (0).
-export function makePlaneTargets(car,base,sports=null){
+export function makePlaneTargets(car,base,sports=null){return finishSteps(planeTargetSteps(car,base,sports))}
+// makePlaneTargets in steps (steps.js).
+function* planeTargetSteps(car,base,sports=null){
   const count=car.count,records=new Float32Array(count*formFloats),partner=new Int32Array(count).fill(-1);
   const kinds=rallyKinds(car,base),free=[];
   for(let i=0;i<count;i++)if(kinds[i]!==null&&!kinds[i].startsWith('wheel'))free.push(i);
-  const plane=fittedPlane(free.length);
+  const plane=yield* fittedPlane(free.length);yield;
   const let_go=new Float32Array(count);
   for(const i of free){
     const k=i*formFloats;
@@ -958,6 +963,7 @@ export function makePlaneTargets(car,base,sports=null){
     if(sports&&sports[k+3]>0&&sports[k+4]>0)let_go[i]=Math.max(let_go[i],releaseAt(sports[k+1]));
   }
   free.sort((a,b)=>let_go[a]-let_go[b]);
+  yield;
   const need=plane.map(s=>needAt(s.p)),wanted=plane.map((_,j)=>j).sort((a,b)=>need[a]-need[b]);
   const stack=[],short=[];
   let next=0;
@@ -1017,9 +1023,11 @@ export const planeName='plane';
 
 // Adds the plane to the forms of the player's car (makePlayerCar in sports-car.js), before
 // the renderer is made. Returns the number of the form.
-export function addPlaneForm(car){
+export function addPlaneForm(car){return finishSteps(planeFormSteps(car))}
+// addPlaneForm in steps (steps.js), for the loading screen.
+export function* planeFormSteps(car){
   const base=car.morph.forms[0].records,sports=car.morph.forms.find(f=>f.name==='sports')?.records??null;
-  const {records,partner,count,deficit}=makePlaneTargets(car,base,sports);
+  const {records,partner,count,deficit}=yield* planeTargetSteps(car,base,sports);
   const number=car.morph.add({name:planeName,records,partner,shown:count,wave:planeWave,hubs:planeLines.hubs});
   car.morph.forms[number].deficit=deficit;
   return number;

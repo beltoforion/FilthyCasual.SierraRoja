@@ -111,7 +111,9 @@ export function createTraffic(route){
     car.angle=Math.atan2(car.dir*tx,car.dir*ty);
     car.x=p.x+nx*car.dir*1.95;car.y=p.y+ny*car.dir*1.95;
     // On a bridge the road is its deck (bridges.js).
-    const height=route.roadHeight??route.surface;
+    const road=route.roadHeight??route.surface,lava=route.lava?.map.active?route.lava:null;
+    // Over a lava field the cars drive on the lava (eruption.js).
+    const height=lava?(x,y)=>road(x,y)+lava.height(x,y):road;
     car.z=height(car.x,car.y);
     car.sin=Math.sin(car.angle);car.cos=Math.cos(car.angle);
     const dz=height(car.x+car.sin,car.y+car.cos)-car.z;
@@ -126,6 +128,13 @@ export function createTraffic(route){
       const look=car.path.at(car.s+car.dir*(6+1.3*car.speed));
       if(car.path.crawl?.(look.x,look.y)||car.path.crawl?.(car.x,car.y))target=Math.min(target,3.2);
       if(car.path.shut?.(look.x,look.y)||car.path.shut?.(car.x,car.y))target=0;
+      // Lava (eruption.js): the cars stop before molten lava (one that the lava has reached
+      // drives on out of it) and crawl over the cooled field.
+      const lava=route.lava?.map.active?route.lava:null;
+      if(lava){
+        if(lava.molten(look.x,look.y)&&!lava.molten(car.x,car.y))target=0;
+        else if(lava.height(look.x,look.y)>.2||lava.height(car.x,car.y)>.2)target=Math.min(target,3.2);
+      }
       if(Math.abs(Math.sin(car.angle)*look.nx-Math.cos(car.angle)*(-look.ny))>.24)target=Math.min(target,5);
       for(const [j,other] of agents.entries()){
         if(j===i)continue;

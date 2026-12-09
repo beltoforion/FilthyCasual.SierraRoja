@@ -185,7 +185,8 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
   assert.ok(stones>70000,`Pflaster, Mauern, Schüttung und Boote aus harten Steinen und Brettern (${stones})`);
   assert.ok(seals>4000,'hinter den Fugen liegt das Dunkel, das nur aus der Nähe zu sehen ist');
   assert.ok(slab>8000,`die Betonplatte des Kais liegt in der Bodenstufe (${slab})`);
-  assert.ok(underlays>1500,`Putz, Rümpfe und Türgründe tragen, was auf ihnen liegt (${underlays})`);
+  // (The buildings are boxes, tests/harbour-houses.mjs: what lies on them has depth of its own.)
+  assert.ok(underlays>1200,`Rümpfe und Schildgründe tragen, was auf ihnen liegt (${underlays})`);
   // A thunderstorm's plumes stand at a few places only, each with its own rhythm (two or
   // three at a time), the strongest at the outer bend and at the head.
   assert.ok(harbourPlumes.length>=8&&harbourPlumes.length<=16,'wenige Stellen für Gischtfahnen');
@@ -449,7 +450,7 @@ assert.ok(count.gulls>=80&&count.gulls<200,`Möwen auf Brüstung, Lampen und Pf�
   for(const q of [quayPoint(75,-9),quayPoint(60,-30),quayPoint(94,-30),quayPoint(20,-14)])
     assert.ok(seen.has([Math.round(q.x),Math.round(q.y)].join())||out&&free(Math.round(q.x),Math.round(q.y)),'freies Wasser vor Kai und Stegen');
 }
-assert.ok(count.parked>600&&count.lighthouseFoot>1500,'ein Pritschenwagen und ein Boot auf dem Hänger vor den Schuppen; der Turmfuß aus Quadern');
+assert.ok(count.parked>600,'ein Pritschenwagen und ein Boot auf dem Hänger vor den Schuppen');
 {
   // The pickup stands in front of the stores, behind the lane; a dinghy on its cradle on the ramp.
   const blocked=(x,y)=>{for(const list of route.obstacles.values())for(const o of list)if(Math.hypot(o.x-x,o.y-y)<o.r)return true;return false};

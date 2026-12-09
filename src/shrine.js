@@ -7,6 +7,7 @@
 import {TAU,clamp,random,rgb,shade} from './cloud.js';
 import {M} from './materials.js';
 import {makePath,roundCorners,smooth} from './regions.js';
+import {due} from './engine/steps.js';
 
 export const torii={x:300,y:975};
 // The forecourt terrace: a rounded rectangle, levelled to one height.
@@ -430,42 +431,43 @@ function addHall(cloud,x,y,base){
 
 // Builds the shrine into the land and plants its forest. route.surface gives
 // heights; forest and the wild templates (models: name -> indices) take the trees.
-export function addShrine(land,route,{forest,models,obstacle,floor,slopes}){
+export function* addShrine(land,route,{forest,models,obstacle,floor,slopes}){
   const shrine=route.shrine,rand=random(5531),road=shrine.road;
   const shadow=rgb('554936');
   // The forecourt: pale raked gravel and a path of granite slabs to the hall.
   const gravel=rgb('c7c1b2');
-  for(let x=court.x-court.hx;x<=court.x+court.hx;x+=.62)for(let y=court.y-court.hy;y<=court.y+court.hy;y+=.62){
+  for(let x=court.x-court.hx;x<=court.x+court.hx;x+=.62){if(due())yield;for(let y=court.y-court.hy;y<=court.y+court.hy;y+=.62){
+    if(due())yield;
     const px=x+rand(-.2,.2),py=y+rand(-.2,.2),d=courtDistance(px,py);
     if(d>.6||shrine.lane(px,py)<2.6)continue;
     // Rake lines run across the approach.
     const furrow=.95+.05*Math.cos(py*TAU/.9);
     floor(px,py,.03,.5,.5,.02,shade(gravel,furrow*rand(.97,1.03)*(d>-.5?.92:1)),rand(0,TAU),.97*Math.min(1,(.6-d)/.8),4);
-  }
+  }}
   // Granite slabs, each a few splats, with gravel showing in the joints.
   const slabs=(x,y,hu,hv)=>{
     const c=shade(rgb('b9b4a8'),rand(.9,1.04));
     for(const u of [-.5,.5])for(const v of [-.5,.5])floor(x+u*hu,y+v*hv,.07,hu*.38,hv*.38,.03,shade(c,rand(.97,1.03)),0,.995,4);
   };
-  for(let x=torii.x+14.6;x<hallAt.x-5.6;x+=1.25)slabs(x,torii.y,1.05,1.9);
-  for(let y=torii.y+1.6;y<pagodaAt.y-6.2;y+=1.25)slabs(pagodaAt.x,y,1.9,1.05);
+  for(let x=torii.x+14.6;x<hallAt.x-5.6;x+=1.25){if(due())yield;slabs(x,torii.y,1.05,1.9);}
+  for(let y=torii.y+1.6;y<pagodaAt.y-6.2;y+=1.25){if(due())yield;slabs(pagodaAt.x,y,1.9,1.05);}
   const base=level;
   addPagoda(land,pagodaAt.x,pagodaAt.y,base);
   obstacle(pagodaAt.x,pagodaAt.y,4.6);
-  for(const [sx,sy] of [[1,1],[1,-1],[-1,1],[-1,-1]])obstacle(pagodaAt.x+3.4*sx,pagodaAt.y+3.4*sy,1.4);
+  for(const [sx,sy] of [[1,1],[1,-1],[-1,1],[-1,-1]]){if(due())yield;obstacle(pagodaAt.x+3.4*sx,pagodaAt.y+3.4*sy,1.4);}
   route.rainShelters?.push([pagodaAt.x-5.5,pagodaAt.y-5.5,pagodaAt.x+5.5,pagodaAt.y+5.5,base+17]);
   addHall(land,hallAt.x,hallAt.y,base);
-  for(const v of [-3.6,0,3.6])obstacle(hallAt.x,hallAt.y+v,3.9);
+  for(const v of [-3.6,0,3.6]){if(due())yield;obstacle(hallAt.x,hallAt.y+v,3.9);}
   obstacle(hallAt.x-6.6,hallAt.y,.9);
   route.rainShelters?.push([hallAt.x-5.6,hallAt.y-7.2,hallAt.x+5.6,hallAt.y+7.2,base+9]);
   const span=addTorii(land,torii.x,torii.y,route.surface(torii.x,torii.y));
-  for(const side of [-1,1])obstacle(torii.x,torii.y+side*span,.4);
+  for(const side of [-1,1]){if(due())yield;obstacle(torii.x,torii.y+side*span,.4);}
   // A smaller torii marks the turn-off from the coast road.
   const gate=road.at(16),gateSpan=addTorii(land,gate.x,gate.y,route.surface(gate.x,gate.y),1,Math.atan2(gate.nx,-gate.ny));
-  for(const side of [-1,1])obstacle(gate.x+gate.nx*side*gateSpan,gate.y+gate.ny*side*gateSpan,.36);
+  for(const side of [-1,1]){if(due())yield;obstacle(gate.x+gate.nx*side*gateSpan,gate.y+gate.ny*side*gateSpan,.36);}
   // Pairs of stone lanterns line the path; two more flank the hall steps.
   const lanterns=[];
-  for(const x of [torii.x+8,torii.x+18,torii.x+28,torii.x+38])for(const side of [-1,1])lanterns.push([x,torii.y+side*4.4]);
+  for(const x of [torii.x+8,torii.x+18,torii.x+28,torii.x+38]){if(due())yield;for(const side of [-1,1]){if(due())yield;lanterns.push([x,torii.y+side*4.4]);}}
   lanterns.push([hallAt.x-7.2,hallAt.y-3.4],[hallAt.x-7.2,hallAt.y+3.4],[pagodaAt.x-3,pagodaAt.y-7.6],[pagodaAt.x+3,pagodaAt.y-7.6]);
   lanterns.forEach(([lx,ly],i)=>{addLantern(land,lx,ly,route.surface(lx,ly),5600+i);obstacle(lx,ly,.45)});
 
@@ -477,7 +479,7 @@ export function addShrine(land,route,{forest,models,obstacle,floor,slopes}){
       for(const [px,py,pr] of spacing.get(key(x+i*cell,y+j*cell))||[])if(Math.hypot(px-x,py-y)<Math.max(r,pr))return true;
     return false;
   };
-  for(const t of forest.trees)if(Math.abs(t.x-woodland.x)<woodland.rx+10&&Math.abs(t.y-woodland.y)<woodland.ry+10)note(t.x,t.y,3.6);
+  for(const t of forest.trees){if(due())yield;if(Math.abs(t.x-woodland.x)<woodland.rx+10&&Math.abs(t.y-woodland.y)<woodland.ry+10)note(t.x,t.y,3.6);}
   const trees=[];
   function tree(name,x,y,h,pick=rand(0,1)){
     const list=models[name],a=rand(0,TAU),z=route.surface(x,y);
@@ -488,18 +490,19 @@ export function addShrine(land,route,{forest,models,obstacle,floor,slopes}){
     floor(x+h*.14,y-h*.36,.026,h*spread,h*.39,.046,shade(shadow,.72),.31,.62,7);
   }
   // The avenue: cherries on both sides of the lane up to the torii.
-  for(let s=road.length-118;s<road.length-17;s+=8.4)for(const side of [-1,1]){
+  for(let s=road.length-118;s<road.length-17;s+=8.4){if(due())yield;for(const side of [-1,1]){
+    if(due())yield;
     const p=road.at(s+(side>0?0:4.2)),off=side*rand(6.2,6.8);
     tree('cherry',p.x+p.nx*off,p.y+p.ny*off,rand(6.2,8),rand(0,.74));
-  }
+  }}
   // Specimen cherries on the forecourt; a weeping one beside the pagoda.
   for(const [x,y,h,pick] of [[311,958,7.6,.1],[327,956,6.8,.6],[369,1000,7.2,.3],[369,953,7,.55],[320,999,8.5,.9],[352,1003,6.5,.4]])
-    tree('cherry',x,y,h,pick);
+    {if(due())yield;tree('cherry',x,y,h,pick);}
   // The forest: cedars inside, maples and cherries at the clearing's edge.
   // Towards the open valley in the east cherries take over and the cedars
   // stay low, so the pagoda shows above the blossom from the valley.
   for(let gx=woodland.x-woodland.rx;gx<woodland.x+woodland.rx;gx+=4.9)
-    for(let gy=woodland.y-woodland.ry;gy<woodland.y+woodland.ry;gy+=4.9){
+    {if(due())yield;for(let gy=woodland.y-woodland.ry;gy<woodland.y+woodland.ry;gy+=4.9){if(due())yield;
       const x=gx+rand(-1.9,1.9),y=gy+rand(-1.9,1.9),species=rand(0,1),size=rand(0,1);
       const ragged=.84+.1*Math.sin(x*.061+1.3*Math.cos(y*.047))+.06*Math.sin(y*.13);
       if(shrine.inWoodland(x,y)>ragged)continue;
@@ -511,11 +514,12 @@ export function addShrine(land,route,{forest,models,obstacle,floor,slopes}){
       const h=name==='sugi'?(15+15*size*smooth((edge-4)/22))*(1-.45*east):name==='cherry'?5.2+3.2*size:5+4*size;
       if(crowded(x,y,name==='sugi'?4.2:3.4))continue;
       tree(name,x,y,h);
-    }
+    }}
   forest.trees.push(...trees);
   // Ferns, and bluebells in the light, on the forest floor.
   const under=forest.understory??=[];
   for(let i=0;i<2600;i++){
+    if(due())yield;
     const x=woodland.x+rand(-1,1)*woodland.rx,y=woodland.y+rand(-1,1)*woodland.ry,a=rand(0,TAU),size=rand(.7,1.5),pick=rand(0,1);
     if(shrine.inWoodland(x,y)>.95||courtDistance(x,y)<2||shrine.lane(x,y)<4.5)continue;
     const name=pick<.8?'fern':'bluebells',[gx,gy]=slopes(x,y);

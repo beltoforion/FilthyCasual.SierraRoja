@@ -41,6 +41,8 @@ uniform vec4 fireAir;
 // What the fire makes of the current splat: how much of it is flame, the colour of
 // that flame, light it gives off besides (embers), and how black it is burnt.
 float fireFlame=0.,fireChar=0.;
+// How high a splat of a tree stands over its foot [m] (0 for all else): the fire's light fades upwards.
+float fireLift=0.;
 // The way the fire ran over the cell read last (a unit vector).
 vec2 fireWay=vec2(1.,0.);
 vec3 fireFlameColour=vec3(0),fireEmber=vec3(0);
@@ -142,12 +144,13 @@ void fireLick(inout vec4 p,inout vec4 s,inout vec4 q,float amount,float tall,flo
 // What the fire has done to one splat of the world: moves, shrinks and tints it and
 // sets fireFlame, fireFlameColour, fireEmber and fireChar for the light hook.
 void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 color,vec3 origin){
+  // (Set before anything returns: a tree beside the fire, not burning itself, is lit too.)
+  if(batchKind==3)fireLift=max(0.,p.z);
   if(fireNow.y<.5)return;
   if(s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
   int m=int(surface.a);
-  if(m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_cliffSurf||m==M_wheelDust||m==M_mistBank||m==M_rainDrop
-    ||m==M_pondWater||m==M_pondRipple||m==M_moatWater||m==M_inlandWater||m==M_landmarkFar||(m>=M_waterfallRivulet&&m<=M_waterfallSheet)
-    ||(m>=M_streetlampBulb&&m<=M_officeGlass)||(m>=M_beaconLamp&&m<=M_aviationLight))return;
+  // Nor does it burn lamps and glass, or the far copies of landmarks.
+  if(noGround(m)||m==M_landmarkFar||(m>=M_streetlampBulb&&m<=M_officeGlass)||(m>=M_beaconLamp&&m<=M_aviationLight))return;
   bool placed=batchKind==3||batchKind==5||batchKind==8;
   // A box (engine/splat-format.js) is a built thing wherever it stands.
   bool boxed=s.w==${boxType}.&&batchKind!=3&&batchKind!=8;
@@ -244,7 +247,8 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
         p.w*=1.-gone;
         // A needle or a small leaf glows at its rim for a moment as it curls.
         float slim=(1.-smoothstep(.03,.08,fireMid(s.xyz)))*(1.-smoothstep(.3,.7,max(s.x,max(s.y,s.z))));
-        fireFlame=.35*life.x*(1.-gone)*slim*inReach*keep*wet;fireFlameColour=fireColour(.55+.4*h2);
+        // (Only some of them: all of a crown's needles glowing at once lit it through like a lamp.)
+        fireFlame=.3*life.x*(1.-gone)*slim*inReach*keep*wet*step(.6,fract(h2*3.7));fireFlameColour=fireColour(.4+.4*h2);
       }
       return;
     }
@@ -258,12 +262,18 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
     float mid=fireMid(s.xyz),longest=max(s.x,max(s.y,s.z));
     float twig=(1.-smoothstep(.04,.11,mid))*(1.-smoothstep(.35,.8,longest));
     float lick=life.x*inReach*keep*wet;
+    // A crown fire flames in the crown and at the foot of the trunk, not all the way up it (a
+    // row of burning trees read as a fence of glowing pickets).
+    if(sev>=3)lick*=max(smoothstep(3.5,5.5,h),1.-smoothstep(1.,2.,h));
     if(twig>.5&&h2<.5&&lick>.01){
       fireLick(p,s,q,lick,(sev>=3?2.6:1.4)*surge*(.6+.8*h1),h1,.3+.7*fract(h2*2.),orientation,true);
       return;
     }
-    // Embers sit in thin wood only: a glowing trunk would show its splats.
-    fireEmber=vec3(1.5,.40,.06)*life.z*sqrt(life.z)*inReach*keep*(1.-.7*rain)*smoothstep(.5,1.,h1)*twig*(1.-life.x)
+    // Embers sit in the foot of the trunk (its lowest half metre to two metres, by the tree) and
+    // in one twig in eight: thin wood glowing all over (a trunk's segments count as twigs) stood
+    // as a fence of glowing pickets and crowns lit through.
+    float foot=(1.-smoothstep(.5+1.5*tree,1.+1.5*tree,h))*step(.45,h2);
+    fireEmber=vec3(1.5,.40,.06)*life.z*sqrt(life.z)*inReach*keep*(1.-.7*rain)*max(.7*step(.875,h1)*twig,.6*foot)*(1.-life.x)
       *(.6+.4*sin(fireNow.w*1.1+40.*h2));
     return;
   }
@@ -355,16 +365,16 @@ vec3 fireLight(vec3 pigment,vec3 albedo,vec3 world,bool sky,int surfaceType,floa
   if(sky){
     // Behind smoke the sun is a dull red disc.
     if(!smoke&&surfaceType==M_sunDisc&&!night)pigment*=mix(vec3(1.),vec3(.80,.27,.07),fireAir.w);
-    if(!smoke||fireNow.y<.5)return pigment;
-    // A far smoke column, drawn with the sky. Its puffs carry their own light and shade
-    // (fire-pool.js); here the light of the day, the fire under it (the fraction of its
-    // material) and the haze of the distance.
-    vec3 view=normalize(delta);
-    float under=fract(material),far=length(delta);
+    // (The eruption's column, eruption-pool.js, is drawn the same way.)
+    if(!smoke||fireNow.y<.5&&lavaNow.x<.5&&lavaNow.w<=0.)return pigment;
+    // A far smoke column in the cloud layer. Its puffs carry their own light and shade
+    // (fire-pool.js); here the light of the day and the fire under it (the fraction of its
+    // material). The haze of its distance is the composite's (lighting.js), as for everything.
+    // (The fraction of the material: .02 unlit, above it the fire's light from below, which
+    // the pools give only to smoke near the flames, fire-pool.js.)
+    float under=max(0.,fract(material)-.02);
     vec3 lit=night?albedo*vec3(.05,.06,.08):albedo*(storm.x>.5?.55:1.);
-    lit+=vec3(1.5,.52,.14)*under*(night?1.:.22);
-    vec3 air=night?vec3(.035,.05,.08):storm.x>.5?vec3(.33,.36,.39):snow.y>.5?vec3(.74,.77,.80):litSwitch.x>.5?skyColourAt(vec3(view.xy,max(view.z,.02))):vec3(.75,.78,.80);
-    return mix(lit,air,1.-exp(-far/5200.));
+    return lit+vec3(1.5,.52,.14)*under*(night?1.:.22);
   }
   // Under the smoke the daylight is dull and warm.
   if(!night&&fireAir.w>.004&&!(surfaceType==M_wheelDust&&albedo.r>1.01))pigment*=mix(vec3(1.),vec3(.86,.75,.64),fireAir.w);
@@ -375,25 +385,35 @@ vec3 fireLight(vec3 pigment,vec3 albedo,vec3 world,bool sky,int surfaceType,floa
   if(fireNow.z>.5&&batchKind!=10){
     vec4 g=fireGlowAt(world.xy);
     // Smoke hangs near the ground round the fire: what lies in it pales with the distance.
-    if(g.b>.01&&!smoke){
-      float veil=.2*g.b*(1.-exp(-length(delta)*.012));
+    // (Neither the veil nor the light falls on the far copies of landmarks: their broad
+    // splats, each lit as a whole, would show their rows.)
+    if(g.b>.01&&!smoke&&surfaceType!=M_landmarkFar){
+      float veil=.12*g.b*(1.-exp(-length(delta)*.012))*(1.-lavaSkin);
       pigment=mix(pigment,night?vec3(.035,.03,.028)+vec3(.30,.12,.04)*g.r:vec3(.46,.43,.40)*(storm.x>.5?.6:1.),veil);
     }
-    if(g.r>.003){
+    if(g.r>.003&&surfaceType!=M_landmarkFar){
       // The light wavers slowly, differently from place to place.
       float t=fireNow.w,waver=.87+.08*sin(t*4.1+world.x*.19+world.y*.07)+.05*sin(t*6.7+world.y*.23);
-      float reach=g.r*(.35+.65*g.r)*(1.-.8*fireAir.z);
+      // (Not on lava, lava-shader.js: its crust is dark and its light its own.)
+      float reach=g.r*(.35+.65*g.r)*(1.-.8*fireAir.z)*(1.-lavaSkin);
       vec3 warm=vec3(1.,.50,.17)*reach*waver*(night?1.9:.22);
-      // Smoke is lit from below only while it is young and low (the fraction of its material).
-      if(smoke)pigment+=(albedo+.2)*warm*(.12+1.6*fract(material));
-      else pigment+=(albedo*(1.-.8*fireChar)+.03)*warm;
+      // On a tree the light of a ground fire falls off upwards (a whole row of trunks lit to the
+      // top stood as a fence of glowing pickets), and at night it is redder.
+      if(fireLift>0.)warm*=(.12+.88*exp(-fireLift/6.))*(night?vec3(.8,.5,.42):vec3(1.));
+      // Smoke is lit from below only while it is young and low over the flames (the fraction of
+      // its material above .02, fire-pool.js; dust of other kinds, without a fraction, a little).
+      float under=fract(material)>.015?1.6*max(0.,fract(material)-.02):.12;
+      if(smoke)pigment+=(albedo+.2)*warm*under;
+      else pigment+=(albedo*(1.-.8*fireChar)+.03*(1.-.7*fireChar))*warm;
     }
-    if(smoke)pigment+=vec3(1.1,.40,.11)*fract(material)*(night?.30:.10);
+    if(smoke)pigment+=vec3(1.1,.40,.11)*max(0.,fract(material)-.02)*(night?.30:.10);
   }
   // Burning splats shine by themselves; embers glow on what has burnt.
-  pigment=mix(pigment,fireFlameColour*(night?1.:.95),fireFlame)+fireEmber*(night?1.:.3);
+  // (What burnt under a lava flow, lava-shader.js, shows neither.)
+  float flame=fireFlame*(1.-lavaSkin);
+  pigment=mix(pigment,fireFlameColour*(night?1.:.95),flame)+fireEmber*(night?1.:.3)*(1.-lavaSkin);
   // A lick of flame is a veil like the pool's flames (render.js, the wheel dust's weight).
-  if(fireFlame>.99)blendWeight=-4.;
+  if(flame>.99)blendWeight=-4.;
   return pigment;
 }`;
 

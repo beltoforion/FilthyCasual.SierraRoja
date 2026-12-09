@@ -102,8 +102,31 @@ class GameHandler(SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Private-Network', 'true')
         self.end_headers()
 
+    def start_report(self):
+        """A line of the game's own account of its start (src/start-report.js)."""
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if self.headers.get_content_type() != 'application/json' or not 0 < size <= 65536:
+                raise ValueError('Invalid report')
+            report = json.loads(self.rfile.read(size))
+            if not isinstance(report, dict):
+                raise ValueError('Invalid report')
+            report['time'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            archive = ROOT / 'screenshots'
+            archive.mkdir(parents=True, exist_ok=True)
+            with open(archive / 'start-reports.jsonl', 'a', encoding='utf-8') as log:
+                log.write(json.dumps(report, ensure_ascii=False) + '\n')
+        except (ValueError, OSError):
+            self.send_error(400)
+            return
+        self.send_response(204)
+        self.end_headers()
+
     def do_POST(self):
         url = urlsplit(self.path)
+        if url.path == '/api/start-report' and self.allowed():
+            self.start_report()
+            return
         if url.path != '/api/screenshot' or not self.allowed():
             self.send_error(403)
             return

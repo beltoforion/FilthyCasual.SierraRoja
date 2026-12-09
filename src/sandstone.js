@@ -14,6 +14,7 @@ import {clamp,random,rgb,shade,TAU} from './cloud.js';
 import {smooth} from './regions.js';
 import {bedding} from './geology.js';
 import {M} from './materials.js';
+import {due} from './engine/steps.js';
 
 // The sun of world.js (sunlight), normalised: the light is baked into the rock.
 const sun=(()=>{const s=[-.32,.82,1.04],n=Math.hypot(...s);return s.map(v=>v/n)})();
@@ -139,7 +140,7 @@ function slickRock(x,y,z,n,c,f){
   return shade(col,light*f.rand(.985,1.015));
 }
 
-export function addSandstone(land,route,{height,detail}){
+export function* addSandstone(land,route,{height,detail}){
   const start=land.count;
   const {x0,y0,nx,ny}=area,cells=nx*ny;
   const cell=(x,y)=>{const i=Math.floor(x-x0),j=Math.floor(y-y0);return i<0||j<0||i>=nx||j>=ny?-1:j*nx+i};
@@ -154,15 +155,16 @@ export function addSandstone(land,route,{height,detail}){
   // Distance from the edge of the nearest carriageway, side roads and tracks included.
   const roadGap=new Float32Array(cells).fill(99);
   for(const road of route.roads){
+    if(due())yield;
     const half=road.lane?.half??road.halfWidth??4.42;
-    for(let s=0;s<=road.length;s+=1.5){
+    for(let s=0;s<=road.length;s+=1.5){if(due())yield;
       const p=road.at(s);
       if(p.x<x0-40||p.x>x0+nx+40||p.y<y0-40||p.y>y0+ny+40)continue;
       for(let j=Math.max(0,Math.floor(p.y-y0-40));j<Math.min(ny,Math.ceil(p.y-y0+40));j++)
-        for(let i=Math.max(0,Math.floor(p.x-x0-40));i<Math.min(nx,Math.ceil(p.x-x0+40));i++){
+        {if(due())yield;for(let i=Math.max(0,Math.floor(p.x-x0-40));i<Math.min(nx,Math.ceil(p.x-x0+40));i++){
           const d=Math.hypot(x0+i+.5-p.x,y0+j+.5-p.y)-half;
           if(d<roadGap[j*nx+i])roadGap[j*nx+i]=d;
-        }
+        }}
     }
   }
   const gapAt=(x,y)=>{const k=cell(x,y);return k<0?99:roadGap[k]};
@@ -183,6 +185,7 @@ export function addSandstone(land,route,{height,detail}){
       }
   }
   for(const f of fins){
+    if(due())yield;
     const path=spline(f.path),body={...f,path,kind:f.flat?'ledge':'fin'};
     body.halfAt=(u,h)=>{
       const e=Math.min(u,path.L-u),nose=Math.min(f.nose,path.L/2);
@@ -191,11 +194,12 @@ export function addSandstone(land,route,{height,detail}){
       return f.half*end*swell*(1+.10*Math.sin(u*.29+f.seed)+.06*Math.sin(u*.83+2*f.seed));
     };
     const left=[],right=[];
-    for(let u=0;u<=path.L;u+=.5){const p=path.at(u),w=body.halfAt(u,0);left.push([p.x+p.nx*w,p.y+p.ny*w]);right.push([p.x-p.nx*w,p.y-p.ny*w])}
+    for(let u=0;u<=path.L;u+=.5){if(due())yield;const p=path.at(u),w=body.halfAt(u,0);left.push([p.x+p.nx*w,p.y+p.ny*w]);right.push([p.x-p.nx*w,p.y-p.ny*w])}
     body.outline=[...left,...right.reverse()];
     footprint(body.outline,f.apron);bodies.push(body);
   }
   for(const t of towers){
+    if(due())yield;
     const rand=random(9100+t.seed),phase=[0,1,2,3].map(()=>rand(0,TAU));
     const body={...t,phase};
     // Footprint radius by angle; the shape adds the height profile.
@@ -206,7 +210,7 @@ export function addSandstone(land,route,{height,detail}){
     body.outline=[];
     // The foot flares out beyond the wall (see the shapes in buildTower).
     const flare={butte:1.3,spire:1.3,hoodoo:1.36,pedestal:1.8,stub:1.36,beehive:1.05}[t.kind];
-    for(let k=0;k<48;k++){const a=TAU*k/48,r=body.radius(a)*flare;body.outline.push([t.x+t.rx*r*Math.cos(a),t.y+t.ry*r*Math.sin(a)])}
+    for(let k=0;k<48;k++){if(due())yield;const a=TAU*k/48,r=body.radius(a)*flare;body.outline.push([t.x+t.rx*r*Math.cos(a),t.y+t.ry*r*Math.sin(a)])}
     footprint(body.outline,{butte:0,spire:0,beehive:.9,pedestal:.5,stub:1.2,hoodoo:.6}[t.kind]);
     bodies.push(body);
   }
@@ -215,11 +219,11 @@ export function addSandstone(land,route,{height,detail}){
   // The way through the arch stays open: nothing solid is put down in it.
   const gate=(x,y)=>Math.abs(x-arch.x+.6)<10.5&&Math.abs(y-arch.y-archSkew(x-arch.x))<16;
   const archUs=[];
-  for(let u=-22.5;u<=40;u+=1.5)if(Math.abs(u+.6)>11.6)archUs.push(u);
+  for(let u=-22.5;u<=40;u+=1.5){if(due())yield;if(Math.abs(u+.6)>11.6)archUs.push(u);}
   {
     // Two separate footprints: the opening between them is not solid.
     const west=archUs.filter(u=>u<0),east=archUs.filter(u=>u>0);
-    for(const part of [west,east]){
+    for(const part of [west,east]){if(due())yield;
       const ring=[...part.map(u=>[arch.x+u,arch.y+archSkew(u)+archDepth(u)*.75]),
         ...[...part].reverse().map(u=>[arch.x+u,arch.y+archSkew(u)-archDepth(u)*.75])];
       footprint(ring,0);
@@ -229,8 +233,9 @@ export function addSandstone(land,route,{height,detail}){
   // Ribs of the rimrock outcrops: planned here, so their footprints count as rock.
   const slabs=[],ribs=random(3313);
   for(const [cx,cy,count,size,strike] of outcrops){
+    if(due())yield;
     const along=[Math.cos(strike),Math.sin(strike)],across=[-along[1],along[0]],dip=ribs(.32,.5);
-    for(let k=0;k<count;k++){
+    for(let k=0;k<count;k++){if(due())yield;
       const o=(k-(count-1)/2)*size*1.05+ribs(-.3,.3)*size,l=ribs(-.5,.5)*size;
       const x=cx+across[0]*o+along[0]*l,y=cy+across[1]*o+along[1]*l;
       const hx=size*ribs(.8,1.45),hy=size*ribs(.34,.52),hz=size*ribs(.32,.5),yaw=strike+ribs(-.14,.14);
@@ -241,18 +246,20 @@ export function addSandstone(land,route,{height,detail}){
   }
   // ---- Distance to solid rock (chamfer transform), carrying the apron height.
   const dist=new Float32Array(cells),carry=new Float32Array(cells);
-  for(let k=0;k<cells;k++){dist[k]=solid[k]?0:1e9;carry[k]=apronOf[k]}
+  for(let k=0;k<cells;k++){if(due())yield;dist[k]=solid[k]?0:1e9;carry[k]=apronOf[k]}
   const relax=(k,q,w)=>{if(dist[q]+w<dist[k]){dist[k]=dist[q]+w;carry[k]=carry[q]}};
-  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+  for(let j=0;j<ny;j++){if(due())yield;for(let i=0;i<nx;i++){
+    if(due())yield;
     const k=j*nx+i;
     if(i>0)relax(k,k-1,1);
     if(j>0){relax(k,k-nx,1);if(i>0)relax(k,k-nx-1,1.414);if(i<nx-1)relax(k,k-nx+1,1.414)}
-  }
-  for(let j=ny-1;j>=0;j--)for(let i=nx-1;i>=0;i--){
+  }}
+  for(let j=ny-1;j>=0;j--){if(due())yield;for(let i=nx-1;i>=0;i--){
+    if(due())yield;
     const k=j*nx+i;
     if(i<nx-1)relax(k,k+1,1);
     if(j<ny-1){relax(k,k+nx,1);if(i<nx-1)relax(k,k+nx+1,1.414);if(i>0)relax(k,k+nx-1,1.414)}
-  }
+  }}
 
   // ---- The raised ground: debris aprons, slickrock domes, drifts, the arch's own rubble.
   const domeRise=new Float32Array(cells);
@@ -262,6 +269,7 @@ export function addSandstone(land,route,{height,detail}){
       for(let i=Math.max(0,Math.floor(cx-reach-x0));i<=Math.min(nx-1,Math.ceil(cx+reach-x0));i++)lift(j*nx+i,x0+i+.5,y0+j+.5);
   }
   for(let k=0;k<cells;k++){
+    if(due())yield;
     const A=carry[k];
     if(A>0&&dist[k]<4*A+4){
       const x=x0+k%nx+.5,y=y0+Math.floor(k/nx)+.5;
@@ -269,13 +277,14 @@ export function addSandstone(land,route,{height,detail}){
       rise[k]=A*(1-clamp(dist[k]/reach,0,1))**2;
     }
   }
-  for(const [cx,cy,rx,ry,h] of domes)stamp(cx,cy,Math.max(rx,ry)*1.2,(k,x,y)=>{
+  for(const [cx,cy,rx,ry,h] of domes){if(due())yield;stamp(cx,cy,Math.max(rx,ry)*1.2,(k,x,y)=>{
     const q=((x-cx)/rx)**2+((y-cy)/ry)**2;
     if(q>=1.3)return;
     const wobble=1+.10*Math.sin(Math.atan2(y-cy,x-cx)*3+cx)+.05*Math.sin(.3*x+.2*y),s=q/wobble;
     if(s<1)domeRise[k]=Math.max(domeRise[k],h*(1-s)**1.45*(1+.06*Math.sin(.41*x-.27*y)));
-  });
+  });}
   for(const [cx,cy,rx,ry,h,a] of drifts){
+    if(due())yield;
     const c=Math.cos(a),s=Math.sin(a);
     stamp(cx,cy,Math.max(rx,ry),(k,x,y)=>{
       const u=((x-cx)*c+(y-cy)*s)/rx,v=(-(x-cx)*s+(y-cy)*c)/ry,q=u*u+v*v;
@@ -284,20 +293,21 @@ export function addSandstone(land,route,{height,detail}){
   }
   // The rubble heaps at the foot of the arch (geology.js) become ground the car climbs.
   for(const side of [-1,1]){
+    if(due())yield;
     const hx=arch.x+side*(side>0?21:15),sx=side>0?21:10,h=.85*(side>0?5.8:4.2);
     stamp(hx,arch.y,Math.max(sx,15),(k,x,y)=>{
       const q=Math.hypot((x-hx)/sx,(y-arch.y)/15);
       if(q<1)rise[k]=Math.max(rise[k],h*(1-q)**1.6);
     });
   }
-  for(let k=0;k<cells;k++)rise[k]=Math.max(rise[k],domeRise[k]);
+  for(let k=0;k<cells;k++){if(due())yield;rise[k]=Math.max(rise[k],domeRise[k]);}
   const ownRise=(x,y)=>sample(rise,x,y);
   const before=route.talus.rise;
   route.talus.rise=(x,y)=>Math.max(before(x,y),x<x0||y<y0||x>x0+nx||y>y0+ny?0:sample(rise,x,y));
   const ground=(x,y)=>route.surface(x,y);
   // Debris fans of the butte, the mesa and the spire, with their mesa-like shadows.
-  for(const b of bodies)if(b.kind==='butte'||b.kind==='spire')
-    route.talus.add(b.x,b.y,height(b.x,b.y),b.rx*(b.kind==='spire'?1.25:1),b.ry*(b.kind==='spire'?1.25:1),b.h*(b.kind==='spire'?.8:1),b.phase[0]);
+  for(const b of bodies){if(due())yield;if(b.kind==='butte'||b.kind==='spire')
+    route.talus.add(b.x,b.y,height(b.x,b.y),b.rx*(b.kind==='spire'?1.25:1),b.ry*(b.kind==='spire'?1.25:1),b.h*(b.kind==='spire'?.8:1),b.phase[0]);}
 
   // ---- Surfaces.
   let patches=0,material=M.sandstoneDetail;
@@ -320,10 +330,10 @@ export function addSandstone(land,route,{height,detail}){
   const obstacles=[];
   const obstacle=(x,y,r)=>obstacles.push({x,y,r});
 
-  function buildFin(b){
+  function* buildFin(b){
     const {path}=b,L=path.L,f={tint:tints[b.kind],seed:b.seed,varnish:b.flat?.35:.85,cap:b.flat?.45:b.seed%2?1.1:0,capMix:.45,rand:random(7700+b.seed)};
     let mean=0,n=0;
-    for(let u=0;u<=L;u+=2){const p=path.at(u);mean+=ground(p.x,p.y);n++}
+    for(let u=0;u<=L;u+=2){if(due())yield;const p=path.at(u);mean+=ground(p.x,p.y);n++}
     mean/=n;
     const memo=new Map();
     const base=(u,side)=>{
@@ -355,7 +365,7 @@ export function addSandstone(land,route,{height,detail}){
     }
     const steps=Math.ceil(L/1.0),du=L/steps;
     let zmin=Infinity,zmax=-Infinity;
-    for(let i=0;i<=steps;i++){const u=i*du;zmin=Math.min(zmin,base(u,1),base(u,-1));zmax=Math.max(zmax,top(u))}
+    for(let i=0;i<=steps;i++){if(due())yield;const u=i*du;zmin=Math.min(zmin,base(u,1),base(u,-1));zmax=Math.max(zmax,top(u))}
     const rings=Math.max(3,Math.ceil((zmax-zmin)/.8));
     const level=(u,side,t)=>{const g=base(u,side);return g+(top(u)-g)*t};
     const inWindow=(u,z)=>{
@@ -363,10 +373,10 @@ export function addSandstone(land,route,{height,detail}){
       const p=path.at(u),h=z-ground(p.x,p.y);
       return ((u-win.u)/win.a)**2+((h-win.h)/win.b)**2<1;
     };
-    for(const side of [-1,1]){
-      for(let i=0;i<steps;i++){
+    for(const side of [-1,1]){if(due())yield;
+      for(let i=0;i<steps;i++){if(due())yield;
         const u=i*du,u2=u+du;
-        for(let j=0;j<rings;j++){
+        for(let j=0;j<rings;j++){if(due())yield;
           const t1=j/rings,t2=(j+1)/rings;
           const A=point(side,u,level(u,side,t1)),B=point(side,u2,level(u2,side,t1));
           const C=point(side,u,level(u,side,t2)),D=point(side,u2,level(u2,side,t2));
@@ -379,14 +389,14 @@ export function addSandstone(land,route,{height,detail}){
       }
     }
     // The blunt noses at both ends.
-    for(const [u,dir] of [[0,-1],[L,1]]){
+    for(const [u,dir] of [[0,-1],[L,1]]){if(due())yield;
       const p=path.at(u);
-      for(let j=0;j<rings;j++){
+      for(let j=0;j<rings;j++){if(due())yield;
         const t1=j/rings,t2=(j+1)/rings;
         const A=point(1,u,level(u,1,t1)),B=point(-1,u,level(u,-1,t1)),C=point(1,u,level(u,1,t2)),D=point(-1,u,level(u,-1,t2));
         const k=Math.max(1,Math.ceil(Math.hypot(A[0]-B[0],A[1]-B[1])/1.1));
         const l=(P,Q,t)=>P.map((v,q)=>v+(Q[q]-v)*t);
-        for(let m=0;m<k;m++){
+        for(let m=0;m<k;m++){if(due())yield;
           const a=l(A,B,m/k),bb=l(A,B,(m+1)/k),c=l(C,D,m/k),d=l(C,D,(m+1)/k),zc=(a[2]+d[2])*.5;
           const ctx={along:u+3*m,below:top(u)-zc,above:zc-base(u,1)-.7};
           // A rounded nose: the middle of the end face bulges out a little.
@@ -397,11 +407,11 @@ export function addSandstone(land,route,{height,detail}){
       }
     }
     // The crest: a strip across the rounded top.
-    for(let i=0;i<steps;i++){
+    for(let i=0;i<steps;i++){if(due())yield;
       const u=i*du,u2=u+du,a1=point(1,u,top(u)),b1=point(-1,u,top(u)),a2=point(1,u2,top(u2)),b2=point(-1,u2,top(u2));
       const span=Math.hypot(a1[0]-b1[0],a1[1]-b1[1]),k=Math.max(1,Math.ceil(span/1.2));
       const at=(P,Q,s)=>{const crown=(b.flat?.08:.22)*Math.min(span,3)*(1-(2*s-1)**2);return [P[0]+(Q[0]-P[0])*s,P[1]+(Q[1]-P[1])*s,P[2]+(Q[2]-P[2])*s+crown]};
-      for(let m=0;m<k;m++){
+      for(let m=0;m<k;m++){if(due())yield;
         const A=at(a1,b1,m/k),B=at(a2,b2,m/k),C=at(a1,b1,(m+1)/k),D=at(a2,b2,(m+1)/k);
         const ctx={along:u,below:0,above:9};
         quad(A,B,C,D,[0,0,1],(c,nn)=>redRock(...c,nn,ctx,f),m%2===0&&i%2===0);
@@ -412,10 +422,10 @@ export function addSandstone(land,route,{height,detail}){
       const steps=Math.ceil(TAU*Math.sqrt((win.a**2+win.b**2)/2)/.8);
       const p0=path.at(win.u),hole=[p0.x,p0.y,ground(p0.x,p0.y)+win.h];
       const rim=s=>{const a=TAU*s/steps,u=win.u+win.a*Math.cos(a),p=path.at(u);return [u,ground(p.x,p.y)+win.h+win.b*Math.sin(a)]};
-      for(let s=0;s<steps;s++){
+      for(let s=0;s<steps;s++){if(due())yield;
         const [ua,za]=rim(s),[ub,zb]=rim(s+1);
         const A=point(1,ua,za),B=point(1,ub,zb),C=point(-1,ua,za),D=point(-1,ub,zb);
-        for(let m=0;m<3;m++){
+        for(let m=0;m<3;m++){if(due())yield;
           const l=(P,Q,t)=>P.map((v,k)=>v+(Q[k]-v)*t);
           const a=l(A,C,m/3),bb=l(B,D,m/3),c=l(A,C,(m+1)/3),d=l(B,D,(m+1)/3);
           const centre=[(a[0]+d[0])/2,(a[1]+d[1])/2,(a[2]+d[2])/2];
@@ -425,14 +435,14 @@ export function addSandstone(land,route,{height,detail}){
       }
     }
     // Contact: the car meets the foot of the wall.
-    for(let u=0;u<=L;u+=1.5){
+    for(let u=0;u<=L;u+=1.5){if(due())yield;
       const p=path.at(u),w=b.halfAt(u,0);
       if(w>.3)obstacle(p.x,p.y,Math.min(w+.15,6));
     }
     // Shadow volumes: a thin ellipsoid per stretch of the fin.
     if(!b.flat){
       const pieces=Math.max(1,Math.round(L/38));
-      for(let q=0;q<pieces;q++){
+      for(let q=0;q<pieces;q++){if(due())yield;
         const a=path.at(L*q/pieces),e=path.at(L*(q+1)/pieces),m=path.at(L*(q+.5)/pieces);
         const g=ground(m.x,m.y),h=top(L*(q+.5)/pieces)-g;
         route.archShadows.push({x:(a.x+e.x)/2,y:(a.y+e.y)/2,z:g,rx:Math.abs(e.x-a.x)*.5+b.half*.55,ry:Math.abs(e.y-a.y)*.5+b.half*.55,h});
@@ -440,7 +450,7 @@ export function addSandstone(land,route,{height,detail}){
     }
   }
 
-  function buildTower(b){
+  function* buildTower(b){
     const f={tint:tints[b.kind],seed:b.seed,varnish:b.kind==='butte'||b.kind==='spire'?1:.6,
       cap:{butte:3.2,spire:2.2,hoodoo:1.3,pedestal:0,stub:0,beehive:0}[b.kind],rand:random(8800+b.seed),
       // A butte keeps a pale rim bed; a hoodoo wears a cap of darker, harder rock.
@@ -491,12 +501,12 @@ export function addSandstone(land,route,{height,detail}){
       return [x+lip*Math.cos(a),y+lip*Math.sin(a),z];
     }
     let grid=[];
-    for(let j=0;j<=rings;j++){const row=[];for(let i=0;i<=count;i++)row.push(point(TAU*(i%count)/count,j/rings));grid.push(row)}
-    for(let j=0;j<rings;j++)for(let i=0;i<count;i++){
+    for(let j=0;j<=rings;j++){if(due())yield;const row=[];for(let i=0;i<=count;i++){if(due())yield;row.push(point(TAU*(i%count)/count,j/rings));}grid.push(row)}
+    for(let j=0;j<rings;j++){if(due())yield;for(let i=0;i<count;i++){if(due())yield;
       const A=grid[j][i],B=grid[j][i+1],C=grid[j+1][i],D=grid[j+1][i+1],a=TAU*(i+.5)/count;
       const zcen=(A[2]+D[2])*.5,ctx={along:a*Math.max(b.rx,b.ry),below:zc+summit(a)-zcen,above:zcen-baseOf(a)-.7};
       quad(A,B,C,D,[Math.cos(a),Math.sin(a),0],(c,nn)=>paint(...c,nn,ctx,f),j%2===0&&i%2===0);
-    }
+    }}
     // The top: rings closing towards the middle, slightly domed.
     const top=grid[rings],cx=top.reduce((s,p)=>s+p[0],0)/(count+1),cy=top.reduce((s,p)=>s+p[1],0)/(count+1);
     const rmax=Math.max(...top.map(p=>Math.hypot(p[0]-cx,p[1]-cy)));
@@ -505,12 +515,12 @@ export function addSandstone(land,route,{height,detail}){
       const capPoint=(i,q)=>{const p=top[i%count];const lift=capDome*rmax*(1-q*q)*.6+(kind==='butte'?.25*(1-q):0);
         return [cx+(p[0]-cx)*q,cy+(p[1]-cy)*q,p[2]+(zc+H-p[2])*(1-q)*.3+lift]};
       // Inner rings take every second or fourth rim point: the samples keep their size.
-      for(let m=0;m<capRings;m++)for(let i=0,stride=Math.max(1,2**Math.floor(Math.log2(capRings/(m+1))));i<count;i+=stride){
+      for(let m=0;m<capRings;m++){if(due())yield;for(let i=0,stride=Math.max(1,2**Math.floor(Math.log2(capRings/(m+1))));i<count;i+=stride){if(due())yield;
         const q1=(m+1)/capRings,q0=m/capRings,i2=Math.min(count,i+stride);
         const A=capPoint(i,q1),B=capPoint(i2,q1),C=capPoint(i,q0),D=capPoint(i2,q0);
         const ctx={along:i,below:0,above:H};
         quad(A,B,C,D,[0,0,1],(c,nn)=>paint(...c,nn,ctx,f),m%2===0&&i%2===0);
-      }
+      }}
     }
     // The balanced rock: a boulder of the hard cap bed resting on the pedestal.
     if(kind==='pedestal'){
@@ -518,15 +528,15 @@ export function addSandstone(land,route,{height,detail}){
       const ball=(a,s)=>{const th=s*Math.PI,k=Math.sin(th)*(1+.06*Math.sin(3*a+1)+.04*Math.sin(5*a));
         return [b.x+.4+R*1.15*k*Math.cos(a),b.y-.2+R*.95*k*Math.sin(a),zb+R*.78*(1-Math.cos(th))]};
       const g2={...f,cap:0,varnish:1.2,tint:[.92,.86,.84]};
-      for(let j=0;j<rs;j++)for(let i=0;i<steps;i++){
+      for(let j=0;j<rs;j++){if(due())yield;for(let i=0;i<steps;i++){if(due())yield;
         const a=TAU*i/steps,a2=TAU*(i+1)/steps;
         const A=ball(a,j/rs),B=ball(a2,j/rs),C=ball(a,(j+1)/rs),D=ball(a2,(j+1)/rs);
         const mid=[b.x+.4,b.y-.2,zb+R*.78];
         quad(A,B,C,D,sub([(A[0]+D[0])/2,(A[1]+D[1])/2,(A[2]+D[2])/2],mid),(c,nn)=>redRock(...c,nn,{along:i,below:9*(j/rs),above:9},g2),j%2===0&&i%2===0);
-      }
+      }}
       route.archShadows.push({x:b.x+.4,y:b.y-.2,z:zb,rx:3,ry:2.6,h:R*1.5});
     }
-    for(let i=0;i<24;i++){
+    for(let i=0;i<24;i++){if(due())yield;
       const a=TAU*i/24,r=b.radius(a),[k]=shape(a,0);
       const rr=Math.min(2.4,Math.min(b.rx,b.ry)*.55);
       obstacle(b.x+(b.rx*r*k-rr*.8)*Math.cos(a),b.y+(b.ry*r*k-rr*.8)*Math.sin(a),rr);
@@ -537,21 +547,22 @@ export function addSandstone(land,route,{height,detail}){
   // Surface samples by kind of rock, for the record.
   const stats={};
   const count=(kind,from)=>{stats[kind]=(stats[kind]??0)+patches-from};
-  for(const b of bodies){const from=patches;(b.path?buildFin:buildTower)(b);count(b.kind,from)}
+  for(const b of bodies){if(due())yield;const from=patches;yield* (b.path?buildFin:buildTower)(b);count(b.kind,from)}
   material=M.sandstoneDetail;
   let from=patches;
 
   // ---- Slickrock skin over the drivable domes, with potholes on their backs.
   const skinRand=random(4417);
   for(const [cx,cy,rx,ry,h] of domes){
+    if(due())yield;
     const holes=[];
-    for(let k=0;k<2+Math.floor(skinRand(0,3));k++){
+    for(let k=0;k<2+Math.floor(skinRand(0,3));k++){if(due())yield;
       const a=skinRand(0,TAU),r=skinRand(0,.45);
       holes.push([cx+rx*r*Math.cos(a),cy+ry*r*Math.sin(a),skinRand(.6,1.7)]);
     }
     const f={seed:cx*.13+cy*.07,rand:skinRand};
     const step=1.05;
-    for(let y=cy-ry*1.15;y<=cy+ry*1.15;y+=step)for(let x=cx-rx*1.15;x<=cx+rx*1.15;x+=step){
+    for(let y=cy-ry*1.15;y<=cy+ry*1.15;y+=step){if(due())yield;for(let x=cx-rx*1.15;x<=cx+rx*1.15;x+=step){if(due())yield;
       const k=cell(x,y);
       if(k<0)continue;
       const d=domeRise[k];
@@ -563,15 +574,15 @@ export function addSandstone(land,route,{height,detail}){
       detail.patch(centre,u,v,col,0,M.graniteDetail);patches++;
       if(Math.round((x-cx)/step)%2===0&&Math.round((y-cy)/step)%2===0)land.add(...centre,step*1.3,step*1.3,.3,col,0,.99,8,gx,gy,43);
       bare[k]=1;
-    }
+    }}
     // Potholes: dark, weathered hollows with sand in the bottom.
-    for(const [hx,hy,hr] of holes){
+    for(const [hx,hy,hr] of holes){if(due())yield;
       const z=ground(hx,hy),gx=ground(hx+.5,hy)-ground(hx-.5,hy),gy=ground(hx,hy+.5)-ground(hx,hy-.5),a=skinRand(0,TAU);
       land.add(hx,hy,z+.07,hr*.62,hr*.5,.035,shade(navajo[0],.5),a,.9,8,gx,gy);
       land.add(hx,hy,z+.09,hr*.40,hr*.32,.03,shade(sand,.95),a,.95,8,gx,gy);
     }
     // Sand drifted over the rim of the dome hides where the rock dips under it.
-    for(let n=0;n<(rx+ry)*5;n++){
+    for(let n=0;n<(rx+ry)*5;n++){if(due())yield;
       const a=skinRand(0,TAU),r=skinRand(.72,1.02),x=cx+rx*r*Math.cos(a),y=cy+ry*r*Math.sin(a),k=cell(x,y);
       if(k<0||domeRise[k]>.6)continue;
       const z=ground(x,y),gx=ground(x+.5,y)-ground(x-.5,y),gy=ground(x,y+.5)-ground(x,y-.5);
@@ -622,11 +633,13 @@ export function addSandstone(land,route,{height,detail}){
     }
   }
   for(const b of slabs){
+    if(due())yield;
     block(b.x,b.y,b.hx,b.hy,b.hz,b.yaw,b.pitch,b.roll,{tint:[1.03,1,.97],seed:b.x,varnish:.4,cap:.25,capTone:paleRim,capMix:.35,rand:rub});
-    for(const side of [-1,0,1])obstacle(b.x+side*.6*b.hx*Math.cos(b.yaw),b.y+side*.6*b.hx*Math.sin(b.yaw),Math.max(.5,b.hy*.9));
+    for(const side of [-1,0,1]){if(due())yield;obstacle(b.x+side*.6*b.hx*Math.cos(b.yaw),b.y+side*.6*b.hx*Math.sin(b.yaw),Math.max(.5,b.hy*.9));}
   }
   // Small broken blocks close under the walls.
   for(let n=0,tries=0;n<150&&tries<6000;tries++){
+    if(due())yield;
     const x=rub(x0+5,x0+nx-5),y=rub(y0+5,y0+ny-5),d=near(x,y);
     if(d<.8||d>5||gapAt(x,y)<7||domeRise[cell(x,y)]>.05||gate(x,y))continue;
     const s=rub(.4,1.15);
@@ -636,6 +649,7 @@ export function addSandstone(land,route,{height,detail}){
     if(s>.7)obstacle(x,y,s*.6);
   }
   for(let n=0,tries=0;n<46&&tries<4000;tries++){
+    if(due())yield;
     const x=rub(x0+5,x0+nx-5),y=rub(y0+5,y0+ny-5),d=near(x,y);
     if(d<1.5||d>9||gapAt(x,y)<9||domeRise[cell(x,y)]>.05||gate(x,y))continue;
     const s=rub(.9,2.6)*(d<4?1.25:1);
@@ -644,12 +658,13 @@ export function addSandstone(land,route,{height,detail}){
     const hx=s,hy=s*rub(.45,.9),hz=s*rub(.35,.7),yaw=rub(0,TAU);
     block(x,y,hx,hy,hz,yaw,rub(-.35,.35),rub(-.25,.25),{tint:[1,1,1],seed:x,varnish:.6,cap:0,rand:rub});
     obstacle(x,y,hy*.95);
-    if(hx>1.4*hy)for(const side of [-1,1])obstacle(x+side*.55*hx*Math.cos(yaw),y+side*.55*hx*Math.sin(yaw),hy*.8);
+    if(hx>1.4*hy)for(const side of [-1,1]){if(due())yield;obstacle(x+side*.55*hx*Math.cos(yaw),y+side*.55*hx*Math.sin(yaw),hy*.8);}
   }
   count('blocks',from);from=patches;
   // Rubble: smaller and sandier with the distance from the wall.
   let clasts=0;
   for(let tries=0;tries<30000&&clasts<1300;tries++){
+    if(due())yield;
     const x=rub(x0+2,x0+nx-2),y=rub(y0+2,y0+ny-2),d=near(x,y);
     if(d<.6||d>16||gapAt(x,y)<5)continue;
     if(rub(0,1)>Math.exp(-d/4.5))continue;
@@ -665,8 +680,9 @@ export function addSandstone(land,route,{height,detail}){
   // Drifted sand: pale ripple-free sheets over the raised drifts.
   const sandRand=random(7781);
   for(const [cx,cy,rx,ry,h,a] of drifts){
+    if(due())yield;
     const c=Math.cos(a),s=Math.sin(a);
-    for(let n=0;n<rx*ry*1.1;n++){
+    for(let n=0;n<rx*ry*1.1;n++){if(due())yield;
       const r=Math.sqrt(sandRand(0,1)),b=sandRand(0,TAU),u=r*rx*Math.cos(b),v=r*ry*Math.sin(b);
       const x=cx+u*c-v*s,y=cy+u*s+v*c,z=ground(x,y);
       const gx=(ground(x+.5,y)-ground(x-.5,y)),gy=(ground(x,y+.5)-ground(x,y-.5));
@@ -679,7 +695,7 @@ export function addSandstone(land,route,{height,detail}){
   const covered=(x,y)=>{const k=cell(x,y);return k>=0&&(dist[k]<1.2||rise[k]>.3)};
   {
     const d=land.data;let n=0;
-    for(let i=0;i<land.count;i++){
+    for(let i=0;i<land.count;i++){if(due())yield;
       const k=15*i,layer=d[k+11],m=d[k+14];
       if(i<start&&layer>=7&&layer<=8&&m!==32&&m!==43&&m!==44&&covered(d[k],d[k+1]))continue;
       if(n!==i)d.copyWithin(15*n,k,k+15);
@@ -688,20 +704,23 @@ export function addSandstone(land,route,{height,detail}){
     land.count=n;
   }
   for(const list of route.obstacles.values()){
-    let w=0;for(const o of list)if(!covered(o.x,o.y))list[w++]=o;
+    if(due())yield;
+    let w=0;for(const o of list){if(due())yield;if(!covered(o.x,o.y))list[w++]=o;}
     list.length=w;
   }
   // The arch's piers and abutments are solid now too.
   for(const u of archUs){
+    if(due())yield;
     const roof=u< -14.6?18.6-(-u-14.6)*4.3:u>15?18.6-(u-15)*.71:18.6;
     if(roof>1.5)obstacle(arch.x+u,arch.y+archSkew(u),Math.min(4.6,archDepth(u)*.78));
   }
   for(const o of obstacles){
+    if(due())yield;
     const key=Math.floor(o.x/20)+','+Math.floor(o.y/20);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
     route.obstacles.get(key).push(o);
   }
-  for(let k=0;k<cells;k++)if(dist[k]<.8)bare[k]=1;
+  for(let k=0;k<cells;k++){if(due())yield;if(dist[k]<.8)bare[k]=1;}
 
   // ---- Desert plants in the slots, alcove floors and at the foot of the walls.
   function plant(forest,models){

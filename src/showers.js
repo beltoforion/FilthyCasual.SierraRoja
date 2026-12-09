@@ -154,10 +154,12 @@ uniform highp sampler2D showerMap;
 uniform vec4 showers;
 // At the eye: x the rain, y how much the showers' deck hides the sun, z the deck overhead.
 uniform vec4 showerEye;
+// The floor of the clouds at the eye (cloud-floor.js): the deck hangs ${showerDeck} m above it.
+uniform float showerFloor;
 vec4 showerAt(vec2 xy){return textureLod(showerMap,xy*showers.z-showers.xy,0.);}
 // The deck's shade of the sun at a point: where its ray to the sun meets the cloud base.
 float showerShadeAt(vec3 at,vec3 sun){
-  return showerAt(at.xy+sun.xy/max(sun.z,.12)*max(0.,${showerDeck}.-at.z)).b;
+  return showerAt(at.xy+sun.xy/max(sun.z,.12)*max(0.,showerFloor+${showerDeck}.-at.z)).b;
 }
 vec4 turnQ(vec4 a,vec4 b){return vec4(a.x*b.x-dot(a.yzw,b.yzw),a.x*b.yzw+b.x*a.yzw+cross(a.yzw,b.yzw));}
 // The rainbow (addShowerSky): turns its arc, built round +z with its top towards +x, onto the
@@ -171,7 +173,7 @@ void placeRainbow(inout vec4 p,inout vec4 q,vec3 sun,bool dark){
   p.xyz=p.xyz+2.*cross(both.yzw,cross(both.yzw,p.xyz)+both.x*p.xyz);
   q=turnQ(both,q);
   vec3 dir=normalize(p.xyz);
-  float reach=min(650.,max(0.,${showerDeck}.-eye.z)/max(dir.z,.03)),path=0.;
+  float reach=min(650.,max(0.,showerFloor+${showerDeck}.-eye.z)/max(dir.z,.03)),path=0.;
   for(int i=0;i<3;i++)path+=showerAt(eye.xy+dir.xy*reach*(float(i)+.5)/3.).r;
   // A low sun makes the bow; above ${rainbowAngle} degrees it lies below the horizon anyway.
   float low=smoothstep(.0,.07,sun.z)*(1.-smoothstep(.60,.67,sun.z));
@@ -240,10 +242,14 @@ export function makeShowerFeed(){
       return [part(cumulusWind[0])-.5,part(cumulusWind[1])-.5,1/showerPeriod,strength];
     },
     // The showers at the eye: rain, the deck's shade of the sun, the deck overhead, rain near by.
-    at(eye,sun,seconds,strength){
+    // floor: the floor of the clouds there (cloud-floor.js), above which the deck hangs at
+    // showerDeck; an eye that has climbed over the deck is out of its rain and shade.
+    at(eye,sun,seconds,strength,floor=0){
       if(!strength)return [0,0,0,0];
-      const reach=Math.max(0,showerDeck-eye[2])/Math.max(sun[2],.12);
+      const deck=floor+showerDeck,reach=Math.max(0,deck-eye[2])/Math.max(sun[2],.12);
+      const below=1-Math.min(1,Math.max(0,(eye[2]-deck)/60));
+      if(!(below>0))return [0,0,0,0];
       return [map.rain(eye[0],eye[1],seconds),map.deck(eye[0]+sun[0]*reach,eye[1]+sun[1]*reach,seconds),
-        map.deck(eye[0],eye[1],seconds),map.near(eye[0],eye[1],seconds)].map(v=>v*strength);
+        map.deck(eye[0],eye[1],seconds),map.near(eye[0],eye[1],seconds)].map(v=>v*strength*below);
     }};
 }

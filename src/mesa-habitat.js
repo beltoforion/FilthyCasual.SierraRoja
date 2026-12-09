@@ -1,5 +1,6 @@
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
+import {due} from './engine/steps.js';
 
 export function mesaValley(x,y){
   if(x<=-268||x>=176||y<=-133||y>=146)return 0;
@@ -132,9 +133,9 @@ function plantModel(kind,seed){
   return {cloud:c,coarse};
 }
 
-export function addMesaHabitat(forest,route,slopes){
+export function* addMesaHabitat(forest,route,slopes){
   const kinds=['brush','yucca','cholla','grass','mat','gravel'],first=forest.models.length;
-  for(const kind of kinds)for(let variant=0;variant<2;variant++)forest.models.push(plantModel(kind,19167+147*forest.models.length));
+  for(const kind of kinds){if(due())yield;for(let variant=0;variant<2;variant++){if(due())yield;forest.models.push(plantModel(kind,19167+147*forest.models.length));}}
   const rand=random(813447);
   function put(kind,x,y,scale){
     const near=route.nearest(x,y);
@@ -147,6 +148,7 @@ export function addMesaHabitat(forest,route,slopes){
       tint:rand(.84,1.12),model:first+id*2+Math.floor(rand(0,2)),grade});
   }
   for(let i=0;i<4780;i++){
+    if(due())yield;
     const x=rand(-263,172),y=rand(-130,143),cover=mesaCover(x,y);
     if(cover<0||rand(0,1)>mesaValley(x,y))continue;
     const wash=washDistance(x,y);
@@ -154,7 +156,7 @@ export function addMesaHabitat(forest,route,slopes){
     if(rand(0,1)>cover*.81)continue;
     const dominant=rand(0,1),height=rand(.72,1.49);
     put(dominant<.25?'yucca':dominant<.39?'cholla':'brush',x,y,height);
-    for(let j=0;j<3+Math.floor(cover*4);j++){
+    for(let j=0;j<3+Math.floor(cover*4);j++){if(due())yield;
       const a=rand(0,TAU),r=rand(.81,3.8),px=x+r*Math.cos(a),py=y+r*Math.sin(a);
       if(mesaCover(px,py)<.13)continue;
       put(j%3?'grass':'mat',px,py,rand(.47,1.30)*height);
@@ -163,8 +165,9 @@ export function addMesaHabitat(forest,route,slopes){
   // Larger plants trace the banks of the main wash. Keep the bed open and
   // vary the height of neighbouring specimens across the alluvial apron.
   for(let x=-188;x<148;x+=rand(1.7,4.4)){
+    if(due())yield;
     const wash=13+.20*(x-70)+4.8*Math.sin(x*.057)+2.2*Math.sin(x*.123+.5);
-    for(const sy of [-1,1]){
+    for(const sy of [-1,1]){if(due())yield;
       const y=wash+sy*rand(3.8,8.0);
       if(mesaCover(x,y)<.20||rand(0,1)<.27)continue;
       put(rand(0,1)<.24?'yucca':'brush',x,y,rand(.78,1.68));

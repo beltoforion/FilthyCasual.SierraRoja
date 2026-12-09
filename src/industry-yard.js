@@ -14,6 +14,7 @@
 import {Cloud,random,rgb,shade,TAU} from './cloud.js';
 import {M} from './materials.js';
 import {makeParts,makeFrame,groundFrame,faceTone,detailMottle} from './plates.js';
+import {due} from './engine/steps.js';
 
 const steel=rgb('3b3d3b'),galvanised=rgb('9aa0a2'),rust=rgb('7a4527'),rubber=rgb('1d1d1c');
 const grime=rgb('4b463f'),concrete=rgb('a7a198'),tarmac=rgb('5f5d5a'),paving=rgb('aaa49a'),wood=rgb('b08a5d');
@@ -50,7 +51,7 @@ function lettering(side,text,a,b,dot,c,o={}){
   });
 }
 
-export function addIndustryYard({cloud,route,height,facades,obstacle,record,docks}){
+export function* addIndustryYard({cloud,route,height,facades,obstacle,record,docks}){
   const models=facades.models,inst=facades.instances,rand=random(55021);
   const contacts=record.contacts=[];
   const register=m=>{models.push(m);return models.length-1};
@@ -629,7 +630,7 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   }
   const G=yardGate;
   for(const [a,b] of [[[372.5,-146],[348,-146]],[[348,-146],[348,-199]],[[348,-199],[408,-199]],[[408,-199],[G.x,G.y0]],
-      [[G.x,G.y1],[408,-146]],[[408,-146],[405.5,-146]]])fenceRun(a,b);
+      [[G.x,G.y1],[408,-146]],[[408,-146],[405.5,-146]]]){if(due())yield;fenceRun(a,b);}
   // The gate, of boxes: two stout posts, the sliding leaf pushed open along the fence, and a
   // barrier whose boom stands raised. The leaf's frame and the boom are its far level.
   prop(8110,G.x,(G.y0+G.y1)/2,Math.PI/2,12,1,({frame,ground,touch,fine,box})=>{
@@ -674,8 +675,8 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
     box(frame,[bu-.09,bv-.26,g+.81],[bu+.09,bv-.14,g+.99],rgb('2b2c2d'));
     box(frame,[bu+.42,bv-.28,g+4.23],[bu+.48,bv-.245,g+4.29],rgb('c2332b'));
   },{lean:false});
-  for(const y of [G.y0,G.y1])obstacle(G.x,y,.3);
-  for(let y=G.y1+.6;y<G.y1+12;y+=.8)obstacle(G.x-.36,y,.2);
+  for(const y of [G.y0,G.y1]){if(due())yield;obstacle(G.x,y,.3);}
+  for(let y=G.y1+.6;y<G.y1+12;y+=.8){if(due())yield;obstacle(G.x-.36,y,.2);}
   obstacle(G.x+1.6,G.y0+1.2,.4);
 
   // ---- the ground ------------------------------------------------------------
@@ -684,20 +685,20 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   const g=record.ground,slab=5,third=slab/3;
   const slabTone=(i,j)=>{const h=Math.sin(i*127.1+j*311.7)*43758.5453;return .93+.12*(h-Math.floor(h))};
   const lie=(x,y)=>[height(x+.5,y)-height(x-.5,y),height(x,y+.5)-height(x,y-.5)];
-  for(let x=g.x0+third/2;x<g.x1;x+=third)for(let y=g.y0+third/2;y<g.y1;y+=third){
+  for(let x=g.x0+third/2;x<g.x1;x+=third){if(due())yield;for(let y=g.y0+third/2;y<g.y1;y+=third){if(due())yield;
     const i=Math.floor((x-g.x0)/slab),j=Math.floor((y-g.y0)/slab);
     if(onAsphalt(x,y))cloud.add(x,y,height(x,y)+.095,third*.66,third*.66,.032,shade(tarmac,.95),0,.98,5,...lie(x,y),M.asphalt);
     else cloud.add(x,y,height(x,y)+.095,third*.62,third*.62,.032,shade(paving,slabTone(i,j)*rand(.975,1.025)),0,.98,5,...lie(x,y));
-  }
+  }}
   // The tar in finer splats over its bed: laid in lanes, worn pale where the trucks
   // turn, darker where it was renewed.
   const fine=third/2;
-  for(let x=g.x0+fine/2;x<g.x1;x+=fine)for(let y=g.y0+fine/2;y<g.y1;y+=fine){
+  for(let x=g.x0+fine/2;x<g.x1;x+=fine){if(due())yield;for(let y=g.y0+fine/2;y<g.y1;y+=fine){if(due())yield;
     if(!onAsphalt(x,y))continue;
     const worn=.5+.5*Math.sin(x*.21+1.3*Math.sin(y*.37)),laid=Math.floor((y-g.y0)/3.1)%2;
     cloud.add(x+rand(-.2,.2),y+rand(-.2,.2),height(x,y)+.1,fine*rand(.8,1),fine*rand(.8,1),.03,
       shade(tarmac,(.9+.1*worn+.035*laid)*rand(.95,1.05)),rand(0,3),.9,5,...lie(x,y),M.asphalt);
-  }
+  }}
   // Marks on the ground: plates of the paint layer that lie in the slope over the paving.
   const lay=makeParts((...a)=>cloud.add(...a),rand,{layer:6,lit:()=>1});
   function mark(x,y,yaw,halfLength,halfWidth,c,{corners=.9,lift=.118,opacity=.96}={}){
@@ -711,24 +712,24 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   // Joints between the slabs in and round the fenced yard, where no asphalt lies.
   const jointTone=rgb('56524c');
   const i0=Math.ceil((yardBox.x0-3-g.x0)/slab),i1=Math.floor((g.x1-g.x0)/slab),j0=Math.ceil((yardBox.y0-2-g.y0)/slab),j1=Math.floor((yardBox.y1+2-g.y0)/slab);
-  for(let i=i0;i<=i1;i++)for(let j=j0;j<j1;j++){
+  for(let i=i0;i<=i1;i++){if(due())yield;for(let j=j0;j<j1;j++){if(due())yield;
     const x=g.x0+i*slab,y=g.y0+(j+.5)*slab;
     if(!onAsphalt(x,y)&&!inHall(x,y))mark(x,y,Math.PI/2,slab/2+.01,.014,shade(jointTone,rand(.85,1.1)));
-  }
-  for(let j=j0;j<=j1;j++)for(let i=i0;i<i1;i++){
+  }}
+  for(let j=j0;j<=j1;j++){if(due())yield;for(let i=i0;i<i1;i++){if(due())yield;
     const x=g.x0+(i+.5)*slab,y=g.y0+j*slab;
     if(!onAsphalt(x,y)&&!inHall(x,y))mark(x,y,0,slab/2+.01,.014,shade(jointTone,rand(.85,1.1)));
-  }
+  }}
   function inHall(x,y){return record.buildings.some(b=>x>b.x0-.3&&x<b.x1+.3&&y>b.y0-.3&&y<b.y1+.3)}
   // Cracks in slabs and tar, and the edge of the asphalt against the concrete.
-  for(let k=0;k<44;k++){
+  for(let k=0;k<44;k++){if(due())yield;
     const x=rand(yardBox.x0+4,yardBox.x1-4),y=rand(yardBox.y0+4,yardBox.y1-4);
     if(inHall(x,y))continue;
     const tar=onAsphalt(x,y);
     // A crack keeps its heading and jags about it.
     let px=x,py=y;
     const heading=rand(0,TAU);
-    for(let s=0;s<(tar?9:7);s++){
+    for(let s=0;s<(tar?9:7);s++){if(due())yield;
       const a=heading+rand(-.7,.7),len=rand(.2,.5),nx=px+Math.cos(a)*len,ny=py+Math.sin(a)*len;
       line(px,py,nx,ny,tar?.009:.008,tar?rgb('2b2b2a'):shade(jointTone,.9),3,{opacity:.85});
       px=nx;py=ny;
@@ -737,12 +738,12 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   // Repairs: slabs cast anew and tar laid later, soft blots of the ground's own material.
   const patch=(x,y,sx,sy,c,material=0)=>cloud.add(x,y,height(x,y)+.1,sx,sy,.02,c,rand(-.2,.2),.9,5,...lie(x,y),material);
   for(const [x,y,l,w] of [[362.5,-157.5,1.5,1.1],[396,-183,1.7,1],[371,-190.5,1,1.3],[354,-151,1,.9]])
-    for(const o of [-.35,.35])patch(x+o*l,y,l*.6,w*.8,shade(paving,.84));
+    {if(due())yield;for(const o of [-.35,.35]){if(due())yield;patch(x+o*l,y,l*.6,w*.8,shade(paving,.84));}}
   line(lane.x0,lane.y0,G.x+3,lane.y0,.05,shade(tarmac,.6),4);
   line(lane.x0,lane.y1,373.2,lane.y1,.05,shade(tarmac,.6),4);
   // Patches of newer tar in the lane and on the apron.
   for(const [x,y,l,w] of [[392,-169.5,2,.9],[376.5,-171.5,1.3,.8],[388.5,-161.5,1.5,1],[399.5,-153,1.1,1.2],[381,-150.5,.9,1.3],[364,-168,1.6,.7]])
-    for(const o of [-.35,.35])patch(x+o*l,y+rand(-.1,.1),l*.6,w*.8,shade(tarmac,.74),M.asphalt);
+    {if(due())yield;for(const o of [-.35,.35]){if(due())yield;patch(x+o*l,y+rand(-.1,.1),l*.6,w*.8,shade(tarmac,.74),M.asphalt);}}
 
   // Painted bays before the docks with their numbers, the lane's edge lines and
   // arrows, the stop line and STOP at the gate, a hatched box that is kept clear.
@@ -754,7 +755,7 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
     w.emit();
   });
   line(docks[0]-1.65,-161.5,docks.at(-1)+1.65,-161.5,.1,yellow,2.4,{opacity:.9});
-  for(let x=lane.x0+2;x<G.x-3;x+=6)line(x,(lane.y0+lane.y1)/2,x+3,(lane.y0+lane.y1)/2,.11,white,3,{opacity:.85});
+  for(let x=lane.x0+2;x<G.x-3;x+=6){if(due())yield;line(x,(lane.y0+lane.y1)/2,x+3,(lane.y0+lane.y1)/2,.11,white,3,{opacity:.85});}
   function arrow(x,y,yaw){
     const c=Math.cos(yaw),s=Math.sin(yaw);
     mark(x,y,yaw,1.1,.09,white,{opacity:.88});
@@ -767,41 +768,41 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
     lettering(w,'STOP',0,0,.2,white,{cut:false,corners:.5});
     w.emit();
   }
-  for(let k=0;k<7;k++)line(374+k*1.1,-164.6,375.6+k*1.1,-162.2,.1,yellow,3,{opacity:.88});
-  for(const [x0,y0,x1,y1] of [[373.6,-164.7,382.6,-164.7],[373.6,-162.1,382.6,-162.1]])line(x0,y0,x1,y1,.1,yellow,3,{opacity:.88});
+  for(let k=0;k<7;k++){if(due())yield;line(374+k*1.1,-164.6,375.6+k*1.1,-162.2,.1,yellow,3,{opacity:.88});}
+  for(const [x0,y0,x1,y1] of [[373.6,-164.7,382.6,-164.7],[373.6,-162.1,382.6,-162.1]]){if(due())yield;line(x0,y0,x1,y1,.1,yellow,3,{opacity:.88});}
 
   // Drains: a slot channel before the docks, gullies and manhole covers.
   const iron=rgb('2f3132');
-  for(let x=375;x<403.5;x+=1){
+  for(let x=375;x<403.5;x+=1){if(due())yield;
     mark(x+.5,-162.6,0,.5,.09,shade(iron,rand(.9,1.2)),{corners:.95});
-    for(let k=0;k<5;k++)mark(x+.1+k*.2,-162.6,Math.PI/2,.06,.035,rgb('0f0f0f'),{corners:.4,lift:.122});
+    for(let k=0;k<5;k++){if(due())yield;mark(x+.1+k*.2,-162.6,Math.PI/2,.06,.035,rgb('0f0f0f'),{corners:.4,lift:.122});}
   }
-  for(const [x,y] of [[360,-176.5],[392.5,-176.5],[352.5,-190],[380,-181.5],[402,-190.5]]){
+  for(const [x,y] of [[360,-176.5],[392.5,-176.5],[352.5,-190],[380,-181.5],[402,-190.5]]){if(due())yield;
     mark(x,y,0,.3,.3,shade(iron,1.25),{corners:.9});
-    for(let k=0;k<5;k++)mark(x-.2+k*.1,y,Math.PI/2,.22,.022,rgb('0d0d0d'),{corners:.5,lift:.122});
+    for(let k=0;k<5;k++){if(due())yield;mark(x-.2+k*.1,y,Math.PI/2,.22,.022,rgb('0d0d0d'),{corners:.5,lift:.122});}
     mark(x,y,0,.36,.36,shade(concrete,.8),{corners:.9,lift:.114});
   }
-  for(const [x,y] of [[368.5,-169.5],[397,-171.5],[357,-160]]){
+  for(const [x,y] of [[368.5,-169.5],[397,-171.5],[357,-160]]){if(due())yield;
     mark(x,y,0,.36,.36,shade(iron,1.35),{corners:0});
     mark(x,y,0,.3,.3,shade(iron,1.05),{corners:0,lift:.121});
-    for(let k=0;k<4;k++)mark(x,y,k*Math.PI/4,.27,.018,shade(iron,1.5),{corners:.5,lift:.124});
+    for(let k=0;k<4;k++){if(due())yield;mark(x,y,k*Math.PI/4,.27,.018,shade(iron,1.5),{corners:.5,lift:.124});}
   }
   // Oil and dirt: soft dark stains where trucks stand and turn, tyre marks
   // sweeping from the gate to the docks.
   const stain=(x,y,sx,sy,a,tone,op)=>cloud.add(x,y,height(x,y)+.105,sx,sy,.012,shade(rgb('2b2a28'),tone),a,op,6,
     height(x+.5,y)-height(x-.5,y),height(x,y+.5)-height(x,y-.5));
-  for(const x of docks)for(let k=0;k<3;k++)stain(x+rand(-.6,.6),-150-k*3.4+rand(-.8,.8),rand(.25,.7),rand(.3,.9),rand(0,3),rand(.8,1.3),rand(.3,.55));
-  for(let k=0;k<26;k++){
+  for(const x of docks){if(due())yield;for(let k=0;k<3;k++){if(due())yield;stain(x+rand(-.6,.6),-150-k*3.4+rand(-.8,.8),rand(.25,.7),rand(.3,.9),rand(0,3),rand(.8,1.3),rand(.3,.55));}}
+  for(let k=0;k<26;k++){if(due())yield;
     const x=rand(352,404),y=rand(-196,-148);
     if(inHall(x,y))continue;
     stain(x,y,rand(.15,.6),rand(.2,.8),rand(0,3),rand(.8,1.4),rand(.2,.45));
   }
   for(const [cx,cy,r,a0,a1] of [[392.5,-160.2,9.4,-Math.PI/2,-.12],[386,-160.5,9.2,-Math.PI/2,-.1],[399,-158.5,10.8,-Math.PI/2,-.2]])
-    for(const off of [-.95,.95])for(let a=a0;a<a1;a+=.085){
+    {if(due())yield;for(const off of [-.95,.95]){if(due())yield;for(let a=a0;a<a1;a+=.085){if(due())yield;
       const rr=r+off,x=cx+rr*Math.cos(a),y=cy+rr*Math.sin(a);
       stain(x,y,.36,.13,a+Math.PI/2,.7,.3+.12*Math.sin(a*7+off));
-    }
-  for(const off of [-.95,.95])for(let x=352;x<406;x+=.9)stain(x,(lane.y0+lane.y1)/2+2.3+off+.12*Math.sin(x*.21),.52,.12,0,.75,.2+.1*Math.sin(x*.9+off));
+    }}}
+  for(const off of [-.95,.95]){if(due())yield;for(let x=352;x<406;x+=.9){if(due())yield;stain(x,(lane.y0+lane.y1)/2+2.3+off+.12*Math.sin(x*.21),.52,.12,0,.75,.2+.1*Math.sin(x*.9+off));}}
   // Weeds: tufts along the foot of the fence and in the joints at the yard's edges.
   const weedTones=['5f6b38','7a7a44','4f5f33','8a8050'].map(rgb);
   function tuft(x,y,size){
@@ -813,14 +814,14 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
         h*dx/(lean*lean),h*dy/(lean*lean),M.grass);
     }
   }
-  for(const [a,b] of [[[372.5,-146],[348,-146]],[[348,-146],[348,-199]],[[348,-199],[408,-199]],[[408,-199],[G.x,G.y0]],[[G.x,G.y1],[408,-146]]]){
+  for(const [a,b] of [[[372.5,-146],[348,-146]],[[348,-146],[348,-199]],[[348,-199],[408,-199]],[[408,-199],[G.x,G.y0]],[[G.x,G.y1],[408,-146]]]){if(due())yield;
     const len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=-(b[1]-a[1])/len,ny=(b[0]-a[0])/len;
-    for(let d=rand(0,1.5);d<len;d+=rand(.5,2.6)){
+    for(let d=rand(0,1.5);d<len;d+=rand(.5,2.6)){if(due())yield;
       const side=rand(0,1)<.5?-1:1,o=rand(.08,.4)*side;
       tuft(a[0]+(b[0]-a[0])*d/len+nx*o,a[1]+(b[1]-a[1])*d/len+ny*o,rand(.7,1.5));
     }
   }
-  for(let k=0;k<70;k++){
+  for(let k=0;k<70;k++){if(due())yield;
     const i=Math.floor(rand(i0,i1+1)),y=rand(yardBox.y0+1,yardBox.y1-1),x=g.x0+i*slab;
     const edge=Math.min(x-yardBox.x0,yardBox.x1-x,y-yardBox.y0,yardBox.y1-y);
     if(edge>9||onAsphalt(x,y)||inHall(x,y))continue;
@@ -828,13 +829,13 @@ export function addIndustryYard({cloud,route,height,facades,obstacle,record,dock
   }
 
   // Sleepers carry the container stacks where the ground falls away under them.
-  for(const k of record.stacks){
+  for(const k of record.stacks){if(due())yield;
     const f=makeFrame(k.x,k.y,0,k.along?0:Math.PI/2);
-    for(const u of [-2.7,-.9,.9,2.7]){
+    for(const u of [-2.7,-.9,.9,2.7]){if(due())yield;
       const under=Math.min(...[-1.3,0,1.3].map(v=>{const p=f.at(u,v,0);return height(p[0],p[1])}));
       if(k.z-under<.03)continue;
       cloud.boxUpright(...f.at(u,0,0).slice(0,2),under-.04,k.z,f.yaw,.13,1.32,shade(rgb('5b4a3a'),rand(.85,1.1)),{layer:12});
-      for(const v of [-1.32,1.32]){const p=f.at(u,v,0);contacts.push({kind:'sleeper',x:p[0],y:p[1],z:under})}
+      for(const v of [-1.32,1.32]){if(due())yield;const p=f.at(u,v,0);contacts.push({kind:'sleeper',x:p[0],y:p[1],z:under})}
     }
   }
 

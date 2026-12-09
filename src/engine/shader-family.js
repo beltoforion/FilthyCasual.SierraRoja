@@ -3,8 +3,22 @@
 // A source marks the place for its switches with a line `//@constants`. Each
 // switch named in a key is compiled in as a constant, so the GLSL compiler
 // drops every branch that key never takes; the others stay ordinary uniforms.
+// A switch given a list of values (an int switch, as {batchKind:[3,8]}) stays a uniform too,
+// but one program serves all of them: every comparison of the switch with a number in the
+// source whose result is the same for all of them (narrow) becomes that result, so the
+// compiler still drops every branch none of them takes.
 // Uniform values are set on the family and reach each program when it is used.
 import {compileProgram,checkProgram} from './gl.js';
+
+const compare={'==':(a,b)=>a===b,'!=':(a,b)=>a!==b,'<':(a,b)=>a<b,'>':(a,b)=>a>b,'<=':(a,b)=>a<=b,'>=':(a,b)=>a>=b};
+// The comparisons `name op number` (nothing else may bind to either side, which the look-behind
+// and look-ahead ensure) whose result is the same for every value of the list are replaced by it.
+export function narrow(source,name,values){
+  return source.replace(new RegExp(`(?<![\\w.])${name}\\s*(==|!=|<=|>=|<|>)\\s*(-?\\d+)(?![\\w.])`,'g'),(all,op,number)=>{
+    const results=values.map(value=>compare[op](value,Number(number)));
+    return results.every(Boolean)?'true':results.some(Boolean)?all:'false';
+  });
+}
 
 const methods=['uniform1i','uniform1f','uniform2f','uniform3f','uniform4f','uniform1iv','uniform1fv','uniform2fv',
   'uniform3fv','uniform4fv','uniformMatrix3fv','uniformMatrix4fv'];
@@ -15,8 +29,10 @@ export function makeShaderFamily(gl,vertex,fragment,types){
 
   function specialise(source,key){
     const lines=Object.entries(types).map(([name,type])=>
-      name in key?`const ${type} ${name}=${key[name]};`:`uniform ${type} ${name};`);
-    return source.replace('//@constants',lines.join('\n'));
+      name in key&&!Array.isArray(key[name])?`const ${type} ${name}=${key[name]};`:`uniform ${type} ${name};`);
+    source=source.replace('//@constants',lines.join('\n'));
+    for(const name in key)if(Array.isArray(key[name]))source=narrow(source,name,key[name]);
+    return source;
   }
   function build(key){
     for(const name of Object.keys(key))if(!(name in types))throw Error(`Unbekannter Shader-Schalter: ${name}`);
@@ -54,12 +70,13 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     variant(key){return build(key)},
     // While collecting (a frame rehearsed during loading to learn its programs), use()
     // only starts the compile of a program and returns false: nothing is drawn or waited for.
-    collect:false,
+    // The programs so used are added to collected (a Set), if one is given.
+    collect:false,collected:null,
     // Activate the program for this key or handle and bring its uniforms up to date.
     // Returns false when nothing may be drawn (collecting).
     use(key){
       const entry=key.locations?key:build(key);
-      if(family.collect)return false;
+      if(family.collect){family.collected?.add(entry.program);return false}
       if(entry===current)return true;
       if(!entry.checked)check(entry);
       gl.useProgram(entry.program);current=entry;

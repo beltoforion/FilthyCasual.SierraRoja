@@ -2,6 +2,7 @@ import {clamp,random,rgb,shade} from './cloud.js';
 import {addPortalMasonry} from './yosemite-portal.js';
 import {graniteColour} from './wawona-granite.js';
 import {addTunnelViewTurnout} from './tunnel-view-turnout.js';
+import {due} from './engine/steps.js';
 import {boreXY as xy,boreLength as length,boreX as tx,boreY as ty,
   wawonaMain,westPortal} from './yosemite-road.js';
 
@@ -26,7 +27,7 @@ function lampLight(s,spread){
 }
 function flare(s){return 1+.22*ease((s-length+13)/13)}
 
-export function addYosemiteTunnel(land,route,height,detail){
+export function* addYosemiteTunnel(land,route,height,detail){
   const rand=random(835178),angle=yaw;
   const granite=rgb('a5a197'),dark=rgb('242429'),curb=rgb('605c52');
   const base=(s,u=0)=>height(...xy(s,u));
@@ -50,9 +51,10 @@ export function addYosemiteTunnel(land,route,height,detail){
   // Fractures cut into the inner lining. Chips on the ridges and individual wet
   // mineral seams break up the surface even at arm's length from a wall.
   for(let i=0;i<=Math.ceil(length/.30);i++){
+    if(due())yield;
     const s=i*length/Math.ceil(length/.30),floor=base(s);
     const daylight=Math.exp(-Math.min(s,length-s)/5.7);
-    for(let v=-.18;v<perimeter+.2;v+=.245){
+    for(let v=-.18;v<perimeter+.2;v+=.245){if(due())yield;
       const ss=s+.055*sin(i+v*6)+rand(-.048,.048),vv=v+rand(-.047,.047);
       const [u,h,nu,nz,seam]=lining(ss,vv);
       const lamp=lampLight(s,5.1)*(.18+.82*(h/6)**2);
@@ -69,6 +71,7 @@ export function addYosemiteTunnel(land,route,height,detail){
   // The cut exposes diagonal joint planes. Fine granite flakes catch sky
   // light on the outward edge of each fracture, and the inset joint stays dark.
   for(let i=0;i<16500;i++){
+    if(due())yield;
     const s=i%2?rand(length-23,length):rand(0,22),v=rand(.04,perimeter-.04);
     const [u,h,nu,nz,seam]=lining(s,v),floor=base(s),distance=Math.min(length-s,s);
     const chip=rand(.052,.15),face=Math.max(0,cos(1.7*s-v)+.23*sin(v*1.65));
@@ -78,9 +81,10 @@ export function addYosemiteTunnel(land,route,height,detail){
     put(s,u-nu*inset,floor+h-nz*inset,chip*1.79,chip*.80,chip*.75,shade(baseColor,light*rand(.66,1.14)),.94,8,0,rand(-.94,.94));
   }
   for(let joint=0;joint<240;joint++){
+    if(due())yield;
     const start=rand(0,length),v0=rand(-1,perimeter),span=rand(.6,3.8);
     const lean=rand(-1.9,1.1),split=rand(0,pi*2),mica=rand(0,1)<.22;
-    for(let d=0;d<span;d+=.095){
+    for(let d=0;d<span;d+=.095){if(due())yield;
       const v=v0+d,s=start+lean*d+.12*sin(2.2*d+split)+.052*sin(6.6*d);
       if(s<0||s>length||v<.05||v>perimeter)continue;
       const [u,h,nu,nz]=lining(s,v),depth=.23+.036*sin(1.7*d+split);
@@ -122,7 +126,8 @@ export function addYosemiteTunnel(land,route,height,detail){
   // the mountain where that stands higher. Thin plates follow its slope.
   const crownPoint=(s,u)=>[...xy(s,u),base(s)+crown(s,u)];
   // Its tone is that of the surrounding granite, so that it joins the slope.
-  for(let s=.3,row=0;s<length;s+=.36,row++)for(let u=-35+.17*(row%2);u<35;u+=.34){
+  for(let s=.3,row=0;s<length;s+=.36,row++){if(due())yield;for(let u=-35+.17*(row%2);u<35;u+=.34){
+    if(due())yield;
     const ss=s+rand(-.08,.08),uu=u+rand(-.07,.07),h=crown(ss,uu);
     if(h<.24||base(ss)+h<base(ss,uu)+.15)continue;
     const A=crownPoint(ss,uu),S=crownPoint(ss+.36,uu),U=crownPoint(ss,uu+.34);
@@ -131,8 +136,9 @@ export function addYosemiteTunnel(land,route,height,detail){
     const c=stone.map(v=>clamp(v*(.86+.22*light)*rand(.975,1.025),0,1));
     sheet(A,n,Math.min(.34,.2*Math.sqrt(area/(.36*.34))),c);
     if(Math.abs(uu)<24)detail.patch(A.map((v,k)=>v+n[k]*.03),ds,du,c,1,48);
-  }
+  }}
   for(const end of [0,length]){
+    if(due())yield;
     const sign=end===0?-1:1,W=width*flare(end)-.12;
     const masonry=addPortalMasonry(land,{xy,floor:base(end),yaw,end,sign,W,wall,rise,obstacle,
       seed:end?7313:4127,name:'WAWONA TUNNEL'});
@@ -167,7 +173,7 @@ export function addYosemiteTunnel(land,route,height,detail){
       return over>0?s-sign*near*over:s;
     }
     const floor=base(end),facePoint=(u,h)=>{const s=face(u,h);return [...xy(s,u),floor+h]};
-    for(let u=-35;u<35;u+=.33)for(let h=-.4;h<crown(end,u);h+=.3){
+    for(let u=-35;u<35;u+=.33){if(due())yield;for(let h=-.4;h<crown(end,u);h+=.3){
       if(masonry.clear(u,h))continue;
       const s=face(u,h),[x,y]=xy(s,u);
       if(floor+h<height(x,y)-.3)continue;
@@ -186,18 +192,19 @@ export function addYosemiteTunnel(land,route,height,detail){
         const at=A.map((v,k)=>v+out[k]*.03+rand(-.08,.08)*(k===2?dv[2]/.165:du[k]/.18));
         sheet(at,out,chip,shade(mica,rand(.85,1.05)),.95);
       }
-    }
+    }}
   }
   // Groups of low manzanita and small dislodged stones follow the outside
   // of the approach. Keep their entire crowns outside the driving envelope.
   const leaves=['556746','68764f','77835a','394d39'].map(rgb),wood=rgb('79503d');
   for(let s=1.6;s<wawonaMain.length-1.5;s+=rand(1.7,3.8)){
+    if(due())yield;
     const p=wawonaMain.at(s),side=rand(0,1)<.5?-1:1,dist=rand(6.6,11.8)*side;
     const x=p.x+p.nx*dist,y=p.y+p.ny*dist;
     const station=(x-westPortal[0])*tx+(y-westPortal[1])*ty;
     if(station>=-1.2&&station<=length+1.3||route.nearest(x,y).d<6.45||route.yosemitePaved(x,y)>.01)continue;
     const z=height(x,y),size=rand(.54,1.38);
-    for(let i=0;i<8;i++){
+    for(let i=0;i<8;i++){if(due())yield;
       const a=i*2.39+rand(-.34,.34),r=rand(.27,.78)*size;
       const tip=[x+r*cos(a),y+r*sin(a),z+size*rand(.52,1.05)];
       const fork=[x+.45*r*cos(a+.19),y+.45*r*sin(a+.19),z+.29*size];
@@ -209,7 +216,7 @@ export function addYosemiteTunnel(land,route,height,detail){
           w*1.31,w,w*.69,leaves[(i+j)%4],phase,.97);
       }
     }
-    for(let k=0;k<8;k++){
+    for(let k=0;k<8;k++){if(due())yield;
       const px=x+rand(-1.35,1.35),py=y+rand(-1.2,1.2);
       if(route.nearest(px,py).d<5.55)continue;
       const r=rand(.048,.25),level=height(px,py);
@@ -218,32 +225,35 @@ export function addYosemiteTunnel(land,route,height,detail){
   }
   // Lamps have metal frames, transverse glass panels and local warm spill.
   for(let s=2.4;s<length-1.0;s+=8){
+    if(due())yield;
     const z=base(s)+wall+rise+fracture(s,perimeter/2)[0]-.34;
-    for(let x=-.53;x<=.54;x+=.11)for(let y=-.28;y<=.29;y+=.095){
+    for(let x=-.53;x<=.54;x+=.11){if(due())yield;for(let y=-.28;y<=.29;y+=.095){
       put(s+x,y,z,.11,.08,.105,dark);
       if(Math.abs(x)<.46&&Math.abs(y)<.23){
         const shadeBar=Math.abs(x-.02)<.075;
         put(s+x,y,z-.126,.095,.073,.018,shadeBar?rgb('805632'):rgb(s>length-15?'fff0c1':'ffd47b'));
       }
-    }
+    }}
   }
   // A short row of visible luminaires hangs below the crown at the mouth.
   for(let j=0;j<3;j++){
+    if(due())yield;
     const s=length-.9-j*1.25,z=base(s)+4.94+.026*j;
-    for(const side of [-.24,.24])put(s,side,z+.38,.035,.038,.39,dark);
-    for(let x=-.40;x<.43;x+=.08)for(let y=-.34;y<.36;y+=.075){
+    for(const side of [-.24,.24]){if(due())yield;put(s,side,z+.38,.035,.038,.39,dark);}
+    for(let x=-.40;x<.43;x+=.08){if(due())yield;for(let y=-.34;y<.36;y+=.075){
       put(s+x,y,z,.086,.074,.076,rgb('3d3830'));
       if(Math.abs(x)<.34&&Math.abs(y)<.27)
         put(s+x,y,z-.089,.076,.064,.023,Math.abs(y)<.039?rgb('a58352'):rgb(j===2?'ffc270':'fff1c6'));
-    }
+    }}
   }
   const asphalt=rgb('484a49'),silver=rgb('899da7'),yellow=rgb('bca96d');
   // Damp asphalt, wheel tracks and light streaks consist of independently
   // sized horizontal Gaussians. The rock shelter attenuates the daylight.
   for(let s=-1.2;s<length+6;s+=.44){
+    if(due())yield;
     const interior=ease((s+1.3)/2)*ease((length+6-s)/6),floor=base(s);
     const sun=Math.exp(-Math.max(0,Math.min(s,length-s))/6.0),lamp=lampLight(s,4.2);
-    for(let u=-4.89;u<=4.9;u+=.43){
+    for(let u=-4.89;u<=4.9;u+=.43){if(due())yield;
       const depth=.42+.55*sun+.12*lamp,track=(Math.abs(u)-1.0)/.34;
       const c=shade(asphalt,depth*rand(.975,1.025)*(1-.18*Math.exp(-track*track)));
       put(s,u,base(s,u)+.054,.48,.42,.015,c,.99*interior,4,11);
@@ -251,6 +261,7 @@ export function addYosemiteTunnel(land,route,height,detail){
     if(s%9<3.8)put(s,0,floor+.073,.34,.058,.012,shade(yellow,.44+.43*sun),.88*interior,7);
   }
   for(let i=0;i<2250;i++){
+    if(due())yield;
     const s=rand(.2,length+4),u=rand(-4.3,4.3),edge=Math.exp(-Math.min(s,Math.abs(length-s))/12);
     const pool=sin(s*.40+u*.82)+.72*sin(u*1.7-s*.16)+.56*cos(1.5*u+.082*s);
     if(pool<.35)continue;
@@ -259,13 +270,14 @@ export function addYosemiteTunnel(land,route,height,detail){
     put(s,u,base(s,u)+.078,rand(.13,.70),rand(.035,.14),.008,shade(glint,.51+.42*edge),rand(.25,.68),7,0,rand(-.12,.12));
   }
   // Granite kerbs of dressed blocks with narrow joints line both walls.
-  for(const sign of [-1,1])for(let s0=0;s0<length+.3;s0+=.92){
+  for(const sign of [-1,1]){if(due())yield;for(let s0=0;s0<length+.3;s0+=.92){
+    if(due())yield;
     const tone=shade(curb,rand(.72,.95));
     for(let s=s0+.06;s<Math.min(length+.3,s0+.92)-.04;s+=.11){
       put(s,sign*4.73,base(s,sign*4.73)+.13,.07,.03,.065,shade(tone,rand(.95,1.04)));
       put(s,sign*4.86,base(s,sign*4.86)+.2,.07,.12,.02,shade(tone,1.12*rand(.96,1.04)));
     }
-  }
-  for(let s=.5;s<length+.2;s+=1.35)for(const side of [-1,1])obstacle(s,side*(width*flare(s)+.39),.52);
-  addTunnelViewTurnout(land,route,height,(s,u,r)=>obstacle(s,u,r));
+  }}
+  for(let s=.5;s<length+.2;s+=1.35){if(due())yield;for(const side of [-1,1]){if(due())yield;obstacle(s,side*(width*flare(s)+.39),.52);}}
+  yield* addTunnelViewTurnout(land,route,height,(s,u,r)=>obstacle(s,u,r));
 }

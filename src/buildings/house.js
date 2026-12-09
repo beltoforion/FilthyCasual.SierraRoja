@@ -459,7 +459,10 @@ export function buildHouse(cloud,spec,env){
   // are dressed like those of the front. Else (a back, a party wall) the wall is solid and
   // the windows are mounted on its face: far fewer boxes.
   function plainWall(g,length,from,windows,dress,skip=null,a=T,b=length-T){
-    const count=windows?Math.max(1,Math.round((length-1.4)/3.3)):0,solid=!dress&&!skip;
+    // The windows keep clear of the corners (their shutters open beside them, the quoins frame
+    // the edge) and stand evenly spaced between, at least 2.4 m apart.
+    const edge=1.75,span=Math.max(0,length-2*T-2*edge);
+    const count=windows?Math.max(1,Math.min(Math.round(span/3.3)+1,Math.floor(span/2.4)+1)):0,solid=!dress&&!skip;
     if(solid){
       const z0=Math.max(foot,from),parts=Math.ceil((b-a)/9),rows=Math.ceil((E-z0)/9.5);
       for(let p=0;p<parts;p++)for(let r=0;r<rows;r++)g.slab(a+(b-a)*p/parts,a+(b-a)*(p+1)/parts,0,T,z0+(E-z0)*r/rows,z0+(E-z0)*(r+1)/rows,C.wall,PLASTER);
@@ -469,7 +472,7 @@ export function buildHouse(cloud,spec,env){
       if(zb<=from)continue;
       const open=[];
       for(let i=0;i<count;i++){
-        const u=T+.7+(length-2*T-1.4)*(count>1?i/(count-1):.5);
+        const u=count>1?T+edge+span*i/(count-1):length/2;
         if(skip&&u>skip[0]-.7&&u<skip[1]+.7)continue;
         if(zf[k]+.95<from||rand(0,1)<(dress?0:.22))continue;
         open.push({a0:u-.475,a1:u+.475,z0:zf[k]+(k?.95:1.1),z1:zf[k]+(k?.95:1.1)+1.35,u});

@@ -206,5 +206,26 @@ export function makeForest() {
   const three=first=>[first,first+1,first+2];
   const index={pine:three(0),umbrella:three(3),olive:three(6),palm:three(9),palmFan:[fanIndex,fanIndex+1],
     oak:three(oakIndex),juniper:three(juniperIndex),palmClump:[fanIndex+2,fanIndex+3]};
-  return {models,trees,plant,index,isWoodlandTree:m=>m<9||(m>=oakIndex&&m<juniperIndex+3)};
+  const forest={models,trees,plant,index,isWoodlandTree:m=>m<9||(m>=oakIndex&&m<juniperIndex+3),fell};
+  // The one way trees leave the world once planted (a castle, a lane, a river is put where
+  // they grew): takes out every tree for which gone(tree) holds and with it its trunk, the
+  // obstacle that stands exactly where the tree grew (route.obstacles), so that no felled
+  // tree leaves an invisible trunk behind. The undergrowth, which has no trunks, goes where
+  // under(plant) holds; solids(obstacle), if given, clears whatever else stood there too
+  // (rocks, posts). Returns how many trees were felled.
+  function fell(obstacles,gone,{under=gone,solids=null}={}){
+    const felled=new Set(),before=trees.length;
+    keepWhere(trees,t=>{if(!gone(t))return true;felled.add(t.x+','+t.y);return false});
+    if(forest.understory)keepWhere(forest.understory,t=>!under(t));
+    // A tree still standing on the very spot keeps its trunk.
+    if(felled.size)for(const t of trees)felled.delete(t.x+','+t.y);
+    if(felled.size||solids)for(const list of obstacles.values())keepWhere(list,o=>!felled.has(o.x+','+o.y)&&!solids?.(o));
+    return before-trees.length;
+  }
+  return forest;
+}
+function keepWhere(list,keep){
+  let n=0;
+  for(const item of list)if(keep(item))list[n++]=item;
+  list.length=n;
 }

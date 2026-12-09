@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {makeShaderFamily} from '../src/engine/shader-family.js';
+import {makeShaderFamily,narrow} from '../src/engine/shader-family.js';
 
 // A minimal stand-in for WebGL2 that records what a shader family does.
 function fakeGl(){
@@ -105,5 +105,16 @@ const types={pass:'int',kind:'int'};
   assert.deepEqual(gl.calls.at(-1),['1i','1:kind',4]);
   family.use({pass:1});
   assert.deepEqual(gl.calls.at(-1),['1i','0:kind',4],'geänderter Wert erreicht auch das erste Programm');
+}
+{ // A list of values: the switch stays a uniform, and comparisons that come out the same for every value are folded.
+  const source='#version 300 es\n//@constants\nvoid main(){if(kind==3||kind>=2&&kind<0)a();b(kind==8?1:2);c(kind);d(kind==30,xkind==3,kind==3.5);}';
+  const gl=fakeGl(),family=makeShaderFamily(gl,source,fragment,types);
+  family.use({pass:1,kind:[3,8]});
+  const [vs]=gl.programs[0].sources;
+  assert.match(vs,/uniform int kind;/);assert.doesNotMatch(vs,/const int kind/);
+  assert.ok(vs.includes('if(kind==3||true&&false)a();b(kind==8?1:2);c(kind);d(false,xkind==3,kind==3.5);'),vs);
+  family.use({pass:1,kind:[3,8]});family.use({pass:1,kind:[3,9]});
+  assert.equal(gl.programs.length,2,'eine Liste, ein Programm');
+  assert.equal(narrow('k<0||k!=-1||k>=-2||k>3','k',[-1,-2]),'true||k!=-1||true||false');
 }
 console.log('shader-family ok');

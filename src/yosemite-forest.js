@@ -4,6 +4,7 @@ import {valleyConifer} from './conifers.js';
 import {canopyGrid,canopyWeights} from './assets/yosemite-canopy.js';
 import {addApproachConifers} from './wawona-granite.js';
 import {wawonaMain} from './yosemite-road.js';
+import {due} from './engine/steps.js';
 
 // The firs, pines and incense cedars of the valley are built bough by bough in conifers.js.
 const point=(p,a,r,h)=>[p[0]+Math.cos(a)*r,p[1]+Math.sin(a)*r,p[2]+h];
@@ -66,12 +67,12 @@ export function valleyTreeCover(x,y){
 }
 
 // All model and instance coordinates are metres; height includes the valley walls.
-export function addValleyForest(land,route,height,fallPoint,lookouts){
+export function* addValleyForest(land,route,height,fallPoint,lookouts){
   const forest=land.forest,first=forest.models.length,rand=random(391891);
-  for(let i=0;i<6;i++)forest.models.push(valleyConifer(991+134*i,i%2===0?'fir':'pine',i>=4));
+  for(let i=0;i<6;i++){if(due())yield;forest.models.push(valleyConifer(991+134*i,i%2===0?'fir':'pine',i>=4));}
   // Two incense cedars and two snags follow the six firs and pines.
-  for(let i=0;i<2;i++)forest.models.push(valleyConifer(2207+311*i,'cedar',false));
-  for(let i=0;i<2;i++)forest.models.push(snag(4409+97*i));
+  for(let i=0;i<2;i++){if(due())yield;forest.models.push(valleyConifer(2207+311*i,'cedar',false));}
+  for(let i=0;i<2;i++){if(due())yield;forest.models.push(snag(4409+97*i));}
   const [outsideX,outsideY]=lookouts[1],eyeZ=height(outsideX,outsideY)+2;
   const ends=[fallPoint(0),fallPoint(1)];
   const sightlines=lookouts.flatMap(([x,y])=>{
@@ -82,6 +83,7 @@ export function addValleyForest(land,route,height,fallPoint,lookouts){
   // Nearby candidates use a minimum trunk spacing and leave irregular gaps.
   const trunkCells=new Map(),end=wawonaMain.at(wawonaMain.length);
   for(let candidate=0;candidate<5100;candidate++){
+    if(due())yield;
     const x=rand(-1359,-880.6),y=rand(-1138,-883.2);
     const north=y+1010;
     const edge=smooth((x+1354)/18)*smooth((-876-x)/22)*smooth((126-Math.abs(north))/20);
@@ -104,9 +106,9 @@ export function addValleyForest(land,route,height,fallPoint,lookouts){
     if(along>=0&&along<22&&Math.abs(cross)<2.35)continue;
     const cellX=Math.floor(x/3),cellY=Math.floor(y/3),minDistance=1.35+.073*h;
     let crowded=false;
-    for(let j=cellY-1;j<=cellY+1&&!crowded;j++)for(let i=cellX-1;i<=cellX+1&&!crowded;i++){
+    for(let j=cellY-1;j<=cellY+1&&!crowded;j++){if(due())yield;for(let i=cellX-1;i<=cellX+1&&!crowded;i++){
       crowded=(trunkCells.get(i+','+j)??[]).some(t=>(x-t.x)**2+(y-t.y)**2<minDistance**2);
-    }
+    }}
     if(crowded)continue;
     const keyXY=cellX+','+cellY;
     if(!trunkCells.has(keyXY))trunkCells.set(keyXY,[]);
@@ -129,8 +131,9 @@ export function addValleyForest(land,route,height,fallPoint,lookouts){
   // Thin, overlapping fog banks sit between tree belts at three different depths.
   const haze=[rgb('bac5ca'),rgb('c5cdd1'),rgb('aebbc4')];
   for(const [bx,phase,spread] of [[-1260,.53,54],[-1138,2.1,69],[-975,3.9,71]]){
+    if(due())yield;
     const floor=height(bx,-1008);
-    for(let n=0;n<115;n++){
+    for(let n=0;n<115;n++){if(due())yield;
       const t=rand(-1,1),y=-1008+t*spread;
       const x=bx+12*Math.sin(3*t+phase)+rand(-18,18);
       const z=floor+6.6+1.8*Math.sin(2*t+phase)+rand(-1.1,1.7);

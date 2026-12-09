@@ -1,6 +1,7 @@
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {coastRoad,shoreline} from './regions.js';
 import {treeLods} from './foliage.js';
+import {due} from './engine/steps.js';
 
 const blades=['435636','526649','72845a','8c925d'].map(rgb);
 const dry=['87663f','aa895b','b69e68'].map(rgb);
@@ -94,9 +95,9 @@ function dunePlant(kind,seed){
   return {cloud,coarse};
 }
 
-export function addCoastalPlants(forest,route,slopes,plant){
+export function* addCoastalPlants(forest,route,slopes,plant){
   const rand=random(940217),first=forest.models.length;
-  for(let i=0;i<8;i++)forest.models.push(dunePlant(i>>1,9300+i*573));
+  for(let i=0;i<8;i++){if(due())yield;forest.models.push(dunePlant(i>>1,9300+i*573));}
   function available(x,y,margin){
     if(shoreline(y)-x<4.2+margin||route.nearest(x,y).d<5.1+margin)return false;
     return !(y>168&&y<278&&Math.abs(shoreline(y)-13-x)<8)&&Math.hypot(x-(shoreline(-29)-12),y+29)>9;
@@ -118,6 +119,7 @@ export function addCoastalPlants(forest,route,slopes,plant){
   }
   // Plants follow separate patches along the dune ridge and inland verge.
   for(let y=-939;y<814;y+=rand(10,21)){
+    if(due())yield;
     const coast=shoreline(y),waterward=coast-rand(6,18),inland=coastRoad(y)-rand(8,38);
     patch(waterward,y,Math.floor(rand(7,19)),Math.floor(rand(0,4)));
     patch(inland,y+rand(-9,9),Math.floor(rand(8,23)),Math.floor(rand(0,4)));
@@ -128,6 +130,7 @@ export function addCoastalPlants(forest,route,slopes,plant){
     }
   }
   for(const [y,off,type,h] of [[-640,11,'palmClump',8.4],[-627,-14,'palmFan',11.7],[-608,13,'palm',13.5],[-585,10,'palmFan',8.7]]){
+    if(due())yield;
     const x=coastRoad(y)+off;palms(x,y,type,h);patch(x,y,20,type==='palmClump'?1:0);
   }
 }

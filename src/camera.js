@@ -44,6 +44,9 @@ export function cameraTarget({vehicle,mode,follow,radius,spawn,route}){
   // plane; the orbit camera circles its centre of gravity from further out.
   const plane=v.planeShare??0;
   let roll=0;
+  // The vehicle's middle, which a camera turned by hand circles (camera-look.js): the car's
+  // body, the plane's centre of gravity.
+  const pivot=[v.x,v.y,v.z+.83];
   if(plane>0){
     const k=plane*plane*(3-2*plane),f=v.frame,P=planeLines;
     const at=p=>[v.x+f[0]*p[0]+f[3]*p[1]+f[6]*p[2],v.y+f[1]*p[0]+f[4]*p[1]+f[7]*p[2],v.z+f[2]*p[0]+f[5]*p[1]+f[8]*p[2]];
@@ -76,13 +79,13 @@ export function cameraTarget({vehicle,mode,follow,radius,spawn,route}){
       const change=Math.sin(Math.PI*plane);
       pe[0]+=c*6.5*change;pe[1]-=s*6.5*change;pe[2]+=.8*change;
     }
-    for(let i=0;i<3;i++){eye[i]+=(pe[i]-eye[i])*k;target[i]+=(pt[i]-target[i])*k}
+    for(let i=0;i<3;i++){eye[i]+=(pe[i]-eye[i])*k;target[i]+=(pt[i]-target[i])*k;pivot[i]+=(centre[i]-pivot[i])*k}
     fov+=(pf-fov)*k;roll=pr*k;
   }
   eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+.25);
   // Never under the water the boat floats on.
   if(boat>0&&mode!==2)eye[2]=Math.max(eye[2],v.z+.95);
-  return {eye,target,fov,roll};
+  return {eye,target,fov,roll,pivot};
 }
 
 // roll: the camera banked about its line of sight (rad, to the right), for the plane.

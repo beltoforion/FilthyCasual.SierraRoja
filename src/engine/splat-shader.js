@@ -66,7 +66,14 @@
 // fragment adds its optical depth and its depth along the light; content hooks
 // still see the camera's eye. lightDetail is the least distance from the eye at
 // which content should judge its detail levels in the sun view.
-export const passes={colour:0,referenceDepth:1,accumulation:2,opaque:3,groundDepth:4,surfaceDepth:5,sunView:6};
+//
+// The layer pass (7, a stage of mode 'layer' in pipeline.js) draws like the colour pass, and
+// fades each splat out where its depth reaches the scene's (layerDepth, read on layerDepthUnit:
+// the nearest surface of the stages and the volume, metres along the view axis) over the
+// splat's own size: a cloud or a rain shaft meets the land softly, and nothing of it shows in
+// front of land that lies nearer. Its second target gets depth and cover as in pass 0.
+export const passes={colour:0,referenceDepth:1,accumulation:2,opaque:3,groundDepth:4,surfaceDepth:5,sunView:6,layer:7};
+export const layerDepthUnit=20;
 
 // Bins of the splat counter. A half-float bin counts exactly to 2048, so
 // this many bins count 16.7 million splats per category without saturating.
@@ -98,6 +105,8 @@ flat out float viewDepth;
 flat out float opticalPath;
 flat out float blendWeight;
 flat out float stageShade;
+// The splat's largest half axis: how softly the layer pass fades it out before a surface.
+flat out float layerSoft;
 // Hard shapes: colour factors of the faces across the three axes, the relative length of
 // those axes (for the ellipsoid's normal) and the layer a shape belongs to.
 flat out mat3 faceTone;
@@ -130,6 +139,7 @@ ${hook('source')}
   // A box keeps exactly its half sizes; the splat size of the style is for Gaussians.
   bool box=!gaussOnly&&s.w==${boxType}.;
   if(!box)s.xyz*=splatStyle.y;
+  layerSoft=max(s.x,max(s.y,s.z));
   p.w*=splatStyle.x;
   vec3 world=worldDir(p.xyz,rigid)+(rigid?origin:vec3(0));
   vec3 delta=world-(viewCentred?vec3(0):eye);
@@ -302,6 +312,7 @@ flat in float viewDepth;
 flat in float opticalPath;
 flat in float blendWeight;
 flat in float stageShade;
+flat in float layerSoft;
 flat in mat3 faceTone;
 flat in vec4 shapeFrame;
 flat in vec4 shapeExtent;
@@ -312,6 +323,7 @@ uniform float focal;
 uniform highp sampler2DArray cloud;
 uniform vec2 splatStyle;
 uniform highp sampler2D nearestSurface;
+uniform highp sampler2D layerDepth;
 uniform int cloudRows;
 flat in vec4 counter;
 in vec2 local;
@@ -395,7 +407,13 @@ ${hook('fragmentTint')}
   }
   gl_FragDepth=clamp(depth/2400.,0.,1.);
   thickness=vec4(0);
-  if(pass==0){
+  if(pass==7){
+    // The scene's surfaces hide the layer softly; the groups drawn before cover it as far as they
+    // cover the pixel (engine/pipeline.js, layerDepthPass).
+    vec3 scene=texelFetch(layerDepth,ivec2(gl_FragCoord.xy),0).rgb;
+    alpha*=smoothstep(0.,layerSoft,scene.r-depth)*(1.-scene.b*smoothstep(0.,layerSoft,depth-scene.g));
+  }
+  if(pass==0||pass==7){
     pixel=vec4(tint*alpha,alpha);
     // Coverage-weighted depth for the ambient occlusion of the composite (second target of the stages).
     // Its third channel carries the sun shadow the splat leaves to the composite.
@@ -447,19 +465,33 @@ ${hook('shapeTint')}
       float weight=clamp(4./(1.+.04*max(nearest<2399.?nearest:depth,0.)),.08,4.)*3.25*share*(owner?1.:1./(1.-solid));
       pixel=vec4(tint,1.)*solid*weight;
       thickness.r=-log(max(.001,1.-solid));
+      // The depth of the colour, by the colour's weight (hectometres): the composite hazes the
+      // volume by it where no surface owns the pixel.
+      thickness.b=.01*depth*pixel.a;
       if(census==2)pixel=vec4(1.);
       return;
     }
     // Depth changes the colour weight only. Scaling the coverage here would
     // reveal the background through an opaque surface wherever a soft foreground tail overlaps it.
     float tolerance=.042+.005*max(0.,nearest);
+    float far=blendWeight<0.?0.:smoothstep(120.,250.,depth);
     float proximity=max(.00001,exp(-max(0.,depth-nearest)/tolerance));
     // A veil (smoke, flames: a negative blendWeight) weighs by its optical depth against the
     // surface it hangs in front of, wherever that lies: so it dims far woods as it dims near ground.
+    // Beyond some 120 to 250 m every part of a surface but its faintest tail weighs as if it were
+    // opaque (3.25): there the splats of a slope or a crown stand metres apart in depth, so where
+    // one ends only the soft rim of the nearest is left in the pixel (the next one behind it lies
+    // beyond the tolerance), and by its opacity alone the surfaces' weight fell to a fifth or less
+    // there. A veil in front, whose share of the colour goes against that weight, then showed
+    // the splats' outlines as pale scales (the forest of the volcano behind its steam) or the
+    // crowns as white ghosts (trees under thin steam). Nearer, where the splats are small, the
+    // surfaces keep weighing by their opacity.
+    float rim=far*smoothstep(0.,.04,alpha)*3.25/max(alpha,.01);
     float weight=blendWeight<0.?-blendWeight*proximity*clamp(4./(1.+.04*max(nearest<2399.?nearest:depth,0.)),.08,4.)/(1.-min(alpha,.96))
-      :proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*(.25+3.*alpha*alpha)*blendWeight;
+      :proximity*clamp(4./(1.+.04*max(depth,0.)),.08,4.)*max(.25+3.*alpha*alpha,rim)*blendWeight;
     pixel=vec4(tint,1.)*alpha*weight;
     thickness.r=-log(max(.001,1.-alpha));
+    thickness.b=.01*depth*pixel.a;
     // How much of the cover is veil: the composite keeps the haze of what lies far behind it off it.
     if(blendWeight<0.)thickness.g=thickness.r;
   }else{

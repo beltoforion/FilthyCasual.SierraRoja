@@ -11,6 +11,7 @@ import {noise} from './biomes.js';
 import {smooth} from './regions.js';
 import {inlandWater,shoreAt,waterPlan,waterRegions} from './waters.js';
 import {bridgeDeck,decks} from './bridges.js';
+import {due} from './engine/steps.js';
 
 const H=10,leafy=15,mass=100;
 const colours=list=>list.map(rgb);
@@ -283,7 +284,7 @@ function addFall(land,lip,foot,width){
 
 // ---- Placement ------------------------------------------------------------------------------
 // works: {forest, models, slopes, elevation, solid, shade}
-export function addBankLife(land,route,works){
+export function* addBankLife(land,route,works){
   const {forest,models:wild,slopes,elevation,solid}=works,rand=random(0x51a7e);
   const before=land.count,push=template=>forest.models.push(template)-1;
   const index={
@@ -293,7 +294,7 @@ export function addBankLife(land,route,works){
     cotton:[push(cottonGrass(4531))],thicket:[0,1].map(i=>push(thicket(4541+i))),lilies:[0,1,2].map(i=>push(lilyRaft(4551+i))),
     driftwood:[0,1,2].map(i=>push(driftwood(4561+i))),stone:[0,1].map(i=>push(lichenStone(4571+i)))};
   for(const name of ['boulderRed','boulderGranite','boulderSnow','outcropRed','outcropGranite','outcropSnow','snag','fallenSpruce','spruce',
-    'fir','spruceWorn','spruceYoung','dryShrub','goldGrass','duneGrass','fern','daisies','bluebells','lavender'])if(wild[name])index[name]=wild[name];
+    'fir','spruceWorn','spruceYoung','dryShrub','goldGrass','duneGrass','fern','daisies','bluebells','lavender']){if(due())yield;if(wild[name])index[name]=wild[name];}
   index.palm=forest.index?.palmFan??[];
   const yielding=new Set(['reeds','cattail','sedge','cotton','thicket','goldGrass','duneGrass','fern','daisies','bluebells','lavender','dryShrub','spruceYoung']);
   const treeShape={cottonwood:[.42,.14],poplar:[.13,.1],willow:[.44,.16],alder:[.23,.1],spruce:[.22,.1],fir:[.2,.1],spruceWorn:[.2,.1],snag:[.1,.09],palm:[.2,.09]};
@@ -301,11 +302,11 @@ export function addBankLife(land,route,works){
   const grade=(x,y)=>{const [gx,gy]=slopes(x,y);return Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)};
   // Distance to the nearest road or lane (sampled every 2 m into a grid of 8 m cells).
   const lanes=new Map(),cellOf=(x,y)=>Math.floor(x/8)*65536+Math.floor(y/8);
-  for(const road of route.roads)for(let s=0;s<=road.length;s+=2){
+  for(const road of route.roads){if(due())yield;for(let s=0;s<=road.length;s+=2){if(due())yield;
     const p=road.at(s);
     if(!shoreAt(p.x,p.y))continue;
     const k=cellOf(p.x,p.y),half=road.lane?.half??road.halfWidth??4.4;let list=lanes.get(k);if(!list)lanes.set(k,list=[]);list.push(p.x,p.y,half);
-  }
+  }}
   const roadEdge=(x,y)=>{
     let best=99;
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
@@ -360,9 +361,9 @@ export function addBankLife(land,route,works){
   }
   const pebbles=colours(['9a958c','b3ada2','7f7b74','c4bcae','8e8478','a89c8a','6f6c68']),redPebbles=colours(['9a6a52','b08268','8a5a48']);
 
-  waterRegions().forEach((r,regionIndex)=>{
+  for(const [regionIndex,r] of waterRegions().entries()){if(due())yield;
     const tarn=regionIndex===1;
-    for(let j=1;j<r.ny-1;j++)for(let i=1;i<r.nx-1;i++){
+    for(let j=1;j<r.ny-1;j++){if(due())yield;for(let i=1;i<r.nx-1;i++){if(due())yield;
       const k=j*r.nx+i;
       if(r.weight[k]<.3||r.shore[k]<-46||r.shore[k]>30)continue;
       const x=r.x0+(i+rand(-.5,.5))*r.step,y=r.y0+(j+rand(-.5,.5))*r.step,dice=rand(0,1),pick=rand(0,1),size=rand(0,1);
@@ -426,21 +427,21 @@ export function addBankLife(land,route,works){
         if(lake)tree(pick<.5&&wetFoot?'willow':pick<.62?'alder':'cottonwood',x,y,pick<.62?7+6*size:11+7*size);
         else tree(wetFoot&&pick<.55?'willow':'cottonwood',x,y,wetFoot&&pick<.55?7+5*size:11+8*size);
       }
-    }
-  });
+    }}
+  }
   // The islands: alders on the Isla de los Alisos, a willow on the river island, a snag for
   // the cormorants on their rock.
-  for(const bar of waterPlan.bars){
+  for(const bar of waterPlan.bars){if(due())yield;
     if(!bar.name)continue;
     const n=bar.name.includes('Alisos')?26:bar.name.includes('Sauce')?5:1;
-    for(let i=0;i<n*6&&i<200;i++){
+    for(let i=0;i<n*6&&i<200;i++){if(due())yield;
       const a=rand(0,TAU),q=Math.sqrt(rand(0,1))*.8,c=Math.cos(bar.a),sn=Math.sin(bar.a),u=Math.cos(a)*q*bar.rx,v=Math.sin(a)*q*bar.ry;
       const x=bar.x+u*c-v*sn,y=bar.y+u*sn+v*c,w=inlandWater(x,y,elevation(x,y)),s=shoreAt(x,y);
       if(w||!s||s.above<.25)continue;
       if(n===1){
         // The cormorants' rock: a snag among boulders.
         tree('snag',x,y,5.5);
-        for(let b=0;b<9;b++){
+        for(let b=0;b<9;b++){if(due())yield;
           const a=rand(0,TAU),q=rand(.15,.95),bx=bar.x+Math.cos(a)*q*bar.rx*c-Math.sin(a)*q*bar.ry*sn,by=bar.y+Math.cos(a)*q*bar.rx*sn+Math.sin(a)*q*bar.ry*c;
           if(!inlandWater(bx,by,elevation(bx,by))||q>.7)boulder(b%3?'boulderRed':'outcropRed',bx,by,.6+1.1*rand(0,1)*rand(0,1),.25);
         }
@@ -451,24 +452,24 @@ export function addBankLife(land,route,works){
   }
   // A row of slender poplars along the lane above the Puente Viejo, as planted along Spanish rivers.
   const lane=route.roads.find(q=>q.lane?.name==='Camino de la Ribera');
-  if(lane)for(let s=0;s<lane.length;s+=7.5){
+  if(lane)for(let s=0;s<lane.length;s+=7.5){if(due())yield;
     const p=lane.at(s);
     if(p.x>30||p.x< -22||p.y< -1150||p.y> -1060)continue;
-    for(const sideways of [-1,1]){
+    for(const sideways of [-1,1]){if(due())yield;
       const x=p.x+p.nx*sideways*5.2,y=p.y+p.ny*sideways*5.2;
       if(!inlandWater(x,y,elevation(x,y)))tree('poplar',x,y,15+3*rand(0,1));
     }
   }
   // The fall, where the plan lets the stream drop (the two points 4 m apart in height).
   const c=waterPlan.stream;let lipAt=-1;
-  for(let i=1;i<c.X.length;i++)if(c.value('L',i-1)-c.value('L',i)>.5){lipAt=i-1;break}
+  for(let i=1;i<c.X.length;i++){if(due())yield;if(c.value('L',i-1)-c.value('L',i)>.5){lipAt=i-1;break}}
   if(lipAt>=0){
-    let footAt=lipAt;while(footAt<c.X.length-1&&c.value('L',footAt)-c.value('L',footAt+1)>.5)footAt++;
+    let footAt=lipAt;while(footAt<c.X.length-1&&c.value('L',footAt)-c.value('L',footAt+1)>.5){if(due())yield;footAt++;}
     const lip=[c.X[lipAt]-c.TX[lipAt]*.6,c.Y[lipAt]-c.TY[lipAt]*.6,c.value('L',lipAt)+.04],foot=[c.X[footAt]+c.TX[footAt]*1.1,c.Y[footAt]+c.TY[footAt]*1.1,c.value('L',footAt+1)];
     addFall(land,lip,foot,2.3);
     stats.fall={lip:lip.map(v=>+v.toFixed(2)),foot:foot.map(v=>+v.toFixed(2))};
     // Outcrops flank the fall.
-    for(const [along,across,scale] of [[-1.5,3.6,1.3],[-1.2,-3.8,1.4],[.8,4.4,1.1],[1,-4.5,1.2],[-3.4,2.9,1.1],[-3.2,-3.1,1.2]]){
+    for(const [along,across,scale] of [[-1.5,3.6,1.3],[-1.2,-3.8,1.4],[.8,4.4,1.1],[1,-4.5,1.2],[-3.4,2.9,1.1],[-3.2,-3.1,1.2]]){if(due())yield;
       const x=lip[0]+c.TX[lipAt]*along-c.TY[lipAt]*across,y=lip[1]+c.TY[lipAt]*along+c.TX[lipAt]*across;
       plant('outcropGranite',x,y,scale,elevation(x,y)-.25*scale);solid(x,y,.9*scale);
     }

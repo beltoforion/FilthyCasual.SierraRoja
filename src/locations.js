@@ -8,6 +8,9 @@ import {makeStormTrack,stormView} from './storm-track.js';
 import {harbourZone,harbourView,molePath,lighthouseAt} from './harbour.js';
 import {waterNames} from './waters.js';
 import {greatBridge,oldBridge} from './bridges.js';
+import {volcanoSite} from './volcano.js';
+import {visitorCentre,siteAt} from './buildings/visitor-centre.js';
+import {cortijo,cortijoLane} from './buildings/cortijo.js';
 
 // Map destinations and the fixed photo positions used for comparisons and benchmarks.
 export function makeLocations(route){
@@ -53,7 +56,18 @@ export function makeLocations(route){
   const tarnView=onLane('Senda de la Laguna',{back:12,towards:[-2080,1350]});
   // The Ría from its beach, at the end of the Senda del Acantilado: the bridge spans the view.
   const riaView=onLane('Senda del Acantilado',{back:8,towards:[600,-1180]});
-  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge].map(p=>({...p}));
+  // The volcano: from the road at its south-western foot, where its lava comes down to it.
+  const volcanoSpot={x:-1112.5,y:-203.8},volcanoView={...volcanoSpot,angle:Math.atan2(volcanoSite.x-volcanoSpot.x,volcanoSite.y-volcanoSpot.y)};
+  const volcano={name:volcanoSite.name,type:volcanoSite.type,...volcanoView,color:volcanoSite.color};
+  // Its visitor centre: the car stands in the car park and looks past the parked cars at the
+  // entrance and the name on the wall, the cone behind.
+  const [vx,vy]=siteAt(-17,-27.4),[tx,ty]=siteAt(-7,-3);
+  const visitorView={x:vx,y:vy,angle:Math.atan2(tx-vx,ty-vy)};
+  const visitor={name:visitorCentre.name,type:visitorCentre.type,...visitorView,color:visitorCentre.color};
+  // The Cortijo del Romero: on its track 34 m before the yard, looking down it at the house and the barn.
+  const farmView=onLane(cortijoLane,{back:34});
+  const farm={name:cortijo.name,type:cortijo.type,...farmView,color:cortijo.color};
+  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge,volcano,visitor,farm].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -119,7 +133,13 @@ export function makeLocations(route){
   ['#ria-del-bermejo',{...riaView}],
   ['#puente-viejo',{...oldBridgeView}],
   ['#salto-del-cerro',{...fallView}],
-  ['#laguna-de-las-nieves',{...tarnView}]
+  ['#laguna-de-las-nieves',{...tarnView}],
+  ['#vulkan',{...volcanoView}],
+  ['#vulkan-nacht',{...volcanoView,weather:'night'}],
+  ['#centro-de-visitantes',{...visitorView}],
+  ['#centro-de-visitantes-noche',{...visitorView,weather:'night'}],
+  ['#cortijo',{...farmView}],
+  ['#cortijo-noche',{...farmView,weather:'night'}]
 ]);
   return {locations,photoLocations};
 }

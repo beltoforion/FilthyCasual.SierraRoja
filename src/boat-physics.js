@@ -43,7 +43,8 @@ export const boatHull=Object.freeze({waterline:.38,keel:.10,bowKeel:.20,sternKee
   // that brings the boat back, and where it is fetched back at the latest.
   offshore:[1400,2400],south:[-2400,-2900],north:[3300,3800]});
 export const boatSpec=Object.freeze({
-  thrust:3.6,thrustSpeed:40,astern:1.1,crashStop:2.2,throttleRate:1.7,
+  // Full ahead the engine holds 85 km/h (23.6 m/s, 46 knots) on the plane: thrust and drag balance there.
+  thrust:4.5,thrustSpeed:86,astern:1.1,crashStop:2.2,throttleRate:1.7,
   drag:[.08,.0045],planeRelief:.45,asternDrag:3,sideDrag:[1.8,.9],
   plane:[4.5,9],turnRadius:5.5,turnSpread:.14,propWalk:.32,yawRate:2.6,steerIn:2.6,steerOut:3.2,
   // The hull follows the water under it closely (a spring near its critical damping); in
@@ -53,7 +54,7 @@ export const boatSpec=Object.freeze({
   // then a steady few degrees on the plane with the hull lifted and the forefoot clear.
   hump:.088,humpSpeed:5.3,humpWidth:1.9,trim:.066,trimSpeed:[5.5,8.5],planeLift:.05,lean:.045,
   // Way above what the engine can hold (a car that drove in fast) is shed within a second.
-  top:17,shed:4.5,
+  top:85/3.6,shed:4.5,
   groundGrip:.9,groundDepth:.22,climb:.40,landSpeed:1.2,landHold:.6});
 
 const groundOf=route=>route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):(x,y)=>route.surface(x,y);
@@ -98,13 +99,18 @@ export function stillWater(route,x,y){
   const still=bodyLevel(route,x,y);
   return still!=null&&x-shoreline(y)<.5*(mouthBlend[0]+mouthBlend[1])?still:null;
 }
-// Metres of water over the ground at a place; 0 or less on dry land.
-export function waterDepth(route,x,y){
+// Metres of water over the ground at a place; 0 or less on dry land. With `bottom`, the
+// height of a thing's underside (the plane the car's wheels stand on), it is how deep that
+// thing is in the water: the water over the higher of the two, so 0 or less for a car up on
+// a bridge, a jetty or a quay, or still in the air over the water.
+export function waterDepth(route,x,y,bottom=-Infinity){
   // The sea reaches as far as its shoreline; a hollow further inland is no water.
   // (The harbour's basin is dredged into the old shore: there the ground lies under water.)
   if(x<shoreline(y)-2&&bodyLevel(route,x,y)==null&&!(inHarbourBox(route,x,y)&&route.surface(x,y)<-.3))return 0;
-  return waterLevel(route,x,y)-groundOf(route)(x,y);
+  return waterLevel(route,x,y)-Math.max(groundOf(route)(x,y),bottom);
 }
+// The plane a car's wheels stand on: its underside for the water (waterDepth, route.wading).
+export const carBottom=v=>v.z-(v.spec?.ride??0);
 // Whether a car floats up at a place where the water is `depth` deep. In the sea it does in
 // any water deeper than its hubs. An inland water must also have room for the hull: the pool
 // of a brook, deep enough but two strides wide, is waded through.

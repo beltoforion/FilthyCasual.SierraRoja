@@ -8,6 +8,9 @@ import {makeMorphState,readForm,formFloats,canonicalLeg} from '../src/engine/mor
 import {M} from '../src/materials.js';
 import {makeTracks,trackCell,trackTile} from '../src/tracks.js';
 import {newCar,placeCar,stepCar,defaultCar} from '../src/vehicle-model.js';
+import {addBoatForm} from '../src/boat-form.js';
+import {addPlaneForm,planeLines} from '../src/plane-form.js';
+import {planeBody} from '../src/plane.js';
 
 const car=makePlayerCar(),set=car.morph,swarm=set.index(swarmName);
 
@@ -292,7 +295,38 @@ function smoothRun(log,dt=1/120){
     assert.equal(between,0,`keine Spur zwischen den Orten (${ahead} m voraus, ${aside} m seitlich)`);
   }
   const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-  for(const part of ['if(driving)tracks.roll(vehicle,snowCover);','if(driving)wheelDust.emit(vehicle,dt,snowCover);','traffic.step(dt,travel.claims?vehicle:nobody);',
-    'wheelDust.clear();tracks.clearPath();','travel.go(atStorm(p),vehicle);'])assert.ok(main.includes(part),part);
+  // (The dust is the plane's or the car's, both only while no journey runs.)
+  for(const part of ['if(driving)tracks.roll(vehicle,snowCover);','if(driving){if(vehicle.flying)wheelDust.emitPlane(vehicle,dt,snowCover);else wheelDust.emit(vehicle,dt,snowCover)}',
+    'traffic.step(dt,travel.claims?vehicle:nobody);','wheelDust.clear();tracks.clearPath();','travel.go(atStorm(p),vehicle);'])assert.ok(main.includes(part),part);
+  // The plane travels as the plane and arrives flying, over the point clicked on the map too.
+  for(const part of ['planeTrip()?arriveFlying(vehicle,route,','body:form=>form===plane.form?planeBody:null','vehicle.planeShare=planeTrip()?1:plane.share()'])
+    assert.ok(main.includes(part),part);
+  assert.ok(readFileSync(new URL('../src/atlas.js',import.meta.url),'utf8').includes('free:{x:wx,y:wy,'),'die Karte gibt den Punkt selbst mit');
 }
-console.log(`Schnellreise: Schwarmform Nr. ${swarm} (${(set.formBytes(swarm)/1048576).toFixed(2)} MiB), Folge mit Sperre, Umleitung, Abbruch und Rückkehr in die alte Form; keine Spur zwischen den Orten.`);
+{ // The plane travels as the plane: the swarm takes it apart and builds the plane again,
+  // with a wave across the whole plane, from the side the stream lies on.
+  const flyer=makePlayerCar();addBoatForm(flyer);
+  const planeForm=addPlaneForm(flyer),own=flyer.morph.index(swarmName);
+  assert.equal(own,swarm);
+  const shape=makeMorphState({form:planeForm,seconds:1.2}),placed=[],vehicle={x:0,y:0,angle:0};
+  const travel=makeFastTravel({shape,swarm:own,body:f=>f===planeForm?planeBody:null,place(p){placed.push(p);return {...p,angle:p.angle+.5}}});
+  // East of the plane: the wave runs across the wings, from tip to tip.
+  travel.go({x:500,y:0,angle:1},vehicle);
+  assert.equal(travel.home,planeForm,'das Flugzeug reist als Flugzeug');
+  let wave=shape.leg().wave;
+  assert.ok(wave.length>planeLines.span-.1&&Math.abs(wave.direction[0])>.99,`Welle über die Spannweite (${wave.length.toFixed(2)} m)`);
+  // The car's own wave stays as it was.
+  const car=makeMorphState({form:0,seconds:1.2}),carTrip=makeFastTravel({shape:car,swarm:own,body:f=>f===planeForm?planeBody:null,place:p=>p});
+  carTrip.go({x:500,y:0,angle:1},vehicle);
+  assert.ok(Math.abs(car.leg().wave.length-1.9)<.2,'das Auto behält seine Welle');
+  for(let t=0;t<6&&travel.active;t+=1/120){
+    shape.step(1/120);travel.step(1/120);
+    if(travel.phase==='arrive'&&shape.to===planeForm)wave=shape.leg().wave;
+  }
+  assert.equal(travel.active,false);assert.equal(shape.form,planeForm,'es kommt als Flugzeug an');
+  assert.deepEqual(placed,[{x:500,y:0,angle:1}]);
+  // Built again from the side the swarm streams in from (where the journey began): turned with
+  // the heading the plane flies on at, the wave runs across the plane again.
+  assert.ok(wave.length>4,'die Ankunft hat die Welle des Flugzeugs');
+}
+console.log(`Schnellreise: Schwarmform Nr. ${swarm} (${(set.formBytes(swarm)/1048576).toFixed(2)} MiB), Folge mit Sperre, Umleitung, Abbruch und Rückkehr in die alte Form, das Flugzeug reist als Flugzeug; keine Spur zwischen den Orten.`);

@@ -1,9 +1,10 @@
-// The land seen from the air. On the ground nothing beyond 550 m is drawn; an eye high above
-// the ground looks far past that. Two coarse lattices of ground splats continue the near
-// lattice (world.js, makeGround) out to the horizon: closed, world-locked, and rebuilt strip
-// by strip as the eye moves on, as the near one is. Their number never changes.
-// makeAirView judges how far the eye is above the ground: the far view fades in with it,
-// and detail is chosen by the true distance from the eye instead of the distance on the map.
+// The land beyond the near land. The near lattice (world.js, makeGround) and everything that
+// stands on it end at about 550 m; three coarse lattices of ground splats continue it out to
+// the horizon, at every height of the eye: closed, world-locked, and rebuilt strip by strip as
+// the eye moves on, as the near one is. Their number never changes. What lies far off ends in
+// the haze of the one atmosphere (lighting.js), never at an edge of what is drawn.
+// makeAirView judges how far the eye is above the ground: detail is chosen by the true
+// distance from the eye instead of the distance on the map.
 import {elevation,groundTint,woods} from './world.js';
 import {shoreline} from './regions.js';
 import {cliffShore} from './cliffs.js';
@@ -18,28 +19,30 @@ import {M} from './materials.js';
 // country end at 640 m); pace: the most one frame does of a lattice that moves on: rows of
 // shared samples copied, new samples made, samples put in drawing order, rows of the store written.
 // The middle lattice (24 m, out to 1.9 km: relief, woods, lakes and rivers) is opaque before
-// the near land ends at 550 m; the outer one before the middle one ends. From the air the haze
-// closes over the land between 1.6 and 3.7 km (lighting.js, hazeAir), and beyond 2.6 km the
-// outer lattice sinks to sea level (render.js): the horizon is level all round.
+// the near land ends at 550 m; the outer one (192 m, to 9 km) before the middle one ends, the
+// farthest (768 m, to 24 km) before the outer one fades. From 2000 m up the land 24 km away
+// keeps less than a tenth of its colour in the haze; below 1000 m none to speak of.
 export const farLattices=[
   {side:160,step:24,snap:96,fade:[400,500,1e6,1e6+1],crowns:2,pace:[40,96,6400,24]},
-  {side:96,step:192,snap:384,fade:[1450,1800,7400,8900],crowns:0,pace:[96,16,4608,18]}];
+  {side:96,step:192,snap:384,fade:[1450,1800,7400,8900],crowns:0,pace:[96,16,4608,18]},
+  {side:64,step:768,snap:1536,fade:[6600,7300,1e6,1e6+1],crowns:0,pace:[64,8,4096,8]}];
 // How far volume content (buildings, rocks, trees) is drawn from the air: the frame's depth
 // ends at 2400 m (engine/splat-shader.js).
 export const farReach=[1750,2250];
-// Height of the eye above the ground at which the far view begins and is complete.
+// Height of the eye above the ground over which the tufts of the coarse ground levels change from
+// the look of the ground to the look from above (render.js, farView.x): detail only.
 export const farRise=[18,55];
 // Height above the ground that the choice of detail ignores, so that no camera of a car changes it.
 const lodFree=12;
 
 // Share of the ground that tree crowns cover in open country, and their colour from above.
-const canopy={desert:[.01,[.30,.36,.22]],badlands:[.02,[.30,.34,.24]],savanna:[.06,[.36,.42,.20]],lavender:[.04,[.22,.32,.20]],
+const canopy={desert:[.01,[.30,.36,.22]],badlands:[.02,[.30,.34,.24]],savanna:[.06,[.36,.42,.20]],lavender:[.24,[.23,.27,.17]],
   pines:[.20,[.17,.27,.14]],blossom:[.12,[.80,.62,.66]],autumn:[.20,[.74,.50,.18]],snow:[.10,[.16,.24,.18]]};
 const cover=biomes.map(b=>canopy[b.key]??[0,[0,0,0]]);
 // The trees of open country as single crowns (the recipes of wilds.js, seen from afar):
 // trees per hectare, radius and height of a crown in metres, and its colours.
 const stands={desert:[4,1.3,3,[[.30,.36,.22]]],badlands:[5,1.6,3.4,[[.25,.30,.20]]],savanna:[6,3.8,5.5,[[.36,.42,.20],[.42,.44,.22]]],
-  lavender:[7,1.7,9,[[.14,.22,.13],[.34,.38,.26]]],pines:[30,3.4,11,[[.13,.22,.11],[.17,.26,.12],[.20,.27,.13]]],
+  lavender:[12,2.6,7.5,[[.13,.17,.10],[.16,.21,.12],[.11,.17,.10],[.20,.24,.14]]],pines:[30,3.4,11,[[.13,.22,.11],[.17,.26,.12],[.20,.27,.13]]],
   blossom:[14,3.2,5.5,[[.86,.66,.72],[.90,.76,.80],[.24,.34,.16]]],autumn:[21,3,10,[[.80,.55,.15],[.78,.36,.12],[.70,.46,.14]]],
   snow:[11,2.3,11,[[.10,.17,.12],[.13,.20,.14],[.20,.25,.22]]]};
 const stand=biomes.map(b=>stands[b.key]??[0,1,1,[[0,0,0]]]);
@@ -66,13 +69,13 @@ function sample(data,at,x,y,step,route,crowns){
     const deep=Math.min(1,water.depth/1.6);
     z=land=water.level-.05;c=[.27-.17*deep,.40-.12*deep,.41-.07*deep];
   }else{
-    const h=step*.25;
+    // The disc lies in the slope of the land over its own breadth (its sigma either side): on a
+    // volcano's flank it follows the flank and does not stick out over its outline as a shelf, and
+    // at a cliff it takes the mean slope over the breadth of the disc, not the wall's.
+    const h=.8*step;
     z=land=height(x,y);gx=(height(x+h,y)-height(x-h,y))/(2*h);gy=(height(x,y+h)-height(x,y-h))/(2*h);
     // A lattice this coarse cuts corners: keep it below the land it stands for.
     z-=.03*step+.12*step*Math.min(1,Math.hypot(gx,gy));
-    // A disc this broad must not stand up: at a cliff or a dune's slip face it would rise over the
-    // land as a dome. It lies no steeper than the lattice can follow.
-    {const steep=Math.hypot(gx,gy),limit=.3;if(steep>limit){gx*=limit/steep;gy*=limit/steep}}
     // The colour is taken a little beside the sample: borders between the land's colours (the snow
     // line, the edge of a wood's floor) then run ragged, in patches, and not as a drawn line.
     c=groundTint(x+(hash(ix,iy,92)-.5)*1.5*step,y+(hash(ix,iy,93)-.5)*1.5*step,route);
@@ -212,7 +215,7 @@ const smooth=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3
 // How high the eye is above the ground, eased over about a second so that a cliff or a roof
 // under the eye does not make the far view jump; a jump of the eye itself is taken at once.
 //   above  eased height above the ground (m)
-//   gate   0 on the ground .. 1 in the air: the far view and the clear air of the heights
+//   gate   0 on the ground .. 1 in the air: how the tufts of the coarse ground levels lie
 //   lift   metres to add (as a third side) to distances on the map when choosing detail
 export function makeAirView(){
   const air={above:0,gate:0,lift:0,update};

@@ -22,12 +22,15 @@ function climate(x,y,size,seed){
 }
 
 // warm, wet: where the biome sits in the climate; soil: ground colour;
-// bare: share of the ground that carries no grass.
+// bare: share of the ground that carries no grass; mottle (optional): patches of a second
+// colour about `size` metres across over up to `share` of the ground, as the dark carpet of
+// the heath's shrubs between its pale stony ground (wilds.js soil).
 export const biomes=[
   {key:'desert',  name:'Desierto Rojo',       type:'Desert',    warm:.84,wet:.14,soil:[.73,.50,.36],bare:0.62},
   {key:'badlands',name:'Tierras de Piedra',   type:'Badlands',  warm:.56,wet:.07,soil:[.66,.58,.50],bare:0.78},
   {key:'savanna', name:'Sabana Dorada',       type:'Savanna',   warm:.88,wet:.50,soil:[.72,.61,.38],bare:0},
-  {key:'lavender',name:'Campos de Lavanda',   type:'Heath',     warm:.60,wet:.38,soil:[.62,.56,.45],bare:0.3},
+  {key:'lavender',name:'Campos de Lavanda',   type:'Heath',     warm:.60,wet:.38,soil:[.62,.56,.45],bare:0.3,
+    mottle:{colour:[.31,.34,.22],size:34,share:.85}},
   {key:'pines',   name:'Bosque de Pinos',     type:'Forest',    warm:.40,wet:.62,soil:[.42,.43,.30],bare:0.3},
   {key:'blossom', name:'Valle de los Cerezos',type:'Orchard',   warm:.64,wet:.84,soil:[.47,.55,.33],bare:0},
   {key:'autumn',  name:'Bosque de Otoño',     type:'Woodland',  warm:.30,wet:.90,soil:[.52,.40,.25],bare:0.42},

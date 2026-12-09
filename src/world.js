@@ -11,9 +11,10 @@ import {circuitToWorld,connections,makePath,inTown,townGravel,shoreline,smooth} 
 import {wawonaAccess,wawonaMain,wawonaBranches,turnoutCoverage} from './yosemite-road.js';
 import {makeForest} from './trees.js';
 import {addUnderstory,forestHabitat} from './understory.js';
-import {addWildFlora} from './wild-flora.js';
+import {addWildFloraSteps} from './wild-flora.js';
 import {refineTemplates} from './foliage.js';
 import {makeWilds} from './wilds.js';
+import {addHeathFloraSteps} from './heath-flora.js';
 import {addShrine,makeShrine,shrineTerrace} from './shrine.js';
 import {addCastle,castleMound,castleMoat,makeCastle} from './castle.js';
 import {makeHarbour,harbourSeabed} from './harbour.js';
@@ -34,6 +35,10 @@ import {addNightStars,addWeatherSky} from './weather.js';
 import {watersRelief,watersNearby,watersCover,watersWet,watersDry,watersBank} from './waters.js';
 import {addInlandWaters} from './riverscape.js';
 import {bridgeGrade,bridgeKeep,makeDecks} from './bridges.js';
+import {volcanoCone,volcanoNear,volcanoTint,volcanoAuthored,volcanoWoods,addVolcano} from './volcano.js';
+import {visitorTerrace,visitorPaving} from './buildings/visitor-centre.js';
+import {cortijoTerrace,cortijoCover,cortijoPaving,addCortijo} from './buildings/cortijo.js';
+import {due} from './engine/steps.js';
 
 export const sunlight=[-.32,.82,1.04];
 // Broad, continuous hills support driving in any direction, including off the course.
@@ -76,12 +81,15 @@ function reshapeSlope(raw,gx,gy,x,y){
 }
 // The pools of the birch bog are dug into the open ground (birch-swamp.js).
 // The valleys of the inland waters are carved into it as well (waters.js).
-function naturalElevation(x,y){return watersRelief(x,y,swampRelief(x,y,openElevation(x,y),openElevation))}
+// The site of the volcano's visitor centre is levelled into the fan (buildings/visitor-centre.js).
+// The yard of the Cortijo del Romero is levelled into the heath (buildings/cortijo.js).
+function naturalElevation(x,y){return cortijoTerrace(x,y,visitorTerrace(x,y,watersRelief(x,y,swampRelief(x,y,openElevation(x,y),openElevation)),openElevation),openElevation)}
 function openElevation(x,y) {
   const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The surveyed valley and its approach were modelled on the rolling ground and rise with it.
-  if(x<=185)return castleMound(x,y,reshape(valleyTerrain(x,y,rolling),x,y));
+  // The cone of the Volcán Tizón rises from the forest inside the loop (volcano.js).
+  if(x<=185)return volcanoCone(x,y,castleMound(x,y,reshape(valleyTerrain(x,y,rolling),x,y)));
   const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
@@ -91,7 +99,9 @@ function openElevation(x,y) {
   // The harbour basin is dredged (harbour.js).
   return harbourSeabed(x,y,cliffTerrain(x,y,shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y))));
 }
-export function elevation(x,y){
+// The visitor centre's site stays level where its access road comes up to it.
+export function elevation(x,y){return visitorTerrace(x,y,gradedElevation(x,y),openElevation,22)}
+function gradedElevation(x,y){
   const z=roadGrade.height(x,y,naturalElevation(x,y));
   if(!sideGrade.nearby(x,y))return castleMoat(x,y,z);
   // The grade of a side road never lifts or lowers a built road: it fades out before its edge,
@@ -100,7 +110,7 @@ export function elevation(x,y){
   return castleMoat(x,y,watersBank(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y)*bridgeKeep(x,y)*watersDry(x,y)));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||volcanoNear(x,y)||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -110,7 +120,8 @@ const groves=[[18,284,174,180],[80,889,220,320],[-810,1480,370,240],[-1210,954,2
 export function woods(x,y) {
   let nearest=Infinity;
   for(const [cx,cy,rx,ry] of groves)nearest=Math.min(nearest,((x-cx)/rx)**2+((y-cy)/ry)**2);
-  return clamp((1.45-nearest)*1.8,0,1);
+  // (The old edifice of the volcano is forested up to its young cone.)
+  return Math.max(clamp((1.45-nearest)*1.8,0,1),volcanoWoods(x,y));
 }
 
 const earth=rgb('bb916c'),pineSoil=rgb('78805a'),meadow=rgb('92965f');
@@ -234,7 +245,10 @@ export function makeCourse() {
   // Bridge decks and landings above the ground (bridges.js); the height a road user stands on.
   const decks=makeDecks();
   const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y);return deck!=null&&deck>z?deck:z};
-  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:turnoutCoverage,shrine,castle:makeCastle(),harbour,
+  // yosemitePaved: paved ground off the roads, for the physics, the grass and the fire: the
+  // turnouts of the Wawona road, the car park and forecourt of the visitor centre, and the
+  // yard and threshing floor of the Cortijo del Romero.
+  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(turnoutCoverage(x,y),visitorPaving(x,y),cortijoPaving(x,y)),shrine,castle:makeCastle(),harbour,
     decks,roadHeight:(x,y)=>decks.height(x,y)??decked(x,y),
     hideLanes:hidden=>{lanesHidden=hidden}};
 
@@ -260,6 +274,9 @@ export function makeSky() {
     if(j*j+k*k<=100)sky.add(j*.61,k*.61,850,.74,.74,.74,sun,0,.98,1,0,0,34);
   }
   addNightStars(sky);
+  // Up to here the dome at infinity (the sky stage); what follows hangs in the air at a place
+  // of the world, its height above the floor of the clouds (cloud-floor.js): the cloud layer.
+  sky.dome=sky.count;
   const rand=random(138),cirrus=rgb('e9e9df'),warmAir=rgb('fff1cc');
   // A seamless 2.64 km weather field passes over the terrain. Higher cirrus rides a faster wind.
   for(let bank=0;bank<36;bank++){
@@ -413,6 +430,7 @@ export function* landscapeSteps(route){
   const laneRandom=random(5541);
   yield 'Paving the roads';
   for(const road of route.roads.filter(r=>!r.pavedByTurnout&&!r.lane))for(let s=0;s<road.length;s+=.9){
+    if(due())yield;
     const p=road.at(s),a=Math.atan2(p.ny,p.nx),narrow=road.halfWidth,grain=narrow?laneRandom:pavingRandom;
     const left=road===wawonaMain?road.length-s:Infinity,half=narrow??4.4;
     const capWidth=left>=2.4?half+.8:5.2*Math.sqrt(Math.max(0,1-(1-left/2.4)**2));
@@ -444,6 +462,7 @@ export function* landscapeSteps(route){
   // outside bend may cover twice as much distance as one on the inside.
   yield 'Paving the Wawona road';
   for(const road of [wawonaAccess,wawonaMain])for(let s=0;s<road.length;s+=.24){
+    if(due())yield;
     const p=road.at(s);
     if(p.x>=-1210||p.y>=-732)continue;
     const left=road===wawonaMain?road.length-s:Infinity;
@@ -459,6 +478,7 @@ export function* landscapeSteps(route){
   }
   yield 'Scattering sand and gravel';
   for(let i=0;i<85000;i++){
+    if(due())yield;
     const p=route.at(pavingRandom(0,route.length)),off=pavingRandom(-15,15),r=pavingRandom(.018,.11);
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
     const col=Math.abs(off)<4.4?shade(asphalt,pavingRandom(.62,1.28)):shade(groundColor(x,y),pavingRandom(.62,1.18));
@@ -469,7 +489,7 @@ export function* landscapeSteps(route){
   yield 'Carving rocks and mesas';
   const detail=makeRockDetail();land.rockTiles=detail.tiles;
   const strata=['ad6849','bc7853','955941','c3865e','b67550','c48b63','a56549','cb8c61'].map(rgb);
-  function mesa(cx,cy,rx,ry,H){
+  function* mesa(cx,cy,rx,ry,H){
     const phase=Array.from({length:6},()=>rand(0,TAU)),rings=Math.max(20,Math.floor(H/.49));
     const count=Math.max(70,Math.floor((rx+ry)*3.3));
     route.talus.add(cx,cy,elevation(cx,cy),rx,ry,H,phase[0]);
@@ -500,6 +520,7 @@ export function* landscapeSteps(route){
     // the same rim cross section, even when a bedding plane steps backwards.
     let lower=Array.from({length:count},(_,j)=>wallPoint(TAU*j/count,0));
     for(let k=0;k<rings;k++){
+      if(due())yield;
       const h=k/(rings-1);
       const upper=k+1<rings?Array.from({length:count},(_,j)=>wallPoint(TAU*j/count,(k+1)/(rings-1))):null;
       for(let j=0;j<count;j++){
@@ -531,11 +552,13 @@ export function* landscapeSteps(route){
       }
       if(upper)lower=upper;
     }
+    yield;
     for(let i=0;i<rx*ry*.7;i++){
       const a=rand(0,TAU),r=rand(.96,1.37),s=rand(.22,1.42);
       const col=shade(strata[2+i%4],rand(.76,1.12)),x=cx+rx*r*cos(a),y=cy+ry*r*sin(a);
       cliff(a,r,0,s*1.27,s,s*.84,col);detail.clast(x,y,elevation(x,y),1.46*s,1.17*s,s,a,col);
     }
+    yield;
     for(let i=0;i<rx*ry*.8;i++){
       const a=rand(0,TAU),fraction=Math.sqrt(rand(0,1)),r=fraction*profile(a,1);
       const h=H+(summit(a)-H)*smooth(fraction);
@@ -549,6 +572,7 @@ export function* landscapeSteps(route){
     }
     const topRings=Math.max(4,Math.ceil(Math.max(rx,ry)/1.12));
     for(let k=0;k<topRings;k++){
+      if(due())yield;
       const f=(k+.5)/topRings,n=Math.max(8,Math.ceil(count*f*1.35));
       for(let j=0;j<n;j++){
         const a=TAU*(j+.5)/n;
@@ -568,18 +592,19 @@ export function* landscapeSteps(route){
     if(route.nearest(x,y).d<Math.max(rx,ry)*1.6+10)return false;
     return route.points.every(p=>((p[0]-x)/(1.65*rx+21))**2+((p[1]-y)/(1.65*ry+21))**2>1);
   }
-  for(const m of formations)if(fitsOutcrop(...m))mesa(...m);
+  for(const m of formations)if(fitsOutcrop(...m))yield* mesa(...m);
   // Distant outcrops punctuate the open sections of the long route.
   yield 'Distant outcrops';
   for(let s=120;s<route.length;s+=148){
     const p=route.at(s),off=rand(65,118)*(rand(0,1)>.5?1:-1),x=p.x+p.nx*off,y=p.y+p.ny*off;
     if(woods(x,y)>.4||route.nearest(x,y).d<30)continue;
     const rx=rand(8,19),ry=rand(7,14),height=rand(12,33);
-    if(fitsOutcrop(x,y,rx,ry))mesa(x,y,rx,ry,height);
+    if(fitsOutcrop(x,y,rx,ry))yield* mesa(x,y,rx,ry,height);
   }
   // Weathered fragments get smaller and less red towards the toes of the debris fans.
   const rubble=random(73418),sage=rgb('777650'),straw=rgb('b49d68');
   for(const f of route.talus.formations){
+    if(due())yield;
     const count=Math.floor(f.rx*f.ry*.95);
     for(let i=0;i<count;i++){
       const a=rubble(0,TAU),r=.89+2.10*Math.sqrt(rubble(0,1));
@@ -595,6 +620,7 @@ export function* landscapeSteps(route){
   }
   yield 'Debris fans';
   for(let i=0;i<16500;i++){
+    if(due())yield;
     const x=rubble(-465,249),y=rubble(-800,-140);
     const patch=sin(x*.058-y*.026)+.65*cos(y*.074+x*.018);
     if(patch<.05||route.nearest(x,y).d<6.4)continue;
@@ -645,6 +671,7 @@ export function* landscapeSteps(route){
     }
   }
   for(let s=0;s<route.length;s+=2.2){
+    if(due())yield;
     const p=route.at(s);
     for(const side of [-1,1]){
       const off=side*rand(6.7,105),x=p.x+p.nx*off,y=p.y+p.ny*off,w=woods(x,y);
@@ -674,6 +701,7 @@ export function* landscapeSteps(route){
   // Ragged forest edges, mature stands and pockets of young growth between roads.
   for(const [cx,cy,rx,ry] of groves){
     for(let i=0;i<630;i++){
+      if(due())yield;
       const a=rand(0,TAU),r=Math.sqrt(rand(0,1));
       const x=cx+rx*r*cos(a),y=cy+ry*r*sin(a);
       const clearing=.55+.23*sin(x*.047+y*.032)+.19*cos(y*.074-x*.015);
@@ -682,40 +710,42 @@ export function* landscapeSteps(route){
     }
   }
   yield 'Raising Yosemite Valley';
-  const fallPoint=addGraniteValley(land,route.surface,route,detail);
-  addYosemiteTunnel(land,route,route.surface,detail);
+  const fallPoint=yield* addGraniteValley(land,route.surface,route,detail);
+  yield* addYosemiteTunnel(land,route,route.surface,detail);
   addWawonaSigns(land,route,obstacle);
-  addBridalveil(land,fallPoint);
-  addValleyForest(land,route,(x,y)=>graniteHeight(x,y,elevation),fallPoint,[mouth,[valleyView.x,valleyView.y]]);
+  yield* addBridalveil(land,fallPoint);
+  yield* addValleyForest(land,route,(x,y)=>graniteHeight(x,y,elevation),fallPoint,[mouth,[valleyView.x,valleyView.y]]);
   yield 'Building Puerto Sol and the fields';
-  populateZones(land,route,elevation,plant);
+  yield* populateZones(land,route,elevation,plant);
   yield 'Planting the undergrowth';
-  addUnderstory(forest,route,woods,slopes);
-  addMesaHabitat(forest,route,slopes);
-  addCoastalPlants(forest,route,slopes,plant);
+  yield* addUnderstory(forest,route,woods,slopes);
+  yield* addMesaHabitat(forest,route,slopes);
+  yield* addCoastalPlants(forest,route,slopes,plant);
   yield 'Pine slope and autumn wood';
-  addPinarSlope(land,route,slopes,obstacle);
-  addIndianSummer(land,route,slopes,obstacle);
-  addBirchSwamp(land,route,slopes,obstacle,side.lanes);
+  yield* addPinarSlope(land,route,slopes,obstacle);
+  yield* addIndianSummer(land,route,slopes,obstacle);
+  yield* addBirchSwamp(land,route,slopes,obstacle,side.lanes);
   yield 'Fields and morning mist';
-  addMistAndFields(land,route,elevation);
+  yield* addMistAndFields(land,route,elevation);
   yield 'Carving the sea cliffs';
-  const cliffTops=addCliffRock(land,route,{height:elevation,detail});
+  const cliffTops=yield* addCliffRock(land,route,{height:elevation,detail});
   yield 'Red rock around the Arco Rojo';
-  const sandstone=addSandstone(land,route,{height:elevation,detail});
+  const sandstone=yield* addSandstone(land,route,{height:elevation,detail});
+  yield 'Volcán Tizón';
+  yield* addVolcano(land,route,{height:elevation,tint:(x,y)=>groundTint(x,y,route),detail,obstacle,forest});
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
   // Everything between the authored regions is open country, grown cell by cell.
   yield 'Cacti, cherries and wild flowers';
-  const wildModels=Object.assign(addWildFlora(forest.models),forest.index),fans=route.talus.formations;
+  const wildModels=Object.assign(yield* addWildFloraSteps(forest.models),forest.index),fans=route.talus.formations;
   for(const {type,pick,...t} of roadsideCacti){
     const made=wildModels[type];
     forest.trees.push({...t,model:made[Math.floor(pick*made.length)],tint:(.88+.2*pick)*(type==='saguaro'?1:-1)});
   }
-  const kept=forest.trees.filter(t=>!t.cleared);
-  forest.trees.length=0;forest.trees.push(...kept);
+  forest.fell(route.obstacles,t=>t.cleared,{under:()=>false});
+  yield;
   sandstone.plant(forest,wildModels);
   yield 'The shrine in the cherry valley';
-  addShrine(land,route,{forest,models:wildModels,obstacle,floor,slopes});
+  yield* addShrine(land,route,{forest,models:wildModels,obstacle,floor,slopes});
   yield 'Open country';
   const authored=(x,y)=>{
     if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y)||townscapeAt(x,y))return 1;
@@ -724,7 +754,7 @@ export function* landscapeSteps(route){
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02||birchCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return Math.max(shrineWoods,cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y),watersCover(x,y));
+    return Math.max(shrineWoods,volcanoAuthored(x,y),cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y),watersCover(x,y),cortijoCover(x,y));
   };
   // The open country keeps its distance from the original roads only: the
   // shrine lane runs through the forest that replaces it there, and side lanes
@@ -733,20 +763,25 @@ export function* landscapeSteps(route){
     roads:route.roads.filter(r=>!r.lane&&r!==shrineRoad),lanes:side.lanes,
     habitat:(x,y)=>forestHabitat(x,y,woods(x,y))>.45?'pines':null});
   yield 'Pines and rails on the clifftop';
-  addCliffLife(land,route,{forest,models:wildModels,obstacle,floor,slopes,tops:cliffTops});
-  clearSideRoads(land,route,side.lanes);
-  paintSideRoads(land,route,side.lanes,{elevation,slopes,tint:(x,y)=>groundTint(x,y,route)});
+  yield* addCliffLife(land,route,{forest,models:wildModels,obstacle,floor,slopes,tops:cliffTops});
+  yield* clearSideRoads(land,route,side.lanes);
+  yield* paintSideRoads(land,route,side.lanes,{elevation,slopes,tint:(x,y)=>groundTint(x,y,route)});
   yield 'Castillo del Espliego';
-  addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
+  yield* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
   yield 'Puerto del Faro';
-  addHarbour(land,route,{forest,obstacle,elevation});
+  yield* addHarbour(land,route,{forest,obstacle,elevation});
   yield 'Rivers and lakes';
-  addInlandWaters(land,route,{forest,models:wildModels,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
+  yield* addInlandWaters(land,route,{forest,models:wildModels,obstacle,floor,slopes,elevation,tint:(x,y)=>groundTint(x,y,route)});
+  // The shrubs, oaks and small plants of the heath (heath-flora.js) come after every other
+  // template, so that no other template's number moves; the open country grows them.
+  yield* addHeathFloraSteps(forest.models,wildModels);
+  yield 'Cortijo del Romero';
+  yield* addCortijo(land,route,{height:elevation,obstacle,forest});
   // Every crown gets clumps, inner shade and fine near leaves (foliage.js).
   // Palms, cherries, maples and the conifers of the shrine keep their fronds, clouds and tiers.
   const keepShape=new Set(['palm','palmFan','palmClump','cherry','momiji','momijiRed','sugi','cypress','snowFir']
     .flatMap(name=>wildModels[name]??[]));
-  forest.nearLeaves=refineTemplates(forest.models,{keepShape});
+  forest.nearLeaves=yield* refineTemplates(forest.models,{keepShape});
   route.hideLanes(false);
   return land;
 }
@@ -771,6 +806,8 @@ export function groundTint(x,y,route){
   // The autumn wood lies on a floor of fallen leaves.
   c=litterTint(x,y,c,light);
   c=birchTint(x,y,c,light);
+  // The bare cone of the volcano: scoria, ash, rust-red rim, sulphur in the crater.
+  c=volcanoTint(x,y,c,light);
   const shore=shoreline(y)-x,sea=shore<0;
   if(shore<75){
     const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];

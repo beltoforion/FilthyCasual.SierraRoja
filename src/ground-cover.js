@@ -7,6 +7,7 @@ import {autumnCover} from './indian-summer.js';
 import {birchFloor} from './birch-swamp.js';
 import {townscapePaving,sweptPaving} from './townscape.js';
 import {cliffShore,cliffBare} from './cliffs.js';
+import {volcanoBare} from './volcano.js';
 
 export const coverLevels=[
   {step:2.5,side:15,samples:60,fade:[0,0,85,130]},
@@ -30,11 +31,12 @@ export function makeCoverTile(tx,ty,level,route){
     // Paved yards and plazas of the town carry neither dune grass nor tufts.
     // A cell reaching into the castle moat or standing in a river or lake (riverscape.js) grows nothing, as open water in the bog (4);
     // nor does the swept paving of the industrial quarter, which carries no gravel either.
+    // The bare scoria of the volcano's upper cone (volcano.js) grows no grass.
     const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y),birch=route.castle?.moatCell(x,y,step)||route.waterCell?.(x,y,step)||sweptPaving(x,y)?4:birchFloor(x,y);
     data.set([x,y,ground(x,y,near),step,
       gx,gy,cliffShore(x,y,shoreline(y)-x),birch??(autumn>.02?2+Math.min(autumn,.999):Math.max(woods(x,y),pinarCover(x,y))),
       near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d+pad),near.pastEnd?4.42+near.pastEnd:near.offset+Math.sign(near.offset)*pad,
-      Math.max(townGravel(x,y),paved,route.yosemitePaved?.(x,y)??0,route.shrine?.gravel(x,y)??0,cliffBare(x,y),route.castle?.paving(x,y)??0,route.harbour?.paving(x,y)??0,route.rockBare?.(x,y)??0),aeolian>.02?4+(1-aeolian)*.79+aeolian*duneCover(x,y):basin>=0?2+basin:Number(y< -405&&x>55&&x<585),level,Math.max(route.forestFloor?.(x,y)??0,route.wilds?.bare(x,y)??0)],16*(j*8+i));
+      Math.max(townGravel(x,y),paved,route.yosemitePaved?.(x,y)??0,route.shrine?.gravel(x,y)??0,cliffBare(x,y),route.castle?.paving(x,y)??0,route.harbour?.paving(x,y)??0,route.rockBare?.(x,y)??0,volcanoBare(x,y)),aeolian>.02?4+(1-aeolian)*.79+aeolian*duneCover(x,y):basin>=0?2+basin:Number(y< -405&&x>55&&x<585),level,Math.max(route.forestFloor?.(x,y)??0,route.wilds?.bare(x,y)??0)],16*(j*8+i));
   }
   return data;
 }

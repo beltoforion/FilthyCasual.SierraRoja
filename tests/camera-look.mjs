@@ -43,4 +43,31 @@ canvas.setPointerCapture=()=>{throw new DOMException('Unavailable','NotFoundErro
 pointer(canvas,'pointerdown');pointer(window,'pointermove',100,0);
 assert.ok(pose(time).changed,'Umschauen funktioniert auch ohne Pointer Capture');
 pointer(window,'pointerup');time+=681;assert.equal(pose(time).changed,false);
-console.log('Mausblick, Halten, Rücklauf mit bewegtem Fahrzeug, Neuansetzen, Capture-Verlust und Fensterwechsel geprüft.');
+// The orbit camera keeps the angle it was turned to: after release it stays there, relative to the car.
+const orbit=(t,eye=origin)=>{const e=[...eye],g=[...pivot];look.apply(e,g,false,t,true);return e};
+canvas.setPointerCapture=id=>{captured=id};
+pointer(canvas,'pointerdown');pointer(window,'pointermove',120,-20);
+const turned=orbit(time);pointer(window,'pointerup');time+=2000;
+assert.deepEqual(orbit(time),turned,'die Rundumkamera bleibt nach dem Loslassen stehen');
+assert.ok(Math.hypot(turned[0]-origin[0],turned[1]-origin[1])>1,'die Rundumkamera ist gedreht');
+const turnedCar=orbit(time,[6,0,2]);
+const bearing=e=>Math.atan2(e[0]-pivot[0],e[1]-pivot[1]),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+assert.ok(Math.abs(wrap(bearing(turnedCar)-bearing([6,0,2])-(bearing(turned)-bearing(origin))))<1e-6,'die Drehung bleibt relativ zum Fahrzeug');
+look.reset();assert.deepEqual(orbit(time),origin,'beim Kamerawechsel zurückgesetzt');
+// A chase camera looking past the vehicle (the plane's: 30 m ahead of it) turns about the
+// vehicle's middle, eye and point of view together: the vehicle keeps its place in the picture.
+{
+  const middle=[0,0,50],eye0=[0,-17,54],aim0=[0,30,45.3];
+  const inView=(e,g)=>{const f=g.map((v,i)=>v-e[i]),m=middle.map((v,i)=>v-e[i]),lf=Math.hypot(...f),lm=Math.hypot(...m);
+    return [Math.acos(Math.min(1,f.reduce((s,v,i)=>s+v*m[i],0)/lf/lm)),lm]};
+  const [angle0,range0]=inView(eye0,aim0);
+  pointer(canvas,'pointerdown');
+  for(const [dx,dy] of [[200,0],[150,-60],[-300,90],[90,140]]){
+    pointer(window,'pointermove',dx,dy);
+    const e=[...eye0],g=[...aim0];look.apply(e,g,false,time,false,middle);
+    const [angle,range]=inView(e,g);
+    assert.ok(Math.abs(angle-angle0)<1e-9&&Math.abs(range-range0)<1e-9,'beim Umschauen bleibt das Fahrzeug an seinem Platz im Bild');
+  }
+  pointer(window,'pointerup');look.reset();
+}
+console.log('Mausblick, Halten, Rücklauf mit bewegtem Fahrzeug, Neuansetzen, Capture-Verlust, Fensterwechsel, stehende Rundumkamera und Drehung um die Fahrzeugmitte geprüft.');

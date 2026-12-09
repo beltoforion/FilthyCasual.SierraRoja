@@ -190,7 +190,9 @@ const smooth=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3
 //           without one the car is simply put at its destination
 //   place   (destination) => the car is put there now: the caller sets it down, clears dust
 //           and track path, moves the camera; may return the spot it chose ({x,y,angle})
-//   body    the car's box in its own frame, for the wave: centre and half width and length
+//   body    the car's box in its own frame, for the wave: centre and half width and length;
+//           or a function (form) => that box for the form the car leaves and builds again
+//           in (a larger vehicle, the plane), null for the car's own
 // go(destination,car) starts it: destination {x,y,angle,...}, car {x,y,angle} as it stands.
 // Phases: 'leave' (the car comes apart where it is and the swarm runs off towards the
 // destination), 'cross' (the car has been put at the destination, the veil covers the
@@ -199,8 +201,8 @@ const smooth=(a,b,v)=>{const t=Math.min(1,Math.max(0,(v-a)/(b-a)));return t*t*(3
 // A new go() during 'leave' only turns the stream towards the new destination; during
 // 'cross' or 'arrive' the swarm, as far as it has come, leaves again from where the car now
 // is. Neither jumps: all the flight's numbers move on from their present values.
-export function makeFastTravel({shape,swarm=-1,place,timing=travelTiming,reach=95,climb=.42,
-    body={centre:[0,-.05,.6],half:[.95,2.15]}}){
+const carBody=Object.freeze({centre:[0,-.05,.6],half:[.95,2.15]});
+export function makeFastTravel({shape,swarm=-1,place,timing=travelTiming,reach=95,climb=.42,body=carBody}){
   let phase='idle',home=shape.goal,tint=home,goal=null,hold=0,fly=0,rebuilding=false,heading=0,rise=1;
   // The way of the journey, where the stream lies from the car and the way the dots move
   // (unit vectors on the map); the last two follow their targets without a jump.
@@ -213,7 +215,8 @@ export function makeFastTravel({shape,swarm=-1,place,timing=travelTiming,reach=9
   // number to the higher.
   function wave(form){
     const s=Math.sin(heading),c=Math.cos(heading),x=aim[0]*c-aim[1]*s,y=aim[0]*s+aim[1]*c,l=Math.hypot(x,y)||1;
-    const d=[x/l,y/l],far=Math.abs(d[0])*body.half[0]+Math.abs(d[1])*body.half[1],[cx,cy,cz]=body.centre;
+    const box=(typeof body==='function'?body(form):body)??carBody;
+    const d=[x/l,y/l],far=Math.abs(d[0])*box.half[0]+Math.abs(d[1])*box.half[1],[cx,cy,cz]=box.centre;
     const w=morphWave({from:[cx+d[0]*far,cy+d[1]*far,cz],to:[cx-d[0]*far,cy-d[1]*far,cz],width:.6,wobble:.07,wobbleCell:.22,stagger:.28,
       swell:1,seam:{core:[1,.93,.8],edge:[1,.5,.16],strength:.55,width:.7},sparks:{share:0}});
     return form<swarm?w:reverseWave(w);

@@ -13,6 +13,7 @@
 import {TAU,clamp,random,rgb,shade} from './cloud.js';
 import {M} from './materials.js';
 import {smooth} from './regions.js';
+import {due} from './engine/steps.js';
 
 export const castleCentre={x:-2418,y:52};
 // The level of the courtyard, the berm and the approach.
@@ -528,19 +529,17 @@ function battlements(len,closed){
   return {n,gap,merlon,step,inGap:s=>{const f=((s%step)+step)%step;return n>1&&f>merlon}};
 }
 
-export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint}){
+export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tint}){
   const rand=random(77123),kit=makeKit(land,rand),{add,stroke,bar,slab,masonry,line,arc,bed}=kit;
   const castle=route.castle;
   const base=Z0-.35;
   // ---- Clear what grew before on the castle ground ----
   const clear=(x,y)=>castle.cover(x,y)>.6;
-  const keepWhere=(list,ok)=>{let n=0;for(const it of list)if(ok(it))list[n++]=it;list.length=n};
-  keepWhere(forest.trees,t=>!clear(t.x,t.y));
-  if(forest.understory)keepWhere(forest.understory,t=>!clear(t.x,t.y));
-  for(const list of route.obstacles.values())keepWhere(list,o=>!clear(o.x,o.y));
+  const cleared=it=>clear(it.x,it.y);
+  forest.fell(route.obstacles,cleared,{solids:cleared});
   {
     const d=land.data;let n=0;
-    for(let i=0;i<land.count;i++){
+    for(let i=0;i<land.count;i++){if(due())yield;
       const k=15*i;
       if(clear(d[k],d[k+1]))continue;
       if(n!==i)d.copyWithin(15*n,k,k+15);
@@ -620,12 +619,12 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   }
 
   // ---- Plan of the solids ----
-  for(const e of edges)solids.push({a:1,u:e.a[0],v:e.a[1],du:e.du,dv:e.dv,len:e.len,half:wall.half,top:Z0+wall.walk+1.4});
-  for(const t of towers)solids.push(t.r?{u:t.u,v:t.v,r:t.r,top:Z0+t.top+(t.cone?0:1.6),cone:t.cone}:
-    {u:t.u,v:t.v,hu:t.half,hv:t.half,turn:t.turn,top:Z0+t.top+1.6});
+  for(const e of edges){if(due())yield;solids.push({a:1,u:e.a[0],v:e.a[1],du:e.du,dv:e.dv,len:e.len,half:wall.half,top:Z0+wall.walk+1.4});}
+  for(const t of towers){if(due())yield;solids.push(t.r?{u:t.u,v:t.v,r:t.r,top:Z0+t.top+(t.cone?0:1.6),cone:t.cone}:
+    {u:t.u,v:t.v,hu:t.half,hv:t.half,turn:t.turn,top:Z0+t.top+1.6});}
   const g=gatehouse;
   solids.push({u:(g.u0+g.u1)/2,v:0,hu:(g.u1-g.u0)/2,hv:g.half,turn:0,top:Z0+g.top+1.5});
-  for(const side of [-1,1])solids.push({u:g.flank.u,v:side*g.flank.v,r:g.flank.r,top:Z0+g.flank.top+1.5});
+  for(const side of [-1,1]){if(due())yield;solids.push({u:g.flank.u,v:side*g.flank.v,r:g.flank.r,top:Z0+g.flank.top+1.5});}
   solids.push({u:keep.u,v:keep.v,hu:keep.half,hv:keep.half,turn:0,top:keep.top+2.4});
   solids.push({u:hall.u,v:hall.v,hu:hall.len,hv:hall.depth,turn:hall.turn,top:hall.eave,ridge:3.2});
   solids.push({u:chapel.u,v:chapel.v,hu:chapel.len,hv:chapel.depth,turn:chapel.turn,top:chapel.eave,ridge:2.6});
@@ -639,7 +638,8 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   const courtEarth=rgb('8e7a5e'),track=rgb('a08a6b'),berm=rgb('8b8a5c'),bank=rgb('8a8360');
   // The walk reaches out to where the coarse lattice is whole again (see skin).
   const rim=moat.top+8;
-  for(let u=-80;u<=98;u+=.66)for(let v=-86;v<=86;v+=.66){
+  for(let u=-80;u<=98;u+=.66){if(due())yield;for(let v=-86;v<=86;v+=.66){
+    if(due())yield;
     const pu=u+rand(-.2,.2),pv=v+rand(-.2,.2),d=wallDistance(pu,pv);
     if(d>rim||d>moat.inner-.1&&d<moat.top+.02)continue;
     if(d>-wall.half-.2&&d<wall.half+.2&&!(pu>g.u0-1&&Math.abs(pv)<g.passage+.4))continue;
@@ -662,7 +662,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     // Next to the rim the slope would be taken across the edge of the moat; the walk is level there.
     const [gx,gy]=d<moat.top+1.2?[0,0]:slopes(x,y),fade=1-smooth((d-rim+1.5)/1.5);
     add(pu,pv,z-.03,.56,.5,.02,c,rand(0,TAU),.98*fade,8,co*gx+si*gy,-si*gx+co*gy,M.ground);
-  }
+  }}
   // Cobbles in the gate passage, over the berm before the gate and around the well.
   const cobble=rgb('9e9584');
   function cobbles(u0,u1,v0,v1,keepIn=()=>true){
@@ -678,19 +678,21 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   // Reeds and bulrushes where the water meets the revetments, and rafts of water lilies.
   const reedTone=rgb('7c8048'),rush=rgb('5b4a2e'),pad=rgb('4d6a35');
   for(let i=0;i<70;i++){
+    if(due())yield;
     const outer=rand(0,1)<.6,o=outer?moat.top-.45-rand(0,.5):moat.inner+.55+rand(0,.5),[cu,cv]=pointOnOffset(o,rand(0,1));
     if(cu>34&&Math.abs(cv)<4)continue;
     const n=Math.floor(rand(6,16));
-    for(let k=0;k<n;k++){
+    for(let k=0;k<n;k++){if(due())yield;
       const a=rand(0,TAU),h=rand(.7,1.6),bu=cu+rand(-.6,.6),bv=cv+rand(-.6,.6);
       stroke([bu,bv,waterLevel-.1],[bu+Math.cos(a)*.18,bv+Math.sin(a)*.18,waterLevel+h],.022,shade(reedTone,rand(.75,1.15)),.95);
       if(k%5===0)add(bu+Math.cos(a)*.15,bv+Math.sin(a)*.15,waterLevel+h-.12,.03,.03,.11,shade(rush,rand(.85,1.1)),a,.95);
     }
   }
   for(let i=0;i<9;i++){
+    if(due())yield;
     const [cu,cv]=pointOnOffset(rand(moat.foot+1,moat.outer-1),rand(0,1));
     if(cu>34&&Math.abs(cv)<5)continue;
-    for(let k=0;k<Math.floor(rand(8,20));k++){
+    for(let k=0;k<Math.floor(rand(8,20));k++){if(due())yield;
       const r=rand(.1,.2),pu=cu+rand(-1.3,1.3),pv=cv+rand(-1.3,1.3);
       add(pu,pv,waterLevel+.015,r,r*.92,.008,shade(pad,rand(.8,1.15)*lit(0,0,1)),rand(0,TAU),.97,12);
       if(rand(0,1)<.18)add(pu+.03,pv,waterLevel+.06,.045,.045,.035,rand(0,1)<.6?rgb('f2efe4'):rgb('e7a7bb'),0,.97,12);
@@ -706,7 +708,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   {
     const floorZ=Z0-moat.depth;
     // The face leans back by 0.9 m over its height (a batter).
-    for(let k=courseAt(floorZ-.3);courseTops[k]<Z0+.25;k++){
+    for(let k=courseAt(floorZ-.3);courseTops[k]<Z0+.25;k++){if(due())yield;
       const zm=(courseTops[k]+courseTops[k+1])/2,o=moat.inner+(moat.foot-moat.inner)*clamp((Z0-zm)/moat.depth,0,1)+.05;
       const path=offsetLoop(o);
       if(courseTops[k+1]<waterLevel-.6)continue;
@@ -714,18 +716,18 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
         ground:()=>waterLevel,bedded:false,stain:()=>.1*smooth((Z0-zm-.5)/1.5)});
     }
     const path=offsetLoop(moat.inner+.45);
-    for(let s=.3;s<path.len;s+=.85)for(let z=waterLevel-.7;z<Z0;z+=.6){
+    for(let s=.3;s<path.len;s+=.85){if(due())yield;for(let z=waterLevel-.7;z<Z0;z+=.6){if(due())yield;
       const [u,v,nu,nv]=path.at(s),o=(moat.foot-moat.inner)*clamp((Z0-z)/moat.depth,0,1)-.45,[x,y]=toWorld(u,v);
       bed(u+nu*o,v+nv*o,nu,nv,z,shade(weather(bedTone,x,y,z,waterLevel,Z0),lit(nu,nv)));
-    }
+    }}
     // Coping stones along the edge of the berm.
     const edge=offsetLoop(moat.inner-.1);
-    for(let s=0;s<edge.len;s+=.5){
+    for(let s=0;s<edge.len;s+=.5){if(due())yield;
       const [u,v,nu,nv]=edge.at(s);
       add(u,v,Z0+.25,.32,.28,.045,shade(tones[2],lit(0,0,1)*rand(.88,1.04)),Math.atan2(nv,nu)+Math.PI/2);
     }
     // The car stays out of the berm: a kerb of circles along the top of the scarp.
-    for(let s=0;s<edge.len;s+=1.1){
+    for(let s=0;s<edge.len;s+=1.1){if(due())yield;
       const [u,v]=edge.at(s);
       if(u>g.u1-1&&Math.abs(v)<g.passage+.4)continue;
       block(u,v,.5);
@@ -755,28 +757,28 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   // ---- The revetted counterscarp, and the seat of the bridge on it ----
   {
     const floorZ=Z0-moat.depth,inward=path=>s=>{const [u,v,nu,nv]=path.at(s);return [u,v,-nu,-nv]};
-    for(let k=courseAt(waterLevel-.6);courseTops[k]<Z0+.2;k++){
+    for(let k=courseAt(waterLevel-.6);courseTops[k]<Z0+.2;k++){if(due())yield;
       const zm=(courseTops[k]+courseTops[k+1])/2,o=moat.outer+(moat.top-moat.outer)*clamp((zm-floorZ)/moat.depth,0,1)-.04;
       const path=offsetLoop(o);
       masonry({at:inward(path),len:path.len,bottom:()=>courseTops[k],top:()=>Math.min(courseTops[k+1],Z0+.2),
         ground:()=>waterLevel,bedded:false,stain:()=>.1*smooth((Z0-zm-.5)/1.5)});
     }
     const back=offsetLoop(moat.top-.4);
-    for(let s=.3;s<back.len;s+=.85)for(let z=waterLevel-.7;z<Z0;z+=.6){
+    for(let s=.3;s<back.len;s+=.85){if(due())yield;for(let z=waterLevel-.7;z<Z0;z+=.6){if(due())yield;
       const [u,v,nu,nv]=back.at(s),o=-(moat.top-moat.outer)*clamp((Z0-z)/moat.depth,0,1)+.43,[x,y]=toWorld(u,v);
       bed(u+nu*o,v+nv*o,-nu,-nv,z,shade(weather(bedTone,x,y,z,waterLevel,Z0),lit(-nu,-nv)));
-    }
+    }}
     // Coping stones along the rim, except where the bridge lands.
     const rim=offsetLoop(moat.top+.12);
-    for(let s=0;s<rim.len;s+=.5){
+    for(let s=0;s<rim.len;s+=.5){if(due())yield;
       const [u,v,nu,nv]=rim.at(s);
       if(u>40&&Math.abs(v)<2.9)continue;
       add(u,v,Z0+.1,.32,.26,.04,shade(ashlarTone,lit(0,0,1)*rand(.86,1.02)),Math.atan2(nv,nu)+Math.PI/2);
     }
     // The bridge seat: dressed blocks set into the rim.
     const seat=bridge.abutment;
-    for(let i=0;i<4;i++)for(let j=0;j<7;j++)
-      add(seat+.25+i*.5,-2.7+(j+.5)*5.4/7,Z0+.04,.27,.42,.05,shade(ashlarTone,lit(0,0,1)*rand(.9,1.03)),0,.99,8);
+    for(let i=0;i<4;i++){if(due())yield;for(let j=0;j<7;j++)
+      {if(due())yield;add(seat+.25+i*.5,-2.7+(j+.5)*5.4/7,Z0+.04,.27,.42,.05,shade(ashlarTone,lit(0,0,1)*rand(.9,1.03)),0,.99,8);}}
   }
 
   // ---- The water in the moat ----
@@ -790,7 +792,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     };
     const farFace=moat.outer+(moat.top-moat.outer)*(1-moat.water/moat.depth);
     const nearFace=moat.inner+(moat.foot-moat.inner)*moat.water/moat.depth;
-    for(let u=-50;u<=58;u+=.86)for(let v=-56;v<=56;v+=.86){
+    for(let u=-50;u<=58;u+=.86){if(due())yield;for(let v=-56;v<=56;v+=.86){if(due())yield;
       const pu=u+rand(-.12,.12),pv=v+rand(-.12,.12),d=wallDistance(pu,pv);
       if(d<nearFace-.15||d>farFace+.15)continue;
       const gu=wallDistance(pu+.1,pv)-wallDistance(pu-.1,pv),gv=wallDistance(pu,pv+.1)-wallDistance(pu,pv-.1),gl=Math.hypot(gu,gv)||1;
@@ -807,19 +809,20 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       add(pu,pv,waterLevel,.6,.58,.01,[Math.min(hit,30)/32,turn,Math.min(crest,31)/32],rand(0,TAU),.97,8,0,0,M.moatWater+bank);
       // Rain rings, only near the eye.
       if(rand(0,1)<.3)add(pu+rand(-.3,.3),pv+rand(-.3,.3),waterLevel+.02,.1,.1,.004,[.56,.61,.66],0,.9,12,0,0,M.pondRipple+rand(.01,.99));
-    }
+    }}
   }
 
   // ---- The curtain wall ----
   const towerAt=i=>towers.find(t=>t.at===i);
   const W=Z0+wall.walk;
   for(let i=0;i<edges.length;i++){
+    if(due())yield;
     const e=edges[i],t0=towerAt(i),t1=towerAt((i+1)%edges.length);
     const runs=[];
     const from=t0.reach-.6,to=e.len-t1.reach+.6;
     if(i===0){runs.push([from,e.len/2-g.half+.4],[e.len/2+g.half-.4,to])}
     else runs.push([from,to]);
-    for(const [s0,s1] of runs){
+    for(const [s0,s1] of runs){if(due())yield;
       const len=s1-s0,ou=e.a[0]+e.du*s0,ov=e.a[1]+e.dv*s0;
       const outer=line(ou+e.nu*wall.half,ov+e.nv*wall.half,e.du,e.dv);
       const innerFace=s=>{const [u,v]=outer(s);return [u-e.nu*2*wall.half,v-e.nv*2*wall.half,-e.nu,-e.nv]};
@@ -890,9 +893,9 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   // Stone stairs up to the wall-walk on the inside of the back wall.
   {
     const e=edges[3],start=12,steps=26;
-    for(let k=0;k<steps;k++){
+    for(let k=0;k<steps;k++){if(due())yield;
       const s=start+k*.42,z=Z0+(k+1)*wall.walk/steps,u=e.a[0]+e.du*s-e.nu*(wall.half+.7),v=e.a[1]+e.dv*s-e.nv*(wall.half+.7);
-      for(let zz=Z0+.15;zz<z;zz+=.36)add(u-e.nu*.62,v-e.nv*.62,zz,.04,.22,.2,shade(tones[k%7],lit(-e.nu,-e.nv)*rand(.88,1.02)),Math.atan2(-e.nv,-e.nu));
+      for(let zz=Z0+.15;zz<z;zz+=.36){if(due())yield;add(u-e.nu*.62,v-e.nv*.62,zz,.04,.22,.2,shade(tones[k%7],lit(-e.nu,-e.nv)*rand(.88,1.02)),Math.atan2(-e.nv,-e.nu));}
       slab(u,v,z,.22,.68,Math.atan2(e.dv,e.du),tones[(k+2)%7],.3,lit(0,0,1),.05);
       if(k%3===0)block(u,v,.7);
     }
@@ -989,7 +992,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     for(let k=0;k<=8;k++){const b=Math.PI*k/8;add(u+nu*.05+tu*(half+.1)*Math.cos(b),v+nv*.05+tv*(half+.1)*Math.cos(b),z+h+(half+.1)*Math.sin(b),.03,.09,.09,shade(tones[2],lit(nu,nv)*1.04),a)}
     add(u+nu*.12,v+nv*.12,z-.06,.12,half+.18,.05,shade(tones[0],lit(nu,nv,1)),a);
   }
-  for(const t of towers)(t.r?roundTower:squareTower)(t);
+  for(const t of towers){if(due())yield;(t.r?roundTower:squareTower)(t);}
 
   // ---- The gatehouse ----
   {
@@ -1001,65 +1004,65 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       holes:(s,z)=>archHole(s,z,half)||inFlank(u1,s-half)||(Math.abs(s-half-2.35)<.2||Math.abs(s-half+2.35)<.2)&&Math.abs(z-bridge.pulley.z)<.2});
     // Back and the two sides.
     masonry({at:line(u0,half,0,-1),len:2*half,bottom:()=>base,top:()=>zt,ground:()=>Z0,holes:(s,z)=>archHole(s,z,half)});
-    for(const side of [-1,1])masonry({at:side>0?line(u1,half,-1,0):line(u0,-half,1,0),len:u1-u0,bottom:()=>base,top:()=>zt,ground:()=>Z0});
+    for(const side of [-1,1]){if(due())yield;masonry({at:side>0?line(u1,half,-1,0):line(u0,-half,1,0),len:u1-u0,bottom:()=>base,top:()=>zt,ground:()=>Z0});}
     // Voussoirs round both arches: dressed stones set radially on the two arcs of
     // the pointed arch, a keystone at the crown, and long and short jamb stones below.
-    for(const uf of [u1+.02,u0-.02]){
+    for(const uf of [u1+.02,u0-.02]){if(due())yield;
       const nu=uf>u0+1?1:-1,yaw=nu>0?0:Math.PI,[x,y]=toWorld(uf,0),tone=lit(nu,0);
       const ashlar=(v,z,hs,hz,tilt=0)=>{
         const c=weather(shade(ashlarTone,rand(.92,1.04)),x+v,y,z,Z0,Z0+g.spring+5);
         add(uf,v,z,.02,hs/stoneEdge,hz/stoneEdge,shade(c,tone*rand(.97,1.03)),yaw,.97,12,0,tilt,M.masonryStone+rand(.8,.95));
       };
       const top=Math.acos(archShift/archRadius),n=Math.round(archRadius*top/.34),depth=.3;
-      for(const side of [-1,1])for(let k=0;k<n;k++){
+      for(const side of [-1,1]){if(due())yield;for(let k=0;k<n;k++){
         const al=top*(k+.5)/n,R=archRadius+depth,half=archRadius*top/n/2*(R/archRadius)*.97-.012;
         const v=side*(R*Math.cos(al)-archShift),z=Z0+g.spring+R*Math.sin(al)-.02;
         // The stone's radial axis at angle phi in the (v, z) plane; the splat turns by at most 45 degrees.
         const phi=side>0?al:Math.PI-al,radial=Math.abs(Math.cos(phi))>Math.SQRT1_2;
         const psi=radial?Math.atan(Math.tan(phi)):Math.atan(Math.tan(phi-Math.PI/2));
         radial?ashlar(v,z,depth,half,Math.tan(psi)):ashlar(v,z,half,depth,Math.tan(psi));
-      }
+      }}
       ashlar(0,archTop(0)+depth+.04,.15,depth+.06);
-      for(const side of [-1,1])for(let k=0,z=Z0-.05;z<Z0+g.spring-.1;k++){
+      for(const side of [-1,1]){if(due())yield;for(let k=0,z=Z0-.05;z<Z0+g.spring-.1;k++){
         const hz=Math.min(.21,(Z0+g.spring-z)/2),hs=(k+(side>0))%2?.26:.17;
         ashlar(side*(passage+.012+hs),z+hz,hs-.012,hz-.012);
         z+=2*hz;
-      }
+      }}
     }
     // The passage: side walls, a pointed vault and the grooves of the portcullis.
-    for(const side of [-1,1])masonry({at:side>0?line(u0,passage,1,0):line(u1,-passage,-1,0),len:u1-u0,
-      bottom:()=>Z0-.1,top:()=>Z0+g.spring+.1,ground:()=>Z0,light:.62});
-    for(let u=u0+.2;u<u1;u+=.36)for(let v=-passage;v<=passage;v+=.3){
+    for(const side of [-1,1]){if(due())yield;masonry({at:side>0?line(u0,passage,1,0):line(u1,-passage,-1,0),len:u1-u0,
+      bottom:()=>Z0-.1,top:()=>Z0+g.spring+.1,ground:()=>Z0,light:.62});}
+    for(let u=u0+.2;u<u1;u+=.36){if(due())yield;for(let v=-passage;v<=passage;v+=.3){if(due())yield;
       const z=archTop(v),dz=(archTop(Math.min(passage,Math.abs(v)+.05))-archTop(Math.max(0,Math.abs(v)-.05)))/.1;
       add(u,v,z+.05,.2,.18,.04,shade(tones[1],.5*rand(.9,1.05)),0,.995,8,0,Math.sign(v)*dz);
-    }
-    for(const side of [-1,1])for(let z=Z0;z<archTop(passage)-.1;z+=.1)add(u1-.8,side*(passage-.03),z,.07,.02,.06,opening,Math.PI/2);
+    }}
+    for(const side of [-1,1]){if(due())yield;for(let z=Z0;z<archTop(passage)-.1;z+=.1){if(due())yield;add(u1-.8,side*(passage-.03),z,.07,.02,.06,opening,Math.PI/2);}}
     // The portcullis, raised: oak bars with iron points, its foot visible in the arch.
     const pu=u1-.8;
-    for(let v=-passage+.15;v<passage;v+=.3)bar([pu,v,Z0+4],[pu,v,archTop(v)+.4],.045,darkTimber,.045,.25);
-    for(let z=Z0+4.2;z<archTop(0);z+=.45)bar([pu,-passage,z],[pu,passage,z],.04,darkTimber,.04,.3);
-    for(let v=-passage+.15;v<passage;v+=.3)stroke([pu,v,Z0+4.02],[pu,v,Z0+3.8],.03,iron,.995,0,.03);
+    for(let v=-passage+.15;v<passage;v+=.3){if(due())yield;bar([pu,v,Z0+4],[pu,v,archTop(v)+.4],.045,darkTimber,.045,.25);}
+    for(let z=Z0+4.2;z<archTop(0);z+=.45){if(due())yield;bar([pu,-passage,z],[pu,passage,z],.04,darkTimber,.04,.3);}
+    for(let v=-passage+.15;v<passage;v+=.3){if(due())yield;stroke([pu,v,Z0+4.02],[pu,v,Z0+3.8],.03,iron,.995,0,.03);}
     // The gate leaves, open against the walls of the passage.
-    for(const side of [-1,1])for(let u=u1-2.6;u>u1-4.6;u-=.2)for(let z=Z0+.1;z<Z0+g.spring+.6;z+=.25){
+    for(const side of [-1,1]){if(due())yield;for(let u=u1-2.6;u>u1-4.6;u-=.2){if(due())yield;for(let z=Z0+.1;z<Z0+g.spring+.6;z+=.25){
       add(u,side*(passage-.15),z,.1,.04,.14,shade(timber,.62*rand(.88,1.08)*(Math.abs(u-u1+3.6)<.05?.6:1)),Math.PI/2);
-    }
+    }}}
     // Machicolations on the front: corbels, the dark holes between them and the projecting parapet.
     const mz=zt-1.4;
-    for(let v=-half+.3;v<=half-.2;v+=1.1){
-      for(const [o,dz] of [[.2,-.65],[.45,-.35],[.7,-.05]])add(u1+o,v,mz+dz,.18,.16,.13,shade(tones[1],lit(1,0,-.4)*rand(.9,1.04)),0);
+    for(let v=-half+.3;v<=half-.2;v+=1.1){if(due())yield;
+      for(const [o,dz] of [[.2,-.65],[.45,-.35],[.7,-.05]]){if(due())yield;add(u1+o,v,mz+dz,.18,.16,.13,shade(tones[1],lit(1,0,-.4)*rand(.9,1.04)),0);}
       add(u1+.4,v+.55,mz+.05,.3,.38,.04,opening,0);
     }
     const crest=battlements(2*half+1.5,false);
     masonry({at:line(u1+.85,-half-.75,0,1),len:2*half+1.5,bottom:()=>mz+.1,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&crest.inGap(s),quoins:true});
-    for(const side of [-1,1])masonry({at:side>0?line(u1+.85,half+.75,-1,0):line(u1-.6,-half-.75,1,0),len:1.45,bottom:()=>mz+.1,top:()=>zt+wall.merlon});
+    for(const side of [-1,1]){if(due())yield;masonry({at:side>0?line(u1+.85,half+.75,-1,0):line(u1-.6,-half-.75,1,0),len:1.45,bottom:()=>mz+.1,top:()=>zt+wall.merlon});}
     const back=battlements(2*half,false);
     masonry({at:line(u0-.05,half,0,-1),len:2*half,bottom:()=>zt,top:()=>zt+wall.merlon,holes:(s,z)=>z>zt+wall.breast&&back.inGap(s)});
-    for(let u=u0+.3;u<u1+.6;u+=.6)for(let v=-half+.3;v<half+.6;v+=.6)add(u,v,zt+.03,.34,.34,.04,shade(tones[3],.92*rand(.85,1.05)),0);
-    for(let k=0;k<crest.n;k++){const s=k*crest.step+crest.merlon/2;slab(u1+.55,-half-.75+s,zt+wall.merlon+.04,.4,crest.merlon/2,0,tones[2],.4,lit(0,0,1))}
+    for(let u=u0+.3;u<u1+.6;u+=.6){if(due())yield;for(let v=-half+.3;v<half+.6;v+=.6){if(due())yield;add(u,v,zt+.03,.34,.34,.04,shade(tones[3],.92*rand(.85,1.05)),0);}}
+    for(let k=0;k<crest.n;k++){if(due())yield;const s=k*crest.step+crest.merlon/2;slab(u1+.55,-half-.75+s,zt+wall.merlon+.04,.4,crest.merlon/2,0,tones[2],.4,lit(0,0,1))}
     // The recess for the raised bridge, the chain holes and a carved coat of arms above.
-    for(const side of [-1,1]){
-      for(let z=Z0+.2;z<Z0+bridge.length+.4;z+=.3)add(u1+.03,side*(bridge.half+.32),z,.03,.06,.15,shade(opening,1.4),0);
-      for(let k=0;k<12;k++){const a=TAU*k/12;add(u1+.06,side*bridge.pulley.v+.24*Math.cos(a),bridge.pulley.z+.24*Math.sin(a),.04,.08,.08,shade(tones[2],lit(1,0)),0)}
+    for(const side of [-1,1]){if(due())yield;
+      for(let z=Z0+.2;z<Z0+bridge.length+.4;z+=.3){if(due())yield;add(u1+.03,side*(bridge.half+.32),z,.03,.06,.15,shade(opening,1.4),0);}
+      for(let k=0;k<12;k++){if(due())yield;const a=TAU*k/12;add(u1+.06,side*bridge.pulley.v+.24*Math.cos(a),bridge.pulley.z+.24*Math.sin(a),.04,.08,.08,shade(tones[2],lit(1,0)),0)}
       add(u1+.02,side*bridge.pulley.v,bridge.pulley.z,.03,.15,.15,opening,0);
     }
     const shield=(v,z)=>{
@@ -1071,26 +1074,26 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     };
     shield(0,Z0+bridge.length+1.1);
     // Solids: the gatehouse body and its flanking towers; the passage stays open.
-    for(const side of [-1,1]){
+    for(const side of [-1,1]){if(due())yield;
       blockLine(u0,side*(passage+.8),u1,side*(passage+.8),.75,.8);
       blockLine(u0,side*(half-.6),u1,side*(half-.6),.7,1.2);
     }
-    for(const side of [-1,1]){
+    for(const side of [-1,1]){if(due())yield;
       const f={u:flank.u,v:side*flank.v,r:flank.r,top:flank.top};
       masonry({at:arc(f.u,f.v,f.r+.35,0),len:TAU*(f.r+.35),bottom:()=>base-1,top:()=>Z0+1.2,ashlar:true});
       masonry({at:arc(f.u,f.v,f.r,0),len:TAU*f.r,bottom:()=>Z0+1.2,top:()=>Z0+f.top,ground:()=>Z0});
       const R=f.r+.6,ct=Z0+f.top,cr=battlements(TAU*R,true);
-      for(let s=0;s<TAU*f.r;s+=.5){const a=s/f.r;for(const [o,dz] of [[.18,-.7],[.4,-.38]])add(f.u+(f.r+o)*Math.cos(a),f.v+(f.r+o)*Math.sin(a),ct+dz,.14,.16,.13,shade(tones[1],lit(Math.cos(a),Math.sin(a),-.3)),a)}
+      for(let s=0;s<TAU*f.r;s+=.5){if(due())yield;const a=s/f.r;for(const [o,dz] of [[.18,-.7],[.4,-.38]])add(f.u+(f.r+o)*Math.cos(a),f.v+(f.r+o)*Math.sin(a),ct+dz,.14,.16,.13,shade(tones[1],lit(Math.cos(a),Math.sin(a),-.3)),a)}
       masonry({at:arc(f.u,f.v,R,0),len:TAU*R,bottom:()=>ct-.2,top:()=>ct+wall.merlon,holes:(s,z)=>z>ct+wall.breast&&cr.inGap(s)});
-      for(let k=0;k<cr.n;k++)for(let s=k*cr.step;s<k*cr.step+cr.merlon;s+=.45){const a=s/R;add(f.u+(R-.27)*Math.cos(a),f.v+(R-.27)*Math.sin(a),ct+wall.merlon+.04,.3,.25,.04,shade(tones[2],lit(0,0,1)),a)}
-      for(let rr=.4;rr<R-.4;rr+=.6)for(let a=0;a<TAU;a+=.6/rr)add(f.u+rr*Math.cos(a),f.v+rr*Math.sin(a),ct+.03,.34,.34,.04,shade(tones[3],.92),a);
-      for(const a of [0,side*.9])for(const z of [Z0+3.4,Z0+7.6])slit(f.u+(f.r+.03)*Math.cos(a),f.v+(f.r+.03)*Math.sin(a),a,z,1.3,z>Z0+5||rand(0,1)<.3);
+      for(let k=0;k<cr.n;k++){if(due())yield;for(let s=k*cr.step;s<k*cr.step+cr.merlon;s+=.45){const a=s/R;add(f.u+(R-.27)*Math.cos(a),f.v+(R-.27)*Math.sin(a),ct+wall.merlon+.04,.3,.25,.04,shade(tones[2],lit(0,0,1)),a)}}
+      for(let rr=.4;rr<R-.4;rr+=.6){if(due())yield;for(let a=0;a<TAU;a+=.6/rr)add(f.u+rr*Math.cos(a),f.v+rr*Math.sin(a),ct+.03,.34,.34,.04,shade(tones[3],.92),a);}
+      for(const a of [0,side*.9]){if(due())yield;for(const z of [Z0+3.4,Z0+7.6])slit(f.u+(f.r+.03)*Math.cos(a),f.v+(f.r+.03)*Math.sin(a),a,z,1.3,z>Z0+5||rand(0,1)<.3);}
       block(f.u,f.v,f.r+.1);
       // A banner of Aragon hangs from each flanking tower.
       banner(f.u+(f.r+.08),f.v,Z0+12.6,0,.7,3.6);
     }
     // Torches either side of the gate and at the inner end of the passage.
-    for(const side of [-1,1]){
+    for(const side of [-1,1]){if(due())yield;
       torch(u1+.1,side*(passage+1.05),Z0+3.1,0);
       torch(u0-.1,side*(passage+.9),Z0+3,Math.PI);
     }
@@ -1123,32 +1126,32 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   {
     const h=bridge.hinge,L=bridge.length,top=bridge.top,B=M.drawbridge,oak=rgb('6a5038');
     const deck=(u,v,z,su,sv,sz,c,gu=0,gv=0)=>add(u,v,z,su,sv,sz,c,0,.995,8,gu,gv,B);
-    for(let a=.12;a<L;a+=.25)for(let v=-bridge.half+.3;v<bridge.half;v+=.58){
+    for(let a=.12;a<L;a+=.25){if(due())yield;for(let v=-bridge.half+.3;v<bridge.half;v+=.58){if(due())yield;
       const plank=Math.floor(a/.25),worn=1-.12*Math.exp(-((v-.9)**2+0)/0.18)-.12*Math.exp(-((v+.9)**2)/.18);
       deck(h+a,v,top-.05,.11,.33,.05,shade(oak,lit(0,0,1)*worn*(plank%3===0?.86:1)*rand(.86,1.08)));
       deck(h+a,v,top-.13,.11,.33,.04,shade(oak,.45*rand(.85,1.05)));
-    }
+    }}
     // Two stringers and cross battens under the deck, iron straps over its tip.
-    for(const v of [-1.55,0,1.55])for(let a=.2;a<L;a+=.3)deck(h+a,v,top-.3,.2,.12,.12,shade(darkTimber,.6*rand(.9,1.05)));
-    for(let a=.6;a<L;a+=1.4)for(let v=-bridge.half+.2;v<bridge.half;v+=.4)deck(h+a,v,top-.2,.08,.24,.08,shade(darkTimber,.55));
-    for(let v=-bridge.half;v<=bridge.half;v+=.2)for(const a of [L-.12,.12])deck(h+a,v,top+.005,.05,.12,.015,shade(iron,1.1));
-    for(const side of [-1,1])for(let k=0;k<10;k++){
+    for(const v of [-1.55,0,1.55]){if(due())yield;for(let a=.2;a<L;a+=.3){if(due())yield;deck(h+a,v,top-.3,.2,.12,.12,shade(darkTimber,.6*rand(.9,1.05)));}}
+    for(let a=.6;a<L;a+=1.4){if(due())yield;for(let v=-bridge.half+.2;v<bridge.half;v+=.4){if(due())yield;deck(h+a,v,top-.2,.08,.24,.08,shade(darkTimber,.55));}}
+    for(let v=-bridge.half;v<=bridge.half;v+=.2){if(due())yield;for(const a of [L-.12,.12]){if(due())yield;deck(h+a,v,top+.005,.05,.12,.015,shade(iron,1.1));}}
+    for(const side of [-1,1]){if(due())yield;for(let k=0;k<10;k++){if(due())yield;
       const b=TAU*k/10;
       deck(h+L-.15+.09*Math.cos(b),side*1.95,top+.06+.09*Math.sin(b),.03,.03,.03,shade(iron,1.3));
-    }
+    }}
     // An invisible mark at the raised tip keeps the bridge inside its drawing bounds.
-    for(const side of [-1,1])add(h+.4,side*bridge.half,Z0+L+.2,.01,.01,.01,oak,0,.002,8);
+    for(const side of [-1,1]){if(due())yield;add(h+.4,side*bridge.half,Z0+L+.2,.01,.01,.01,oak,0,.002,8);}
     // The chains: links from the tip to the pulleys; the shader slides them along.
-    for(const side of [-1,1]){
+    for(const side of [-1,1]){if(due())yield;
       const {tip,pulley}=chainEnds[side>0?0:1],full=Math.hypot(...tip.map((x,i)=>x-pulley[i]));
       const n=Math.ceil(full/.075);
-      for(let k=0;k<n;k++){
+      for(let k=0;k<n;k++){if(due())yield;
         const f=Math.min(.999,k/n),p=chainPoint(side,f,0),big=k%2===0;
         land.add(p[0],p[1],p[2],big?.045:.03,big?.045:.03,big?.03:.045,shade(iron,big?1.25:1),0,.995,8,0,0,M.drawbridgeChain+f*.999);
       }
     }
     // When the bridge is up it closes the gate; the castle switches these circles on.
-    for(const v of [-1.6,0,1.6]){
+    for(const v of [-1.6,0,1.6]){if(due())yield;
       const [x,y]=toWorld(bridge.hinge-.3,v),o={x,y,r:.95};
       castle.blockers.push(o);
       const key=Math.floor(x/20)+','+Math.floor(y/20);
@@ -1161,7 +1164,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   // ---- The keep ----
   {
     const {u,v,half,top}=keep,crest=battlements(2*half+1.2,false);
-    for(const [nu,nv] of [[1,0],[0,1],[-1,0],[0,-1]]){
+    for(const [nu,nv] of [[1,0],[0,1],[-1,0],[0,-1]]){if(due())yield;
       const tu=-nv,tv=nu,p0=[u+nu*half-tu*half,v+nv*half-tv*half];
       const pl=[u+nu*(half+.45)-tu*(half+.45),v+nv*(half+.45)-tv*(half+.45)];
       const front=nu===1;
@@ -1173,51 +1176,51 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
       masonry({at:line(...pl,tu,tv),len:2*(half+.45),bottom:()=>base-.2,top:()=>Z0+1.6,quoins:true,ashlar:true});
       masonry({at:line(...p0,tu,tv),len:2*half,bottom:()=>Z0+1.6,top:()=>top,ground:()=>Z0,holes,quoins:true,
         stain:(s,z)=>.25*smooth((z-top+6)/6)*Math.max(0,Math.sin(s*1.7+nu*2+nv))**6});
-      for(let q=.2;q<2*(half+.45);q+=.5)add(pl[0]+tu*q-nu*.2,pl[1]+tv*q-nv*.2,Z0+1.63,.22,.3,.06,shade(tones[0],lit(nu,nv,2)),Math.atan2(nv,nu),.995,8,-nu*.8,-nv*.8);
+      for(let q=.2;q<2*(half+.45);q+=.5){if(due())yield;add(pl[0]+tu*q-nu*.2,pl[1]+tv*q-nv*.2,Z0+1.63,.22,.3,.06,shade(tones[0],lit(nu,nv,2)),Math.atan2(nv,nu),.995,8,-nu*.8,-nv*.8);}
       // Windows: a pair of arched lights on two floors, slits below.
       const mid=[u+nu*half,v+nv*half];
       biforate(mid[0],mid[1],nu,nv,Z0+11.2,.75,1.9,true);
       biforate(mid[0],mid[1],nu,nv,Z0+16.4,.6,1.6,nu+nv>0);
-      for(const z of [Z0+2.6,Z0+6.4,Z0+20.3])for(const s of [-2.6,2.6])
-        slit(mid[0]+nu*.03+tu*s,mid[1]+nv*.03+tv*s,Math.atan2(nv,nu),z,1.1);
+      for(const z of [Z0+2.6,Z0+6.4,Z0+20.3]){if(due())yield;for(const s of [-2.6,2.6])
+        slit(mid[0]+nu*.03+tu*s,mid[1]+nv*.03+tv*s,Math.atan2(nv,nu),z,1.1);}
       // Machicolations under the parapet.
-      for(let s=-half-.3;s<=half+.3;s+=1.05){
+      for(let s=-half-.3;s<=half+.3;s+=1.05){if(due())yield;
         for(const [o,dz] of [[.2,-.7],[.45,-.38],[.7,-.06]])add(mid[0]+nu*o+tu*s,mid[1]+nv*o+tv*s,top+dz,.18,.16,.13,shade(tones[1],lit(nu,nv,-.4)*rand(.9,1.04)),Math.atan2(nv,nu));
         add(mid[0]+nu*.4+tu*(s+.52),mid[1]+nv*.4+tv*(s+.52),top+.02,.3,.36,.04,opening,Math.atan2(nv,nu));
       }
       const P=[u+nu*(half+.8)-tu*(half+.6),v+nv*(half+.8)-tv*(half+.6)];
       masonry({at:line(...P,tu,tv),len:2*half+1.2,bottom:()=>top+.1,top:()=>top+2.3,holes:(s,z)=>z>top+1.2&&crest.inGap(s),quoins:true});
-      for(let k=0;k<crest.n;k++){
+      for(let k=0;k<crest.n;k++){if(due())yield;
         const s=k*crest.step+crest.merlon/2;
         slab(P[0]+tu*s-nu*.3,P[1]+tv*s-nv*.3,top+2.34,crest.merlon/2,.35,Math.atan2(tv,tu),tones[2],.4,lit(0,0,1));
       }
       // The door, high above the court, and the timber stair up to it.
       if(front){
         const du=u+nu*half,dv=v+2.2;
-        for(let s=-.7;s<=.7;s+=.12)for(let z=Z0+4.4;z<Z0+6+.7*Math.sqrt(Math.max(0,1-(s/.7)**2));z+=.12)
-          add(du+.03,dv+s,z,.03,.07,.07,shade(timber,.7*(Math.abs((s+10)%.24-.12)<.02?.7:1)),0);
-        for(let k=0;k<=8;k++){const b=Math.PI*k/8;add(du+.06,dv+.85*Math.cos(b),Z0+6+.85*Math.sin(b),.04,.1,.1,shade(rgb('d2bf9c'),lit(1,0)),0)}
+        for(let s=-.7;s<=.7;s+=.12){if(due())yield;for(let z=Z0+4.4;z<Z0+6+.7*Math.sqrt(Math.max(0,1-(s/.7)**2));z+=.12)
+          add(du+.03,dv+s,z,.03,.07,.07,shade(timber,.7*(Math.abs((s+10)%.24-.12)<.02?.7:1)),0);}
+        for(let k=0;k<=8;k++){if(due())yield;const b=Math.PI*k/8;add(du+.06,dv+.85*Math.cos(b),Z0+6+.85*Math.sin(b),.04,.1,.1,shade(rgb('d2bf9c'),lit(1,0)),0)}
         // A stone stair climbs along the face of the keep to a landing before the door.
         const land0=dv-1.2,steps=14,rise=4.3/steps,foot=land0-steps*.42;
         const stepTop=sv=>sv>=land0?Z0+4.3:Z0+4.3-Math.ceil((land0-sv)/.42-1e-6)*rise;
         masonry({at:line(du+1.4,foot,0,1),len:dv+1.2-foot,bottom:()=>base,top:q=>stepTop(foot+q),ground:()=>Z0,quoins:true});
         masonry({at:line(du+1.4,dv+1.2,-1,0),len:1.4,bottom:()=>base,top:()=>Z0+4.3,ground:()=>Z0});
-        for(let k=0;k<steps;k++){
+        for(let k=0;k<steps;k++){if(due())yield;
           const sv=land0-(k+.5)*.42,z=stepTop(sv);
           masonry({at:line(du,sv-.21,1,0),len:1.4,bottom:()=>z-rise,top:()=>z});
           slab(du+.7,sv,z+.02,.72,.23,0,tones[k%7],.36,lit(0,0,1),.06);
         }
         slab(du+.7,dv,Z0+4.32,.72,1.2,0,tones[2],.4,lit(0,0,1),.06);
-        for(let q=foot+.5;q<dv+1.2;q+=.9)block(du+.75,q,.72);
+        for(let q=foot+.5;q<dv+1.2;q+=.9){if(due())yield;block(du+.75,q,.72);}
         torch(du,dv-1.3,Z0+6.2,0);
       }
     }
     // Corner turrets with slate cones, the roof inside the parapet, and the flag.
-    for(const [a,b] of [[1,1],[1,-1],[-1,1],[-1,-1]]){
+    for(const [a,b] of [[1,1],[1,-1],[-1,1],[-1,-1]]){if(due())yield;
       const tu=u+a*(half+.5),tv=v+b*(half+.5);
-      for(let k=0;k<4;k++)for(let j=0;j<14;j++){const t=TAU*j/14;add(tu+(.5+.2*k)*Math.cos(t),tv+(.5+.2*k)*Math.sin(t),top-1.4+.35*k,.1,.16,.12,shade(tones[1],lit(Math.cos(t),Math.sin(t),-.5)),t)}
+      for(let k=0;k<4;k++){if(due())yield;for(let j=0;j<14;j++){const t=TAU*j/14;add(tu+(.5+.2*k)*Math.cos(t),tv+(.5+.2*k)*Math.sin(t),top-1.4+.35*k,.1,.16,.12,shade(tones[1],lit(Math.cos(t),Math.sin(t),-.5)),t)}}
       masonry({at:arc(tu,tv,1.2,0),len:TAU*1.2,bottom:()=>top,top:()=>top+3});
-      for(let k=0;k<4;k++){const t=TAU*(k+.5)/4+Math.atan2(b,a);slit(tu+1.23*Math.cos(t),tv+1.23*Math.sin(t),t,top+1.4,.9)}
+      for(let k=0;k<4;k++){if(due())yield;const t=TAU*(k+.5)/4+Math.atan2(b,a);slit(tu+1.23*Math.cos(t),tv+1.23*Math.sin(t),t,top+1.4,.9)}
       cone(tu,tv,1.55,top+3,3.4);
     }
     pyramid(u,v,half-.3,top+.4,6.6);
@@ -1225,7 +1228,7 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     bar([u,v,mast-.5],[u,v,mast+5],.06,darkTimber,.06,.3);
     flag(u,v,mast+4.9,2.6,1.7);
     // Solid.
-    for(let s=-half;s<=half;s+=1)for(const [a,b] of [[1,0],[0,1],[-1,0],[0,-1]])block(u+a*half-b*s,v+b*half+a*s,.6);
+    for(let s=-half;s<=half;s+=1){if(due())yield;for(const [a,b] of [[1,0],[0,1],[-1,0],[0,-1]]){if(due())yield;block(u+a*half-b*s,v+b*half+a*s,.6);}}
     block(u,v,half);
   }
   function biforate(u,v,nu,nv,z,half,h,lights){
@@ -1339,34 +1342,34 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
     // A rose window on the chapel's west front.
     const c=Math.cos(chapel.turn),s=Math.sin(chapel.turn),nu=-c,nv=-s,tu=-nv,tv=nu;
     const cu=chapel.u-c*chapel.len,cv=chapel.v-s*chapel.len,zc=chapel.eave+.6;
-    for(let r=0;r<.62;r+=.08)for(let k=0;k<Math.max(1,Math.ceil(TAU*r/.08));k++){
+    for(let r=0;r<.62;r+=.08){if(due())yield;for(let k=0;k<Math.max(1,Math.ceil(TAU*r/.08));k++){if(due())yield;
       const a=TAU*k/Math.max(1,Math.ceil(TAU*r/.08)),spoke=Math.abs(Math.sin(a*4))<.2||Math.abs(r-.62)<.09;
       add(cu+nu*.05+tu*r*Math.cos(a),cv+nv*.05+tv*r*Math.cos(a),zc+r*Math.sin(a),.02,.05,.05,spoke?shade(tones[2],1.05):lamp,Math.atan2(nv,nu),.995,8,0,0,spoke?0:M.streetlampBulb);
-    }
+    }}
   }
   // The stables: a timber lean-to against the wall, with hay, sacks and barrels.
   {
     const b=shed,c=Math.cos(b.turn),s=Math.sin(b.turn),P=(i,j)=>[b.u+c*i-s*j,b.v+s*i+c*j];
     const hiZ=Z0+4.4,loZ=Z0+2.7;
-    for(let i=-b.len;i<=b.len+.01;i+=2.66){
+    for(let i=-b.len;i<=b.len+.01;i+=2.66){if(due())yield;
       const [pu,pv]=P(i,b.depth);
       bar([pu,pv,Z0],[pu,pv,loZ],.1,darkTimber,.1,.3);
       block(pu,pv,.2);
     }
     bar([...P(-b.len,b.depth),loZ],[...P(b.len,b.depth),loZ],.1,timber,.12,.3);
-    for(let i=-b.len-.3;i<=b.len+.3;i+=.32){
+    for(let i=-b.len-.3;i<=b.len+.3;i+=.32){if(due())yield;
       const slope=(hiZ-loZ)/(2*b.depth+.6);
-      for(let j=-b.depth-.2;j<=b.depth+.5;j+=.5){
+      for(let j=-b.depth-.2;j<=b.depth+.5;j+=.5){if(due())yield;
         const [pu,pv]=P(i,j),z=hiZ-(j+b.depth+.2)*slope;
         add(pu,pv,z,.17,.3,.03,shade(rgb('7a6448'),lit(-slope*s,slope*c,1)*rand(.82,1.08)*(Math.floor(i/.32)%4===0?.8:1)),b.turn,.995,8,-(-s)*slope,-c*slope);
       }
     }
     // Partitions between the stalls.
-    for(let i=-b.len+2.66;i<b.len;i+=2.66)for(let j=-b.depth+.3;j<b.depth;j+=.3)for(let z=Z0+.2;z<Z0+1.4;z+=.28){
+    for(let i=-b.len+2.66;i<b.len;i+=2.66){if(due())yield;for(let j=-b.depth+.3;j<b.depth;j+=.3){if(due())yield;for(let z=Z0+.2;z<Z0+1.4;z+=.28){
       const [pu,pv]=P(i,j);add(pu,pv,z,.04,.16,.14,shade(timber,.7*rand(.85,1.05)),b.turn+Math.PI/2);
-    }
-    for(const [i,j] of [[-6,-.5],[-1.2,.2],[3.8,-.6]])haystack(...P(i,j),1.1);
-    for(const [i,j] of [[6.4,-.8],[7.1,.1]])barrel(...P(i,j));
+    }}}
+    for(const [i,j] of [[-6,-.5],[-1.2,.2],[3.8,-.6]]){if(due())yield;haystack(...P(i,j),1.1);}
+    for(const [i,j] of [[6.4,-.8],[7.1,.1]]){if(due())yield;barrel(...P(i,j));}
   }
   function haystack(u,v,r){
     for(let k=0;k<360*r;k++){
@@ -1403,30 +1406,31 @@ export function addCastle(land,route,{forest,obstacle,floor,slopes,elevation,tin
   // The well: a ring of stone, two posts, a beam with its winch and a small roof.
   {
     const {u,v}=well;
-    for(let z=Z0+.1;z<Z0+.95;z+=.24)for(let k=0;k<16;k++){const a=TAU*(k+.5*(Math.round(z*4)%2))/16;add(u+1.05*Math.cos(a),v+1.05*Math.sin(a),z,.1,.22,.12,shade(tones[k%7],lit(Math.cos(a),Math.sin(a))*rand(.88,1.04)),a)}
-    for(let k=0;k<18;k++){const a=TAU*k/18;add(u+1.05*Math.cos(a),v+1.05*Math.sin(a),Z0+1.02,.22,.2,.06,shade(tones[2],lit(0,0,1)),a)}
+    for(let z=Z0+.1;z<Z0+.95;z+=.24){if(due())yield;for(let k=0;k<16;k++){if(due())yield;const a=TAU*(k+.5*(Math.round(z*4)%2))/16;add(u+1.05*Math.cos(a),v+1.05*Math.sin(a),z,.1,.22,.12,shade(tones[k%7],lit(Math.cos(a),Math.sin(a))*rand(.88,1.04)),a)}}
+    for(let k=0;k<18;k++){if(due())yield;const a=TAU*k/18;add(u+1.05*Math.cos(a),v+1.05*Math.sin(a),Z0+1.02,.22,.2,.06,shade(tones[2],lit(0,0,1)),a)}
     add(u,v,Z0+.6,.8,.8,.05,rgb('101418'),0);
-    for(const side of [-1,1])bar([u,v+side*1.05,Z0+.9],[u,v+side*1.05,Z0+2.6],.08,darkTimber,.08,.3);
+    for(const side of [-1,1]){if(due())yield;bar([u,v+side*1.05,Z0+.9],[u,v+side*1.05,Z0+2.6],.08,darkTimber,.08,.3);}
     bar([u,v-1.2,Z0+2.1],[u,v+1.2,Z0+2.1],.07,timber,.07,.3);
-    for(const side of [-1,1])for(let k=0;k<6;k++){
+    for(const side of [-1,1]){if(due())yield;for(let k=0;k<6;k++){if(due())yield;
       const j=side*.62*(1-k/6),z=Z0+2.6+.5*k/6;
       bar([u-.95,v+j,z],[u+.95,v+j,z],.05,timber,.03,.3);
-    }
-    for(let i=-.9;i<=.9;i+=.25)for(const side of [-1,1])for(let j=0;j<.75;j+=.25)add(u+i,v+side*(.7-j),Z0+2.55+.62*j/.75,.15,.16,.025,shade(tile,lit(0,side*.8,1)*rand(.85,1.05)),0,.995,8,0,-side*.8);
+    }}
+    for(let i=-.9;i<=.9;i+=.25){if(due())yield;for(const side of [-1,1]){if(due())yield;for(let j=0;j<.75;j+=.25)add(u+i,v+side*(.7-j),Z0+2.55+.62*j/.75,.15,.16,.025,shade(tile,lit(0,side*.8,1)*rand(.85,1.05)),0,.995,8,0,-side*.8);}}
     stroke([u,v,Z0+2.05],[u,v,Z0+1.2],.012,rgb('8a7a5a'));
     barrel(u+1.9,v+.6);
     block(u,v,1.25);
   }
   // Ivy climbing the walls in a few places.
   for(const [ei,s0,w,h] of [[1,8,3.5,6],[3,22,4.2,7.5],[4,6,3,5],[5,16,3.6,5.5],[2,4,2.6,4.5]]){
+    if(due())yield;
     const e=edges[ei],ou=e.a[0]+e.du*s0+e.nu*(wall.half+.08),ov=e.a[1]+e.dv*s0+e.nv*(wall.half+.08);
-    for(let k=0;k<Math.round(w*h*80);k++){
+    for(let k=0;k<Math.round(w*h*80);k++){if(due())yield;
       const x=rand(-w/2,w/2),y=rand(0,1)**1.4*h*(1-.55*Math.abs(x)/(w/2)*rand(0,1));
       const pu=ou+e.du*x+e.nu*rand(0,.12),pv=ov+e.dv*x+e.nv*rand(0,.12);
       const leaf=rand(.06,.1);
       add(pu,pv,Z0+.1+y,.02,leaf,leaf*.8,shade(rgb(rand(0,1)<.5?'3e5a2c':'4f6b33'),lit(e.nu,e.nv)*rand(.65,1.1)),Math.atan2(e.nv,e.nu)+rand(-.5,.5),.97,12);
     }
-    for(let k=0;k<Math.round(w*h*4);k++){
+    for(let k=0;k<Math.round(w*h*4);k++){if(due())yield;
       const x=rand(-w/2,w/2),y=rand(0,1)**1.4*h*(1-.5*Math.abs(x)/(w/2));
       add(ou+e.du*x,ov+e.dv*x,Z0+.2+y,.03,.28,.25,shade(rgb('3f5a2e'),lit(e.nu,e.nv)*.85),Math.atan2(e.nv,e.nu),.8);
     }

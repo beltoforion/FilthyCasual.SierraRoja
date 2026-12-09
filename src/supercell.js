@@ -7,11 +7,11 @@
 // same splats with the time, and moves all of them with the tornado (cellShift,
 // cellFoot): the cloud rides at the smoothed height of the land under it.
 //
-// Far from the eye the splats are drawn as sky (painted behind the land like
-// the clouds), near it as part of the world, depth-tested and blended with the
-// land; one splat crosses over between 400 and 500 m from the eye. Seen from
-// more than 1400 m, the parts that reach the ground are painted after the land
-// instead, hidden only below the rise of the land in between (makeHorizon).
+// The storm hangs in the air at its place in the world, like every cloud: the renderer draws
+// all of it in the cloud layer (render.js, engine/pipeline.js), softly depth-tested against the
+// land, near and far, and hazed by its own distance through the one atmosphere (lighting.js),
+// from the ground and from the air alike. A hill before the tornado hides its foot; the far
+// land behind it stays behind it.
 //
 // The storm darkens the land and the sky around it: under the cell it is dark
 // with a greenish grey light, the dark fades out over two kilometres, and
@@ -42,8 +42,6 @@ const topOffset=[Rt[0]*20+F[0]*35,Rt[1]*20+F[1]*35],bow=[Rt[0]*10-F[0]*6,Rt[1]*1
 export const gloomInner=650,gloomFade=950;
 // Within windReach of the foot the wind pushes the car; strongest at windCore.
 export const windReach=60,windCore=12,windPush=4.5;
-// Drawn as sky beyond this distance from the eye, as world within it (± 50 m).
-export const cellSplit=450;
 
 // The zone of the storm (zones.js): the savanna within 520 m of the tornado's birthplace.
 export const stormZone={key:'tornado',name:'Llano del Tornado',type:'Supercell',color:'#55666a',
@@ -394,36 +392,6 @@ export function makeSupercell(surface){
   return {records,count,stored:2*count,segments,pieces,groundZ};
 }
 
-// The rise of the land between the eye and the storm, for eyes more than 1400 m from
-// the tornado: at 16 bearings across the storm's foot and its rain, the tangent of the
-// steepest sightline over the land from 20 m out to 150 m short of the tornado. Measured again
-// only when the eye or the storm has moved 15 m. surface(x,y): height of the ground;
-// shift: how far the storm has moved from its birthplace.
-export function makeHorizon(surface){
-  const values=new Float32Array(16),span=[0,0,0];
-  let last=null;
-  return (eye,shift=[0,0])=>{
-    const tx=tornadoSite.x+shift[0],ty=tornadoSite.y+shift[1];
-    const d=Math.hypot(eye[0]-tx,eye[1]-ty);
-    if(d<1400){span[2]=0;last=null;return {values,span}}
-    if(last&&Math.hypot(eye[0]-last[0],eye[1]-last[1],eye[2]-last[2])+Math.hypot(tx-last[3],ty-last[4])<15)return {values,span};
-    last=[...eye,tx,ty];
-    const mx=(tx+rainCentre[0]+shift[0])/2,my=(ty+rainCentre[1]+shift[1])/2,dm=Math.hypot(mx-eye[0],my-eye[1]);
-    const half=Math.asin(Math.min(1,1300/dm)),centre=Math.atan2(my-eye[1],mx-eye[0]),reach=d-150;
-    for(let k=0;k<16;k++){
-      const a=centre-half+2*half*k/15,cx=Math.cos(a),cy=Math.sin(a);
-      let best=-1;
-      for(let j=1;j<=48;j++){
-        const r=20*Math.pow(reach/20,j/48);
-        best=Math.max(best,(surface(eye[0]+cx*r,eye[1]+cy*r)-eye[2])/r);
-      }
-      values[k]=best;
-    }
-    span[0]=centre;span[1]=half;span[2]=1;
-    return {values,span};
-  };
-}
-
 // Uniform values for a frame: the weather sets how bright the storm is, how
 // strongly it darkens its surroundings and the colour of the air. shift: how far
 // the storm has moved from its birthplace, and its cloud has risen with the land.
@@ -445,7 +413,7 @@ const f=v=>v.toFixed(3);
 export const supercellShader=`
 uniform vec4 cellLight;   // x: light on the storm, y: strength of its dark, z: dark at the eye, w: lightning
 uniform vec4 cellFlash;   // xyz: where it flashes, w: the bolt that strikes (-1 none)
-uniform vec3 cellHaze,cellSky;
+uniform vec3 cellSky;
 uniform bool cellOn;
 const vec2 cellT=vec2(${f(tornadoSite.x)},${f(tornadoSite.y)}),cellM=vec2(${mesoCentre.map(f)}),cellW=vec2(${wallCentre.map(f)});
 const vec2 cellC=vec2(${rainCentre.map(f)}),cellG=vec2(${gloomCentre.map(f)}),cellF=vec2(${F.map(f)});
@@ -455,21 +423,9 @@ uniform float cellZ;
 // foot now (xy) and the ground there (z); cellLife how strong it is (0 lifted, 1 full).
 uniform vec3 cellShift,cellFoot;
 uniform float cellLife;
-// The rise of the land between a distant eye and the storm: the tangent of the highest
-// sightline over it at 16 bearings, xy: centre and half width of the fan, z: on.
-uniform float cellRidge[16];
-uniform vec3 cellRidgeSpan;
 vec3 cellWorld,cellNormal=vec3(0,0,1);
 float cellSunlit=.3;
 int cellPart=0;
-// How far a sight line points at the storm: 1 within the angle its deck takes up as seen from
-// the eye (or anywhere under the deck), falling off beside it.
-float cellToward(vec2 from,vec2 along,vec2 centre){
-  vec2 to=centre-from;float far=length(to);
-  if(far<1900.)return 1.;
-  float rim=sqrt(1.-1900.*1900./(far*far));
-  return smoothstep(rim-.24,rim+.02,dot(normalize(along+vec2(1e-6,0.)),to/far));
-}
 float cellGloomAt(vec2 xy){float d=max(0.,distance(xy,cellG+cellShift.xy)-${gloomInner}.);return exp(-d*d/${gloomFade*gloomFade}.);}
 // Turned by a about the vertical, after pitching the local x axis up by tilt.
 vec4 cellYaw(float a,float tilt){
@@ -495,9 +451,7 @@ vec3 cellAxis(float h,float t){
 }
 // A weakening tornado thins as well.
 float cellRadius(float h,float t){return ${f(funnel.foot)}*exp(${f(Math.log(funnel.crown/funnel.foot))}*h)*(1.+.06*sin(.4*t+5.*h))*(.55+.45*cellLife);}
-// Puts one splat of the storm in place for this frame: where the part moves it,
-// as sky (eye-centred, painted behind the land) in the sky pass and as world
-// in the volume passes, each with its share by the distance from the eye.
+// Puts one splat of the storm in place for this frame, in the world: where the part moves it.
 void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
   int part=int(floor(s.w));
   float up=(fract(s.w)-.5)/.45,t=seconds,seed=fract(surface.a);
@@ -566,29 +520,15 @@ void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
   // Everything laid at the storm's birthplace travels with it; the funnel and the
   // debris already stand at the tornado's foot.
   if(part<5||part>=8){at+=cellShift;axis+=cellShift.xy;}
-  if(pass==0&&part>=4&&cellRidgeSpan.z>.5){
-    // Seen from afar, painted over the distant land: hidden below the land in between.
-    vec3 v=at-eye;
-    float l=max(length(v.xy),1.),da=atan(sin(atan(v.y,v.x)-cellRidgeSpan.x),cos(atan(v.y,v.x)-cellRidgeSpan.x));
-    float i=clamp((da/cellRidgeSpan.y*.5+.5)*15.,0.,15.);
-    int k=min(int(i),14);
-    float ridge=mix(cellRidge[k],cellRidge[k+1],i-float(k)),rise=.5*max(s.z,.5)/l;
-    p.w*=smoothstep(ridge-rise,ridge+rise,v.z/l);
-  }
   vec2 outward=at.xy-axis;
   cellNormal=length(outward)>.01?normalize(vec3(normalize(outward)*sqrt(max(0.,1.-up*up)),up)):vec3(0,0,1);
   cellWorld=at;
   float d=distance(at,eye);
   // Whirled soil and debris the eye is inside would only veil the picture.
   if(part==6||part==7)p.w*=smoothstep(1.2,3.5,d/max(s.x,.5))*(part==7?smoothstep(12.,30.,d):1.);
-  float near=1.-smoothstep(${cellSplit-50}.,${cellSplit+50}.,d);
-  p.w*=pass==0?1.-near:near;
-  // Cloud, rain and dust have no surface: they stay out of the reference depth of the volume.
-  // As a surface their dense cores would cut hard-edged ovals into the soft blend, and the
-  // composite would haze and shade those ovals by their depth (cellColour hazes the storm).
-  if(pass==1)p.w=0.;
-  p.xyz=pass==0?at-eye:at;
-  s.w=pass==0?2.:0.;
+  // Placed round the eye as every cloud is (s.w 2), at its place in the world.
+  p.xyz=at-eye;
+  s.w=2.;
   surface.a=0.;
 }
 // The colour of a splat of the storm: daylight dimmed under its own cloud, airlight
@@ -606,8 +546,7 @@ vec3 cellColour(vec3 albedo,vec3 lamp){
   }
   vec3 c=albedo*((vec3(.36,.39,.40)+vec3(.24,.27,.29)*skylight)*ambient+sunlight*direct)*cellLight.x*(cellPart==6?.75:1.);
   if(night)c=albedo*vec3(.030,.038,.052);
-  float d=distance(cellWorld,eye);
-  c=mix(c,cellHaze,(1.-exp(-d/14000.))*(cellPart>=5?.5:1.));
+  // (The haze of its distance is the composite's, lighting.js, as for every cloud.)
   if(cellLight.w>.002){
     float k=exp(-distance(cellWorld,cellFlash.xyz)/420.);
     c+=vec3(.75,.80,.95)*cellLight.w*(1.7*k+.08)*(.35+albedo.g);
@@ -625,9 +564,16 @@ void cellGloom(inout vec4 pigment,vec3 world,vec3 delta,bool sky,int m,vec3 lamp
   if(sky){
     float reach=min(${cellHeights.base}./max(v.z,.0001),9000.);
     g=cellGloomAt(eye.xy+v.xy*reach);
-    // The foot of the sky behind the storm is in its shade as well: no bright slit under the deck.
-    g=max(g,cellToward(eye.xy,v.xy,cellG+cellShift.xy)*(1.-smoothstep(.03,.16,v.z)));
-    if(m>=M_sunDisc&&m<=M_cirrus||m==M_star)pigment.a*=1.-g;
+    // Fair-weather clouds and showers stand at a place of the world (the cloud layer): under
+    // the storm and in the shadow of its anvil they are gone, wherever the eye sees them from.
+    if(m>=M_sunShaft&&m<=M_rainbow){
+      vec2 at=eye.xy+delta.xy;vec3 sun=normalize(sunDirection);
+      g=max(g,max(cellGloomAt(at),.85*cellGloomAt(at+sun.xy/max(.3,sun.z)*700.)));
+    }
+    if(m>=M_sunDisc&&m<=M_rainbow||m==M_star)pigment.a*=1.-g;
+    // The open sky is the air seen to its end: with the haze of the composite on, that darkens it
+    // in the storm's shade as it does the air before the land (lighting.js, hazeGloom).
+    if(litSwitch.y>.5&&!(m>=M_sunShaft&&m<=M_rainbow))g=0.;
     dark=cellSky*mix(2.3,1.,smoothstep(0.,.45,v.z));
   }else{
     vec3 sun=normalize(sunDirection);

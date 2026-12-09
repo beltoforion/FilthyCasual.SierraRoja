@@ -48,6 +48,8 @@ for(let s=0;s<nx*ny;s++){
   }
   const km2=count*cell*cell/1e6;
   if(km2<.03)continue;
+  // The bare cone of the Volcán Tizón (volcano.js) has no road on purpose (the lava would bury it): it is climbed across country.
+  if(zones[zone].key==='volcano')continue;
   areas++;
   if(!touched)cut.push(`${zones[zone].name} ${km2.toFixed(2)} km² um ${Math.round(sx/count)}, ${Math.round(sy/count)}`);
 }

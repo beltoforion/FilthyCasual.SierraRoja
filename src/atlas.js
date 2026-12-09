@@ -81,7 +81,8 @@ export function setupAtlas(route,places,travel){
     button.append(swatch,name,type);button.onclick=()=>travel(place);el('destinations').append(button);
   });
   // Fast travel by clicking the world map: a click near a destination goes there,
-  // anywhere else to the nearest point of any road, facing along it.
+  // anywhere else to the nearest point of any road, facing along it; the point itself
+  // goes along as `free`, for a plane that can fly there (main.js).
   const atlas=el('atlas');
   atlas.addEventListener('click',e=>{
     const m=atlas.getScreenCTM();
@@ -91,7 +92,7 @@ export function setupAtlas(route,places,travel){
     if(near)return travel(near);
     const wx=cx+(at.x-95)/scale,wy=cy-(at.y-52)/scale;
     const spot=nearestRoadPoint(route,wx,wy);
-    travel({...spot,name:zoneText(spot.x,spot.y,route.wilds)});
+    travel({...spot,name:zoneText(spot.x,spot.y,route.wilds),free:{x:wx,y:wy,name:zoneText(wx,wy,route.wilds)}});
   });
   return map;
 }

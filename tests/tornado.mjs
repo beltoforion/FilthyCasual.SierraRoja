@@ -3,7 +3,7 @@
 // Its way through the world and its trail of devastation: storm-track.mjs.
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,elevation} from '../src/world.js';
-import {makeSupercell,makeHorizon,tornadoSite,tornadoWind,windReach,windPush,gloomAt,stormFlash,boltCount,tornadoAxis,parts} from '../src/supercell.js';
+import {makeSupercell,tornadoSite,tornadoWind,windReach,windPush,gloomAt,stormFlash,boltCount,tornadoAxis,parts} from '../src/supercell.js';
 import {zones,zoneAt} from '../src/zones.js';
 import {makeLocations} from '../src/locations.js';
 import {inTown} from '../src/regions.js';
@@ -35,20 +35,8 @@ for(const [coarse,fine] of [['funnel','funnelFine'],['dust','debrisCloud']]){
   const c=cell.segments.find(s=>s.name===coarse),f=cell.segments.find(s=>s.name===fine);
   assert.ok(c.beyond>0&&c.beyond<f.reach,`${coarse} übernimmt, bevor ${fine} verschwindet`);
 }
-// From afar the land in between hides the foot of the storm only where it rises above the sightline.
-{
-  const horizon=makeHorizon(route.surface);
-  assert.equal(horizon([tx+300,ty-500,10]).span[2],0,'in der Nähe kein Horizonttest');
-  const eye=[-444,-564,route.surface(-444,-564)+2.5],far=horizon(eye);
-  assert.equal(far.span[2],1,'aus der Ferne mit Horizonttest');
-  assert.ok(far.values.every(v=>Number.isFinite(v)&&v<.05),'der Horizont liegt flach');
-  const foot=(route.surface(tx,ty)+60-eye[2])/Math.hypot(tx-eye[0],ty-eye[1]);
-  // The ridge in the tornado's bearing, read as the shader reads it.
-  const bearing=Math.atan2(ty-eye[1],tx-eye[0]),da=Math.atan2(Math.sin(bearing-far.span[0]),Math.cos(bearing-far.span[0]));
-  const i=Math.min(15,Math.max(0,(da/far.span[1]*.5+.5)*15)),k=Math.min(14,Math.floor(i));
-  const ridge=far.values[k]+(far.values[k+1]-far.values[k])*(i-k);
-  assert.ok(foot>ridge,'von der Hauptstraße 2,5 km entfernt ist der Trichter bis 60 m über dem Boden zu sehen');
-}
+// The storm hangs in the cloud layer like every cloud: the land in front hides its foot by its
+// depth there (engine/pipeline.js), no ridge of its own (atmosphere.mjs).
 
 // Open, flat savanna, far from the towns, the shrine, the castle and Yosemite.
 assert.equal(route.wilds.place(tx,ty)?.key,'savanna','der Tornado steht in der Sabana Dorada');

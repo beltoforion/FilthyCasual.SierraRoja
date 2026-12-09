@@ -66,7 +66,11 @@ export function makeWheelDust(groundColour,seed=1){
   function emit(car,dt,snowCover=0){
     if(!(dt>0))return;
     // In water (riverscape.js: car.wading is its depth) the wheels throw spray instead of dust.
-    const f=car.frame,{wheels}=car.spec,wade=Math.min(1,(car.wading??0)/.25),loose=(car.dirt??0)*(1-wade);
+    // On lava (car.onLava, physics.js) nothing: no dust, no clods, no tyre smoke of spin (its
+    // heat makes its own, lavaTyreSmoke). On the coarse scoria of the volcano (car.grit) the
+    // spin throws only a little dark grit.
+    const lava=!!car.onLava,grit=car.grit??0;
+    const f=car.frame,{wheels}=car.spec,wade=Math.min(1,(car.wading??0)/.25),loose=lava?0:(car.dirt??0)*(1-wade);
     const right=[f[0],f[1]],forward=[f[3],f[4]];
     for(let i=0;i<wheels.length;i++){
       const x=car.x+right[0]*wheels[i].x+forward[0]*wheels[i].y,y=car.y+right[1]*wheels[i].x+forward[1]*wheels[i].y;
@@ -78,10 +82,11 @@ export function makeWheelDust(groundColour,seed=1){
       if(!(car.load[i]>0)||car.wade>.04)continue;
       const speed=Math.hypot(wx,wy),slip=car.wheels.slip[i],spin=car.wheels.spin[i];
       const sp=Math.min(1.5,speed/25),sl=Math.min(2,slip/3),sn=Math.min(2,spin/5);
+      const sg=Math.min(sn,2-1.5*grit);
       const rates=[
-        loose*(14*sp+22*sl+26*sn),
-        loose*(30*sn+12*sl),
-        (1-loose)*(9*Math.max(0,Math.min(2,(slip-2.6)/3))+24*Math.max(0,Math.min(2,(spin-1.0)/2.5))),
+        loose*(14*sp+22*sl+26*sg)*(1-.7*grit),
+        loose*(30*sg+12*sl),
+        lava?0:(1-loose)*(9*Math.max(0,Math.min(2,(slip-2.6)/3))+24*Math.max(0,Math.min(2,(spin-1.0)/2.5))),
         snowCover*((1+2*loose)*3*sp+8*sl+9*sn)+wade*(70*sp+10*sl+12*sn),
       ];
       const ground=rates[DUST]+rates[CLOD]>0?groundColour(x,y):null;
@@ -99,7 +104,7 @@ export function makeWheelDust(groundColour,seed=1){
           if(type===SMOKE)rgb=[.80,.80,.79];
           else if(type===SNOW)rgb=[.93,.95,.98];
           else if(type===CLOD)rgb=ground.map(c=>c*.55);
-          else rgb=ground.map(c=>c*.58+.36);
+          else rgb=ground.map(c=>c*(.58+.2*grit)+.36*(1-grit));
           // Some puffs are darker, coarse soil; others fine and pale.
           const b=type===DUST?(rand()<.3?rand(.72,.86):rand(.95,1.12)):rand(.9,1.08);
           spawn(type,x+rand(-.15,.15),y+rand(-.15,.15),z+(type===CLOD?.18:.25),vx,vy,vz,rgb.map(c=>Math.min(1,c*b)),strength);

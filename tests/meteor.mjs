@@ -1,7 +1,10 @@
 // Meteor craters: the profile, the world-wide impact map the shader and the
 // physics read, the car in the bowl, and restoring craters from the stored list.
 import assert from 'node:assert/strict';
-import {craterShape,craterReach,makeImpactMap,makeMeteors,fallTime,impactCell} from '../src/meteor.js';
+import {craterShape,craterReach,makeImpactMap,makeMeteors,fallTime,impactCell,impactShader} from '../src/meteor.js';
+import {lavaShader} from '../src/lava-shader.js';
+import {fireShader} from '../src/fire-shader.js';
+import {materials,M} from '../src/materials.js';
 import {makeCourse} from '../src/world.js';
 import {stepVehicle,resetVehicle} from '../src/physics.js';
 import {makeWheelDust} from '../src/wheel-dust.js';
@@ -15,6 +18,21 @@ import {makeWheelDust} from '../src/wheel-dust.js';
   assert.equal(far.height,0);assert.equal(far.blast,0);assert.equal(far.ejecta,0);
   assert.equal(centre.scorch,1);assert.equal(centre.blast,1);
   assert.ok(craterShape(2.2).blast>.5&&craterShape(2.4).blast<.5,'Häuser stürzen bis gut zwei Radien ein');
+}
+
+// What is no ground (water, surf, what flies) is one definition for every effect: a meteor
+// into the moat or a pond leaves the water as it is, as lava and fire do.
+{
+  const glsl=materials.glsl(),body=glsl.match(/bool noGround\(int m\)\{\s*return ([^;]*);/);
+  assert.ok(body,'die Gruppe „kein Boden“ steht bei den Materialien');
+  const noGround=new Function('m',`return ${body[1].replace(/M_(\w+)/g,(_,n)=>{assert.ok(n in M,n);return M[n]})};`);
+  for(const name of ['seaWater','seaFoam','surfFoam','cliffSurf','pondWater','pondRipple','moatWater','inlandWater',
+    'waterfallRivulet','waterfallSpray','waterfallSheet','wheelDust','mistBank','rainDrop'])assert.ok(noGround(M[name]),`${name} ist kein Boden`);
+  for(const name of ['ground','asphalt','plain','masonryStone','pineCrown','solidRock','harbour','houseRoom'])assert.ok(!noGround(M[name]),`${name} ist Boden oder steht darauf`);
+  for(const [name,shader] of [['Meteor',impactShader],['Lava',lavaShader],['Feuer',fireShader]]){
+    assert.match(shader,/if\(noGround\(m\)/,`${name} fragt die gemeinsame Gruppe`);
+    assert.doesNotMatch(shader,/m==M_(seaWater|moatWater|inlandWater|cliffSurf|rainDrop)/,`${name} führt keine eigene Wasserliste`);
+  }
 }
 
 const route=makeCourse();

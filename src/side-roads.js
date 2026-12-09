@@ -9,6 +9,9 @@ import {clamp,random,rgb,shade} from './cloud.js';
 import {makePath,roundCorners} from './regions.js';
 import {cliffPlans} from './cliffs.js';
 import {harbourPlans} from './harbour.js';
+import {visitorAccess,visitorLane} from './buildings/visitor-centre.js';
+import {cortijoAccess,cortijoLane} from './buildings/cortijo.js';
+import {due} from './engine/steps.js';
 
 // half: half width of the carriageway [m]. dirt: loose ground for the physics (0 asphalt .. 1).
 export const laneKinds={
@@ -21,6 +24,9 @@ export const laneKinds={
 // The traced alignments: they follow the terrain (contours where they can) and
 // were routed around the sea, the mesas and the existing roads. from/to: 'road'
 // for a junction with the built network, or the name of the lane they branch off or end on.
+// join 'onto' (a lane added later): the branch starts on the side of its lane, between two of
+// its vertices, and keeps the ground's height there like a junction with the road, so that
+// the lane it leaves keeps its grade as it was.
 const plans=[
   {name:'Pista de Poniente',kind:'gravel',from:'road',points:[[-1491,33],[-1514,35],[-1545,29],[-1676,-30],[-1730,-42],[-1891,-43],[-1976,-51],
     [-2005,-45],[-2071,-21],[-2108,-22],[-2151,-39],[-2354,-138],[-2384,-148],[-2414,-150],[-2443,-143],[-2468,-127],[-2492,-96],[-2548,0],
@@ -71,7 +77,12 @@ const plans=[
   // The cliff road of the Cabo de los Farallones and its two lay-bys (cliffs.js).
   ...cliffPlans,
   // Up the gentle hill to the drawbridge of the Castillo del Espliego (castle.js); it ends before the moat.
-  {name:'Camino del Castillo',kind:'gravel',from:'Pista de Poniente',points:[[-2580,24],[-2535,31],[-2501.3,35.1],[-2467,42.1]]}
+  {name:'Camino del Castillo',kind:'gravel',from:'Pista de Poniente',points:[[-2580,24],[-2535,31],[-2501.3,35.1],[-2467,42.1]]},
+  // From the loop road at the volcano's south-western foot up to the car park of its visitor centre (buildings/visitor-centre.js).
+  {name:visitorLane,kind:'paved',from:'road',points:visitorAccess},
+  // From the Camino de los Cerezos south through the dry valley of the heath to the yard of the
+  // Cortijo del Romero (buildings/cortijo.js).
+  {name:cortijoLane,kind:'track',from:'Camino de los Cerezos',join:'onto',points:cortijoAccess}
 ];
 
 // The nearest point on any of the paths, exactly on its centre line.
@@ -91,6 +102,7 @@ export function makeSideRoads(mainRoads){
     const points=plan.points.map(p=>p.slice());
     // A branch starts on a vertex of its lane, so both share that node of the grade.
     if(plan.from==='road')points[0]=onto(mainRoads,points[0]);
+    else if(plan.join==='onto')points[0]=onto([named.get(plan.from)],points[0]);
     else{
       const parent=named.get(plan.from).points;
       points[0]=parent.reduce((a,b)=>Math.hypot(b[0]-points[0][0],b[1]-points[0][1])<Math.hypot(a[0]-points[0][0],a[1]-points[0][1])?b:a);
@@ -104,7 +116,7 @@ export function makeSideRoads(mainRoads){
     const kind=laneKinds[plan.kind],path=makePath(roundCorners(points,plan.kind==='main'?90:plan.kind==='paved'?60:45,3));
     path.lane={name:plan.name,kind:plan.kind,...kind,pad:4.42-kind.half};
     for(const s of path.segments)s.lane=true;
-    if(plan.from==='road')pins.push(path.points[0]);
+    if(plan.from==='road'||plan.join==='onto')pins.push(path.points[0]);
     if(plan.to==='road')pins.push(path.points.at(-1));
     named.set(plan.name,path);lanes.push(path);
   }
@@ -148,24 +160,15 @@ export const laneEdges=lanes=>edgeDistance(lanes,lane=>lane.lane.half);
 
 // Takes the trees, plants, obstacles and loose objects of the finished world
 // off the lanes. Their shadows on the carriageway go with them.
-function keepWhere(list,keep){
-  let n=0;
-  for(const item of list)if(keep(item))list[n++]=item;
-  list.length=n;
-}
-export function clearSideRoads(land,route,lanes){
-  const edge=laneEdges(lanes),forest=land.forest,gone=new Set();
-  keepWhere(forest.trees,t=>{
-    // A young, yielding plant (negative tint) may reach the edge; a trunk keeps clear of it.
-    const keep=edge(t.x,t.y)>(t.tint<0?.35:1.6+.9*Math.min(t.scale,2));
-    if(!keep)gone.add(t.x+','+t.y);
-    return keep;
-  });
-  keepWhere(forest.understory,t=>edge(t.x,t.y)>.3);
-  for(const list of route.obstacles.values())keepWhere(list,o=>!gone.has(o.x+','+o.y)&&edge(o.x,o.y)>o.r+.2);
+export function* clearSideRoads(land,route,lanes){
+  const edge=laneEdges(lanes),forest=land.forest;
+  // A young, yielding plant (negative tint) may reach the edge; a trunk keeps clear of it.
+  forest.fell(route.obstacles,t=>!(edge(t.x,t.y)>(t.tint<0?.35:1.6+.9*Math.min(t.scale,2))),
+    {under:t=>!(edge(t.x,t.y)>.3),solids:o=>!(edge(o.x,o.y)>o.r+.2)});
   const d=land.data;
   let n=0;
   for(let i=0;i<land.count;i++){
+    if(due())yield;
     const k=15*i,layer=d[k+11];
     if(layer>=7&&layer<=8&&d[k+14]!==43&&edge(d[k],d[k+1])<.2)continue;
     if(n!==i)d.copyWithin(15*n,k,k+15);
@@ -175,12 +178,13 @@ export function clearSideRoads(land,route,lanes){
 }
 
 // The carriageways. elevation(x,y), slopes(x,y): the graded ground; tint(x,y): its colour.
-export function paintSideRoads(land,route,lanes,{elevation,slopes,tint}){
+export function* paintSideRoads(land,route,lanes,{elevation,slopes,tint}){
   const rand=random(0x5eda),asphalt=rgb('67615d'),gravel=rgb('a69c8b'),earth=rgb('7a5f45');
   const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   for(const lane of lanes){
+    if(due())yield;
     const {kind,half}=lane.lane,pitch=kind==='track'?.6:.9;
-    for(let s=0;s<=lane.length;s+=pitch){
+    for(let s=0;s<=lane.length;s+=pitch){if(due())yield;
       const p=lane.at(s),a=Math.atan2(p.ny,p.nx)+Math.PI/2,[gx,gy]=slopes(p.x,p.y);
       // At a junction the road joined, or the lane branched off, is already paved.
       const put=(off,z,sx,sy,sz,c,opacity,layer,material=0)=>{

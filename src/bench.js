@@ -6,7 +6,7 @@ import {makeRallyCar} from './rally.js';
 import {makePlayerCar,morphSpec} from './sports-car.js';
 import {addBoatForm} from './boat-form.js';
 import {addPlaneForm,planeLines} from './plane-form.js';
-import {makePlaneControl} from './plane.js';
+import {makePlaneControl,planeBody} from './plane.js';
 import {placePlane} from './plane-physics.js';
 import {makeBoatControl} from './boat.js';
 import {waterPlan} from './waters.js';
@@ -15,7 +15,7 @@ import {morphWave,makeMorphState} from './engine/morph.js';
 import {makeFastTravel,travelView} from './fast-travel.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
-import {resetVehicle,resetBoat,stepVehicle} from './physics.js';
+import {resetVehicle,resetBoat,stepVehicle,lavaTyreSmoke,arriveFlying} from './physics.js';
 import {makeWheelDust} from './wheel-dust.js';
 import {makeTracks} from './tracks.js';
 // Tracks stay between drives, so repeated passes over the same ground can be checked.
@@ -30,10 +30,14 @@ import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {showerCells} from './showers.js';
 import {makeHealWave} from './heal.js';
 import {makeWorldFire} from './fire-world.js';
+import {makeEruption} from './eruption.js';
 import {sunVector} from './fire-pool.js';
 import {makeAssembly} from './assemble.js';
 
 const params=new URLSearchParams(location.search);
+// How long the eruption's pool runs before a picture [s] (?psettle=, or splatBench.poolSettle(s)):
+// long enough for a grown column and its plume.
+let poolSettle=Number(params.get('psettle')??150);
 const canvas=document.getElementById('scene');
 const route=makeCourse();
 const traffic=createTraffic(route);
@@ -45,6 +49,8 @@ const stormDamage=makeStormDamage(route.impacts,route.storm);
 // The healing wave of "Reset Environment" (heal.js); the bench sets its clock itself.
 // Wildfire (fire.js); the bench runs its clock itself (splatBench.fire, fireAdvance).
 const fire=route.fire=makeWorldFire(route,{tracks:benchTracks});
+// The volcano (eruption.js); the bench runs its clock itself (splatBench.erupt, lavaAdvance).
+const eruption=route.lava=makeEruption(route,{fire});
 // What the fire is told about the game besides the weather of a picture (wind: a wind of the
 // bench's own, [x,y] in m/s), and how long its pool of flames and smoke runs before a picture
 // (null: it is left as it is, for sequences).
@@ -67,7 +73,7 @@ function showFire(eye,weather,seconds){
     fire.pool.settle(fireSettle,eye,state);
   }
 }
-const healWave=route.heal=makeHealWave([benchTracks,route.impacts,fire],route.impacts.reach);
+const healWave=route.heal=makeHealWave([benchTracks,route.impacts,fire,eruption],route.impacts.reach);
 // The wave the world assembles with at the start of a game (assemble.js); off until assemble() starts it.
 const assembly=route.assemble=makeAssembly();
 // Particles of the last meteor() call, shown by the next look() only.
@@ -252,6 +258,7 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
   if(view){target.eye=view.eye;target.target=view.target}
   const cam=cameraFrame(target.eye,target.target,target.fov,false);
   showFire(cam.eye,weather,seconds);
+  eruption.settle(poolSettle,{eye:cam.eye,night:weather==='night',wind:fireGame.wind??[3,1.5]});
   for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds});
   lastLook={cam,seconds};
@@ -270,7 +277,8 @@ async function look(x,y,angle=0,weather='day',frames=45,boxes=[],lift=0,view=nul
 // surface at (x,y), level, so that everything that follows the vehicle or the eye is judged
 // from up there. The camera sits 12 m behind and 3 m above it and looks ahead and a little
 // down; view:{eye,target} (world coordinates) replaces it, view:'down' looks straight down
-// from just below the vehicle. supercell: true or false switches the supercell.
+// from just below the vehicle (view.fov: its vertical field of view, default .86). supercell:
+// true or false switches the supercell.
 async function aerial({x,y,agl=100,angle=0,weather='day',seconds=12,frames=30,view=null,supercell}={}){
   await ready;
   vehicle={headlights:false,tracks:benchTracks,morph:Number(params.get('morph')??0)};
@@ -282,7 +290,9 @@ async function aerial({x,y,agl=100,angle=0,weather='day',seconds=12,frames=30,vi
   const z=vehicle.z;
   const eye=view==='down'?[x,y,z-3]:view?view.eye:[x-s*12,y-c*12,z+3];
   const target=view==='down'?[x+s*.02,y+c*.02,z-13]:view?view.target:[x+s*40,y+c*40,z-4];
-  const cam=cameraFrame(eye,target,.86,false);
+  const cam=cameraFrame(eye,target,view?.fov??.86,false);
+  showFire(cam.eye,weather,seconds);
+  eruption.settle(poolSettle,{eye:cam.eye,night:weather==='night',wind:fireGame.wind??[3,1.5]});
   for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds});
   // kinds: submitted splats by splat kind (index kind+3, see batchKind in render.js).
@@ -301,7 +311,7 @@ async function drive(x,y,angle,seconds,input,weather='day',view=null){
   let follow=angle;
   for(let k=0;k<Math.round(seconds*120);k++){
     stepVehicle(vehicle,typeof input==='function'?input(k/120):input,route,1/120);
-    if(k%2){dust.emit(vehicle,1/60,renderer.settings.snowCover);dust.step(1/60);benchTracks.roll(vehicle,renderer.settings.snowCover);fire.refuel(vehicle.x,vehicle.y,3.5);follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60))}
+    if(k%2){dust.emit(vehicle,1/60,renderer.settings.snowCover);lavaTyreSmoke(dust,vehicle,1/60);dust.step(1/60);benchTracks.roll(vehicle,renderer.settings.snowCover);fire.refuel(vehicle.x,vehicle.y,3.5);follow+=(vehicle.angle-follow)*(1-Math.exp(-5/60))}
   }
   vehicle.dust=dust.pack();
   const target=cameraTarget({vehicle,mode:stations[0].mode,follow,radius:5.8,spawn:{x,y,angle},route});
@@ -310,7 +320,10 @@ async function drive(x,y,angle,seconds,input,weather='day',view=null){
   showFire(cam.eye,weather,12);
   for(let i=0;i<30;i++){renderer.draw(cam,vehicle,false,{seconds:12});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds:12});
-  return {x:vehicle.x,y:vehicle.y,z:vehicle.z,wading:vehicle.wading??0,recovered:vehicle.recovered,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
+  eruption.settle(poolSettle,{eye:cam.eye,night:weather==='night',wind:fireGame.wind??[3,1.5]});
+  renderer.draw(cam,vehicle,false,{seconds:12});
+  lastLook={cam,seconds:12};
+  return {x:vehicle.x,y:vehicle.y,z:vehicle.z,wading:vehicle.wading??0,recovered:vehicle.recovered,lavaWall:!!vehicle.lavaWall,lavaHeat:vehicle.lavaHeat??0,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
 }
 
 // Films a drive with a fixed clock, frame by frame, so the clip never stutters
@@ -449,17 +462,22 @@ async function sail({x,y,angle=Math.PI/2,afloat=true,form='rally',seconds=0,inpu
 // (mode: 0 chase, 1 orbit, 2 hood) or `view` ({eye,target}, relative to where the car then
 // stands if `relative`). turn: [time, place] sends it somewhere else mid-way; finish: seconds
 // after which the journey is ended at once (the game's reset key); flight: numbers of the
-// flight to replace for this picture (fly, veil, ...), for tuning. Returns the state then.
+// flight to replace for this picture (fly, veil, ...), for tuning. With form 'plane' the
+// plane leaves flying (aloft: {agl,speed}, placePlane) and arrives flying as in the game
+// (arriveFlying). Returns the state then.
 async function travel(from,to,time,{form='rally',weather='day',frames=12,mode=0,view=null,relative=false,turn=null,finish=null,
-    headlights=true,seconds=12,flight=null}={}){
+    headlights=true,seconds=12,flight=null,aloft={agl:80,speed:50,throttle:.5}}={}){
   await ready;
   const spot=p=>{const q=typeof p==='string'?places.get(p):p;if(!q)throw Error('Unbekannter Standort '+p);return q};
   const shape=makeMorphState({form:formNumber(form),seconds:1.2});
   let spawn=spot(from),follow=spawn.angle,cuts=0;
   vehicle={headlights,tracks:benchTracks};
   resetVehicle(vehicle,route,spawn);
-  const trip=makeFastTravel({shape,swarm:formNumber('swarm'),place:p=>{
-    spawn=p;resetVehicle(vehicle,route,p);benchTracks.clearPath();follow=p.angle;cuts++;return p}});
+  const flying=form==='plane';
+  if(flying)placePlane(vehicle,route,{...spawn,...aloft});
+  const trip=makeFastTravel({shape,swarm:formNumber('swarm'),body:f=>f===model.morph?.index('plane')?planeBody:null,place:p=>{
+    spawn=p;const at=flying?arriveFlying(vehicle,route,p):(resetVehicle(vehicle,route,p),p);
+    benchTracks.clearPath();follow=at.angle;cuts++;return at}});
   trip.go(spot(to),vehicle);
   for(let now=0,turned=false;now<time-1e-9;now+=1/120){
     if(turn&&!turned&&now>=turn[0]){trip.go(spot(turn[1]),vehicle);turned=true}
@@ -468,7 +486,7 @@ async function travel(from,to,time,{form='rally',weather='day',frames=12,mode=0,
   }
   vehicle.morphLeg={...trip.leg(shape.leg())};vehicle.swarm=trip.flight;
   if(flight&&vehicle.swarm)Object.assign(vehicle.swarm,flight);
-  vehicle.morph=shape.weight(model.morph.index('sports'));
+  vehicle.morph=shape.weight(model.morph.index('sports'));vehicle.planeShare=flying?1:0;
   renderer.settings.weather=weather;
   const target=cameraTarget({vehicle,mode,follow,radius:5.8,spawn,route});
   travelView(target.eye,target.target,vehicle.swarm);
@@ -480,6 +498,7 @@ async function travel(from,to,time,{form='rally',weather='day',frames=12,mode=0,
   for(let i=0;i<frames;i++){renderer.draw(cam,vehicle,false,{seconds});await frameReady()}
   renderer.draw(cam,vehicle,false,{seconds});
   return {phase:trip.phase,active:trip.active,solid:trip.solid,cuts,x:vehicle.x,y:vehicle.y,z:vehicle.z,form:shape.form,goal:shape.goal,
+    flying:!!vehicle.flying,airborne:!!vehicle.airborne,agl:vehicle.agl,angle:vehicle.angle,airspeed:vehicle.airspeed,
     leg:{a:vehicle.morphLeg.a,b:vehicle.morphLeg.b,t:vehicle.morphLeg.t},flight:trip.flight&&{...trip.flight,aim:[...trip.flight.aim],motion:[...trip.flight.motion]}};
 }
 
@@ -592,7 +611,9 @@ window.splatBench={
   },
   drive,
   aerial,
-  ready,census,look,cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
+  ready,census,look,
+  // The view of the last look() drawn again, as a PNG data URL.
+  shot(){renderer.draw(lastLook.cam,vehicle,false,{seconds:lastLook.seconds});return canvas.toDataURL('image/png')},cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).
   snow:cover=>{renderer.settings.snowCover=cover},
@@ -729,6 +750,22 @@ window.splatBench={
     fire.frame(dt,{...fireWeather(weather,seconds),eye:fireEye},budget);
     return splatBench.fireStats();
   },
+  // The volcano (eruption.js). erupt() sets it off; with `advance` seconds the eruption and
+  // its flows run on at once (as lavaAdvance). Returns lavaStats().
+  erupt({advance=0}={}){const started=eruption.start();if(advance>0)eruption.advance(advance);return {started,...splatBench.lavaStats()}},
+  // Runs the eruption and the flows on by `seconds` of the lava clock, as fast as it computes.
+  poolSettle(seconds){poolSettle=seconds;return poolSettle},
+  lavaAdvance(seconds){eruption.advance(seconds);return splatBench.lavaStats()},
+  // One frame of the game's eruption of dt seconds (budget as in the game), for sequences.
+  lavaFrame(dt=1/30,seconds=12){eruption.frame(dt,{eye:fireEye,seconds,night:false,wind:fireGame.wind??[3,1.5]});return splatBench.lavaStats()},
+  // Wipes the lava at once, without the healing wave.
+  clearLava:()=>{healWave.finish();eruption.clear()},
+  // What the lava map holds: cells covered and molten, the eruption's state, buildings down.
+  lavaStats:()=>({covered:eruption.map.covered,flowing:eruption.map.flowing,clock:eruption.map.clock,erupting:eruption.erupting,time:eruption.time,
+    count:eruption.count,longest:Math.round(eruption.longest),down:eruption.buildings.filter(b=>b.down).length,buildings:eruption.buildings.length,
+    status:eruption.status(),rect:[...eruption.map.rect]}),
+  // The lava at a place: molten and solid thickness [m], heat 0..1, speed [m/s].
+  lavaAt:(x,y)=>({...eruption.stateAt(x,y,{}),height:eruption.height(x,y)}),
   // Seconds the pool of flames and smoke runs before each picture (null: left as it is).
   fireSettle(seconds=24){fireSettle=seconds},
   // The wind of the bench's own for fire and smoke ([x,y] m/s; null: the weather's).

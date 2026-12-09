@@ -3,6 +3,7 @@ import {smooth} from './regions.js';
 import {fields} from './farmland.js';
 import {autumnCover,trackDistance} from './indian-summer.js';
 import {barkGrain,leafyTwig,treeLods,makeEvergreenOak} from './foliage.js';
+import {due} from './engine/steps.js';
 
 // Sheltered hollows drain northwest through the dry eastern side of Pinar Alto.
 export function pinarExtent(x,y){
@@ -83,14 +84,15 @@ export function treeModel(kind,seed){
 }
 
 const stone=['79735e','938570','a99a7c','766952'].map(rgb);
-export function addPinarSlope(land,route,slopes,obstacle){
+export function* addPinarSlope(land,route,slopes,obstacle){
   const rand=random(0x71ca98d),forest=land.forest,first=forest.models.length;
-  for(let kind=0;kind<3;kind++)for(let variant=0;variant<2;variant++)forest.models.push(treeModel(kind,899+kind*37+variant*73));
+  for(let kind=0;kind<3;kind++){if(due())yield;for(let variant=0;variant<2;variant++){if(due())yield;forest.models.push(treeModel(kind,899+kind*37+variant*73));}}
   for(let i=0;i<1920;i++){
+    if(due())yield;
     const x0=rand(201,652),y0=rand(214,824),density=pinarCover(x0,y0);
     if(rand(0,1)>density*.49)continue;
     const count=Math.floor(rand(2,7)+4*density),bearing=rand(0,TAU),spread=rand(5,16);
-    for(let k=0;k<count;k++){
+    for(let k=0;k<count;k++){if(due())yield;
       const angle=bearing+k*2.400+rand(-.56,.56),r=spread*Math.sqrt(rand(0,1));
       const x=x0+r*Math.cos(angle),y=y0+r*Math.sin(angle),d=pinarCover(x,y);
       if(!d||route.nearest(x,y).d<8.4)continue;
@@ -106,10 +108,11 @@ export function addPinarSlope(land,route,slopes,obstacle){
   // Fissured, low ledges cross dry spurs. Each exposed boulder has a darker
   // buried base and individually lit rounded faces following the local dip.
   for(let i=0;i<910;i++){
+    if(due())yield;
     const x0=rand(205,655),y0=rand(213,823),d=pinarExtent(x0,y0);
     if(!d||rand(0,1)>d*.42*(1-pinarCover(x0,y0)))continue;
     const angle=.43+.46*Math.sin(y0*.020)+rand(-.20,.20),length=rand(5,21),width=rand(.8,2.7);
-    for(let j=0;j<length;j+=rand(1.0,2.8)){
+    for(let j=0;j<length;j+=rand(1.0,2.8)){if(due())yield;
       const off=rand(-width,width),x=x0+j*Math.cos(angle)-off*Math.sin(angle),y=y0+j*Math.sin(angle)+off*Math.cos(angle);
       if(route.nearest(x,y).d<7.5)continue;
       const z=route.surface(x,y),[gx,gy]=slopes(x,y),r=rand(.45,1.65),h=r*rand(.32,.89);

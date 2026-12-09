@@ -8,7 +8,7 @@
 // any other, so the car flows from one shape into the next. Further forms
 // (car.morph.add) need no change here.
 //
-// The sports car is built on its own (buildSportsBody, buildSportsWheel) and
+// The sports car is built on its own (sportsBodySteps, buildSportsWheel) and
 // then paired like with like: paint with paint, glass with glass, lamps with
 // lamps, trim with trim, tyre with tyre, rim with rim. Within a kind both cars
 // are laid out on the same surface coordinates, u along the length and v
@@ -31,6 +31,7 @@ import {makeMorphSet,morphWave,morphShader,pairByShares as pairShares,formFloats
 import {wheelLayout,wheelRadius,wheelbase} from './wheels.js';
 import {lampMount} from './headlights.js';
 import {makeRallyCar} from './rally.js';
+import {finishSteps,due} from './engine/steps.js';
 import {defaultCar} from './vehicle-model.js';
 import {addSwarmForm,swarmShader} from './fast-travel.js';
 import {boatStowShader,boatSeam} from './boat-form.js';
@@ -264,7 +265,7 @@ function plateInk(u,v){
   return glyphs[text[ch]][row][col]==='1';
 }
 
-function buildSportsBody(step){
+function* sportsBodySteps(step){
   const out=makeCollector();
   const sides=[-1,1];
   // Lengthwise facets between neighbouring section points.
@@ -284,38 +285,38 @@ function buildSportsBody(step){
     let c=mixC(paintFor(n),rgb('c43a42'),.40*band);
     return [mixC(c,steel,.15*band)];
   };
-  for(const [y0,y1] of [[nose,screenBase.y],[backBase.y,tail]])patch(out,(u,v)=>{
+  for(const [y0,y1] of [[nose,screenBase.y],[backBase.y,tail]]){if(due())yield;patch(out,(u,v)=>{
     const y=mix(y0,y1,u),s=section(y),x=mix(-s[1][0],s[1][0],v);
     return [x,y,mix(s[0][1],s[1][1],Math.abs(x)/Math.max(1e-6,s[1][0]))];
-  },step,(p,n)=>{out.popup=inLid(p)?1:0;return topColour(p,n)});
+  },step,(p,n)=>{out.popup=inLid(p)?1:0;return topColour(p,n)});}
   out.popup=0;
   // Over the front tyres the bonnet is only a few centimetres above the
   // tread: a second layer of paint just under it keeps the tyre from showing.
-  for(const side of sides)patch(out,(u,v)=>{
+  for(const side of sides){if(due())yield;patch(out,(u,v)=>{
     const y=mix(frontAxle+.45,screenBase.y+.03,u),x=mix(.55,edge(y)[0]-.02,v);
     return [side*x,y,topAt(y,x)-.005];
-  },step*.8,(p,n)=>inLid(p)?null:[paintFor([0,0,1])],{crisp:false,size:1.6});
+  },step*.8,(p,n)=>inLid(p)?null:[paintFor([0,0,1])],{crisp:false,size:1.6});}
   // The rounded deck edge catches a light line.
-  for(const k of [1,2])facet(k,nose,tail,(p,n)=>[mixC(paintFor(n),sky,.22)],(p)=>inArch(p[1],p[2]),{crisp:false});
+  for(const k of [1,2]){if(due())yield;facet(k,nose,tail,(p,n)=>[mixC(paintFor(n),sky,.22)],(p)=>inArch(p[1],p[2]),{crisp:false});}
   // Crisp silhouette lines: long thin splats (0.3 cm across, twice as dense
   // as elsewhere) along the deck edges, the roof edges and the top of the tail.
   const edgeLine=(points,c,normalAt=p=>unit([p[0],0,.8]))=>line(out,points,.003,c,12,normalAt,.006);
-  for(const side of sides)for(const [y0,y1] of [[nose-.01,screenBase.y],[backBase.y,tail+.03]]){
+  for(const side of sides){if(due())yield;for(const [y0,y1] of [[nose-.01,screenBase.y],[backBase.y,tail+.03]]){if(due())yield;
     const pts=[];
     for(let k=0;k<=40;k++){const y=mix(y0,y1,k/40),q=section(y)[2];if(!inArch(y,q[1]))pts.push([side*q[0],y,q[1]+.001])}
     edgeLine(pts,mixC(paintFor([.5,0,.85]),sky,.22));
-  }
-  for(const side of sides){
+  }}
+  for(const side of sides){if(due())yield;
     const pts=[];
-    for(let k=0;k<=20;k++){const v=k/20,y=mix(roofFront.y,roofRear.y,v),w=mix(roofFront.x,roofRear.x,v);pts.push([side*w,y,mix(roofFront.z,roofRear.z,v)+.01*Math.sin(Math.PI*v)-.025])}
+    for(let k=0;k<=20;k++){if(due())yield;const v=k/20,y=mix(roofFront.y,roofRear.y,v),w=mix(roofFront.x,roofRear.x,v);pts.push([side*w,y,mix(roofFront.z,roofRear.z,v)+.01*Math.sin(Math.PI*v)-.025])}
     edgeLine(pts,mixC(paintFor([.4,0,.9]),sky,.18));
   }
   {
     const pts=[];
-    for(let k=0;k<=24;k++){const x=mix(-roofFront.x,roofFront.x,k/24);pts.push([x,roofFront.y,roofFront.z-.025*(x/roofFront.x)**2+.002])}
+    for(let k=0;k<=24;k++){if(due())yield;const x=mix(-roofFront.x,roofFront.x,k/24);pts.push([x,roofFront.y,roofFront.z-.025*(x/roofFront.x)**2+.002])}
     edgeLine(pts,mixC(paintFor([0,.4,.9]),sky,.2),()=>[0,.4,.9]);
     const tailTop=[];
-    for(let k=0;k<=30;k++){const x=mix(-1,1,k/30)*(section(tail+.012)[2][0]-.01);tailTop.push([x,tail+.012,topAt(tail+.012,Math.abs(x))])}
+    for(let k=0;k<=30;k++){if(due())yield;const x=mix(-1,1,k/30)*(section(tail+.012)[2][0]-.01);tailTop.push([x,tail+.012,topAt(tail+.012,Math.abs(x))])}
     edgeLine(tailTop,mixC(paintFor([0,-.6,.8]),sky,.15),()=>[0,-.6,.8]);
   }
   // The shoulder above the crease, leaning in.
@@ -332,13 +333,13 @@ function buildSportsBody(step){
   // Satin black skirt all round, and the floor.
   out.kind='trim';
   facet(6,nose,tail,(p,n)=>[scaleC(satin,.8+.2*Math.max(0,n[2])),0],(p)=>inArch(p[1],p[2]));
-  for(const side of sides)patch(out,(u,v)=>{
+  for(const side of sides){if(due())yield;patch(out,(u,v)=>{
     const y=mix(nose-.06,tail+.04,u),s=section(y);
     return [side*mix(s[7][0]-.02,0,v),y,sill];
-  },step*2.4,(p)=>Math.abs(p[0])>.55&&arches.some(a=>Math.abs(p[1]-a)<.42)?null:[scaleC(satin,.55),0],{crisp:false});
+  },step*2.4,(p)=>Math.abs(p[0])>.55&&arches.some(a=>Math.abs(p[1]-a)<.42)?null:[scaleC(satin,.55),0],{crisp:false});}
   // A gold double coachline just under the wedge crease, the full length:
   // 1.5 cm, a 1 cm gap, 0.7 cm. The car's signature.
-  for(const side of sides)for(const [below,half,shade] of [[.0085,.0075,1],[.0285,.0035,.88]]){
+  for(const side of sides){if(due())yield;for(const [below,half,shade] of [[.0085,.0075,1],[.0285,.0035,.88]]){if(due())yield;
     let run=[];
     const flush=()=>{if(run.length>1)line(out,run,half,scaleC(rgb('d8ae52'),shade),0,sideNormalOf(side));run=[]};
     for(let y=nose-.03;y>tail+.03;y-=.03){
@@ -347,7 +348,7 @@ function buildSportsBody(step){
       run.push(sidePoint(side,y,z,.0025));
     }
     flush();
-  }
+  }}
 
   // ---- front: thin blade, black lamp band, bumper with intakes, splitter.
   const noseS=section(nose);
@@ -366,14 +367,14 @@ function buildSportsBody(step){
   out.kind='trim';
   patch(out,(u,v)=>{const z=mix(sill,skirt,v),w=widthAt(noseS,z);return [mix(-w,w,u),faceY(z),z]},step*.7,()=>[satin,0]);
   // Intake slots: walls and a dark back wall behind the bumper.
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     patch(out,(u,v)=>[side*mix(.20,.50,u),faceY(.287)-.035,mix(.262,.312,v)],.01,(p,n,u,v)=>[scaleC(void_,1),0],{crisp:false});
-    for(const z of [.262,.312])patch(out,(u,v)=>[side*mix(.20,.50,u),mix(faceY(z),faceY(z)-.035,v),z],.01,()=>[rgb('141416'),0],{crisp:false});
+    for(const z of [.262,.312]){if(due())yield;patch(out,(u,v)=>[side*mix(.20,.50,u),mix(faceY(z),faceY(z)-.035,v),z],.01,()=>[rgb('141416'),0],{crisp:false});}
   }
   // The lamp units: 26 x 7 cm, a 1 cm chrome bezel, a lens running from white
   // at the top to grey-blue at the bottom, an amber indicator at the outer end.
   const onBand=(x,z,lift)=>[x,bandY(z)+lift,z];
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     const [lx,,lz]=sportsLamp;
     out.kind='lamp';
     patch(out,(u,v)=>onBand(side*(lx+mix(-.12,.12,u)),lz+mix(-.025,.025,v),.004),.008,(p,n,u,v)=>{
@@ -394,17 +395,17 @@ function buildSportsBody(step){
   // a thin dark shut line round it. The pod under the lid (its face, the two
   // side walls and a dark well below) only shows while the lid is up; the
   // shut line stays on the bonnet round the opening.
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     const {x0,x1,y0,y1}=lid,pt=(x,y)=>[side*x,y,topAt(y,x)+.002];
     const loop=[];
     for(const [xa,ya,xb,yb] of [[x0,y0,x1,y0],[x1,y0,x1,y1],[x1,y1,x0,y1],[x0,y1,x0,y0]])
-      for(let k=0;k<6;k++)loop.push(pt(mix(xa,xb,k/6),mix(ya,yb,k/6)));
+      {if(due())yield;for(let k=0;k<6;k++)loop.push(pt(mix(xa,xb,k/6),mix(ya,yb,k/6)));}
     loop.push(loop[0]);
     line(out,loop,.003,scaleC(rosso,.30),12,null,.006);
     out.orphan=true;out.popup=1;
     // The lid is three layers of paint, so nothing below shows through, not
     // even the lamps of the raised pod seen from behind.
-    for(const depth of [.005,.010])patch(out,(u,v)=>{const x=mix(x0+.004,x1-.004,u),y=mix(y0+.004,y1-.004,v);return [side*x,y,topAt(y,x)-depth]},.02,(p,n)=>[paintFor([0,0,1])],{crisp:false});
+    for(const depth of [.005,.010]){if(due())yield;patch(out,(u,v)=>{const x=mix(x0+.004,x1-.004,u),y=mix(y0+.004,y1-.004,v);return [side*x,y,topAt(y,x)-depth]},.02,(p,n)=>[paintFor([0,0,1])],{crisp:false});}
     out.popup=2;
     const sx=p=>[side*p[0],p[1],p[2]],faceN=[0,podFaceNormal[1],podFaceNormal[2]];
     // The face: a body-colour lip under the lid, then a black surround round
@@ -421,7 +422,7 @@ function buildSportsBody(step){
       if(d<-.004)return [mixC(rgb('9ea8b3'),rgb('4f5a66'),smooth(lensW-.031,lensW+.031,w)),0];
       return [rgb(d<.002?'5c6066':'121214'),0];
     },{thick:.002});
-    for(const lamp of [-.098,.098]){
+    for(const lamp of [-.098,.098]){if(due())yield;
       const c=[lidCentre+lamp,lensW];
       // A chrome ring and the lamp itself, white in the middle.
       const ring=[];
@@ -436,7 +437,7 @@ function buildSportsBody(step){
     // The side walls in body colour, from the lid down to below the bonnet
     // line, so no light shows between the raised pod and the bonnet.
     out.kind='paint';
-    for(const x of [x0+.004,x1-.004]){
+    for(const x of [x0+.004,x1-.004]){if(due())yield;
       const hinge=[x,y0,topAt(y0,x)],low=[x,y0-.02*Math.sin(popupAngle),topAt(y0,x)-.02*Math.cos(popupAngle)];
       patch(out,(u,v)=>{
         const base=lerp3(hinge,low,v),front=podFacePoint(x,podFace*v,-.004);
@@ -452,9 +453,9 @@ function buildSportsBody(step){
   // Soft halos in front of the raised lenses; only seen with the lights on
   // and the pods up.
   out.orphan=true;out.kind='beam';out.popup=4;
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     const [lx,ly,lz]=sportsPopupLamp;
-    for(const dy of [.05,.07])out.disc([side*lx,ly+dy,lz],[1,0,0],[0,0,1],.20,.20,rgb('fff6e0'),3,.75,.10);
+    for(const dy of [.05,.07]){if(due())yield;out.disc([side*lx,ly+dy,lz],[1,0,0],[0,0,1],.20,.20,rgb('fff6e0'),3,.75,.10);}
     out.disc([side*lx,ly+.03,lz],[1,0,0],[0,0,1],.15,.07,rgb('ffffff'),3,1,.04);
   }
   out.orphan=false;out.popup=0;
@@ -477,8 +478,8 @@ function buildSportsBody(step){
   out.kind='trim';
   // Plate recess, 52 x 12 cm, 1.5 cm deep.
   patch(out,(u,v)=>[mix(-.26,.26,u),tail+.015,mix(.465,.585,v)],.01,()=>[rgb('0e0e10'),0]);
-  for(const z of [.465,.585])patch(out,(u,v)=>[mix(-.26,.26,u),tail+.015*v,z],.008,()=>[rgb('1a1a1c'),0],{crisp:false});
-  for(const x of [-.26,.26])patch(out,(u,v)=>[x,tail+.015*v,mix(.465,.585,u)],.008,()=>[rgb('1a1a1c'),0],{crisp:false});
+  for(const z of [.465,.585]){if(due())yield;patch(out,(u,v)=>[mix(-.26,.26,u),tail+.015*v,z],.008,()=>[rgb('1a1a1c'),0],{crisp:false});}
+  for(const x of [-.26,.26]){if(due())yield;patch(out,(u,v)=>[x,tail+.015*v,mix(.465,.585,u)],.008,()=>[rgb('1a1a1c'),0],{crisp:false});}
   // The plate, 52 x 11 cm, cream with dark characters "SR 80".
   out.orphan=true;
   patch(out,(u,v)=>[mix(-.255,.255,u),tail+.011,mix(.47,.58,v)],.009,(p,n,u,v)=>{
@@ -490,12 +491,12 @@ function buildSportsBody(step){
   // Diffuser: a dark panel rising from the floor to the tail, 14 cm tall.
   const diffuserZ=y=>mix(.27,sill,(y-tail)/.30);
   patch(out,(u,v)=>{const y=mix(tail,tail+.30,v),w=widthAt(tailS,.27)-.02;return [mix(-w,w,u),y,diffuserZ(y)]},step*.8,()=>[rgb('141517'),0]);
-  for(const fx of [-.58,-.30,.30,.58])patch(out,(u,v)=>{const y=mix(tail+.005,tail+.28,u);return [fx,y,mix(sill+.005,diffuserZ(y),v)]},.01,()=>[rgb('1d1e20'),0],{crisp:false,thick:.002});
+  for(const fx of [-.58,-.30,.30,.58]){if(due())yield;patch(out,(u,v)=>{const y=mix(tail+.005,tail+.28,u);return [fx,y,mix(sill+.005,diffuserZ(y),v)]},.01,()=>[rgb('1d1e20'),0],{crisp:false,thick:.002});}
   // Twin round exhausts, 10 cm across, 28 cm apart: bright inner rim, dark core.
   out.orphan=true;out.kind='trim';
-  for(const ex of [-.14,.14]){
+  for(const ex of [-.14,.14]){if(due())yield;
     const cz=.205;
-    for(let i=0;i<44;i++){
+    for(let i=0;i<44;i++){if(due())yield;
       const a=TAU*i/44,c=Math.cos(a),s=Math.sin(a);
       out.disc([ex+.05*c,tail-.012,cz+.05*s],[-s,0,c],[0,1,0],.0075,.014,rgb('6c6f74'),0,.98,.002);
       out.disc([ex+.043*c,tail-.008,cz+.043*s],[-s,0,c],[0,1,0],.0065,.010,rgb('d0d4d8'),0,.98,.002);
@@ -541,7 +542,7 @@ function buildSportsBody(step){
   const yFront=h=>mix(screenBase.y-.01,roofFront.y,h),yRear=h=>mix(-.60,roofRear.y+.01,h);
   const yButt=h=>mix(-1.50,roofRear.y,h);
   const sideGlassPoint=(side,y,h)=>{const [xe,ze]=edge(y);return [side*mix(xe-.012,roofRear.x+(roofFront.x-roofRear.x)*smooth(roofRear.y,roofFront.y,y),h),y,mix(ze,1.05,h)]};
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     patch(out,(u,v)=>sideGlassPoint(side,mix(yRear(v),yFront(v),u),v),step*.85,(p,n,u,v)=>{
       const yf=yFront(v),yr=yRear(v),edgeIn=Math.min((yf-p[1])*.8,(p[1]-yr)*.8,v*.30,(1-v)*.30);
       if(edgeIn<.02){out.kind='trim';return [rubber,0]}
@@ -551,7 +552,7 @@ function buildSportsBody(step){
     // The pillar edges as lines of long splats, so they do not step.
     out.kind='trim';
     const pillar=[],rear=[];
-    for(let k=0;k<=12;k++){const h=k/12;pillar.push(add(sideGlassPoint(side,yFront(h)-.006,h),[side*.002,0,0]));rear.push(add(sideGlassPoint(side,yRear(h)+.006,h),[side*.002,0,0]))}
+    for(let k=0;k<=12;k++){if(due())yield;const h=k/12;pillar.push(add(sideGlassPoint(side,yFront(h)-.006,h),[side*.002,0,0]));rear.push(add(sideGlassPoint(side,yRear(h)+.006,h),[side*.002,0,0]))}
     line(out,pillar,.006,rubber,0,()=>[side,0,.3],.006);
     line(out,rear,.006,rubber,0,()=>[side,0,.3],.006);
     out.kind='paint';
@@ -566,9 +567,9 @@ function buildSportsBody(step){
   }
   // Engine cover louvres: seven crisp transverse slots, 3 cm wide.
   out.kind='trim';
-  for(let k=0;k<7;k++){
+  for(let k=0;k<7;k++){if(due())yield;
     const y=-.76-.105*k,z=section(y)[0][1]+.003;
-    for(const dy of [-.0075,.0075])line(out,[[-.44,y+dy,z],[.44,y+dy,z]],.0065,void_,0);
+    for(const dy of [-.0075,.0075]){if(due())yield;line(out,[[-.44,y+dy,z],[.44,y+dy,z]],.0065,void_,0);}
     line(out,[[-.44,y+.018,z+.001],[.44,y+.018,z+.001]],.004,mixC(rosso,sky,.35),12);
   }
   // A minimal interior seen through the glass: dash top, two headrests and
@@ -576,14 +577,14 @@ function buildSportsBody(step){
   out.orphan=true;out.kind='trim';
   const leather=rgb('8a5a3a');
   patch(out,(u,v)=>[mix(-.74,.74,u),mix(.58,.92,v),mix(.735,.75,v)],.025,()=>[rgb('2a2a2a'),0],{crisp:false});
-  for(const x of [-.36,.36]){
+  for(const x of [-.36,.36]){if(due())yield;
     box(out,[x-.125,-.40,.80],[x+.125,-.31,1.0],.025,(p,n,c,hi)=>[scaleC(leather,c===2&&hi?1.15:.85),0]);
     box(out,[x-.2,-.30,.42],[x+.2,-.20,.80],.035,(p,n,c,hi)=>[scaleC(leather,c===1&&hi?1:.75),0]);
     patch(out,(u,v)=>[x+mix(-.2,.2,u),mix(-.20,.25,v),.43],.04,()=>[scaleC(leather,.8),0],{crisp:false});
   }
   {
     const centre=[-.36,.42,.80],tilt=.45;
-    for(let i=0;i<40;i++){
+    for(let i=0;i<40;i++){if(due())yield;
       const a=TAU*i/40,c=Math.cos(a)*.18,s=Math.sin(a)*.18;
       const p=add(centre,[c,s*Math.sin(tilt),s*Math.cos(tilt)]);
       const t=[-Math.sin(a),Math.cos(a)*Math.sin(tilt),Math.cos(a)*Math.cos(tilt)];
@@ -593,20 +594,20 @@ function buildSportsBody(step){
   out.orphan=false;
 
   // ---- side details: door shut lines, handle slot, intake, mirror, arches.
-  for(const side of sides){
+  for(const side of sides){if(due())yield;
     const sp=(y,z)=>sidePoint(side,y,z,.003),dark=scaleC(rosso,.30);
     const doorFront=.78,doorBack=-.50,doorLow=.275;
     const top=y=>edge(y)[1]-.03;
     const onSide=sideNormalOf(side);
     out.kind='paint';
     const pts=[];
-    for(let k=0;k<=8;k++){const z=mix(doorLow,top(doorFront),k/8);pts.push(sp(doorFront+.02*(k/8),z))}
+    for(let k=0;k<=8;k++){if(due())yield;const z=mix(doorLow,top(doorFront),k/8);pts.push(sp(doorFront+.02*(k/8),z))}
     line(out,pts,.003,dark,12,onSide);
     const back=[];
-    for(let k=0;k<=8;k++){const z=mix(doorLow,top(doorBack),k/8);back.push(sp(doorBack,z))}
+    for(let k=0;k<=8;k++){if(due())yield;const z=mix(doorLow,top(doorBack),k/8);back.push(sp(doorBack,z))}
     line(out,back,.003,dark,12,onSide);
     const low=[];
-    for(let k=0;k<=16;k++)low.push(sp(mix(doorBack,doorFront,k/16),doorLow));
+    for(let k=0;k<=16;k++){if(due())yield;low.push(sp(mix(doorBack,doorFront,k/16),doorLow));}
     line(out,low,.003,dark,12,onSide);
     // Flush handle slot, 12 x 2 cm, at the rear of the door below the window.
     out.kind='trim';
@@ -616,9 +617,9 @@ function buildSportsBody(step){
     const yAt=(z,t)=>mix(intake.back,intake.front-.25*(z-intake.low),t);
     patch(out,(u,v)=>{const z=mix(intake.low,intake.high,v);return inner(yAt(z,u),z,depth)},.012,()=>[void_,0],{crisp:false});
     for(const [z,flip] of [[intake.low,1],[intake.high,-1]])
-      patch(out,(u,v)=>inner(yAt(z,u),z,v*depth),.010,(p,n,u,v)=>[scaleC(paintFor([0,0,flip>0?1:0]),.55*(1-v)+.05),0],{crisp:false});
-    for(const t of [0,1])patch(out,(u,v)=>{const z=mix(intake.low,intake.high,u);return inner(yAt(z,t),z,v*depth)},.010,(p,n,u,v)=>[scaleC(rosso,.45*(1-v)+.05),0],{crisp:false});
-    for(const z of [.405,.45,.495,.54])patch(out,(u,v)=>inner(yAt(z,u),z,mix(.010,depth,v)),.008,()=>[rgb('1b1c1e'),0],{thick:.002});
+      {if(due())yield;patch(out,(u,v)=>inner(yAt(z,u),z,v*depth),.010,(p,n,u,v)=>[scaleC(paintFor([0,0,flip>0?1:0]),.55*(1-v)+.05),0],{crisp:false});}
+    for(const t of [0,1]){if(due())yield;patch(out,(u,v)=>{const z=mix(intake.low,intake.high,u);return inner(yAt(z,t),z,v*depth)},.010,(p,n,u,v)=>[scaleC(rosso,.45*(1-v)+.05),0],{crisp:false});}
+    for(const z of [.405,.45,.495,.54]){if(due())yield;patch(out,(u,v)=>inner(yAt(z,u),z,mix(.010,depth,v)),.008,()=>[rgb('1b1c1e'),0],{thick:.002});}
     // Mirror: a wedge housing 15 x 7 x 9 cm on the front top corner of the
     // door, body colour over a black base.
     out.orphan=true;
@@ -643,7 +644,7 @@ function buildSportsBody(step){
     }
     out.orphan=false;
     // Wheel arches: a crisp lip, then black inside.
-    for(const a of arches){
+    for(const a of arches){if(due())yield;
       const bottom=Math.asin((sill-wheelRadius)/archRadius);
       const n=Math.ceil((Math.PI-2*bottom)*archRadius/.011);
       for(let i=0;i<=n;i++){
@@ -788,11 +789,14 @@ function surfaceCoordinates(points,ids,slices=48){
 // Builds splats with `build(step)`, choosing the step so the shape uses about
 // `share` of `count`.
 const lastStep=new Map();
-function fitted(build,count,step0,key,share=.97){
-  let step=lastStep.get(key)??step0,shape=build(step);
+// What a builder made: its value, or, for a builder that works in steps, what they return.
+function* made(work){return work?.next?yield* work:work}
+function* fitted(build,count,step0,key,share=.97){
+  let step=lastStep.get(key)??step0,shape=yield* made(build(step));
   for(let k=0;k<6&&(shape.length>count||shape.length<(share-.04)*count);k++){
+    if(due())yield;
     step*=Math.sqrt(shape.length/(share*count));
-    shape=build(step);
+    shape=yield* made(build(step));
   }
   lastStep.set(key,step);
   while(shape.length>count)shape.pop();
@@ -850,7 +854,9 @@ export function rallyRecords(car){
   return rally;
 }
 // Returns {records, hints} of the sports car for the rally car's splats.
-export function makeSportsTargets(car,base=rallyRecords(car)){
+export function makeSportsTargets(car,base=rallyRecords(car)){return finishSteps(sportsTargetSteps(car,base))}
+// makeSportsTargets in steps (steps.js).
+function* sportsTargetSteps(car,base){
   const count=car.count,out=new Float32Array(count*morphFloats);
   const rally=Float32Array.from(base);
   for(let i=0;i<count;i++)rally[i*recordFloats+7]=1;
@@ -896,20 +902,20 @@ export function makeSportsTargets(car,base=rallyRecords(car)){
     return k==='paint'&&inCabin(i)&&rally[i*16+2]>1.05&&lum(i)>.6?'roof':k;
   };
   // The sports body, built to use most of the splats.
-  const body=fitted(buildSportsBody,rallyIds.length+orphanX.length,.0218,'body',.95);
+  const body=yield* fitted(sportsBodySteps,rallyIds.length+orphanX.length,.0218,'body',.95);yield;
   const sportsIds=[],orphanY=[];
   body.forEach((s,i)=>(s.orphan?orphanY:sportsIds).push(i));
   // Surface coordinates of both bodies, then pairs within each kind.
   const ru=surfaceCoordinates(rp,rallyIds),su=surfaceCoordinates(i=>body[i].p,sportsIds);
   const R=new Float32Array(count*3),S=new Float32Array(body.length*3);
   rallyIds.forEach((id,n)=>R.set(ru.subarray(3*n,3*n+3),3*id));
-  sportsIds.forEach((id,n)=>S.set(su.subarray(3*n,3*n+3),3*id));
+  sportsIds.forEach((id,n)=>S.set(su.subarray(3*n,3*n+3),3*id));yield;
   const byKind=(ids,kindOf)=>{const m=new Map();for(const i of ids){const k=kindOf(i);if(!m.has(k))m.set(k,[]);m.get(k).push(i)}return m};
   const rKinds=byKind(rallyIds,kindOfRally),sKinds=byKind(sportsIds,i=>body[i].kind??'trim');
   const pairs=new Map(),kindOf=new Map();let restR=[],restS=[];
   for(const [kind,ids] of rKinds){
     const [p,la,lb]=pairSurface(R,Int32Array.from(ids),S,Int32Array.from(sKinds.get(kind)??[]));
-    p.forEach((b,a)=>{pairs.set(a,b);kindOf.set(a,kind)});restR.push(...la);restS.push(...lb);
+    p.forEach((b,a)=>{pairs.set(a,b);kindOf.set(a,kind)});restR.push(...la);restS.push(...lb);yield;
   }
   for(const [kind,ids] of sKinds)if(!rKinds.has(kind))restS.push(...ids);
   // What is left of each kind has no partner: it sinks or grows in place.
@@ -934,10 +940,10 @@ export function makeSportsTargets(car,base=rallyRecords(car)){
     return flow;
   };
   const atRally=a=>rp(a),atSports=(a,b)=>body[b].p;
-  let flow=flowOf(atRally);
+  let flow=flowOf(atRally);yield;
   for(const [a,b] of [...pairs])if(len(sub(sub(body[b].p,rp(a)),flow.get(a)))>.6){pairs.delete(a);restR.push(a);restS.push(b)}
-  flow=flowOf(atRally);
-  const flowS=flowOf(atSports);
+  flow=flowOf(atRally);yield;
+  const flowS=flowOf(atSports);yield;
   if(globalThis.DEV){
     let clamped=0;
     pairs.forEach((b,a)=>{const off=Math.abs(dot(sub(sub(body[b].p,rp(a)),flow.get(a)),rallyNormal(rally,a)));if(off>.02)clamped++;globalThis.DEV.push(off)});
@@ -969,10 +975,11 @@ export function makeSportsTargets(car,base=rallyRecords(car)){
   const XP=new Float32Array(count*3),YP=new Float32Array(body.length*3);
   for(const i of X)XP.set(rp(i),3*i);
   for(const i of Y)YP.set(body[i].p,3*i);
-  const [op,lx,ly]=pairShares(XP,Int32Array.from(X),YP,Int32Array.from(Y));
+  const [op,lx,ly]=pairShares(XP,Int32Array.from(X),YP,Int32Array.from(Y));yield;
   // Any sports part still without a rally splat takes one of the rest.
   ly.forEach((b,n)=>{if(n<lx.length)op.set(lx[n],b)});
   for(const i of X){
+    if(due())yield;
     const p=rp(i),a=nearestPaired(p,sinking.has(i)?paintGrid:anyGrid),n=rallyNormal(rally,a);
     // Straight down the normal: the foot of p on the body at the carrier.
     const foot=add(p,scale(n,dot(sub(rp(a),p),n))),travel=sub(body[pairs.get(a)].p,rp(a));
@@ -982,10 +989,11 @@ export function makeSportsTargets(car,base=rallyRecords(car)){
   }
   // Wheels: built per axle, paired tyre with tyre and rim with rim in the
   // wheel's own frame, radius measured within each kind.
-  car.wheels.forEach((wheel,wi)=>{
+  for(const [wi,wheel] of car.wheels.entries()){
+    if(due())yield;
     const front=wheelLayout[wi].pivot[1]>0,side=Math.sign(wheelLayout[wi].pivot[0]);
     const from=wheelLayout[wi].pivot,to=sportsWheelLayout[wi].pivot;
-    const built=fitted(step=>buildSportsWheel(front,step).out,wheel.count,front?.024:.025,front?'front':'rear',.99);
+    const built=yield* fitted(step=>buildSportsWheel(front,step).out,wheel.count,front?.024:.025,front?'front':'rear',.99);
     const n=wheel.count;
     const local=i=>{const k=(wheel.first+i)*16;return [side*(rally[k]-from[0]),rally[k+1]-from[1],rally[k+2]-from[2]]};
     const rimOf=i=>{const k=(wheel.first+i)*16;return .3*rally[k+12]+.59*rally[k+13]+.11*rally[k+14]>.3?'rim':'tyre'};
@@ -1018,7 +1026,7 @@ export function makeSportsTargets(car,base=rallyRecords(car)){
       // The extra texels carry both hubs: the shader blends around them.
       write(wheel.first+i,{...s,p,axes:s.axes.map(a=>[side*a[0],a[1],a[2]])},0,[from,to]);
     }
-  });
+  }
   // Records and hints apart; each splat keeps the type it has in the rally car.
   const records=new Float32Array(count*formFloats),hints=new Float32Array(count*hintFloats);
   for(let i=0;i<count;i++){
@@ -1041,11 +1049,14 @@ const rallyHubs=wheelLayout.map(w=>w.pivot),sportsHubs=sportsWheelLayout.map(w=>
 // form may name its wheel hubs (`hubs`, else those of the form it is blended
 // with); add further forms with car.morph.add({name,records,...}) before the
 // renderer is made, and find them by name (car.morph.index).
-export function makePlayerCar(){
-  const car=makeRallyCar(),base=rallyRecords(car);
+export function makePlayerCar(){return finishSteps(playerCarSteps())}
+// makePlayerCar in steps (steps.js), for the loading screen.
+export function* playerCarSteps(){
+  const car=makeRallyCar();yield;
+  const base=rallyRecords(car);
   car.morph=makeMorphSet({count:car.count,base,name:'rally',wave:carWave});
-  car.morph.forms[0].hubs=rallyHubs;
-  car.morph.add({name:'sports',...makeSportsTargets(car,base),hubs:sportsHubs});
+  car.morph.forms[0].hubs=rallyHubs;yield;
+  car.morph.add({name:'sports',...(yield* sportsTargetSteps(car,base)),hubs:sportsHubs});yield;
   addSwarmForm(car);
   return car;
 }

@@ -13,6 +13,7 @@ import {laneEdges} from './side-roads.js';
 import {birch,birchLeaves,alder,brackenFern,bilberry,heather,moorGrass,mossCushion,birchLitter,flyAgarics,boletes,
   lichenStone,birchSapling,fallenBirch,birchStump,sedgeTussock,reeds,cottonGrass,sphagnum,cattails,lilyPads} from './birch-flora.js';
 import {swampSpruce,youngSpruce} from './conifers.js';
+import {due} from './engine/steps.js';
 
 export const birchWood={name:'Turbera de los Abedules',type:'Birch bog'};
 // The destination: on the track in the birches above the bog, heading uphill to the west.
@@ -189,10 +190,10 @@ function treeKindAt(x,y,pick,wet,shore){
 
 // Builds the wood and the bog: trees, understory, mud, the water surface and its
 // rain rings. route.ponds tells the renderer where the water lies.
-export function addBirchSwamp(land,route,slopes,obstacle,lanes){
+export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
   const forest=land.forest,models=forest.models,rand=random(0xb1c4),edge=laneEdges(lanes);
   const index={};
-  for(const [name,k] of Object.entries({...treeKinds,...plantKinds}))index[name]=Array.from({length:k.n},(_,i)=>models.push(k.make(i))-1);
+  for(const [name,k] of Object.entries({...treeKinds,...plantKinds})){if(due())yield;index[name]=Array.from({length:k.n},(_,i)=>models.push(k.make(i))-1);}
   const noMirror=new Set(index.lilies);
   const surface=(x,y)=>route.surface(x,y);
   const shadow=rgb('3a2e1e');
@@ -213,6 +214,7 @@ export function addBirchSwamp(land,route,slopes,obstacle,lanes){
   }
   const shoreAt=(x,y)=>pondAt(x,y)?.inside??-99;
   for(let i=0;i<30000;i++){
+    if(due())yield;
     const x=rand(-510,-118),y=rand(392,722),dice=rand(0,1),age=rand(0,1),pick=rand(0,1),turn=rand(0,TAU),tone=rand(.86,1.1),v=rand(0,1),grow=rand(0,1);
     const cover=birchCover(x,y);
     if(dice>cover*.97)continue;
@@ -261,14 +263,16 @@ export function addBirchSwamp(land,route,slopes,obstacle,lanes){
     ['cotton',.05],['sapling',.04],['fallen',.03],['stump',.02]];
   const margin=[['sedge',.28],['sphagnum',.2],['cotton',.14],['reeds',.12],['cattail',.1],['moorGrass',.1],['fallen',.03],['stump',.03]];
   for(const t of trees){
+    if(due())yield;
     const n=Math.floor(rand(0,3.5));
-    for(let j=0;j<n;j++){
+    for(let j=0;j<n;j++){if(due())yield;
       const a=rand(0,TAU),r=rand(.8,3)*Math.max(.6,t.scale),x=t.x+Math.cos(a)*r,y=t.y+Math.sin(a)*r;
       if(shoreAt(x,y)> -.8||edge(x,y)<.5)continue;
       put(pickOf(bogness(x,y)>.4?damp:dry,rand(0,1)),x,y,rand(.75,1.3));
     }
   }
   for(let i=0;i<36000;i++){
+    if(due())yield;
     const x=rand(-510,-118),y=rand(392,722),dice=rand(0,1),choice=rand(0,1),size=rand(.7,1.35);
     const cover=birchCover(x,y);
     if(dice>cover*.92)continue;
@@ -279,8 +283,9 @@ export function addBirchSwamp(land,route,slopes,obstacle,lanes){
   // The pools: water lilies, sunken trunks, reeds and bulrushes in the shallows,
   // and a ring of sedge, cotton grass and peat moss on the shore.
   for(const p of ponds){
+    if(due())yield;
     const area=Math.PI*p.rx*p.ry;
-    for(let i=0;i<area*.35;i++){
+    for(let i=0;i<area*.35;i++){if(due())yield;
       const a=rand(0,TAU),r=Math.sqrt(rand(0,1))*Math.max(p.rx,p.ry)*pondReach,x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;
       const s=pondInside(p,x,y),pick=rand(0,1),size=rand(.75,1.25);
       if(s< -4)continue;
@@ -293,8 +298,9 @@ export function addBirchSwamp(land,route,slopes,obstacle,lanes){
   // Mud on the shore: dark, wet and trampled, between the water and the peat.
   const mud=rgb('2e261c'),peat=rgb('3e3422');
   for(const p of ponds){
+    if(due())yield;
     const R=Math.max(p.rx,p.ry)*pondReach+3;
-    for(let i=0;i<R*R*1.2;i++){
+    for(let i=0;i<R*R*1.2;i++){if(due())yield;
       const x=p.x+rand(-R,R),y=p.y+rand(-R,R),s=pondInside(p,x,y);
       if(s>.6||s< -2.6)continue;
       const [gx,gy]=slopes(x,y),r=rand(.4,.9);
@@ -314,13 +320,14 @@ export function addBirchSwamp(land,route,slopes,obstacle,lanes){
     }
   });
   // The track runs muddy through the low ground: puddles in its ruts.
-  for(const lane of lanes.filter(l=>l.lane.name==='Senda del Otoño'))for(let s=0;s<lane.length;s+=.8){
+  for(const lane of lanes.filter(l=>l.lane.name==='Senda del Otoño')){if(due())yield;for(let s=0;s<lane.length;s+=.8){
+    if(due())yield;
     const q=lane.at(s);
     if(birchCover(q.x,q.y)<.3||surface(q.x,q.y)>13.5||rand(0,1)>.32)continue;
     const off=(rand(0,1)<.5?-.85:.85)+rand(-.12,.12),x=q.x+q.nx*off,y=q.y+q.ny*off,[gx,gy]=slopes(x,y);
     const r=rand(.25,.6);
     land.add(x,y,surface(x,y)+.02,r*1.8,r,.012,shade(rgb('2a2418'),rand(.8,1.1)),Math.atan2(q.ny,q.nx)+Math.PI/2,.85,5,gx,gy);
-  }
+  }}
   route.ponds=ponds.map(p=>({...p}));
   return {trees:trees.length,understory:under.length};
 }

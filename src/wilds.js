@@ -20,8 +20,17 @@ const recipes={
     small:[['dryShrub',.11,.6,1.5],['pricklyPear',.012,.6,1.3],['goldGrass',.03,.6,1.1]]},
   savanna:{big:[['acacia',.04,5,9.5],['termite',.014,1.4,3.6],['boulderRed',.012,.5,1.8]],
     small:[['goldGrass',.33,.8,1.5],['dryShrub',.04,.7,1.4]]},
-  lavender:{big:[['cypress',.028,6,13],['olive',.016,3.6,5.6],['boulderGranite',.008,.5,1.6]],
-    small:[['lavender',.55,.9,1.5],['poppies',.05,.9,1.5]],rows:true},
+  // The Mediterranean heath (garrigue): clumps of kermes oak, lentisk, gorse, rosemary and
+  // rockrose close up in patches, thickest on the cooler slopes facing north; holm oaks and
+  // cork oaks in groups and alone, a few stone pines, wild olives and cypresses; pale
+  // limestone in blocks and outcrops, most where the slope is steep. Between them lavender,
+  // thyme, rosemary, rockrose and dry grass (heath-flora.js).
+  lavender:{big:[['garrigue',.27,2.5,6,{patch:[34,64,.55],north:.3,steep:.15}],
+      ['holmOak',.03,5,10,{patch:[95,302,1.25],north:.5}],['corkOak',.012,6,11,{patch:[95,302,1.25],north:1}],
+      ['umbrella',.007,8,14,{patch:[150,303,.9]}],['olive',.006,3.6,5.6],['cypress',.005,6,13],
+      ['boulderGranite',.028,.5,1.8,{steep:1.2}],['outcropGranite',.01,1.2,3.4]],
+    small:[['lavender',.085,.7,1.3,{patch:[23,304,.6]}],['thyme',.06,.6,1.1],['rosemary',.035,.7,1.2],['cistus',.03,.7,1.2],
+      ['goldGrass',.05,.6,1.1],['poppies',.012,.9,1.5]]},
   pines:{big:[['pine',.12,7,17],['umbrella',.035,5,9],['juniper',.02,2.5,5],['oak',.02,6,11],['boulderGranite',.02,.6,2.6]],
     small:[['fern',.17,.8,1.6],['mushrooms',.012,.3,.5],['dryShrub',.03,.6,1.2]]},
   blossom:{big:[['cherry',.075,4,7.5],['oak',.012,6,10],['boulderGranite',.008,.5,1.5]],
@@ -37,9 +46,26 @@ const recipes={
 };
 // Templates modelled 10 m tall are scaled by their height.
 const tall=new Set(['saguaro','deadTree','acacia','birchGold','birchFlame','cherry','spruce','spruceOld','fir','spruceWorn','spruceYoung','snag','fallenSpruce','cypress','termite','menhir',
-  'pine','umbrella','olive','palm','palmFan','oak','juniper','ocotillo']);
+  'pine','umbrella','olive','palm','palmFan','oak','juniper','ocotillo','holmOak','corkOak']);
+// Large elements a car drives through and bends over (where they are smaller than this).
+const pliant={juniper:3.2,spruceYoung:3.2,garrigue:Infinity};
 // Radius of the solid foot as a share of the size, for collisions.
 const foot={saguaro:.055,cholla:.22,ocotillo:.02,termite:.2,menhir:.12,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
+
+// How much likelier an element of a recipe is at a place than its chance says (the fifth
+// entry of a recipe line; without it, as likely everywhere): patch [size, seed, contrast]
+// gathers it in patches of about that size, north favours slopes that face north (cooler and
+// moister), steep favours steep ground. slope(): the ground's gradient there, asked once.
+function preference(prefer,x,y,slope){
+  let m=1;
+  if(prefer.patch){const [size,seed,contrast]=prefer.patch;m*=clamp(1+contrast*3*(noise(x/size,y/size,seed)-.5),.08,2.2)}
+  if(prefer.north||prefer.steep){
+    const [gx,gy]=slope(),steep=Math.hypot(gx,gy);
+    if(prefer.north)m*=1+prefer.north*clamp(-gy*7,-1,1)*Math.min(1,steep*12);
+    if(prefer.steep)m*=1+prefer.steep*(clamp(steep/.22,0,1)-.35);
+  }
+  return Math.max(0,m);
+}
 
 function cellSeed(ix,iy){
   let h=Math.imul(ix,374761393)^Math.imul(iy,668265263);
@@ -113,6 +139,13 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     const {weights}=biome(x,y);
     let r=0,g=0,b=0;
     for(let i=0;i<biomes.length;i++){r+=weights[i]*biomes[i].soil[0];g+=weights[i]*biomes[i].soil[1];b+=weights[i]*biomes[i].soil[2]}
+    // Biomes with a mottled ground lay their patches over it (where they hold any share).
+    for(let i=0;i<biomes.length;i++){
+      const m=biomes[i].mottle;
+      if(!m||weights[i]<.001)continue;
+      const patch=smooth((noise(x/m.size,y/m.size,61+i)+.45*noise(x/(m.size*.37),y/(m.size*.37),67+i)-.58)/.26)*m.share*weights[i];
+      r+=(m.colour[0]-biomes[i].soil[0])*patch;g+=(m.colour[1]-biomes[i].soil[1])*patch;b+=(m.colour[2]-biomes[i].soil[2])*patch;
+    }
     const grain=.93+.12*noise(x/23,y/23,91);
     return [colour[0]+(r*grain-colour[0])*w,colour[1]+(g*grain-colour[1])*w,colour[2]+(b*grain-colour[2])*w];
   }
@@ -154,7 +187,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       }
       // Small plants, young junipers and young spruces give way to a car: a negative tint
       // lets the shader bend them over where one has driven (see trackBend).
-      const yielding=isSmall||((name==='juniper'||name==='spruceYoung')&&size<3.2);
+      const yielding=isSmall||size<(pliant[name]??0);
       const t={model:made[Math.floor(rand(0,made.length))],x,y,z:surface(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.10)*(yielding?-1:1)};
       if(isSmall){
         const [gx,gy]=slopes(x,y);
@@ -180,14 +213,15 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       for(let j=0;j<points;j++)for(let i=0;i<points;i++){
         const jx=rand(.08,.92),jy=rand(.08,.92),dice=rand(0,1),size=rand(0,1),keep=rand(0,1);
         const recipe=recipeAt(ox+(i+.5)*pitch,oy+(j+.5)*pitch,rand);
-        const x=ox+(i+jx)*pitch,y=oy+(j+(recipe.rows&&isSmall?.5+.16*(jy-.5):jy))*pitch;
+        const x=ox+(i+jx)*pitch,y=oy+(j+jy)*pitch;
         if(list.length>=limit||keep>wildness(x,y))continue;
         if(circle&&Math.hypot(x-cx,y-cy)<14)continue;
         // Bedrock shows in places, with open ground between.
         const grouped=.25+2.6*smooth((noise(x/85,y/85,5)-.52)/.16);
-        let chance=dice;
-        for(const [name,odds,low,high] of isSmall?recipe.small:recipe.big){
-          chance-=odds*(name.startsWith('outcrop')?grouped:1);
+        let chance=dice,gradient=null;
+        const slope=()=>gradient??=slopes(x,y);
+        for(const [name,odds,low,high,prefer] of isSmall?recipe.small:recipe.big){
+          chance-=odds*(name.startsWith('outcrop')?grouped:1)*(prefer?preference(prefer,x,y,slope):1);
           if(chance<0){put(list,name,x,y,low+(high-low)*size*size,isSmall);break}
         }
       }
@@ -211,6 +245,6 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       for(let ix=Math.floor((x-reach)/wildCell);ix<=Math.floor((x+reach)/wildCell);ix++)
         for(const o of cell(ix,iy).obstacles)if(Math.abs(o.x-x)<reach+o.r&&Math.abs(o.y-y)<reach+o.r)visit(o);
   }
-  return {cell,wildness,place,soil,bare,obstaclesNear,roadDistance,biome};
+  return {cell,wildness,place,soil,bare,obstaclesNear,roadDistance,biome,models};
 }
 export {biomeIndex};

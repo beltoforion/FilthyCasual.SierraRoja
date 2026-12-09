@@ -3,6 +3,8 @@
 // A splat occupies four RGBA texels; a row holds 2048 texels (512 splats).
 // When the GPU's maximum texture height is too small for all rows, the rows
 // continue on further pages (layers) of the array.
+import {gpuDone} from './steps.js';
+
 export const rowTexels=2048,splatTexels=4;
 
 export function makeSplatStore(gl,texels){
@@ -23,19 +25,25 @@ export function makeSplatStore(gl,texels){
       gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA32F,rowTexels,height,pages,0,gl.RGBA,gl.FLOAT,store.staging);
       store.staging=null;
     },
-    // commit() in parts of `rows` rows, for a generator of a loading screen that yields
-    // between them: the same texture, without one long stop of the page.
-    *commitParts(rows=1024){
+    // commit() in parts of `rows` rows (2 MB at 64), for a loading screen that runs its work
+    // in steps (steps.js): the same texture, without one long stop of the page. At most two
+    // parts are on their way to the driver: before the next, the work yields the condition
+    // that the one before last has arrived (gpuDone), so that a busy driver does not hold
+    // the page inside the upload call.
+    *commitParts(rows=64){
       store.texture=gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D_ARRAY,store.texture);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA32F,rowTexels,height,pages);
+      const sent=[];
       for(let row=0;row<height*pages;row+=rows){
-        yield;
+        yield sent.length<2?undefined:sent.shift();
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,store.texture);
         store.uploadRows(row,Math.min(rows,height*pages-row),store.staging.subarray(row*rowTexels*4));
+        sent.push(gpuDone(gl));
       }
+      for(const part of sent)part.drop?.();
       store.staging=null;
     },
     bind(){gl.bindTexture(gl.TEXTURE_2D_ARRAY,store.texture)},

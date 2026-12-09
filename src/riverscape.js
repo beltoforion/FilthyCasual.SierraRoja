@@ -4,12 +4,14 @@
 import {noise} from './biomes.js';
 import {clamp} from './cloud.js';
 import {smooth} from './regions.js';
-import {addWaterSurface} from './water-surface.js';
+import {addWaterSurfaceSteps} from './water-surface.js';
 import {inlandLevel,inlandWater,inlandFlow,shoreAt,waterRegions,watersBuildTime} from './waters.js';
 import {addBridges} from './bridge-works.js';
 import {bridges} from './bridges.js';
 import {addBankLife} from './bank-life.js';
-import {addSuspensionBridge} from './suspension-bridge.js';
+import {addSuspensionBridgeSteps} from './suspension-bridge.js';
+import {carBottom} from './boat-physics.js';
+import {due} from './engine/steps.js';
 
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 // Deeper than this the car floats off: it is put back on the bank it came from.
@@ -52,9 +54,10 @@ function waterBare(x,y,wild){
 }
 
 // tools: {forest, models, obstacle, floor, slopes, elevation, tint}
-export function addInlandWaters(land,route,tools){
+export function* addInlandWaters(land,route,tools){
   const began=performance.now(),before=land.count;
-  const carriers=addWaterSurface(land);
+  const carriers=yield* addWaterSurfaceSteps(land);
+  yield;
   // The boat floats on every water registered here: (x, y) -> level or null.
   (route.waters??=[]).push(inlandLevel);
   // Water at a place for the physics: {level, depth, flow} or null; ground is the real ground there.
@@ -101,18 +104,24 @@ export function addInlandWaters(land,route,tools){
   const works={...tools,solid,lamp:(x,y,z,strength=1)=>route.waterLamps.push([x,y,z,strength]),
     shade:(x,y,r,top,green=1)=>skyline.push([x,y,r,top,green])};
   // What was planted before the waters were known and now stands in them goes.
-  const dry=t=>!(inlandWater(t.x,t.y)?.depth>.05);
+  // (Felled with their trunks: forest.fell, trees.js.)
+  const wet=t=>inlandWater(t.x,t.y)?.depth>.05;
   const {forest}=tools,gone=forest.trees.length+(forest.understory?.length??0);
-  for(const list of [forest.trees,forest.understory??[]]){const kept=list.filter(dry);list.length=0;list.push(...kept)}
+  forest.fell(route.obstacles,wet);
+  yield;
   const cleared=gone-forest.trees.length-(forest.understory?.length??0);
-  const bridgeSplats=addBridges(land,route,works);
-  const great=addSuspensionBridge(land,route,works);
-  const life=addBankLife(land,route,works);
+  const bridgeSplats=yield* addBridges(land,route,works);
+  yield;
+  const great=yield* addSuspensionBridgeSteps(land,route,works);
+  yield;
+  const life=yield* addBankLife(land,route,works);
+  yield;
   // Wakes: behind everything that stands in running water (a pier, a pile, a boulder) the
   // surface is torn into white water for a few lengths downstream. Written into the field
   // of white water before the renderer makes its maps of it.
   let wakes=0;
   for(const o of route.waterSolids){
+    if(due())yield;
     if(o.bottom!==undefined&&o.top!==undefined&&o.bottom>(inlandLevel(o.x,o.y)??1e9)+.3)continue;
     const w=inlandWater(o.x,o.y);
     if(!w)continue;
@@ -122,7 +131,7 @@ export function addInlandWaters(land,route,tools){
     const r=waterRegions().find(r=>o.x>=r.x0&&o.x<=r.x1&&o.y>=r.y0&&o.y<=r.y1);
     if(!r)continue;
     wakes++;
-    for(let s=-.5*o.r;s<=length;s+=r.step*.5){
+    for(let s=-.5*o.r;s<=length;s+=r.step*.5){if(due())yield;
       const i=Math.round((o.x+fx*s-r.x0)/r.step),j=Math.round((o.y+fy*s-r.y0)/r.step);
       if(i<0||j<0||i>=r.nx||j>=r.ny)continue;
       const k=j*r.nx+i;
@@ -131,9 +140,10 @@ export function addInlandWaters(land,route,tools){
     }
   }
   const cell=24,buckets=new Map();
-  for(const s of skyline)for(let i=Math.floor((s[0]-s[2])/cell);i<=Math.floor((s[0]+s[2])/cell);i++)for(let j=Math.floor((s[1]-s[2])/cell);j<=Math.floor((s[1]+s[2])/cell);j++){
+  for(const s of skyline){if(due())yield;for(let i=Math.floor((s[0]-s[2])/cell);i<=Math.floor((s[0]+s[2])/cell);i++){if(due())yield;for(let j=Math.floor((s[1]-s[2])/cell);j<=Math.floor((s[1]+s[2])/cell);j++){
+    if(due())yield;
     const k=i*65536+j;let list=buckets.get(k);if(!list)buckets.set(k,list=[]);list.push(s);
-  }
+  }}}
   // The sky line the water mirrors: the ground, and what stands on it.
   route.waterSkyline=(x,y)=>{
     let top=tools.elevation(x,y),green=0;
@@ -145,9 +155,10 @@ export function addInlandWaters(land,route,tools){
   // is too deep it is put back on the bank it came from (physics.js keeps that place).
   route.wading=(v,dt)=>{
     v.wading=0;
-    const w=inlandWater(v.x,v.y,route.surface(v.x,v.y)+(route.impacts?.height(v.x,v.y)??0));
-    // Up on a bridge or a landing the car is dry.
-    if(!w||v.z>w.level+.4)return null;
+    // The car's own depth: the water over its wheels (boat-physics.js, waterDepth), so up on
+    // a bridge or a landing, or in the air over the water, it is dry.
+    const w=inlandWater(v.x,v.y,Math.max(route.surface(v.x,v.y)+(route.impacts?.height(v.x,v.y)??0),carBottom(v)));
+    if(!w)return null;
     v.wading=w.depth;
     // With the boat (boat-physics.js: the car carries `afloat`) the car floats up in deep water
     // and that model drags at the wheels; here the water only counts as not dry.

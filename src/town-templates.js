@@ -34,14 +34,15 @@ function template(seed,build){
 // A ring of boxes round the vertical axis through (cx,cy): n staves whose outer faces follow
 // the line from radius r0 at height z0 to r1 at z1 (a cylinder, a tapering shaft, a cone
 // or a bowl), each t thick. The staves overlap a little at their edges, so no seam opens.
-export function frustum(cloud,cx,cy,r0,z0,r1,z1,n,t,colour,{phase=0,widen=1.02,material=0,tone=null}={}){
+// layer as for any splat (8 always, 12 only near by).
+export function frustum(cloud,cx,cy,r0,z0,r1,z1,n,t,colour,{phase=0,widen=1.02,material=0,tone=null,layer=8}={}){
   const dr=r1-r0,dz=z1-z0,len=Math.hypot(dr,dz),hw=Math.max(r0,r1)*Math.tan(Math.PI/n)*widen;
   const rm=(r0+r1)/2,zm=(z0+z1)/2;
   // A flat ring: plates lying level, from r0 to r1, t thick under z0.
   if(Math.abs(dz)<1e-6){
     for(let i=0;i<n;i++){
       const a=TAU*(i+phase)/n,c=tone?shade(colour,tone(i)):colour;
-      cloud.boxUpright(cx+rm*Math.cos(a),cy+rm*Math.sin(a),z0-t,z0,a,Math.abs(dr)/2,(rm+Math.abs(dr)/2)*Math.tan(Math.PI/n)*widen,c,{material});
+      cloud.boxUpright(cx+rm*Math.cos(a),cy+rm*Math.sin(a),z0-t,z0,a,Math.abs(dr)/2,(rm+Math.abs(dr)/2)*Math.tan(Math.PI/n)*widen,c,{material,layer});
     }
     return;
   }
@@ -50,7 +51,7 @@ export function frustum(cloud,cx,cy,r0,z0,r1,z1,n,t,colour,{phase=0,widen=1.02,m
     // Up the stave and out of it, in the plane through the axis.
     const S=[dr*ca/len,dr*sa/len,dz/len],N=[dz*ca/len,dz*sa/len,-dr/len];
     cloud.box([cx+rm*ca-N[0]*t/2,cy+rm*sa-N[1]*t/2,zm-N[2]*t/2],[hw,t/2,len/2],{x:[-sa,ca,0],z:S},
-      tone?shade(colour,tone(i)):colour,{material});
+      tone?shade(colour,tone(i)):colour,{material,layer});
   }
 }
 

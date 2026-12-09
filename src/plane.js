@@ -1,22 +1,25 @@
-// Car and aeroplane as one vehicle: the player asks for the plane (key F), the physics
+// Car and aeroplane as one vehicle: the player asks for the plane (key T, in turn with the cars), the physics
 // flies it (vehicle.flying, physics.js and plane-physics.js), and its shape follows
 // (engine/morph.js): into the plane where the car stands or rolls, and back into the car
-// it was once the plane has landed and stopped, or when the game sets it down as the car.
+// wherever the plane is: on the ground it rolls on, in the air it falls. Or when the game sets
+// it down as the car.
 //
 //   const plane=makePlaneControl(carShape,{sports:sportsForm});   // carShape: makeMorphState
 //   plane.attach(addPlaneForm(car));                               // the number of the plane's form
-//   plane.toggle(vehicle,route,{afloat,busy})                      // key F: null, or why not
+//   plane.toggle(vehicle,route,{afloat,busy})                      // key T: null, or why not
 //   every frame, after the physics and before the boat's step:
 //     plane.step(vehicle); … vehicle.morphLeg=carShape.step(dt).leg();
 //     if(plane.involved){vehicle.morph=plane.sportsShare()} vehicle.planeShare=plane.share();
 //
-// As the plane, the car's own change of form (key T) has nothing to show; plane.choose()
-// instead sets which car the plane turns back into.
-import {planeWave,planeSeconds,planeName} from './plane-form.js';
-import {launchPlane,planeStopped} from './plane-physics.js';
+// plane.choose() sets which car the plane turns back into.
+import {planeWave,planeSeconds,planeName,planeLines} from './plane-form.js';
+import {launchPlane} from './plane-physics.js';
 import {westPortal,boreX,boreY,boreLength} from './yosemite-road.js';
 
 export {planeName};
+// The plane's box in the car's frame (centre, half span and half length): the swarm of a
+// fast travel takes it apart and builds it again with a wave across all of it (fast-travel.js).
+export const planeBody=Object.freeze({centre:[0,(planeLines.nose+planeLines.tail)/2,1.2],half:[planeLines.span/2,(planeLines.nose-planeLines.tail)/2]});
 
 export function makePlaneControl(shape,{rally=0,sports=1}={}){
   let form=-1,land=shape.goal;
@@ -34,14 +37,16 @@ export function makePlaneControl(shape,{rally=0,sports=1}={}){
     // The plane's share in the shape, and the sports car's in the car that is left.
     share:()=>form>0?shape.weight(form):0,
     sportsShare:()=>land===sports?1:0,
-    // Key F. On the ground the car becomes the plane where it is; a plane that stands or
-    // rolls slowly becomes the car again. Returns null when the change starts, else why not:
-    // 'afloat', 'busy' (a fast travel), 'airborne' (the plane must land first), 'roof'.
+    // On the ground the car becomes the plane where it is. The plane becomes the car wherever it
+    // is: the car keeps its way, rolls on, or falls from the air (physics.js, vehicle-model.js).
+    // Returns null when the change starts, else why not: 'afloat', 'busy' (a fast travel), 'roof'.
     toggle(vehicle,route,{afloat=false,busy=false,roofed=false}={}){
       if(form<1||busy)return 'busy';
       if(vehicle.flying){
-        if(!planeStopped(vehicle))return vehicle.airborne?'airborne':'rolling';
+        // The car takes over the plane's motion: its speed along the nose, no spin of its own.
         vehicle.flying=false;
+        vehicle.speed=vehicle.vx*Math.sin(vehicle.angle)+vehicle.vy*Math.cos(vehicle.angle);
+        vehicle.pitchRate=0;vehicle.rollRate=0;
         return null;
       }
       if(afloat)return 'afloat';

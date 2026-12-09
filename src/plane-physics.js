@@ -90,7 +90,9 @@ function groundOf(route,wheels=1e6){
   deckFrom=wheels;
   if(route!==groundRoute){
     groundRoute=route;
-    const land=route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):route.surface,decks=route.decks;
+    // The lava of the volcano lies on the land (eruption.js): the plane rolls and lands on it.
+    const crust=route.impacts?(x,y)=>route.surface(x,y)+route.impacts.height(x,y):route.surface,decks=route.decks;
+    const land=(x,y)=>crust(x,y)+(route.lava?.map.active?route.lava.height(x,y):0);
     groundFn=decks?(x,y)=>decks.ground(x,y,land(x,y),deckFrom):land;
   }
   return groundFn;
@@ -145,7 +147,7 @@ export function placePlane(v,route,{x,y,agl=120,angle=0,bank=0,path=0,speed=42,t
   const ground=groundOf(route);
   v.line[0]=0;
   Object.assign(v,{flying:true,airborne:agl>.05,throttle,bank,bankRate:0,slip:0,flaps,stall:0,crash:0,pitchArmed:true,yawRate:0,floorSet:false,
-    ditched:false,touchdown:null,warn:'',angle,pathHold:path,cgx:x,cgy:y,cgz:ground(x,y)+(agl>.05?cgUp:drop(rest))+agl,wheelSpin:0,
+    ditched:false,touchdown:null,warn:'',angle,pathHold:path,cgx:x,cgy:y,cgz:ground(x,y)+(agl>.05?cgUp:drop(rest))+agl,wheelSpin:0,airspeed:speed,
     vx:Math.sin(angle)*Math.cos(path)*speed,vy:Math.cos(angle)*Math.cos(path)*speed,vz:Math.sin(path)*speed});
   // The angle of attack that carries the plane at this speed.
   const q=.5*air*Math.max(speed,1)**2*S.wing,need=S.mass*gravity*Math.cos(path)/Math.max(.2,Math.cos(bank))/q;
@@ -153,6 +155,57 @@ export function placePlane(v,route,{x,y,agl=120,angle=0,bank=0,path=0,speed=42,t
   v.attitude=agl>.05?path+v.alpha:rest;
   pose(v,route);
   return v;
+}
+
+// Where a plane that arrives by fast travel flies on (fast-travel.js, main.js): over the
+// place, kept inside the world's edges; at least `agl` above the ground, the water and the
+// roofs there and `clear` above them round about; heading `angle`, higher where the land
+// rises ahead: `clear` above it for `look` metres, less a gentle climb (the assist holds
+// its height until the land ahead warns it). Where that would take it above `most` over the
+// ground or water below (under the ceiling's band), the nearest way that is free, in steps
+// of 30°. At a cruising speed the throttle holds. water(x,y): the level of water there, or
+// null. Returns the arguments for placePlane and the height of the floor below (z, world).
+export const travelFlight=Object.freeze({agl:90,clear:45,most:175,speed:50,throttle:.5,look:700,step:50,climb:.03,edge:150});
+export function arrivalFlight(route,{x,y,angle=0},water=null,T=travelFlight){
+  const ground=groundOf(route),boxes=route.rainShelters;
+  x=clamp(x,S.west[0]+T.edge,shoreline(clamp(y,S.south[0],S.north[0]))+S.east[0]-T.edge);
+  y=clamp(y,S.south[0]+T.edge,S.north[0]-T.edge);
+  // What the plane must stay above at a place: the land, water and roofs (with a wing's width).
+  const floor=(px,py)=>{
+    let z=ground(px,py);
+    const w=water?water(px,py):null;
+    if(w!=null&&w>z)z=w;
+    if(boxes)for(let k=0;k<boxes.length;k++){
+      const b=boxes[k];
+      if(px>b[0]-8&&px<b[2]+8&&py>b[1]-8&&py<b[3]+8&&b[4]>z&&!route.impacts?.collapsed?.(px,py))z=b[4];
+    }
+    return z;
+  };
+  const under=floor(x,y),w=water?water(x,y):null,base=Math.max(ground(x,y),w??-Infinity);
+  let z=under+T.agl;
+  for(let i=0;i<8;i++){
+    const a=i*Math.PI/4;
+    for(const r of [25,50])z=Math.max(z,floor(x+r*Math.sin(a),y+r*Math.cos(a))+T.clear);
+  }
+  // The height needed to fly a way: the land ahead, less what the plane climbs meanwhile.
+  const need=h=>{
+    const s=Math.sin(h),c=Math.cos(h);
+    let high=-Infinity;
+    for(let d=T.step;d<=T.look;d+=T.step)high=Math.max(high,floor(x+d*s,y+d*c)+T.clear-T.climb*d);
+    return high;
+  };
+  const top=base+T.most;
+  let heading=angle,best=Infinity;
+  for(let i=0;i<=6&&best>top;i++){
+    for(const side of i===0||i===6?[1]:[1,-1]){
+      const h=angle+side*i*Math.PI/6,n=need(h);
+      if(n<best){best=n;heading=h}
+      if(best<=top)break;
+    }
+  }
+  z=Math.min(Math.max(z,best),top);
+  heading=Math.atan2(Math.sin(heading),Math.cos(heading));
+  return {x,y,angle:heading,agl:z-ground(x,y),speed:T.speed,throttle:T.throttle,floor:base};
 }
 
 // The plane's axes in the air (world, unit): A along the airflow it meets, L the lift's

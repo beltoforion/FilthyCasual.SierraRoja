@@ -13,6 +13,7 @@ import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {shoreline,smooth} from './regions.js';
 import {treeLods} from './foliage.js';
 import {M} from './materials.js';
+import {due} from './engine/steps.js';
 
 export const cliffRoadName='Carretera del Cabo';
 export const cliffZone={key:'cliffs',name:'Cabo de los Farallones',type:'Sea cliffs',color:'#9c8f86'};
@@ -322,7 +323,7 @@ const quad=(A,B,C,D)=>({centre:[0,1,2].map(q=>(A[q]+B[q]+C[q]+D[q])*.25),
   u:[0,1,2].map(q=>(B[q]-A[q]+D[q]-C[q])*.5),v:[0,1,2].map(q=>(C[q]-A[q]+D[q]-B[q])*.5)});
 
 // height(x,y): the finished ground. detail: the rock detail of world.js.
-export function addCliffRock(land,route,{height,detail}){
+export function* addCliffRock(land,route,{height,detail}){
   clearCliffStrip(land,route);
   const rand=random(0xc11ff5),far=M.mesaFar,near=M.sandstoneDetail;
   // The wall at a station: its foot, apron and top, and points on it.
@@ -338,11 +339,12 @@ export function addCliffRock(land,route,{height,detail}){
   };
   // Distant walls: large splats, shown only from afar (the detail takes over nearby).
   for(const st of footStations(.9)){
+    if(due())yield;
     const w=wall(st);
     if(w.c<.05||w.top-w.apron<2.5)continue;
     const rows=Math.ceil((w.top-w.base)/.75),dz=(w.top-w.base)/rows,angle=Math.atan2(st.ty,st.tx);
     let below=null;
-    for(let k=0;k<=rows;k++){
+    for(let k=0;k<=rows;k++){if(due())yield;
       const z=w.base+k*dz,p=at(st,w,z),col=rockColour(p[0],p[1],z,streakAt(st.s,z));
       land.add(p[0],p[1],z,.58,.22,.5,shade(col,light(st,w,z)*rand(.94,1.06)),angle,.99,8,0,0,far);
       // Treads of benches and the undersides of overhangs between two rows.
@@ -358,16 +360,17 @@ export function addCliffRock(land,route,{height,detail}){
     // The flat top between the rim and the clifftop ground.
     const inner=inset(st.y,w.top,w.top,w.apron),outer=w.back+.6;
     for(let i=inner;i<outer;i+=.7)
-      land.add(st.x-st.nx*i,st.y-st.ny*i,w.top+.05,.5,.45,.12,shade(rimSoil,rand(.85,1.05)),angle,.99,8,0,0,far);
+      {if(due())yield;land.add(st.x-st.nx*i,st.y-st.ny*i,w.top+.05,.5,.45,.12,shade(rimSoil,rand(.85,1.05)),angle,.99,8,0,0,far);}
   }
   // Nearby walls: surface samples that the GPU covers with small rock splats.
   // Their rows follow the beds, so every bed keeps one clean colour band.
   const stations=footStations(1.6);
   for(let j=0;j+1<stations.length;j++){
+    if(due())yield;
     const st=stations[j],next=stations[j+1],w=wall(st),wn=wall(next);
     if(w.c<.05||w.top-w.apron<2.5)continue;
     const levels=bedRows(st.y,w.base,w.top),shift=bedLevel(next.y,0)-bedLevel(st.y,0);
-    for(let k=0;k+1<levels.length;k++){
+    for(let k=0;k+1<levels.length;k++){if(due())yield;
       const [z0,z1]=[levels[k],levels[k+1]],n0=clamp(z0-shift,wn.base,wn.top),n1=clamp(z1-shift,wn.base,wn.top);
       if(n1-n0<.05)continue;
       const {centre,u,v}=quad(at(st,w,z0),at(next,wn,n0),at(st,w,z1),at(next,wn,n1));
@@ -384,10 +387,11 @@ export function addCliffRock(land,route,{height,detail}){
   // in the cove a beach of pebbles.
   const rubble=random(0x7a115);
   for(const st of footStations(1.2)){
+    if(due())yield;
     const w=wall(st);
     if(w.c<.3)continue;
     const blocks=Math.round(rubble(.6,1.5)*(Math.min(w.foot,9)+3)/2.4);
-    for(let n=0;n<blocks;n++){
+    for(let n=0;n<blocks;n++){if(due())yield;
       const t=rubble(0,1)**.75,dd=-2.6+(w.foot+3)*t,y=st.y+rubble(-.7,.7),x=shoreline(y)-dd;
       const r=(rubble(.22,.62)+1.15*smooth(dd/Math.max(w.foot,1))*rubble(0,1)**2)*(dd<0?.85:1)*(w.foot>14&&dd<w.foot-5?.5:1);
       const z=Math.max(height(x,y),-.7),a=rubble(0,TAU);
@@ -405,7 +409,7 @@ export function addCliffRock(land,route,{height,detail}){
     }
     if(w.foot>9){
       // The pebble beach of the cove.
-      for(let n=0;n<Math.round(w.foot*2.2);n++){
+      for(let n=0;n<Math.round(w.foot*2.2);n++){if(due())yield;
         // Sizes spread over a factor of five, most of them small; flat or round, tipped.
         const dd=rubble(.5,w.foot-1),y=st.y+rubble(-.7,.7),x=shoreline(y)-dd,r=.04*Math.exp(rubble(0,1)**1.5*1.6);
         const flat=rubble(.35,.8),col=hardRock[Math.floor(rubble(0,4))].map((v,k)=>v+(wetRock[k]-v)*(dd<2?.5:0));
@@ -416,14 +420,16 @@ export function addCliffRock(land,route,{height,detail}){
   // Sea stacks and an arch off the headland, standing in the water.
   const tops=[];
   for(const [y,d,rx,ry,top,turn] of stacks){
+    if(due())yield;
     const cx=shoreline(y)-d;
     addStack(land,detail,rand,cx,y,rx,ry,top,turn);
     tops.push({x:cx,y,rx,ry,z:top});
     surfRing(land,rand,cx,y,(rx+ry)*.5+.4);
   }
   addArch(land,detail,rand,arch);
-  for(const [y,d] of [arch.a,arch.b])surfRing(land,rand,shoreline(y)-d,y,4.4);
+  for(const [y,d] of [arch.a,arch.b]){if(due())yield;surfRing(land,rand,shoreline(y)-d,y,4.4);}
   for(const [y,d,r,h] of rocks){
+    if(due())yield;
     const x=shoreline(y)-d;
     detail.clast(x,y,-.4,r*1.4,r*1.1,h,rand(0,TAU),shade(hardRock[1],.8),near);
     land.add(x,y,h*.3-.3,r*1.3,r,h*.7,shade(hardRock[0],.75),rand(0,TAU),.99,8,0,0,far);
@@ -600,12 +606,8 @@ function seaward(x,y,margin=3.2){
 }
 // Takes the plants, rocks and shadows that earlier steps put between road and sea.
 export function clearCliffStrip(land,route,splats=true){
-  const forest=land.forest,gone=new Set();
-  if(forest){
-    keepWhere(forest.trees,t=>{const keep=!seaward(t.x,t.y);if(!keep)gone.add(t.x+','+t.y);return keep});
-    if(forest.understory)keepWhere(forest.understory,t=>!seaward(t.x,t.y));
-  }
-  for(const list of route.obstacles.values())keepWhere(list,o=>!gone.has(o.x+','+o.y)&&!seaward(o.x,o.y));
+  const gone=it=>seaward(it.x,it.y);
+  land.forest.fell(route.obstacles,gone,{solids:gone});
   if(!splats)return;
   const d=land.data;
   let n=0;
@@ -616,11 +618,6 @@ export function clearCliffStrip(land,route,splats=true){
     n++;
   }
   land.count=n;
-}
-function keepWhere(list,keep){
-  let n=0;
-  for(const item of list)if(keep(item))list[n++]=item;
-  list.length=n;
 }
 // A copy of a tree template bent and flattened by the wind: the trunk leans
 // towards +x and the crown streams out that way.
@@ -671,7 +668,7 @@ const broom=seed=>template(seed,(cloud,rand)=>{
 });
 
 // models: the forest's and the wild flora's templates by name; tops: the stacks.
-export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,tops=[]}){
+export function* addCliffLife(land,route,{forest,models,obstacle,floor,slopes,tops=[]}){
   const rand=random(0xc11ffe),surface=route.surface;
   // The rock is in place now: only plants and their obstacles are taken.
   clearCliffStrip(land,route,false);
@@ -679,11 +676,12 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   const road=lanes.find(r=>r.lane.name===cliffRoadName);
   // Distance from a lane's edge, from samples every metre.
   const cells=new Map(),key=(x,y)=>Math.floor(x/8)+','+Math.floor(y/8);
-  for(const lane of lanes)for(let s=0;s<=lane.length;s+=1){
+  for(const lane of lanes){if(due())yield;for(let s=0;s<=lane.length;s+=1){
+    if(due())yield;
     const p=lane.at(s),k=key(p.x,p.y);
     if(!cells.has(k))cells.set(k,[]);
     cells.get(k).push([p.x,p.y,lane.lane.half]);
-  }
+  }}
   const fromLanes=(x,y)=>{
     let best=99;const ix=Math.floor(x/8),iy=Math.floor(y/8);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const [px,py,h] of cells.get((ix+i)+','+(iy+j))||[])best=Math.min(best,Math.hypot(px-x,py-y)-h);
@@ -695,7 +693,7 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   // Templates: pines and stone pines bent by the tramontana, lentisk and broom.
   const bent=[];
   for(const [name,strength] of [['pine',.42],['pine',.3],['umbrella',.36],['umbrella',.26]])
-    bent.push(forest.models.push(windBent(forest.models[models[name][bent.length%models[name].length]],strength))-1);
+    {if(due())yield;bent.push(forest.models.push(windBent(forest.models[models[name][bent.length%models[name].length]],strength))-1);}
   const shrubs={lentisk:[lentisk(0x1e1),lentisk(0x1e2)].map(m=>forest.models.push(m)-1),broom:[broom(0xb10),broom(0xb11)].map(m=>forest.models.push(m)-1)};
   const pick=list=>list[Math.floor(rand(0,list.length))];
   const shadow=rgb('554936');
@@ -714,6 +712,7 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   }
   // Between the road and the rim: cushions of scrub, grass and the odd bent pine.
   for(let y=512;y<=1288;y+=rand(.8,2.2)){
+    if(due())yield;
     const {c,edge}=cliffAt(y),inland=lookup('inland',y);
     if(rand(0,1)>c)continue;
     const d=rand(edge+.9,inland+2),x=shoreline(y)-d;
@@ -724,28 +723,31 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   }
   // Behind the road: groups of bent pines with scrub beneath, thinning inland.
   for(let y=505;y<=1290;y+=rand(6,14)){
+    if(due())yield;
     const inland=lookup('inland',y),w=bodyWeight(y);
     if(rand(0,1)>w)continue;
     const cx=shoreline(y)-inland-rand(9,70),cy=y+rand(-4,4),n=Math.floor(rand(1,5));
-    for(let i=0;i<n;i++){
+    for(let i=0;i<n;i++){if(due())yield;
       const x=cx+rand(-7,7),yy=cy+rand(-7,7);
       if(fromLanes(x,yy)<4.5)continue;
       pine(x,yy,rand(5,12));
       for(let j=0;j<3;j++){const sx=x+rand(-4,4),sy=yy+rand(-4,4);if(fromLanes(sx,sy)>1.2)shrub(sx,sy,rand(.7,1.6))}
     }
-    for(let j=0;j<6;j++){const x=cx+rand(-20,20),yy=cy+rand(-8,8);if(fromLanes(x,yy)>1.2)shrub(x,yy,rand(.6,1.4))}
+    for(let j=0;j<6;j++){if(due())yield;const x=cx+rand(-20,20),yy=cy+rand(-8,8);if(fromLanes(x,yy)>1.2)shrub(x,yy,rand(.6,1.4))}
   }
   // Grass and a cushion or two on the tops of the stacks.
-  for(const t of tops)for(let i=0;i<Math.round(t.rx*t.ry*.8);i++){
+  for(const t of tops){if(due())yield;for(let i=0;i<Math.round(t.rx*t.ry*.8);i++){
+    if(due())yield;
     const a=rand(0,TAU),r=Math.sqrt(rand(0,1))*Math.min(t.rx,t.ry)*.7,x=t.x+Math.cos(a)*r,y=t.y+Math.sin(a)*r,b=rand(0,TAU);
     const list=rand(0,1)<.3?shrubs.lentisk:models.goldGrass;
     under.push({model:pick(list),x,y,z:t.z-.1,scale:rand(.5,1.1),c:Math.cos(b),s:Math.sin(b),tint:-rand(.86,1.05),grade:32896});
-  }
+  }}
   if(!road)return;
   // The guard rail on the sea side wherever the rim comes close; none at the
   // lay-bys, where low stone walls take over, and none where the clifftop is wide.
   const step=2,railed=[];
   for(let s=0;s<=road.length;s+=step){
+    if(due())yield;
     const p=road.at(s),side=p.nx>0?1:-1,off=side*(road.lane.half+.85);
     const x=p.x+p.nx*off,y=p.y+p.ny*off,{c,edge}=cliffAt(y);
     const layby=laybySpans.some(([a,b])=>y>a-5&&y<b+5);
@@ -753,15 +755,16 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   }
   // No gaps shorter than 24 m, no rails shorter than 30 m.
   const runs=list=>{const out=[];let start=0;for(let i=1;i<=list.length;i++)if(i===list.length||list[i]!==list[start]){out.push([start,i,list[start]]);start=i}return out};
-  for(const [a,b,on] of runs(railed))if(!on&&a>0&&b<railed.length&&(b-a)*step<24)for(let i=a;i<b;i++)railed[i]=true;
-  for(const [a,b,on] of runs(railed))if(on&&(b-a)*step<30)for(let i=a;i<b;i++)railed[i]=false;
+  for(const [a,b,on] of runs(railed)){if(due())yield;if(!on&&a>0&&b<railed.length&&(b-a)*step<24)for(let i=a;i<b;i++){if(due())yield;railed[i]=true;}}
+  for(const [a,b,on] of runs(railed)){if(due())yield;if(on&&(b-a)*step<30)for(let i=a;i<b;i++){if(due())yield;railed[i]=false;}}
   const steel=rgb('a7aaa6'),post=rgb('7c7f7b'),reflector=rgb('f0f0e8');
   const rails=[];
   for(const [a,b,on] of runs(railed)){
+    if(due())yield;
     if(!on)continue;
     const s0=a*step,s1=(b-1)*step;
     rails.push([road.at(s0),road.at(s1)]);
-    for(let s=s0;s<=s1;s+=.5){
+    for(let s=s0;s<=s1;s+=.5){if(due())yield;
       const p=road.at(s),side=p.nx>0?1:-1,off=side*(road.lane.half+.85),x=p.x+p.nx*off,y=p.y+p.ny*off,z=surface(x,y);
       const along=Math.atan2(p.ny,p.nx)+Math.PI/2,end=Math.min(s-s0,s1-s)<1.5?.6:1;
       // The W-beam: two ridges and a groove between them; it bends down at the ends.
@@ -779,6 +782,7 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
   // Dry-stone walls around the lay-bys.
   const stone=['8c8273','7a7266','9a907e','6f675c'].map(rgb);
   for(const lane of lanes){
+    if(due())yield;
     if(lane===road)continue;
     // Flat field stones of every length, laid in uneven courses: no two alike and no
     // pattern of equal stones in rows. A dark core behind them closes the joints.
@@ -787,13 +791,13 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
       const x=p.x+p.nx*o,y=p.y+p.ny*o;
       return {x,y,z:surface(x,y)+h,along:Math.atan2(p.ny,p.nx)+Math.PI/2};
     };
-    for(let s=1.5;s<=lane.length-1.5;s+=.42){
+    for(let s=1.5;s<=lane.length-1.5;s+=.42){if(due())yield;
       const c=place(s,0,.36);
       land.add(c.x,c.y,c.z,.26,.17,.30,shade(stone[3],.55),c.along,.99,8);
       if(Math.round(s/.42)%2===0)obstacle(c.x,c.y,.3);
     }
     let level=.06;
-    for(let course=0;course<4;course++){
+    for(let course=0;course<4;course++){if(due())yield;
       const high=rand(.12,.19);
       for(let s=1.5+rand(0,.3);s<=lane.length-1.5;){
         const len=rand(.22,.52),c=place(s+len/2,rand(-.03,.03),level+high*.5+rand(-.025,.025));
@@ -804,7 +808,7 @@ export function addCliffLife(land,route,{forest,models,obstacle,floor,slopes,top
       level+=high;
     }
     // Cap stones set on edge and flat.
-    for(let s=1.5;s<=lane.length-1.5;){
+    for(let s=1.5;s<=lane.length-1.5;){if(due())yield;
       const len=rand(.2,.36),c=place(s+len/2,0,level+.05);
       land.add(c.x,c.y,c.z,len*.55,rand(.22,.27),rand(.05,.08),shade(stone[Math.floor(rand(0,4))],rand(.9,1.12)),c.along+rand(-.12,.12),.99,8);
       s+=len;

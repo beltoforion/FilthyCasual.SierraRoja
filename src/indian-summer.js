@@ -9,6 +9,7 @@ import {smooth,coastRoad} from './regions.js';
 import {barkGrain,treeLods} from './foliage.js';
 import {hemlockTree} from './conifers.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
+import {due} from './engine/steps.js';
 
 export const autumnWood={name:'Bosque de Arces Rojos',type:'Indian Summer'};
 // Where a visitor stands in the wood; the photo position of the bench.
@@ -529,11 +530,11 @@ function speciesAt(x,y,pick){
   return 'sugar';
 }
 
-export function addIndianSummer(land,route,slopes,obstacle){
+export function* addIndianSummer(land,route,slopes,obstacle){
   const forest=land.forest,rand=random(0x1d1a55),models=forest.models;
   const index={};
-  for(const [name,sp] of Object.entries(species))index[name]=Array.from({length:sp.n},(_,i)=>models.push(sp.make(i))-1);
-  for(const [name,p] of Object.entries(plants))index[name]=models.push(p.make())-1;
+  for(const [name,sp] of Object.entries(species)){if(due())yield;index[name]=Array.from({length:sp.n},(_,i)=>models.push(sp.make(i))-1);}
+  for(const [name,p] of Object.entries(plants)){if(due())yield;index[name]=models.push(p.make())-1;}
   const surface=(x,y)=>route.surface(x,y);
   const shadow=rgb('3e2c1e');
   // Trees: darts with a spacing that grows with the height of the tree.
@@ -546,6 +547,7 @@ export function addIndianSummer(land,route,slopes,obstacle){
     return false;
   }
   for(let i=0;i<14000;i++){
+    if(due())yield;
     const x=rand(470,690),y=rand(118,330),dice=rand(0,1),age=rand(0,1),pick=rand(0,1),turn=rand(0,TAU),tone=rand(.86,1.1),v=rand(0,1),grow=rand(0,1);
     const cover=autumnCover(x,y);
     if(dice>cover*.95||route.nearest(x,y).d<9)continue;
@@ -586,14 +588,16 @@ export function addIndianSummer(land,route,slopes,obstacle){
     ['youngScarlet',.05],['youngFlame',.04],['youngCrimson',.04],['log',.02],['stone',.02]];
   const edge=[['asters',.24],['sumac',.2],['youngFlame',.1],['youngScarlet',.1],['blueberry',.1],['fern',.1],['drift',.1],['youngCrimson',.06]];
   for(const t of trees){
+    if(due())yield;
     const n=Math.floor(rand(0,3.2));
-    for(let j=0;j<n;j++){
+    for(let j=0;j<n;j++){if(due())yield;
       const a=rand(0,TAU),r=rand(.9,3.2)*Math.max(.6,t.scale),x=t.x+Math.cos(a)*r,y=t.y+Math.sin(a)*r,choice=rand(0,1),size=rand(.75,1.3);
       if(trackDistance(x,y)<2.6)continue;
       put(pickOf(deep,choice),x,y,size);
     }
   }
   for(let i=0;i<9000;i++){
+    if(due())yield;
     const x=rand(470,690),y=rand(118,330),dice=rand(0,1),choice=rand(0,1),size=rand(.7,1.35);
     const cover=autumnCover(x,y),track=trackDistance(x,y);
     if(dice>cover*.8||track<2.4)continue;
@@ -604,12 +608,13 @@ export function addIndianSummer(land,route,slopes,obstacle){
   // Leaves blown out of the wood lie in strips along the edges of the roads beside it:
   // thickest where the asphalt ends, a few on the carriageway.
   for(let i=0;i<30000;i++){
+    if(due())yield;
     const x=rand(480,700),y=rand(96,330),dice=rand(0,1),size=rand(.8,1.3);
     const near=route.nearest(x,y),edge=near.d-(near.half??4.42);
     if(edge<-1.4||edge>2.6||dice>.2+.8*Math.exp(-edge*edge/.5))continue;
     // Within some twenty metres of the wood.
     let wood=0;
-    for(let k=0;k<8;k++)wood=Math.max(wood,autumnCover(x+22*Math.cos(k*TAU/8),y+22*Math.sin(k*TAU/8)),autumnCover(x+11*Math.cos(k*TAU/8),y+11*Math.sin(k*TAU/8)));
+    for(let k=0;k<8;k++){if(due())yield;wood=Math.max(wood,autumnCover(x+22*Math.cos(k*TAU/8),y+22*Math.sin(k*TAU/8)),autumnCover(x+11*Math.cos(k*TAU/8),y+11*Math.sin(k*TAU/8)));}
     if(wood<.08)continue;
     const s=near.segment,a=Math.atan2(s.dy,s.dx),[gx,gy]=slopes(x,y);
     under.push({model:index.verge,x,y,z:route.surface(x,y,near),scale:size,c:Math.cos(a),s:Math.sin(a),tint:rand(.85,1.1),
@@ -618,8 +623,9 @@ export function addIndianSummer(land,route,slopes,obstacle){
   // The track: two bare ruts of packed earth, leaves between and beside them.
   const earth=rgb('5a4330');
   for(const s of segments){
+    if(due())yield;
     const a=Math.atan2(s.dy,s.dx),nx=-s.dy/s.len,ny=s.dx/s.len;
-    for(let d=0;d<s.len;d+=.5){
+    for(let d=0;d<s.len;d+=.5){if(due())yield;
       const bx=s.x+s.dx*d/s.len,by=s.y+s.dy*d/s.len;
       for(const [off,sx,sy,col,op] of [[-.95,.5,.34,earth,.86],[.95,.5,.34,earth,.86],[0,.45,.4,null,.7],[-1.9,.55,.5,null,.5],[1.9,.55,.5,null,.5]]){
         const x=bx+nx*(off+rand(-.08,.08)),y=by+ny*(off+rand(-.08,.08)),[gx,gy]=slopes(x,y);

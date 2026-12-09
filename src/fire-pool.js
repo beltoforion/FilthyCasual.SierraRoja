@@ -72,6 +72,8 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
   const age=new Float32Array(n),life=new Float32Array(n),size=new Float32Array(2*n),alpha=new Float32Array(n);
   // Per slot: a random phase, the height its smoke levels off at, and the light of the fire under it.
   const phase=new Float32Array(n),ceiling=new Float32Array(n),under=new Float32Array(n);
+  // Per slot of a far column: the height of the ground it rose from.
+  const foot=new Float32Array(n);
   const records=new Float32Array(firePoolLimit*16);
   let state=seed>>>0||1;
   const rand=(a=0,b=1)=>{state^=state<<13;state^=state>>>17;state^=state<<5;return a+(b-a)*((state>>>0)/4294967296)};
@@ -178,7 +180,7 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
     if(j<0)return;
     const pace=(to-from)/seconds;
     drift[3*j]=ox*pace;drift[3*j+1]=oy*pace;drift[3*j+2]=oz*pace;
-    ceiling[j]=ceiling[i];under[j]=side>0?0:under[i];
+    ceiling[j]=ceiling[i];under[j]=side>0?0:under[i];foot[j]=foot[i];
   }
   // Smoke over the place in probe: dark over a wood, brown-grey over brush, pale grey over
   // grass; white steam and pale smoke where rain falls on the fire. Small puffs right over
@@ -190,17 +192,28 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
     const tall=Math.min(8,k.flame*(crown?2.4:1)),z=surface(probe.x,probe.y);
     const far=Math.min(4,Math.max(1,Math.hypot(probe.x-eye[0],probe.y-eye[1],z-eye[2])/60));
     const steam=rain>.3,heavy=forest||probe.fuel===fuelIndex.brush;
-    const body=steam?rand(.62,.80):probe.fuel===fuelIndex.wet?rand(.46,.62):forest?rand(.12,.20):probe.fuel===fuelIndex.brush?rand(.16,.26):rand(.30,.44);
+    // Smoke of vegetation is grey-tan by day (black is for fuel, rubber and buildings); at
+    // night it keeps its dark tones.
+    const body=steam?rand(.62,.80):probe.fuel===fuelIndex.wet?rand(.46,.62)
+      :night?(forest?rand(.12,.20):probe.fuel===fuelIndex.brush?rand(.16,.26):rand(.30,.44))
+      :forest?rand(.34,.46):probe.fuel===fuelIndex.brush?rand(.40,.52):rand(.50,.62);
+    const warmTint=night||steam?[1.05,.94]:[1.07,.88];
     const dense=heavy?rand(.24,.30):rand(.15,.22);
     const i=billow
       ?spawn(SMOKE,probe.x+rand(-3,3),probe.y+rand(-3,3),z+(forest?rand(2,crown?12:5):1)+tall*rand(.5,1.1),wind[0]*.5+rand(-.8,.8),wind[1]*.5+rand(-.8,.8),
-        rand(2.4,4.2)+.25*tall,body*1.05,body,body*.94,steam?rand(10,16):rand(22,36),rand(2.6,4.4)*Math.sqrt(far)*(1+.05*tall),rand(11,19)*(heavy?1.25:1),dense)
+        rand(2.4,4.2)+.25*tall,body*warmTint[0],body,body*warmTint[1],steam?rand(10,16):rand(22,36),rand(2.6,4.4)*Math.sqrt(far)*(1+.05*tall),rand(11,19)*(heavy?1.25:1),dense)
       :spawn(SMOKE,probe.x+rand(-1.2,1.2),probe.y+rand(-1.2,1.2),z+(forest?rand(1,crown?10:4):.4)+tall*rand(.4,1),wind[0]*.6+rand(-.7,.7),wind[1]*.6+rand(-.7,.7),
-        (steam?rand(2.2,3.6):rand(1.4,3.))+.25*tall,body*1.05,body,body*.94,steam?rand(6,11):rand(9,16),rand(.7,1.4)*far*(1+.08*tall),rand(3.5,7)*Math.sqrt(far)*(1+.06*tall),dense);
+        (steam?rand(2.2,3.6):rand(1.4,3.))+.25*tall,body*warmTint[0],body,body*warmTint[1],steam?rand(6,11):rand(9,16),rand(.7,1.4)*far*(1+.08*tall),rand(3.5,7)*Math.sqrt(far)*(1+.06*tall),dense);
     if(i<0)return;
-    ceiling[i]=z+(billow?(heavy?rand(70,170):rand(35,80)):forest?rand(40,110):rand(18,50))+5*tall;under[i]=Math.min(.9,.3+.08*tall);
-    if(rand()<(billow?.7:.5))lobe(SMOKE,i,1,Math.min(.82,body*rand(1.7,2.4)+.08));
-    if(rand()<(billow?.3:.15))lobe(SMOKE,i,-1,body*rand(.55,.75));
+    // Hot smoke is buoyant: the billows of a heavy fire climb out of sight (they would level off
+    // only far above 800 m, and they are gone long before); the small puffs over the flames stay
+    // within 50 m. Nothing lies as a low ceiling over the country round the fire.
+    ceiling[i]=z+(billow?(heavy?rand(900,1400):rand(400,700)):rand(30,50));under[i]=Math.min(.9,.3+.08*tall);foot[i]=z;
+    // By day the pale smoke takes only a soft light and dark side (strong ones show as rows of
+    // scales), and none far from the eye, where they would only add that pattern.
+    const sided=night||Math.hypot(probe.x-eye[0],probe.y-eye[1])<250;
+    if(sided&&rand()<(billow?.7:.5))lobe(SMOKE,i,1,night?Math.min(.82,body*rand(1.7,2.4)+.08):Math.min(.62,body*rand(1.1,1.3)+.06));
+    if(sided&&rand()<(billow?.3:.15))lobe(SMOKE,i,-1,body*(night?rand(.55,.75):rand(.82,.92)));
   }
   // dt seconds on. at: the eye; air: {wind:[x,y] m/s at the eye, rain 0..1, night, sun: unit vector towards the sun}.
   function step(dt,at,air={}){
@@ -239,8 +252,9 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
         if(!pickIn(warm[Math.floor(rand(0,warmCount))],3,false))continue;
         const fading=1-(probe.since-probe.burn)/420,z=surface(probe.x,probe.y);
         const shade=rand(.55,.72);
-        const i=spawn(SMOKE,probe.x,probe.y,z+.3,wind[0]*.4+rand(-.2,.2),wind[1]*.4+rand(-.2,.2),rand(.7,1.5),shade,shade,shade,rand(9,15),rand(.25,.5),rand(2.5,5),.09+.16*fading);
-        if(i>=0)ceiling[i]=z+rand(12,30);
+        // (Faint and low: smouldering ground gives off wisps, not a veil.)
+        const i=spawn(SMOKE,probe.x,probe.y,z+.3,wind[0]*.4+rand(-.2,.2),wind[1]*.4+rand(-.2,.2),rand(.7,1.5),shade,shade,shade,rand(9,15),rand(.25,.5),rand(2.5,5),.035+.065*fading);
+        if(i>=0){ceiling[i]=z+rand(12,30);foot[i]=z}
       }
     }
     // The far columns: billows from the blocks that give off most smoke.
@@ -259,14 +273,21 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
         }
         if(best<=0)continue;
         const z=surface(x,y),strong=Math.min(1,s.smoke/120);
-        // Dense and dark where it leaves the fire; it grows and pales as it climbs.
-        const shade=rand(.10,.17)+.08*(1-strong);
+        // Denser where it leaves the fire; it grows and pales as it climbs. By day warm tan-grey,
+        // lighter than the ash of the volcano (basaltic ash is near black); at night dark.
+        const shade=night?rand(.10,.17)+.08*(1-strong):rand(.44,.52)+.05*(1-strong);
+        // (Billows of 20 to 50 m over the fire; higher up the pack draws them out along the wind.)
         const i=spawn(PLUME,x+rand(-9,9),y+rand(-9,9),z+rand(6,22),wind[0]*.4,wind[1]*.4,rand(6,9)*(.6+.4*strong),
-          shade*1.06,shade,shade*.93,rand(120,190),rand(10,16),rand(40,72)*(.7+.3*strong),.30);
+          shade*(night?1.06:1.08),shade,shade*(night?.93:.84),rand(120,180),rand(8,14),rand(30,50)*(.7+.3*strong),rand(.2,.3));
         if(i<0)continue;
-        ceiling[i]=z+rand(330,540)*(.3+.7*strong)+50;under[i]=.4+.3*strong;
-        if(rand()<.55)lobe(LIGHT,i,1,Math.min(.5,shade*rand(1.8,2.6)+.08));
-        if(rand()<.3)lobe(DARK,i,-1,shade*rand(.55,.75));
+        foot[i]=z;
+        // A column climbs out of sight: its top lies 1 to 2 km up by the fire's strength, and its
+        // billows fade on the way, in two to three minutes, instead of spreading into a layer
+        // (nothing is born once the flames are out: the column is gone some minutes later).
+        ceiling[i]=z+(1000+1000*strong)*rand(.85,1.1);under[i]=.4+.3*strong;
+        // (By day soft: the column's sunny side is only a little lighter.)
+        if(rand()<.55)lobe(LIGHT,i,1,night?Math.min(.5,shade*rand(1.8,2.6)+.08):Math.min(.62,shade*1.2+.06));
+        if(rand()<.3)lobe(DARK,i,-1,shade*(night?rand(.55,.75):rand(.82,.92)));
       }
       // The glow at the foot of a column, for the night.
       for(let k=0;k<Math.min(sources.length,counts[GLOW]);k++){
@@ -274,8 +295,8 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
         if(age[i]<life[i])continue;
         const strong=Math.min(1,s.smoke/90);
         pos[3*i]=s.x;pos[3*i+1]=s.y;pos[3*i+2]=surface(s.x,s.y)+14;vel[3*i]=vel[3*i+1]=vel[3*i+2]=0;
-        age[i]=0;life[i]=rand(5,8);size[2*i]=size[2*i+1]=60+50*strong;alpha[i]=.05+.09*strong;
-        tint[3*i]=2.2;tint[3*i+1]=.78;tint[3*i+2]=.2;
+        age[i]=0;life[i]=rand(5,8);size[2*i]=size[2*i+1]=35+30*strong;alpha[i]=.03+.06*strong;
+        tint[3*i]=2.;tint[3*i+1]=.58;tint[3*i+2]=.14;
       }
     }
     for(let i=0;i<n;i++){
@@ -290,12 +311,13 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
         vel[3*i+1]=(vel[3*i+1]-wind[1])*k+wind[1]+Math.cos(age[i]*4+phase[i])*3*dt;
         vel[3*i+2]=vel[3*i+2]*k-2.2*dt;
       }else if(kind!==FLAME){
-        // Smoke takes up the wind as it rises (stronger higher up) and levels off at its ceiling.
-        const high=Math.min(1,Math.max(0,(pos[3*i+2]-(ceiling[i]-(kind===PLUME?260:50)))/(kind===PLUME?260:50)));
+        // Smoke takes up the wind as it rises (the wind blows stronger higher up, as for the ash of
+        // the volcano: 1 + z/400, at most fivefold) and slows to a stop under its ceiling.
+        const high=Math.min(1,Math.max(0,(pos[3*i+2]-(ceiling[i]-(kind===PLUME?300:30)))/(kind===PLUME?300:30)));
         // A column stands over its fire first and is laid over by the wind as it climbs.
-        const k=1-Math.exp(-dt/(kind===PLUME?20:2.5)),gain=kind===PLUME?.85+.75*high:1+.5*high;
+        const k=1-Math.exp(-dt/(kind===PLUME?20:2.5)),gain=Math.min(5,1+Math.max(0,pos[3*i+2])/400);
         vel[3*i]+=(wind[0]*gain-vel[3*i])*k;vel[3*i+1]+=(wind[1]*gain-vel[3*i+1])*k;
-        const rise=(kind===PLUME?6.5:.35)*(1-high);
+        const rise=(kind===PLUME?8:1.6)*(1-high);
         vel[3*i+2]+=(rise-vel[3*i+2])*(1-Math.exp(-dt*((kind===PLUME?.09:.05)+.6*high*high)));
         under[i]*=Math.exp(-dt/(kind===PLUME?14:5));
         pos[3*i]+=drift[3*i]*dt;pos[3*i+1]+=drift[3*i+1]*dt;pos[3*i+2]+=drift[3*i+2]*dt;
@@ -313,8 +335,12 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
   // Sky records are gathered at the end of the store and moved behind the world's.
   const skyAt=k=>16*(firePoolLimit-1-k);
   // The fraction of the material marks the fire's splats for the renderer (they are veils)
-  // and says how much the fire lights a puff of smoke from below.
-  const lit=i=>M.wheelDust+Math.min(.98,Math.max(.02,under[i]*(night?1:.6)));
+  // and says how much the fire lights a puff of smoke from below: .02 not at all, more by the
+  // light (fire-shader.js). Only near the flames: the light falls off with the height over the
+  // burning ground (e^(-h/60 m), none above 150 m), so that smoke high up at night is a dark
+  // grey-brown, never a glowing ball.
+  const lift=i=>{const h=Math.max(0,pos[3*i+2]-foot[i]);return Math.exp(-h/60)*(1-smooth(100,150,h))};
+  const lit=i=>M.wheelDust+.02+Math.min(.96,Math.max(.075,under[i]*(night?1:.6))*lift(i));
   // Writes the live splats as records: those of the world first, then those drawn with the
   // sky (their place relative to the eye). Returns {records,world,sky} (counts).
   function pack(at=eye){
@@ -337,10 +363,11 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
           tint[3*i]*cool*flick+1.02,tint[3*i+1]*cool*cool*flick,tint[3*i+2]*cool*cool,M.wheelDust+.5);
       }else{
         const grown=1-(1-t)*(1-t),r=size[2*i]+(size[2*i+1]-size[2*i])*grown,fade=Math.min(1,age[i]/.9)*(1-t*Math.sqrt(t));
-        // Smoke pales as it thins.
-        const pale=1+.8*grown;
-        put(o,pos[3*i],pos[3*i+1],pos[3*i+2]+.3*r,alpha[i]*fade,r,r,r*.8,0,upright,
-          Math.min(.84,tint[3*i]*pale),Math.min(.84,tint[3*i+1]*pale),Math.min(.84,tint[3*i+2]*pale),lit(i));
+        // Smoke thins as it spreads: it grows fainter, and only a little paler (a white blanket
+        // of spent smoke over the land round a fire read as a low fog bank).
+        const pale=1+.25*grown;
+        put(o,pos[3*i],pos[3*i+1],pos[3*i+2]+.3*r,alpha[i]*fade*(1-.45*grown),r,r,r*.8,0,upright,
+          Math.min(.7,tint[3*i]*pale),Math.min(.7,tint[3*i+1]*pale),Math.min(.7,tint[3*i+2]*pale),lit(i));
       }
       world++;
     }
@@ -363,21 +390,36 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
       const glow=i>=first[GLOW],t=age[i]/life[i];
       const d=Math.hypot(pos[3*i]-at[0],pos[3*i+1]-at[1]);
       const far=Math.min(1,Math.max(0,(d-handStart)/(handEnd-handStart))),hand=far*far*(3-2*far);
-      let r,a,cr,cg,cb,material=M.wheelDust+.02;
+      let r,a,cr,cg,cb,material=M.wheelDust+.02,long=1;
       if(glow){
         // The glow on the horizon belongs to the night.
         if(!night)continue;
         r=size[2*i];a=alpha[i]*Math.sin(Math.PI*t);cr=tint[3*i];cg=tint[3*i+1];cb=tint[3*i+2];
         if(d<handStart)continue;
       }else{
-        const grown=1-(1-t)*(1-t),pale=1+1.1*grown;
-        // From far off a young puff would be a dot: it is drawn no smaller than a fiftieth of its distance.
-        r=Math.max(size[2*i]+(size[2*i+1]-size[2*i])*grown,.01*d*hand);a=alpha[i]*Math.min(1,age[i]/3)*(1-smooth(.5,1,t));
-        cr=Math.min(.68,tint[3*i]*pale);cg=Math.min(.68,tint[3*i+1]*pale);cb=Math.min(.68,tint[3*i+2]*pale);
-        material=M.wheelDust+Math.min(.98,Math.max(.02,under[i]*(night?1:.5)));
+        const grown=1-(1-t)*(1-t),pale=1+(night?.25:.3)*grown;
+        // Over the fire round billows; from 150 to 500 m above it the column is laid over and drawn
+        // out along the wind, 3 to 5 times as long as wide (some 120 to 350 m by 40 to 70 m) and thin,
+        // so that its parts merge into one bent-over band (round puffs up there read as a
+        // leopard pattern and, many together, as a cloud deck). The lit and shaded lobes of a
+        // billow go with its roundness.
+        const high=smooth(150,500,pos[3*i+2]-foot[i]),u=phase[i]/6.2832;
+        const r0=size[2*i]+(size[2*i+1]-size[2*i])*grown;
+        r=r0+(40+30*u-r0)*high;
+        a=alpha[i]*Math.min(1,age[i]/3)*(1-smooth(.4,1,t))*(1-.7*high)*(i<first[LIGHT]?1:1-high);
+        long=1+(2+2*((u*7.3)%1))*high;
+        const yaw=Math.atan2(vel[3*i+1],vel[3*i]);
+        lean[0]=Math.cos(yaw/2);lean[1]=0;lean[2]=0;lean[3]=Math.sin(yaw/2);
+        // (At night the billows high up stay a dark grey-brown.)
+        const cap=night?.16+.1*(1-high):.72;
+        cr=Math.min(cap,tint[3*i]*pale);cg=Math.min(cap,tint[3*i+1]*pale);cb=Math.min(cap,tint[3*i+2]*pale);
+        material=M.wheelDust+.02+Math.min(.96,under[i]*(night?1:.5)*lift(i));
       }
-      if(hand<1&&!glow){put(16*world,pos[3*i],pos[3*i+1],pos[3*i+2],a*(1-hand),r,r,r*.8,0,upright,cr,cg,cb,material);world++}
-      if(hand>0){put(skyAt(sky),pos[3*i]-at[0],pos[3*i+1]-at[1],pos[3*i+2]-at[2],a*hand,r,r,r*(glow?.45:.8),2,upright,cr,cg,cb,material);sky++}
+      // From far off a young puff would be a dot: it is drawn no smaller than a fiftieth of its distance.
+      if(!glow)r=Math.max(r,.01*d*hand);
+      const q=glow?upright:lean,flat=glow?.45:.8-.2*(long-1)/4;
+      if(hand<1&&!glow){put(16*world,pos[3*i],pos[3*i+1],pos[3*i+2],a*(1-hand),r*long,r,r*flat,0,q,cr,cg,cb,material);world++}
+      if(hand>0){put(skyAt(sky),pos[3*i]-at[0],pos[3*i+1]-at[1],pos[3*i+2]-at[2],a*hand,glow?r:r*long,r,r*flat,2,q,cr,cg,cb,material);sky++}
     }
     // The sky's splats follow the world's in the store.
     for(let k=0;k<sky;k++)records.copyWithin(16*(world+k),skyAt(k),skyAt(k)+16);

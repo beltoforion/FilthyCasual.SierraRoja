@@ -2,6 +2,7 @@ import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {groveDensity} from './mediterranean-grove.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
+import {due} from './engine/steps.js';
 
 const needles=['293a2b','3c5036','556743','718058'].map(rgb);
 const broadleaf=['343e2c','435136','596947','788052'].map(rgb);
@@ -106,10 +107,11 @@ function patch(x,y){
     +.10*Math.sin(x*.167-y*.127);
 }
 
-export function addUnderstory(forest,route,woods,slopes){
+export function* addUnderstory(forest,route,woods,slopes){
   const rand=random(847111),cells=new Map(),cell=18;
   const trunks=forest.trees.filter(t=>forest.isWoodlandTree(t.model));
   for(const trunk of trunks){
+    if(due())yield;
     const key=Math.floor(trunk.x/cell)+','+Math.floor(trunk.y/cell);
     if(!cells.has(key))cells.set(key,[]);
     cells.get(key).push(trunk);
@@ -129,7 +131,7 @@ export function addUnderstory(forest,route,woods,slopes){
     forestHabitat(x,y,woods(x,y))*.73*smooth((patch(x,y)-.25)/.58),0,1);
   const kinds=['pine','shrub','fern','wood','litter','stone'],first=forest.models.length;
   const instances=forest.understory=[];
-  for(const kind of kinds)for(let i=0;i<2;i++)forest.models.push(specimen(kind,719+forest.models.length*17));
+  for(const kind of kinds){if(due())yield;for(let i=0;i<2;i++){if(due())yield;forest.models.push(specimen(kind,719+forest.models.length*17));}}
   function plant(kind,x,y,scale){
     // Roads added later (the shrine lane) leave the random stream as it was.
     const reach=5.35+scale*(kind===3||kind===4?1.55:1.04);
@@ -155,21 +157,23 @@ export function addUnderstory(forest,route,woods,slopes){
     if(rand(0,1)<.15)plant(3,x+1.7*Math.cos(a),y+1.7*Math.sin(a),rand(.65,1.26));
   }
   for(const t of trunks){
+    if(due())yield;
     const a=rand(0,TAU),r=rand(.73,3.8)*t.scale;
     cluster(t.x+r*Math.cos(a),t.y+r*Math.sin(a),.90);
     if(t.scale>.97&&rand(0,1)<.45)cluster(t.x-r*Math.cos(a),t.y-r*Math.sin(a),.66);
     const strength=forestHabitat(t.x,t.y,woods(t.x,t.y));
     if(strength>.13&&rand(0,1)<.16+.26*strength){
       const n=Math.floor(rand(1.1,4.7));
-      for(let j=0;j<n;j++){
+      for(let j=0;j<n;j++){if(due())yield;
         const dir=rand(0,TAU),dist=rand(1.2,6.6);
         plant(5,t.x+Math.cos(dir)*dist,t.y+Math.sin(dir)*dist,rand(.34,1.21));
       }
     }
   }
   for(let dist=0;dist<route.length;dist+=4.3){
+    if(due())yield;
     const p=route.at(dist);
-    for(const side of [-1,1]){
+    for(const side of [-1,1]){if(due())yield;
       const off=side*rand(6.7,29),x=p.x+p.nx*off,y=p.y+p.ny*off;
       const strength=Math.max(forestHabitat(x,y,woods(x,y)),canopy(x,y));
       if(rand(0,1)<strength*.89)cluster(x,y,strength);

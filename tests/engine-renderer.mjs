@@ -47,4 +47,22 @@ assert.equal(gl.calls.filter(c=>c[0]==='linkProgram').length,compiled);
 assert.throws(()=>renderer.render({camera,volume:[{first:0,count:1,switches:{colour:1}}],now:32}),/colour/);
 // No WebGL 2: a clear error.
 assert.throws(()=>makeSplatRenderer({getContext:()=>null},{capacity:1}),/WebGL 2/);
+// programKey: kinds 4 and 5 share one program, in which kind is a uniform set per draw.
+{
+  const gl=fakeGl();
+  const canvas={clientWidth:200,clientHeight:100,width:0,height:0,getContext:()=>gl};
+  const shared=makeSplatRenderer(canvas,{hooks:standardHooks,switches:{kind:'int'},capacity:64,noTimer:true,
+    programKey:key=>key.kind===4||key.kind===5?{...key,kind:[4,5]}:key});
+  shared.store.commit();
+  shared.prepare([{pass:2,countOnly:false,kind:4},{pass:2,countOnly:false,kind:5}]);
+  const links=()=>gl.calls.filter(c=>c[0]==='linkProgram').length;
+  const prepared=links();
+  shared.render({camera,volume:[{first:0,count:3,switches:{kind:4}},{first:3,count:3,switches:{kind:5}},{first:6,count:3,switches:{kind:6}}],now:0});
+  const sources=gl.calls.filter(c=>c[0]==='shaderSource').map(c=>c[2]).filter(s=>s.includes('fetchSplat(firstSplat+instance'));
+  assert.equal(sources.filter(s=>s.includes('const int pass=2;')&&s.includes('uniform int kind;')).length,1,'eine gemeinsame Akkumulation für 4 und 5');
+  assert.ok(sources.some(s=>s.includes('const int pass=2;')&&s.includes('const int kind=6;')));
+  assert.equal(links(),prepared+3,'Referenztiefe 4/5 und beide Pässe für 6 kommen dazu');
+  const kinds=gl.calls.filter(c=>c[0]==='uniform1i'&&c[1]==='kind').map(c=>c[2]);
+  assert.ok(kinds.includes(4)&&kinds.includes(5),'die Art je Zeichnung als Uniform');
+}
 console.log('engine-renderer ok');

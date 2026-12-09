@@ -2,7 +2,7 @@
 // burns in, and the ways it starts (the Fire button, lightning, a meteor's crater).
 // fire.js knows nothing of the world; this module asks the world for it.
 import {inlandWater} from './waters.js';
-import {makeFireMap,fuelIndex,fuels,fireCell} from './fire.js';
+import {makeFireMap,fuelIndex,fuels,fireCell,energies} from './fire.js';
 import {makeFirePool} from './fire-pool.js';
 import {mapBox} from './meteor.js';
 import {zoneAt} from './zones.js';
@@ -16,11 +16,12 @@ import {windAt,bearing,bearingName} from './compass.js';
 import {lightning} from './weather.js';
 import {dryingTime} from './showers.js';
 import {trackCell,trackTile} from './tracks.js';
+import {volcanoFloorMoisture} from './volcano.js';
 
 const F=fuelIndex;
 // Fuel by zone (zones.js). Open fields are named by their crop below.
-const zoneFuel={town:0,yosemite:F.conifer,shrine:F.wet,castle:F.brush,maples:F.broadleaf,cliffs:F.sparse,birchBog:F.wet,
-  coast:F.sparse,wildCoast:F.sparse,farmland:F.grass,olives:F.brush,pinar:F.conifer,dunes:0,mesas:F.sparse,arch:F.sparse,tornado:F.grass,
+const zoneFuel={town:0,volcano:0,yosemite:F.conifer,shrine:F.wet,castle:F.brush,maples:F.broadleaf,cliffs:F.sparse,birchBog:F.wet,
+  coast:F.sparse,wildCoast:F.sparse,farmland:F.grass,cortijo:F.grass,olives:F.brush,pinar:F.conifer,dunes:0,mesas:F.sparse,arch:F.sparse,tornado:F.grass,
   pines:F.conifer,badlands:F.sparse,savanna:F.grass,lavender:F.brush,blossom:F.broadleaf,autumn:F.broadleaf,snow:0,desert:F.sparse};
 // Ripe grain, hay, sunflowers and maize burn fast; vines and lavender like brush; green cabbage hardly.
 const cropFuel={sunflower:F.crop,corn:F.crop,lavender:F.brush,wheat:F.crop,vine:F.brush,cabbage:F.wet,hay:F.crop,barley:F.crop,rye:F.crop,rapeseed:F.crop};
@@ -38,7 +39,7 @@ function patch(x,y,size){
 
 // The fuel of the 2 m cell around (x,y): an index into fuels (fire.js), 0 where nothing burns.
 // Roads, paving, buildings, water, beach, steep rock, crater bowls, the tornado's bare
-// track and ground the player's car has flattened carry none: they are firebreaks.
+// track, ground the player's car has flattened and cooled lava carry none: they are firebreaks.
 export function worldFuel(route,tracks=null){
   let shelters=null,shelterGrid=null;
   // Roofs by 32 m cell, built when the first fire needs them (the town exists by then).
@@ -90,9 +91,13 @@ export function worldFuel(route,tracks=null){
     const impacts=route.impacts;
     if(impacts?.active&&(impacts.height(x,y)<-.25||impacts.blastAt(x,y)>.93||impacts.gustAt(x,y).scour>.55))return 0;
     if(flattened(x,y)>.55)return 0;
+    // On a cooled lava field nothing grows (eruption.js); molten lava sets alight what it covers.
+    const lava=route.lava;
+    if(lava?.map.active&&lava.height(x,y)>.3&&!lava.molten(x,y))return 0;
     const zone=zoneAt(x,y,route.wilds);
     let fuel=zoneFuel[zone.key]??F.sparse;
-    if(zone.key==='farmland'){const field=fieldAt(x,y);if(field)fuel=cropFuel[field.crop]??F.crop}
+    // A field burns as its crop, in whatever zone it lies.
+    {const field=fieldAt(x,y);if(field)fuel=cropFuel[field.crop]??F.crop}
     if(zone.key==='dunes')fuel=duneCover(x,y)>.55?F.sparse:0;
     if(zone.key==='yosemite'&&patch(x,y,38)<.36)fuel=F.grass;
     if(zone.key==='coast'||zone.key==='wildCoast'){if(shore<42)return 0}
@@ -105,6 +110,13 @@ export function worldFuel(route,tracks=null){
     return fuel;
   };
 }
+
+// The ground's own moisture, whatever the weather: the damp floor of the volcano's forest.
+export const soilMoisture=(x,y)=>volcanoFloorMoisture(x,y);
+// What the world's sources of fire bring (as fire.js, energies): a flame of the Fire button or a
+// meteor's hot rim .7; lightning lights a tree even soaked; lava sets alight whatever it covers;
+// a volcano's bomb, a clot of hot lava in the litter, does where the ground is not too damp.
+export const igniters={...energies,lightning:1.2,lava:Infinity,bomb:.6};
 
 // The weather as the fire feels it. update() takes the state of the game each frame;
 // the fire asks wind, moisture and slope where and when it needs them.
@@ -131,10 +143,12 @@ export function makeFireWeather(route){
       windOut[0]=windXY[2*slot];windOut[1]=windXY[2*slot+1];
       return windOut;
     },
-    // 0 dry .. 1 soaked: rain falling now, ground still wet from a shower or the last storm.
+    // 0 dry .. 1 soaked: rain falling now, ground still wet from a shower or the last storm,
+    // or a soil damp of its own (soilMoisture). Every ignition is measured against it by its
+    // energy (fire.js, energies; igniters below).
     moist(x,y){
       if(state.weather==='storm')return 1;
-      let m=.8*soaked;
+      let m=Math.max(.8*soaked,soilMoisture(x,y));
       const map=state.showers;
       if(map&&state.showersOn&&(state.weather==='day'||state.weather==='night'))
         m=Math.max(m,map.rain(x,y,state.seconds),.75*map.wetness(x,y,state.seconds));
@@ -176,12 +190,12 @@ export function makeWorldFire(route,{tracks=null}={}){
   const box=mapBox(route,{cell:fireCell});
   const map=makeFireMap(box,worldFuel(route,tracks));
   const weather=makeFireWeather(route);
-  const pool=makeFirePool(map,{surface:(x,y)=>route.surface(x,y)+(route.impacts?.height(x,y)??0)});
+  const pool=makeFirePool(map,{surface:(x,y)=>route.surface(x,y)+(route.impacts?.height(x,y)??0)+(route.lava?.height(x,y)??0)});
   map.weather=weather;
   let lastStrike=-1,wasBurning=false;
   const seenImpacts=new WeakSet(),sootProbe={flame:0,fuel:0,sev:0,since:0,burn:0};
   const nowhere=[0,0,0],poolState={wind:null,rain:0,night:false},ash=[0,0,0];
-  const fire=Object.assign(map,{pool,air:weather,
+  const fire=Object.assign(map,{pool,air:weather,igniters,
     // The Fire button: lights the vegetation 30 to 50 m ahead of the car, or the nearest
     // fuel around that place. Returns {x,y,fuel,cells} or a reason: 'snow', 'wet', 'none'.
     lightAhead(vehicle,distance=40){
@@ -189,7 +203,7 @@ export function makeWorldFire(route,{tracks=null}={}){
       const x=vehicle.x+Math.sin(vehicle.angle)*distance,y=vehicle.y+Math.cos(vehicle.angle)*distance;
       const spot=map.fuelNear(x,y,60);
       if(!spot)return 'none';
-      if(weather.moist(spot.x,spot.y)>.7)return 'wet';
+      if(weather.moist(spot.x,spot.y)>igniters.flame)return 'wet';
       // It starts in one place and grows from there: the cells round it catch some seconds later.
       const cells=map.ignite(spot.x,spot.y,3.2,weather,1.5);
       return cells?{...spot,cells,name:fuels[spot.fuel].name}:'wet';
@@ -218,10 +232,10 @@ export function makeWorldFire(route,{tracks=null}={}){
       if(route.impacts)fire.craters(route.impacts,game.seconds);
     },
     // Lightning strikes at (x,y): the nearest fuel within 12 m catches fire even in the rain
-    // (a single tree burns); whether it spreads is up to the weather.
+    // (a single tree burns: its energy); whether it spreads is up to the weather.
     strike(x,y){
       const spot=map.fuelNear(x,y,12);
-      return spot?map.ignite(spot.x,spot.y,2.4,{...weather,moist:()=>0,snow:0},1.5):0;
+      return spot?map.ignite(spot.x,spot.y,2.4,weather,1.5,igniters.lightning):0;
     },
     // A meteor has struck: the hot rim of its crater sets the vegetation round it alight.
     // Craters brought back from the store (their time lies far in the past) light nothing.

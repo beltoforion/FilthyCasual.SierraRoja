@@ -292,7 +292,7 @@ function gpu(map){
     assert.ok(b.tracks.tiles.size>0&&b.map.impacts.length===2&&b.map.stormCells>1000&&b.memory.stormTime===30,'der nächste Besuch findet alles vor');
     b.wave.start(5,5);b.memory.empty();b.clock.time=0;b.storm.reset();
     await b.memory.save();
-    assert.deepEqual(stores(),{tracks:0,impacts:0,storm:0,fire:0},'mit dem Knopf ist der Speicher leer');
+    assert.deepEqual(stores(),{tracks:0,impacts:0,storm:0,fire:0,lava:0},'mit dem Knopf ist der Speicher leer');
     assert.ok(b.tracks.old.size>0&&b.map.impacts.length===2&&b.map.stormCells>1000,'die Karten halten den alten Schaden noch für die Welle');
     // A reload now, in the middle of the wave: nothing comes back.
     const c=await visit();
@@ -303,7 +303,7 @@ function gpu(map){
     assert.equal(c.map.active,false);
     // Paging and saving during the wave bring nothing old back either.
     b.wave.set(2);b.memory.page(5,5);await settle();await b.memory.save();
-    assert.equal(b.tracks.tiles.size,0);assert.deepEqual(stores(),{tracks:0,impacts:0,storm:0,fire:0});
+    assert.equal(b.tracks.tiles.size,0);assert.deepEqual(stores(),{tracks:0,impacts:0,storm:0,fire:0,lava:0});
     // New damage during the wave: stored, and found after a reload during the wave.
     drive(b.tracks,40,5,1,60);b.map.time=50;b.map.stamp(hx+200,hy,10,-1e9);
     b.clock.time=6;b.storm.advance(6);
@@ -326,7 +326,7 @@ function gpu(map){
     // A wave with nothing new after it: maps and stores are empty.
     b.wave.start(0,0);b.memory.empty();b.clock.time=0;b.storm.reset();
     b.wave.set(b.wave.duration+1);await b.memory.save();
-    assert.deepEqual(stores(),{tracks:0,impacts:0,storm:0,fire:0});
+    assert.deepEqual(stores(),{tracks:0,impacts:0,storm:0,fire:0,lava:0});
     assert.equal(b.tracks.tiles.size+b.tracks.old.size,0);assert.equal(b.map.active,false);
     const e=await visit();
     assert.ok(e.tracks.tiles.size===0&&!e.map.active&&e.memory.stormTime===0,'danach ist die Welt leer und bleibt es');

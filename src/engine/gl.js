@@ -20,8 +20,24 @@ const pendingOf=gl=>{let m=waiting.get(gl);if(!m)waiting.set(gl,m=new Map());ret
 // (checkProgram), as without pacing.
 let paced=false;
 export function paceCompiles(on){paced=!!on}
-// How many programs are with the driver at once.
-const paceWidth=4;
+// Moves the given programs, of those still waiting in the line, to its front (in the line's
+// order): what the first frame needs is compiled before the rest (render.js prepare).
+export function preferPrograms(gl,programs){
+  const line=lines.get(gl);
+  if(!line)return;
+  const first=new Set(programs);
+  line.queue=[...line.queue.filter(program=>first.has(program)),...line.queue.filter(program=>!first.has(program))];
+}
+// How many programs are with the driver at once: as many as it finishes in about batchSeconds,
+// at most paceMost. The driver compiles a batch side by side on its own threads, so wide
+// batches end sooner (16 of the game's splat programs: 22 s four at a time, 15 s sixteen at a
+// time), but while it links, the thread of the browser's GPU process that also shows the
+// frames answers nothing: with eight of the game's large programs it stood for 15 to 25 s,
+// and Chrome ends a GPU process that is silent for about 15 s (its watchdog; the page then
+// loses its context and never starts). So the width follows the clock, not a fixed count:
+// the first program goes alone, and each batch is as wide as the time per program of the
+// one before allows. A slow driver or a busy machine gets narrow batches, a fast one wide ones.
+const batchSeconds=4,paceMost=8;
 const lines=new WeakMap();
 // Hands a program's sources to the driver; a fence behind the link tells when it has come that far.
 function begin(gl,program,record){
@@ -34,7 +50,7 @@ function begin(gl,program,record){
   record.begun=true;record.vertex=record.fragment=null;
   record.linked=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0)??null;
 }
-// The line of programs waiting for their turn, in batches of paceWidth. A batch is handed
+// The line of programs waiting for their turn, in batches of line.width. A batch is handed
 // to the driver, which compiles it on its own threads; when all of it is linked (the
 // fences pass) and complete (KHR_parallel_shader_compile), its programs are made ready
 // for use one after the other (validateProgram, see settlePrograms): that part holds the
@@ -72,21 +88,29 @@ function advance(gl){
     // The next one in the next turn: a frame can be shown in between.
     if(flying.some(other=>!pending.get(other).settled))return wait();
   }
+  if(line.flying.length){
+    const each=(performance.now()-line.began)/1000/line.flying.length;
+    line.batches.push([line.flying.length,Math.round(each*line.flying.length*100)/100]);
+    line.width=Math.max(1,Math.min(paceMost,Math.floor(batchSeconds/Math.max(each,1e-3))));
+  }
   line.done+=line.flying.length;line.flying.length=0;
-  while(line.flying.length<paceWidth&&line.queue.length){
+  line.began=performance.now();
+  while(line.flying.length<line.width&&line.queue.length){
     const program=line.queue.shift(),record=pending.get(program);
     if(!record||record.begun){line.done++;continue}
     begin(gl,program,record);line.flying.push(program);
   }
   if(line.flying.length){gl.flush();wait()}
 }
+// The batches handed to the driver so far, each [programs, seconds until all were ready].
+export function linkBatches(gl){return lines.get(gl)?.batches.map(b=>[...b])??[]}
 // Starts the compile and link of a program; its status is read later.
 export function compileProgram(gl,vertex,fragment){
   const program=gl.createProgram(),record={vertex,fragment,shaders:[],linked:null,begun:false};
   pendingOf(gl).set(program,record);
   if(!paced){begin(gl,program,record);return program}
   let line=lines.get(gl);
-  if(!line)lines.set(gl,line={queue:[],flying:[],timer:0,done:0,total:0,parallel:gl.getExtension?.('KHR_parallel_shader_compile')});
+  if(!line)lines.set(gl,line={queue:[],flying:[],timer:0,done:0,total:0,width:1,began:0,batches:[],parallel:gl.getExtension?.('KHR_parallel_shader_compile')});
   line.queue.push(program);line.total++;
   if(!line.timer)line.timer=setTimeout(advance,0,gl);
   return program;
@@ -118,16 +142,27 @@ export function checkProgram(gl,program){
 //   3. validateProgram makes the driver finish those links: some drivers (ANGLE on
 //      OpenGL) do the last part of a link only when a program is first used or asked
 //      about. Once the fence behind each has passed, LINK_STATUS is read without waiting.
-// progress(share) reports from 0 to 1.
-export async function settlePrograms(gl,progress=null){
+// progress(share) reports from 0 to 1. only: wait for these programs alone (render.js prepare).
+export async function settlePrograms(gl,progress=null,only=null){
   const pending=pendingOf(gl),parallel=gl.getExtension?.('KHR_parallel_shader_compile');
+  // only: the programs waited for (any iterable); the others go on compiling meanwhile.
+  const wanted=only?new Set(only):null,mine=program=>!wanted||wanted.has(program);
   // Paced programs: the line is waited for, then each is checked (its status is known by then).
   const line=lines.get(gl);
   if(line){
-    while(line.flying.length||line.queue.length){progress?.(Math.min(1,line.done/Math.max(1,line.total)));await new Promise(resolve=>setTimeout(resolve,8))}
-    for(const [program,record] of [...pending])if(record.settled)checkProgram(gl,program);
+    // With only, the wanted programs still in the line: waiting, or with the driver and not yet ready.
+    const inLine=program=>line.queue.includes(program)||line.flying.includes(program)&&!pending.get(program)?.settled;
+    for(;;){
+      const left=wanted?[...wanted].filter(inLine).length:line.flying.length+line.queue.length;
+      if(!left)break;
+      progress?.(Math.min(1,wanted?1-left/wanted.size:line.done/Math.max(1,line.total)));
+      await new Promise(resolve=>setTimeout(resolve,8));
+    }
+    for(const [program,record] of [...pending])if(record.settled&&mine(program))checkProgram(gl,program);
   }
-  const total=pending.size;
+  // Programs still waiting in the line (not wanted) are left to it.
+  const ours=()=>[...pending].filter(([program,record])=>record.begun&&mine(program)).map(([program])=>program);
+  const total=ours().length;
   if(!total){progress?.(1);return}
   const passed=sync=>!sync||gl.getSyncParameter(sync,gl.SYNC_STATUS)===gl.SIGNALED;
   const turn=()=>new Promise(resolve=>setTimeout(resolve,4));
@@ -142,7 +177,7 @@ export async function settlePrograms(gl,progress=null){
     const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
     gl.flush();await through([fence],share);gl.deleteSync(fence);
   };
-  let left=[...pending.keys()],finished=0;
+  let left=ours(),finished=0;
   await through(left.map(program=>pending.get(program).linked),i=>.4*i/total);
   while(left.length){
     await caughtUp(()=>.4+.6*finished/total);

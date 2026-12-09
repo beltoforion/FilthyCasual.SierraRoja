@@ -13,7 +13,7 @@ import {shoreline} from './regions.js';
 import {healTimes,healKeep} from './heal.js';
 import {boxType} from './engine/splat-format.js';
 
-export const impactCell=3,recentLimit=4;
+export const impactCell=3,recentLimit=4,felledLimit=2;
 // Seconds the meteor falls, and the radius of a crater [m].
 export const fallTime=1.3,craterRadius=12;
 const smoothstep=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
@@ -105,7 +105,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // spans: per map row, the run of cells the storm changed since the last upload;
   // blocks: the storm's blocks changed since they were last stored.
   const dirty=new Set(),impacts=[],fresh=[],pending=[],spans=new Map(),blocks=new Set();
-  const map={x0,y0,nx,ny,cell,rows,texels,impacts,pending,dirty,spans,time:0,bytes:texels.byteLength,stormCells:0,stormVersion:0};
+  const map={x0,y0,nx,ny,cell,rows,texels,impacts,pending,dirty,spans,time:0,bytes:texels.byteLength,stormCells:0,stormVersion:0,fallen:0};
   const index=(i,j)=>j*nx+i,corner=cell*Math.SQRT1_2;
   const touch=c=>dirty.add(Math.floor(c/rowTexels));
   // A cell the storm changed: its run for the upload, its block for storing, and now and
@@ -187,6 +187,9 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     }
     for(let j=0,c=0;j<ny;j++)for(let i=0;i<nx;i++,c++)if(texels[4*c])packHeight(i,j);
     for(let n=impacts.length-1;n>=0;n--)if(impacts[n].old)impacts.splice(n,1);
+    // What the lava felled during the wave stays down.
+    map.fallen=0;for(let c=0;c<cells;c++)if(flags[c]&COLLAPSED)map.fallen++;
+    felled.length=0;
     map.stormVersion++;
   }
   // Crater slot k (0, 1) of a cell as the shader decodes it.
@@ -438,7 +441,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // Whether an obstacle at (x,y) has been knocked down: the walls of a collapsed
   // building, trees and posts in a blast of one half or more.
   function clears(x,y,now=map.time){
-    if(!impacts.length&&!map.stormCells)return false;
+    if(!impacts.length&&!map.stormCells&&!map.fallen)return false;
     const c=at(x,y);
     if(c<0)return false;
     const structure=flags[c]&STRUCTURE;
@@ -484,12 +487,32 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // Uniform values: the map rectangle and, by slot, the impacts in their shock
   // (x, y, radius, age); an empty slot lies far away. Call before upload():
   // impacts whose shock is over are written into the map here.
-  const recentData=new Float32Array(4*recentLimit);
+  const recentData=new Float32Array(4*recentLimit),felledData=new Float32Array(4*felledLimit);
   function uniforms(now){
     syncStructures();settle(now);
     for(let n=0;n<recentLimit;n++)recentData.set([1e7,1e7,1,-1e3],4*n);
     for(const {impact:r,slot:k} of pending)recentData.set([r.x,r.y,r.r,now-r.t],4*k);
-    return {box:[x0,y0,1/cell,nx],rows:ny,recent:recentData};
+    for(let n=0;n<felledLimit;n++){
+      const f=felled[n];
+      felledData.set(f&&now-f.t<3?[f.x,f.y,f.r,now-f.t]:[1e7,1e7,1,9],4*n);
+    }
+    return {box:[x0,y0,1/cell,nx],rows:ny,recent:recentData,felled:felledData};
+  }
+  // Lava (eruption.js) has brought down a building (box, one of route.rainShelters): it
+  // collapses as a whole, with the other parts of its structure, as under a meteor. t: the
+  // time on the renderer's clock when it falls (its fall is drawn over the next seconds;
+  // long ago: it lies there already).
+  const felled=[];
+  function fell(box,t=-1e9){
+    syncStructures();
+    for(const b of shelters??[]){
+      if(b!==box&&!(box[5]!==undefined&&b[5]===box[5]))continue;
+      footprint(b,c=>{if(!(flags[c]&COLLAPSED))map.fallen++;renew(c,true);flags[c]|=COLLAPSED;packFlags(c)});
+    }
+    if(map.time-t<3){
+      felled.unshift({x:(box[0]+box[2])/2,y:(box[1]+box[3])/2,r:Math.hypot(box[2]-box[0],box[3]-box[1])/2+3,t});
+      felled.length=Math.min(felled.length,felledLimit);
+    }
   }
   // The impacts still falling or in their shock.
   const recent=()=>pending.map(p=>p.impact);
@@ -499,16 +522,16 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     wave=null;renewed.fill(0);
     h.fill(0);floorBlast.fill(0);floorScorch.fill(0);flags.fill(0);texels.fill(0);ground.clear();
     gust.fill(0);gustDir.fill(0);bare.fill(0);spans.clear();blocks.clear();map.stormCells=0;map.stormVersion++;
-    impacts.length=0;fresh.length=0;pending.length=0;shelters=null;shelterCount=0;
+    impacts.length=0;fresh.length=0;pending.length=0;shelters=null;shelterCount=0;map.fallen=0;felled.length=0;
     for(let r=0;r<rows;r++)dirty.add(r);
   }
   // Impacts since the last call, for storing.
   const takeNew=()=>fresh.splice(0);
-  Object.assign(map,{stamp,settle,syncStructures,recent,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew,
+  Object.assign(map,{stamp,settle,syncStructures,recent,fell,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew,
     storm,gustAt,takeStorm,restoreStorm,beginHeal,endHeal,reach});
   Object.defineProperty(map,'healing',{get:()=>!!wave});
-  // Whether the shader has anything to read: craters or the storm's track.
-  return Object.defineProperty(map,'active',{get:()=>impacts.length>0||map.stormCells>0});
+  // Whether the shader has anything to read: craters, the storm's track or what the lava felled.
+  return Object.defineProperty(map,'active',{get:()=>impacts.length>0||map.stormCells>0||map.fallen>0});
 }
 
 // The falling meteors and their blast, drawn with the particles of the wheel dust.
@@ -592,6 +615,8 @@ export const impactShader=`
 uniform vec4 impactBox;
 uniform int impactOffset, impactRows;
 uniform vec4 impactRecent[${recentLimit}];
+// Buildings the lava has just brought down (eruption.js): x, y, radius, seconds since.
+uniform vec4 impactFelled[${felledLimit}];
 uniform vec4 impactFlash;
 // At the place read: the change of the ground and its slope; blast, scorch,
 // ejecta and the inner crater (bowl and rim), each the strongest of all craters;
@@ -668,6 +693,11 @@ bool impactAt(vec2 xy,float lag){
   bool structure=(flags&4)!=0;
   // A building falls as a whole (its cells say so), anything else where the blast reaches one half.
   impactFall=(structure?(flags&2)!=0:impactBlast>=.5)?1.:0.;
+  // A building the lava has just brought down falls over the next seconds.
+  if(structure&&impactFall>0.)for(int i=0;i<${felledLimit};i++){
+    vec4 f=impactFelled[i];
+    if(f.w<3.&&distance(xy,f.xy)<f.z)impactFall=min(impactFall,smoothstep(0.,1.7,f.w));
+  }
   // Behind the front of the healing wave the damage from before goes: the ground
   // closes, plants and trees stand up, and what fell runs its collapse backwards.
   // Once everything is back the cell counts as empty.
@@ -830,7 +860,7 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   impactPlane=vec3(0);
   if(s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
   int m=int(surface.a);
-  if(m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_wheelDust||m==M_mistBank||m==M_rainDrop||m==M_inlandWater)return;
+  if(noGround(m))return;
   healLit=true;
   if(impactOffset<0)return;
   bool placed=batchKind==3||batchKind==5||batchKind==8;

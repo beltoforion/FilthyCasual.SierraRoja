@@ -14,7 +14,7 @@ import {makeBoatControl,boatSeconds} from '../src/boat.js';
 import {seaHeight} from '../src/sea.js';
 import {shoreline} from '../src/regions.js';
 import {makeCourse,makeLandscape} from '../src/world.js';
-import {resetVehicle,resetBoat,stepVehicle} from '../src/physics.js';
+import {resetVehicle,resetBoat,stepVehicle,arriveFlying,groundContact} from '../src/physics.js';
 import {cliffRescue} from '../src/cliffs.js';
 import {makeWheelDust,dustLimit} from '../src/wheel-dust.js';
 import {cameraTarget} from '../src/camera.js';
@@ -204,9 +204,9 @@ route.seaRough=0;
   drive(b,1.5,{gas:true});
   assert.ok(b.speed>1&&b.speed<7,`nach 1,5 s erst ${b.speed.toFixed(1)} m/s: das Boot hat Masse`);
   let hump=0;
-  drive(b,16,{gas:true},(b)=>{if(b.speed>4&&b.speed<7)hump=Math.max(hump,b.pitch)});
+  drive(b,40,{gas:true},(b)=>{if(b.speed>4&&b.speed<7)hump=Math.max(hump,b.pitch)});
   const top=b.speed;
-  assert.ok(top>14&&top<19,`Höchstfahrt ${top.toFixed(1)} m/s`);
+  assert.ok(Math.abs(top*3.6-85)<1.5,`Höchstfahrt ${(top*3.6).toFixed(1)} km/h (85 km/h)`);
   assert.ok(b.plane>.95,'es gleitet');
   assert.ok(hump>.06,'beim Angleiten hebt sich der Bug');
   const from={x:b.x,y:b.y};
@@ -278,15 +278,73 @@ route.seaRough=0;
     if(cliffRescue(x,y,0)&&waterDepth(route,x,y)>1)spot={x,y};
   }
   assert.ok(spot,'vor den Klippen gibt es tiefes Wasser');
+  // The depth is the car's own: the water over its wheels, none while it is still in the air.
+  const level=waterLevel(route,spot.x,spot.y);
+  assert.ok(waterDepth(route,spot.x,spot.y,level+2)<0,'in der Luft über dem Wasser steht das Auto nicht im Wasser');
+  assert.ok(Math.abs(waterDepth(route,spot.x,spot.y,level-.5)-.5)<1e-9,'halb eingetaucht: so tief wie die Räder unter dem Spiegel');
+  assert.equal(waterDepth(route,spot.x,spot.y,-1e3),waterDepth(route,spot.x,spot.y),'auf dem Grund: so tief wie das Wasser');
   const c={};
   resetVehicle(c,route,{x:spot.x,y:spot.y,angle:Math.PI/2});
   c.z=3;c.vz=-2;c.recovered=false;
-  drive(c,3,{});
+  let wetInAir=0;
+  drive(c,3,{},(c)=>{if(!c.afloat&&c.z>level+.1&&c.wade>0)wetInAir++});
   assert.ok(c.afloat,'wer von der Klippe ins tiefe Wasser fällt, schwimmt');
-  assert.equal(c.recovered,false);
+  assert.equal(c.recovered,false,'im Fall wird niemand zurückgesetzt');
+  assert.equal(wetInAir,0,'im Fall über dem Wasser watet das Auto nicht');
   // The foot of a cliff is no beach: the boat stays a boat there.
   drive(c,6,{gas:true,steer:0},(c)=>{c.angle=-Math.PI/2});
   assert.ok(c.afloat,'am Klippenfuß landet das Boot nicht');
+  // A car that came down in water too shallow to float, at the foot of the cliff, is put
+  // back on the cliff road once its wheels are on the ground.
+  let shallow=null;
+  for(let y=540;y<1260&&!shallow;y+=10)for(let off=-4;off<30&&!shallow;off+=1){
+    const x=shoreline(y)+off,d=waterDepth(route,x,y);
+    if(d>.08&&d<boatHull.launchDepth-.08&&cliffRescue(x,y,route.surface(x,y)))shallow={x,y};
+  }
+  assert.ok(shallow,'am Klippenfuß gibt es seichtes Wasser');
+  const s={},clock=route.seaClock;
+  resetVehicle(s,route,{...shallow,angle:Math.PI/2});
+  s.z+=1.5;s.recovered=false;
+  let above=Infinity;
+  drive(s,2,{},(s)=>{if(!s.recovered)above=s.z-route.surface(s.x,s.y)});
+  assert.equal(s.recovered,'Vehicle recovered to the cliff road','im seichten Wasser am Klippenfuß: zurück auf die Klippenstraße');
+  assert.ok(above<.6&&!s.afloat,`erst wenn die Räder aufsetzen (zuletzt ${above.toFixed(2)} m über Grund)`);
+  route.seaClock=clock;
+}
+
+// ---- what of a quake reaches the vehicle ---------------------------------------------------
+// The ground's shaking (eruption, meteor) reaches the camera through the vehicle's contact
+// with the ground (main.js): the share of its wheels that bear, smoothed so that a bump does
+// not switch it; little through the water, nothing in the air. One rule for every form.
+{
+  const clock=route.seaClock,c={};
+  resetVehicle(c,route,{x:shore-60,y:Y,angle:0});
+  drive(c,1,{});
+  assert.ok(Math.abs(groundContact(c)-1)<1e-9&&c.contact>.99,`auf vier Rädern spürt das Auto den Boden (${c.contact.toFixed(2)})`);
+  // A bump: one step with no wheel bearing changes the share little.
+  const saved=[...c.load];c.load.fill(0);
+  assert.equal(groundContact(c),0);
+  stepVehicle(c,{},route,1/hz);
+  assert.ok(c.contact>.9,`ein Hüpfer schaltet nichts um (${c.contact.toFixed(2)})`);
+  c.load.set(saved);
+  // Thrown up into the air it soon feels nothing, and on its wheels again all.
+  c.z+=4;c.vz=6;
+  let least=1;
+  drive(c,1.2,{},c=>{least=Math.min(least,c.contact)});
+  assert.ok(least<.2,`in der Luft kaum etwas (${least.toFixed(2)})`);
+  drive(c,2.5,{});
+  assert.ok(c.contact>.95,`wieder am Boden alles (${c.contact.toFixed(2)})`);
+  // Afloat a little, in flight nothing.
+  const b={};
+  resetBoat(b,route,{x:shore+150,y:Y,angle:Math.PI/2});
+  drive(b,2,{});
+  assert.ok(b.afloat&&b.contact>.1&&b.contact<.25,`das Boot spürt wenig durch das Wasser (${b.contact.toFixed(2)})`);
+  const p={};
+  resetVehicle(p,route,{x:shore-60,y:Y,angle:0});
+  arriveFlying(p,route,{x:shore-200,y:Y,angle:0});
+  drive(p,2,{});
+  assert.ok(p.flying&&p.airborne&&p.contact<.01,`das Flugzeug in der Luft nichts (${p.contact.toFixed(3)})`);
+  route.seaClock=clock;
 }
 
 // ---- the shape follows -------------------------------------------------------------------
@@ -627,11 +685,14 @@ for(const land of [0,sportsForm]){
     resetBoat(b,land,{x:790,y:-1226,angle:-Math.PI/2});
     assert.ok(b.afloat&&stillWater(land,b.x,b.y)==null,'Start auf dem Meer');
     let i=last,way=-1,off=0,aground=0,top=0;
+    // The pilot drives as on a boat good for 17 m/s (river pace, not the 85 km/h of the open
+    // sea): the lever times that engine's pull at this speed, over the pull of this one.
+    const pace=(b,lever)=>{const v=Math.max(0,b.speed);return lever*3.6*(1-v/40)/(boatSpec.thrust*(1-v/boatSpec.thrustSpeed))};
     const pilot=b=>{
       while(i>0&&i<last&&Math.hypot(river.X[i]-b.x,river.Y[i]-b.y)<14)i+=way;
       let d=Math.atan2(river.X[i]-b.x,river.Y[i]-b.y)-b.angle;
       while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
-      return {gas:true,steer:clamp(d*2.5,-1,1),power:Math.abs(d)>.6?.35:.8};
+      return {gas:true,steer:clamp(d*2.5,-1,1),power:pace(b,Math.abs(d)>.6?.35:.8)};
     };
     const watch=b=>{
       assert.ok(b.afloat,`das Boot bleibt ein Boot (${b.x.toFixed(0)}, ${b.y.toFixed(0)})`);
@@ -649,7 +710,7 @@ for(const land of [0,sportsForm]){
     i=1;way=1;
     for(t=0;t<300&&!(i===last&&Math.hypot(river.X[last]-b.x,river.Y[last]-b.y)<20);t+=1)go(b,1,pilot,watch);
     assert.ok(t<200&&waterLevel(land,b.x,b.y)<.3,`und zurück in die Ría in ${t} s`);
-    go(b,14,b=>({gas:true,steer:clamp((Math.atan2(800-b.x,-1226-b.y)-b.angle)*2,-1,1)}),watch);
+    go(b,14,b=>({gas:true,steer:clamp((Math.atan2(800-b.x,-1226-b.y)-b.angle)*2,-1,1),power:pace(b,1)}),watch);
     assert.ok(b.x>shoreline(b.y)+5&&b.still==null,`durch die Mündung aufs Meer (${b.x}, ${b.y})`);
     assert.ok(off<.3&&aground<.5);
   }
@@ -702,6 +763,20 @@ for(const land of [0,sportsForm]){
     resetBoat(b,land,{x:jx+18,y:jy,angle:-Math.PI/2});
     go(b,6,{gas:true});
     assert.ok(b.afloat&&b.x>jx+1&&b.speed<2,`am Steg ist Schluss (x ${b.x} gegen ${jx})`);
+    // Over a bridge the car is dry: the water under the deck neither drags nor floats it.
+    for(const bridge of [oldBridge,greatBridge]){
+      const [sx,sy]=bridge.world(-30),c={};
+      resetVehicle(c,land,{x:sx,y:sy,angle:Math.atan2(bridge.tx,bridge.ty)});
+      let over=0,wet=0,slowest=99;
+      go(c,bridge===greatBridge?16:7,{gas:true},c=>{
+        const [u]=bridge.local(c.x,c.y);
+        if(u<8||u>bridge.length-8)return;
+        over++;slowest=Math.min(slowest,c.speed);
+        if(c.wade>0||c.wading>0||c.afloat)wet++;
+      });
+      assert.ok(over>50&&wet===0&&!c.recovered,`über ${bridge.name} bleibt das Auto trocken (${wet} von ${over} Schritten nass)`);
+      assert.ok(slowest>8,`und fährt ungebremst (${slowest.toFixed(1)} m/s)`);
+    }
   }
   // Aground. The steep bank of an island holds the boat: it does not climb it and no car
   // stands up there. A flat bar takes the keel, and with the throttle open the car drives on.

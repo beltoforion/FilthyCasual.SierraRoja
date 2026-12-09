@@ -77,6 +77,12 @@ for(const parallel of [true,false]){ // Settling never waits for the driver, wit
   assert.equal(gl.calls.filter(c=>c[0]==='use'||c[0]==='status').length,0);
   family.collect=false;
   assert.equal(family.use({pass:3}),true);assert.equal(gl.programs.length,1,'derselbe Schlüssel, dasselbe Programm');
+  // The programs a rehearsed frame would use are collected, so that only they need be waited for.
+  family.collected=new Set();family.collect=true;
+  family.use({pass:3});family.use({pass:4});family.use({pass:3});
+  family.collect=false;
+  assert.deepEqual([...family.collected],[gl.programs[0],gl.programs[1]],'jedes gebrauchte Programm einmal');
+  family.collected=null;
 }
 { // The store uploaded in parts holds the same rows as one upload.
   const gl=fakeGl({maxTextureSize:4}),store=makeSplatStore(gl,2048*9);

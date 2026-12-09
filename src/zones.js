@@ -25,6 +25,8 @@ import {birchCover,birchWood} from './birch-swamp.js';
 import {stormZone} from './supercell.js';
 import {harbourZone,inHarbour} from './harbour.js';
 import {waterZones} from './water-map.js';
+import {volcanoZone} from './volcano.js';
+import {cortijo,inCortijo} from './buildings/cortijo.js';
 
 const pineHabitat=(x,y)=>forestHabitat(x,y,woods(x,y))>.45;
 const olives=(x,y)=>groveDensity(x,y)>.3;
@@ -41,6 +43,8 @@ export const zones=[
   {key:'yosemite',name:'Tunnel View',type:'Yosemite',color:'#bac7d0',test:inValley},
   {key:'shrine',name:'Santuario de los Cerezos',type:'Shrine',color:'#c8324a',test:inShrineWoods},
   {key:'castle',name:'Castillo del Espliego',type:'Castle',color:'#8c7b9e',test:inCastleGrounds},
+  // The bare upper cone of the Volcán Tizón (volcano.js); its forested foot is open country.
+  volcanoZone,
   {key:'maples',...autumnWood,color:'#d9472b',test:(x,y)=>autumnCover(x,y)>.15},
   {...cliffZone,test:inCliffs},
   {key:'birchBog',...birchWood,color:'#d6b84a',test:(x,y)=>birchCover(x,y)>.3},
@@ -49,6 +53,8 @@ export const zones=[
   ...waterZones,
   {key:'coast',name:'Costa Clara',type:'Coast',color:'#7fd0d0',test:(x,y)=>shoreline(y)-x<118&&coastRoadSpan(y)},
   {key:'wildCoast',name:'Costa Brava',type:'Coast',color:'#5fa6b4',test:(x,y)=>shoreline(y)-x<118},
+  // The farmstead in the heath with its walled fields and grove (buildings/cortijo.js).
+  {key:'cortijo',name:cortijo.name,type:cortijo.type,color:cortijo.color,detail:(x,y)=>fieldAt(x,y)?.label,test:inCortijo},
   // The fields, and the open farm land around the farm road.
   {key:'farmland',name:'Vega Dorada',type:'Farmland',color:'#e3cf63',detail:(x,y)=>fieldAt(x,y)?.label,
     test:(x,y)=>inFarmland(x,y)||x>135&&x<299&&Math.abs(y)<290&&!olives(x,y)&&!pineHabitat(x,y)&&duneField(x,y)<.5&&mesaValley(x,y)<.5},
