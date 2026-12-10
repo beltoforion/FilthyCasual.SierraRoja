@@ -25,7 +25,7 @@ import {buildSplatShader,layerDepthUnit} from './splat-shader.js';
 import {makeShaderFamily} from './shader-family.js';
 import {makeSplatStore,splatTexels} from './splat-store.js';
 import {makePipeline} from './pipeline.js';
-import {settlePrograms,preferPrograms} from './gl.js';
+import {settlePrograms,preferPrograms,whenReady,programName,programOutputs} from './gl.js';
 
 export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacity=0,extraTexels=0,texels=capacity*splatTexels+extraTexels,context={},
     forceFallback=false,noTimer=false,atmosphere,godrays=null,programKey=key=>key}){
@@ -97,13 +97,108 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   // settle(progress,only): waits, in turns of the event loop, until every program is ready,
   // or only those of `only` (see settlePrograms in gl.js). prefer(programs): those are
   // compiled first (preferPrograms).
+  // First draws (prime): the driver compiles a program it got as a binary (Chrome's own program
+  // cache) only when the program is first drawn (NVIDIA: nothing at glProgramBinary, its machine
+  // code at the first draw, whatever the float targets and blending; found by the growth of its
+  // disk cache). Drawn first in the first frame, every program from the cache held that frame
+  // (up to 38 s in the player's starts), and one first used later held a frame then (driving off).
+  // So every program given to prepare is drawn once as soon as its turn of the paced line has made
+  // it ready (whenReady, gl.js), while the world is still being built: one instance, scissored to
+  // one pixel of a 1 × 1 target of the kind its fragment outputs are, every sampler on a unit of
+  // its own with a 1 × 1 placeholder of its type (the world's textures may not exist yet). Its
+  // sampler uniforms go back to 0, and the family sends all its own values again at the program's
+  // next use (resend, shader-family.js; the program may have been drawn already). primeFrames: [name, seconds until the GPU process was through
+  // the draw, began at, ended at] (ms since the page began, the clock of the start report's steps).
+  const primeFrames=[],placeholders=new Map(),targets=new Map();
+  const samplerKinds=(()=>{
+    const k={};
+    const add=(type,target,format,ext)=>{if(type!=null)k[type]={target,format,ext}};
+    add(gl.SAMPLER_2D,gl.TEXTURE_2D,'rgba8');add(gl.SAMPLER_2D_ARRAY,gl.TEXTURE_2D_ARRAY,'rgba8');add(gl.SAMPLER_3D,gl.TEXTURE_3D,'rgba8');
+    add(gl.SAMPLER_CUBE,gl.TEXTURE_CUBE_MAP,'rgba8');add(gl.UNSIGNED_INT_SAMPLER_2D,gl.TEXTURE_2D,'rgba32ui');add(gl.INT_SAMPLER_2D,gl.TEXTURE_2D,'rgba32i');
+    add(gl.UNSIGNED_INT_SAMPLER_2D_ARRAY,gl.TEXTURE_2D_ARRAY,'rgba32ui');add(gl.INT_SAMPLER_2D_ARRAY,gl.TEXTURE_2D_ARRAY,'rgba32i');
+    add(gl.SAMPLER_2D_SHADOW,gl.TEXTURE_2D,'depth');add(gl.SAMPLER_2D_ARRAY_SHADOW,gl.TEXTURE_2D_ARRAY,'depth');
+    return k;
+  })();
+  function placeholder(type){
+    let texture=placeholders.get(type);
+    if(texture)return texture;
+    const {target,format}=samplerKinds[type];
+    texture=gl.createTexture();gl.bindTexture(target,texture);
+    const internal=format==='rgba32ui'?gl.RGBA32UI:format==='rgba32i'?gl.RGBA32I:format==='depth'?gl.DEPTH_COMPONENT24:gl.RGBA8;
+    if(target===gl.TEXTURE_2D_ARRAY||target===gl.TEXTURE_3D)gl.texStorage3D(target,1,internal,1,1,1);else gl.texStorage2D(target,1,internal,1,1);
+    gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    if(format==='depth')gl.texParameteri(target,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+    gl.bindTexture(target,null);
+    placeholders.set(type,texture);
+    return texture;
+  }
+  function target(kinds){
+    const id=kinds.join(',');
+    let t=targets.get(id);
+    if(t)return t;
+    const framebuffer=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+    // (Made on the last texture unit, which nothing else binds, so no binding of the page changes.)
+    gl.activeTexture(gl.TEXTURE0+gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS)-1);
+    const buffers=[];
+    kinds.forEach((kind,at)=>{
+      if(kind==null){buffers.push(gl.NONE);return}
+      const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texStorage2D(gl.TEXTURE_2D,1,kind==='uint'?gl.RGBA32UI:kind==='int'?gl.RGBA32I:gl.RGBA16F,1,1);gl.bindTexture(gl.TEXTURE_2D,null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+at,gl.TEXTURE_2D,texture,0);buffers.push(gl.COLOR_ATTACHMENT0+at);
+    });
+    gl.drawBuffers(buffers);gl.activeTexture(gl.TEXTURE0);
+    targets.set(id,t={framebuffer});
+    return t;
+  }
+  async function prime(program){
+    const began=performance.now();
+    const outs=programOutputs(program),kinds=[];
+    for(const [at,kind] of outs)kinds[at]=kind;
+    for(let i=0;i<kinds.length;i++)if(kinds[i]===undefined)kinds[i]=null;
+    const {framebuffer}=target(kinds);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+    gl.viewport(0,0,1,1);gl.enable(gl.SCISSOR_TEST);gl.scissor(0,0,1,1);gl.disable(gl.RASTERIZER_DISCARD);
+    gl.useProgram(program);shader.release();
+    const samplers=[];let unit=gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS)-1;
+    const count=gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);
+    for(let i=0;i<count;i++){
+      const info=gl.getActiveUniform(program,i);
+      if(!info||!samplerKinds[info.type])continue;
+      const base=info.name.replace(/\[0\]$/,'');
+      for(let k=0;k<info.size;k++){
+        const location=gl.getUniformLocation(program,info.size>1?`${base}[${k}]`:info.name);
+        if(!location)continue;
+        gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(samplerKinds[info.type].target,placeholder(info.type));
+        gl.uniform1i(location,unit);samplers.push([location,unit,samplerKinds[info.type].target]);unit--;
+      }
+    }
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,1);
+    for(const [location,at,kind] of samplers){gl.uniform1i(location,0);gl.activeTexture(gl.TEXTURE0+at);gl.bindTexture(kind,null)}
+    gl.activeTexture(gl.TEXTURE0);gl.useProgram(null);shader.release();
+    // Whatever the family had sent this program before, it sends again at its next use.
+    shader.resend(program);
+    gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    const fence=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(fence){
+      gl.flush();
+      while(gl.getSyncParameter(fence,gl.SYNC_STATUS)!==gl.SIGNALED)await new Promise(resolve=>setTimeout(resolve,4));
+      gl.deleteSync(fence);
+    }
+    const ended=performance.now();
+    primeFrames.push([programName(program)||'?',Math.round(ended-began)/1000,Math.round(began),Math.round(ended)]);
+  }
+  const primed=new WeakSet();
+  function prepare(keys){
+    const handles=[...keys.map(key=>shader.variant(programKey(key))),counter??=shader.variant({pass:2,countOnly:true})];
+    for(const {program} of handles)if(!primed.has(program)){primed.add(program);whenReady(gl,program,()=>prime(program))}
+  }
   function rehearse(drawFrame){
     const used=shader.collected=new Set();
     shader.collect=true;
     try{drawFrame()}finally{shader.collect=false;shader.collected=null}
     return used;
   }
-  return {gl,shader,get store(){return store},pipeline,render,prepare:keys=>shader.prepare(keys.map(programKey)),helperTexel:capacity*splatTexels,
+  return {gl,shader,get store(){return store},pipeline,render,prepare,primeFrames,helperTexel:capacity*splatTexels,
     allocate(size){return store=makeSplatStore(gl,size)},rehearse,settle:(progress,only)=>settlePrograms(gl,progress,only),
     prefer:programs=>preferPrograms(gl,programs)};
 }

@@ -11,7 +11,8 @@ export function fakeGl(overrides={}){
     return (...args)=>{
       calls.push([name,...args]);
       if(name==='getExtension')return t.extensions.has(args[0])?{TIME_ELAPSED_EXT:'TIME_ELAPSED_EXT',GPU_DISJOINT_EXT:'GPU_DISJOINT_EXT'}:null;
-      if(name==='getParameter')return args[0]==='MAX_TEXTURE_SIZE'?t.maxTextureSize:0;
+      if(name==='getParameter')return args[0]==='MAX_TEXTURE_SIZE'?t.maxTextureSize:args[0]==='VIEWPORT'?[0,0,1,1]
+        :args[0]==='COLOR_WRITEMASK'?[true,true,true,true]:args[0]==='MAX_COMBINED_TEXTURE_IMAGE_UNITS'?32:args[0]==='FRAMEBUFFER_BINDING'?null:0;
       if(name==='checkFramebufferStatus')return 'FRAMEBUFFER_COMPLETE';
       if(name.startsWith('create'))return {kind:name.slice(6),id:++ids};
       if(name==='getShaderParameter'||name==='getProgramParameter')return true;

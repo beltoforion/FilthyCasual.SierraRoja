@@ -13,7 +13,7 @@
 //
 // settings: grade 0/1 (tone curve and colour grade; without it the frame is only
 // clipped to white), bloom (strength, 0 off), exposure (1 neutral).
-import {compileProgram,uniformLocations,framebuffer} from './gl.js';
+import {compileProgram,useProgram,uniformLocations,framebuffer} from './gl.js';
 
 export const bloomLevels=5;
 
@@ -151,7 +151,7 @@ export function makePost(gl){
   }
   function pass(target,program,input,w,h){
     gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);
-    gl.useProgram(program.program);
+    useProgram(gl,program.program);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,input);gl.uniform1i(program.u.source,0);
   }
   // settings: {grade, bloom, exposure, knee?, grading?:[curve, saturation, split, vignette]}
@@ -179,7 +179,7 @@ export function makePost(gl){
       gl.disable(gl.BLEND);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,width,height);
-    gl.useProgram(final.program);
+    useProgram(gl,final.program);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,scene.texture);gl.uniform1i(final.u.scene,0);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,levels[0].texture);gl.uniform1i(final.u.bloom,1);
     gl.uniform2f(final.u.screen,width,height);

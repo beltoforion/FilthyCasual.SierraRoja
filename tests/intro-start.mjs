@@ -10,7 +10,7 @@ import {makeStormTrack,stormSpeed} from '../src/storm-track.js';
 import {makeMeteorShower} from '../src/playground.js';
 import {makeCourse} from '../src/world.js';
 import {shoreline} from '../src/regions.js';
-import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms} from '../src/engine/gl.js';
+import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms,batchLimit} from '../src/engine/gl.js';
 
 // ---- The wave: slow at the car, the whole world within 2.5 to 3.5 s ----
 {
@@ -144,8 +144,9 @@ import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms} 
   assert.equal(gl.log.filter(l=>l==='link').length,6);
   await settlePrograms(gl);
   assert.ok(programs.every(p=>p.linked&&p.valid));
-  // Paced: nothing at once, then one alone, then as many as the clock allows (a driver that
-  // answers at once gets the widest batch, eight), each batch made ready before the next starts.
+  // Paced: nothing at once, then one alone, then each batch one program wider while the clock
+  // allows it (gl.js batchLimit; tests/link-pacing.mjs has the rule in detail), each batch
+  // made ready before the next starts.
   paceCompiles(true);
   gl=fake();programs=Array.from({length:20},()=>compileProgram(gl,'v','f'));
   assert.equal(gl.log.length,0,'beim Anlegen geht noch nichts an den Treiber');
@@ -157,10 +158,11 @@ import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms} 
   assert.ok(programs.every(p=>p.linked),'am Ende sind alle übersetzt');
   assert.equal(programs.filter(p=>p.valid).length,19,'alle aus der Reihe sind einsatzbereit gemacht');
   const order=gl.log.slice(1).join(' ');
-  assert.ok(order.startsWith('link validate '+Array(8).fill('link').join(' ')+' '+Array(8).fill('validate').join(' ')+' link'),'erst eines allein, dann acht auf einmal, dann die nächsten: '+order);
-  // A slow driver (3 s for a program) gets one program at a time, a middling one (1 s) four:
-  // no batch is with the driver for much longer than four seconds.
-  for(const [seconds,width] of [[3,1],[1,4]]){
+  const batch=n=>Array(n).fill('link').join(' ')+' '+Array(n).fill('validate').join(' ');
+  assert.ok(order.startsWith([1,2,3,4].map(batch).join(' ')+' link'),'erst eines allein, dann je eines mehr: '+order);
+  // A driver without any parallel gain (the batch takes its programs' seconds one after the
+  // other): no batch is with it for longer than the limit, whatever a program costs.
+  for(const [seconds,least] of [[3,2],[1,4]]){
     const real=performance.now;let clock=0;
     performance.now=()=>clock;
     try{
@@ -171,7 +173,7 @@ import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms} 
       await settlePrograms(gl);
     }finally{performance.now=real}
     const runs=gl.log.join(' ').split('validate').map(r=>r.trim().split(' ').filter(Boolean).length).filter(Boolean);
-    assert.ok(programs.every(p=>p.linked&&p.valid)&&runs[0]===1&&Math.max(...runs)===width,`${seconds} s je Programm: höchstens ${width} auf einmal (${runs})`);
+    assert.ok(programs.every(p=>p.linked&&p.valid)&&runs[0]===1&&Math.max(...runs)>=least&&Math.max(...runs)*seconds<=batchLimit,`${seconds} s je Programm: kein Stapel über ${batchLimit} s (${runs})`);
   }
   paceCompiles(false);
   gl=fake();compileProgram(gl,'v','f');

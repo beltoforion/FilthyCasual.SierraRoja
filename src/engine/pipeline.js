@@ -56,7 +56,7 @@
 // so haze in shadowed air is darker, and godrays.js adds only the forward-scattered
 // light beyond the haze's own (no light counted twice). All of it lies before post.js,
 // so bloom and the tone curve see the shafts.
-import {compileProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
+import {compileProgram,useProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
 import {countBins,layerDepthUnit} from './splat-shader.js';
 import {makePost} from './post.js';
 import {sunMapGLSL} from './shadow-map.js';
@@ -506,7 +506,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,width,height);
     if(deep)gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE]);
     gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(halfProgram);family.release();
+    useProgram(gl,halfProgram);family.release();
     gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D,half.texture);gl.uniform1i(halfUniforms.source,9);
     gl.uniform2f(halfUniforms.screen,width,height);
     gl.drawArrays(gl.TRIANGLES,0,3);
@@ -563,7 +563,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     if(!halfProgram){halfProgram=compileProgram(gl,screenVertex,halfStageBlend);halfUniforms=uniformLocations(gl,halfProgram,'source screen')}
   }
   function screenPass(program,target,w,h){
-    gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);gl.useProgram(program);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);useProgram(gl,program);
   }
   function buildOcclusion(){
     if(occlusionProgram)return;
@@ -759,7 +759,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
         opticalDepth:targets.textures[2],width,height},frame.godrays)):null;
       phase('composite');passNames.push('composite');
       const finished=look.grade>0||look.bloom>0;
-      gl.bindFramebuffer(gl.FRAMEBUFFER,finished?post.framebuffer:null);gl.useProgram(compositeProgram);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,finished?post.framebuffer:null);useProgram(gl,compositeProgram);
       for(const [i,name] of ['base','accumulation','opticalDepth'].entries()){
         gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,targets.textures[i]);gl.uniform1i(samplers[name],i);
       }

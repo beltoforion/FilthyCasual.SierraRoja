@@ -8,7 +8,7 @@
 // (g, for the width of the penumbra). It runs only when the lattice moves on
 // (every 96 m) or the sun changes, so its cost per frame is nil. Any splat,
 // on the ground or above it, then needs one filtered lookup.
-import {compileProgram,uniformLocations} from './engine/gl.js';
+import {compileProgram,useProgram,uniformLocations} from './engine/gl.js';
 import {groundLattice} from './world.js';
 
 export const terrainShadowUnit=7;
@@ -98,7 +98,7 @@ export function makeTerrainShadow(gl,store){
       gl.activeTexture(gl.TEXTURE0+terrainShadowUnit);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
       gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,size,size);
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.colorMask(true,true,true,true);
-      gl.useProgram(program);gl.bindVertexArray(vao);
+      useProgram(gl,program);gl.bindVertexArray(vao);
       store.bind();gl.uniform1i(u.cloud,0);gl.uniform1i(u.cloudRows,store.height);
       // The square starts at lattice cell (0,0); texel centres sit half a texel inside.
       gl.uniform4f(u.frame,x0,y0,span/size,base);

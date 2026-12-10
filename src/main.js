@@ -22,8 +22,9 @@ import {planeFormSteps} from './plane-form.js';
 import {makePlaneControl,roofedAt,planeBody} from './plane.js';
 import {placePlane} from './plane-physics.js';
 import {makeFlightPanel} from './flight-hud.js';
-import {paceCompiles,linkBatches} from './engine/gl.js';
-import {makeStartReport} from './start-report.js';
+import {paceCompiles,linkBatches,linkPrograms,freshPrograms} from './engine/gl.js';
+import {makeStartReport,watchObjects} from './start-report.js';
+import {makeTestDrive,driveSeconds,driveNext} from './test-drive.js';
 import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
 import {resetVehicle,stepVehicle,lavaTyreSmoke,arriveFlying} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
@@ -446,6 +447,8 @@ function bindRenderControls(settings){
   // player is kept, under a key of its own: the old key held whatever was shown at every start.
   const quality=el('quality'),qualityKey='splatdrive-quality-choice',qualityDefault=quality.querySelector('option[selected]')?.value??'mittel';
   try{const saved=localStorage.getItem(qualityKey);if(['hoch','mittel','niedrig'].includes(saved))quality.value=saved}catch{}
+  // For a measurement the address may name the level (?quality=mittel); it is not kept.
+  {const asked=new URLSearchParams(location.search).get('quality');if(['hoch','mittel','niedrig'].includes(asked))quality.value=asked}
   // The light model, haze, wet roads and tone curve (lighting.js) switch together, for before and after.
   const lightSwitches=['grade','bloom','skylight','aerial','wet'],lightDefaults=lightSwitches.map(k=>settings.realism[k]);
   azimuth.value=azimuth.defaultValue=settings.sunAzimuth.toFixed(1);
@@ -548,6 +551,13 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
 const startReport=makeStartReport(programVersion);
+// The account as a file (start-report.js text): from the loading screen and from the metrics panel.
+function saveReport(){
+  const url=URL.createObjectURL(new Blob([startReport.text()],{type:'application/json'})),link=document.createElement('a');
+  link.href=url;link.download=`splatdrive-report-v${programVersion}.json`;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+el('loading-report').onclick=el('save-report').onclick=saveReport;
 // Marks the previous step done and shows the next one.
 function showStep(label){
   startReport.step(label);
@@ -587,7 +597,21 @@ async function start(){
   // while the world is generated (render.js startRenderer), a few at a time, with or without
   // the intro: all at once they silence the browser's GPU process for longer than it survives.
   paceCompiles(true);
+  // For a measurement: ?fresh links every program anew, past the browser's program cache.
+  if(new URLSearchParams(location.search).has('fresh'))freshPrograms(Date.now().toString(36)+Math.random().toString(36).slice(2,8));
   const engine=startRenderer(canvas);
+  // The GL objects the page makes, for the play account (start-report.js).
+  const objectsMade=watchObjects(canvas.getContext('webgl2'));
+  // While the start runs, what is known so far goes into the account kept on this machine
+  // (start-report.js progress), so that a start somebody gives up on still tells its driver
+  // and which programs were ready when.
+  const driverName=gl=>{const names=gl?.getExtension('WEBGL_debug_renderer_info');return names?gl.getParameter(names.UNMASKED_RENDERER_WEBGL):gl?.getParameter(gl.RENDERER)};
+  {
+    const gl=canvas.getContext('webgl2'),driver=driverName(gl);
+    const note=()=>startReport.progress({driver,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
+    note();
+    const timer=setInterval(()=>{if(el('loading').hidden)clearInterval(timer);else note()},2000);
+  }
   await nextFrame();
   const renderer=await runSteps(startup(engine),{label:showStep});
   const waterAt=boat.level(route);
@@ -608,18 +632,32 @@ async function start(){
   await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:new URLSearchParams(location.search).get('shaders')==='first'});
   await loadingStep('Drawing the first frame');
   // The bar goes when the first frame has been drawn and shown, at the start of the next one.
-  let drawn=false,shown=false;
+  let drawn=false,shown=false,playReport=null;
+  // A drive without a driver (test-drive.js, ?drive=<seconds>): for measuring in this browser.
+  const driveFor=driveSeconds(location.search),testDrive=driveFor==null?null:makeTestDrive(route,{seconds:driveFor});
+  let shownAt=0,drivePhase=testDrive?'wait':null;
   function finishLoading(){
-    shown=true;el('loading').hidden=true;shots.ready();
+    shown=true;shownAt=performance.now();el('loading').hidden=true;shots.ready();
     intro.open(vehicle);
     {
       // The account of this start for the development server (start-report.js).
-      const gl=canvas.getContext('webgl2'),names=gl?.getExtension('WEBGL_debug_renderer_info');
+      const gl=canvas.getContext('webgl2');
       let swarm=null;try{swarm=JSON.parse(el('stage').dataset.intro??'null')}catch{}
-      startReport.shown({driver:names?gl.getParameter(names.UNMASKED_RENDERER_WEBGL):gl?.getParameter(gl.RENDERER),
-        batches:gl?linkBatches(gl):[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
+      startReport.shown({driver:driverName(gl),
+        batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[],warmUp:renderer.primeFrames??[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
         splats:renderer.modelCount,quality:renderer.settings.quality,laps,
         weather:weatherMode,supercell:supercellOn,stormTime:Math.round(stormTime),form:formName?.(formNow?.())??null});
+      // From now on the play account: frame intervals, sent every 30 s and when the page goes.
+      let objectsBefore={...objectsMade},programsBefore=gl?linkPrograms(gl).length:0;
+      playReport=startReport.play(()=>{
+        const made=Object.fromEntries(Object.entries(objectsMade).map(([kind,n])=>[kind,n-(objectsBefore[kind]??0)]).filter(([,n])=>n>0));
+        objectsBefore={...objectsMade};
+        // The programs made since the last window (linkPrograms: name, length, batch, seconds, handed, ready).
+        const all=gl?linkPrograms(gl):[],programs=all.slice(programsBefore).map(([name,size,,seconds])=>[name,size,seconds]);
+        programsBefore=all.length;
+        return {quality:renderer.settings.quality,objects:made,weather:weatherMode,drive:drivePhase,
+          ...(programs.length?{programs}:{})};
+      });
     }
     if(intro.on&&!intro.still&&savedModel==='sports'){carShape.goTo(sportsForm);showModel()}
     // Zones on the maps, worked out in idle time now that the open country exists.
@@ -633,6 +671,7 @@ async function start(){
   const lap=name=>{if(shown||laps.length>240)return;const t=performance.now();laps.push([name,Math.round(t-lapAt)]);lapAt=t};
   const loop=now=>{
     lap('wait');
+    playReport?.frame(now,[vehicle.x,vehicle.y,vehicle.z]);
     if(drawn&&!shown&&intro.warm(now))finishLoading();
     const dt=Math.min(.10,(now-prev)/1000);prev=now;
     if(!dialog.open&&!atlas.open){
@@ -641,6 +680,17 @@ async function start(){
         // The plane's throttle (plane-physics.js). Only for the plane: the boat would take it
         // for its lever (boat-physics.js) and stay idle.
         power:vehicle.flying?Number(down('KeyE','ShiftLeft','ShiftRight'))-Number(down('KeyQ')):undefined};
+      if(testDrive&&shown&&drivePhase!=='done'){
+        const auto=testDrive(vehicle,(now-shownAt)/1000);
+        input.gas=auto.gas;input.brake=auto.brake;input.hand=auto.hand;input.steer=auto.steer;
+        // At its end the last window of the play account is sent, so the drive is on record at
+        // once; a series of drives goes on to the next address (driveNext).
+        if(auto.phase==='done'&&drivePhase!=='done'){
+          drivePhase='done';playReport?.send(true);el('stage').dataset.drive='done';
+          const next=driveNext(location.search);
+          if(next)setTimeout(()=>{location.href=next},2500);
+        }else drivePhase=auto.phase;
+      }
       if(!intro.released)input.gas=input.brake=input.hand=false,input.steer=input.power=0;
       vehicle.autoLevel=pilot.autoLevel;vehicle.invertPitch=pilot.invertPitch;route.weather=weatherMode;
       // Other cars heed the plane on the ground and ignore it in the air.

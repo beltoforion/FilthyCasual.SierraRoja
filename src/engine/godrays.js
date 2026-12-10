@@ -21,7 +21,7 @@
 // The content supplies the GLSL of `float sunVisibility(vec3 world)` (1 lit,
 // 0 in shadow): shadows that the screen cannot show, such as clouds or a sun
 // shadow map. Its own uniforms and textures are set in frame.bind.
-import {compileProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
+import {compileProgram,useProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
 
 export const godraySteps=20,godrayTaps=7,godrayBlobs=4;
 
@@ -251,7 +251,7 @@ export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){retu
     const textures=[0,1,2].map(()=>targetTexture(gl,gl.RGBA16F,width,height));
     targets={textures,fbos:textures.map(t=>framebuffer(gl,[t]))};
   }
-  const pass=(fbo,program)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.useProgram(program);gl.drawArrays(gl.TRIANGLES,0,3)};
+  const pass=(fbo,program)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);useProgram(gl,program);gl.drawArrays(gl.TRIANGLES,0,3)};
   const bindTexture=(unit,texture,location)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(location,unit)};
 
   // input: {stageDepth, volumeDepth, opticalDepth} textures and the full size;
@@ -262,14 +262,14 @@ export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){retu
     const [occluders,light,spare]=targets.textures,[occluderFbo,lightFbo,spareFbo]=targets.fbos;
     gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(false);gl.colorMask(true,true,true,true);
     gl.viewport(0,0,width,height);
-    gl.useProgram(prepare);
+    useProgram(gl,prepare);
     bindTexture(0,input.stageDepth,at.prepare.stageDepth);bindTexture(1,input.volumeDepth,at.prepare.volumeDepth);
     bindTexture(2,input.opticalDepth,at.prepare.opticalDepth);
     gl.uniform2f(at.prepare.screen,input.width,input.height);
     pass(occluderFbo,prepare);
 
     const chosen=marchFor(frame.steps??steps,frame.taps??taps),m=chosen.at,c=frame.camera;
-    gl.useProgram(chosen.program);
+    useProgram(gl,chosen.program);
     bindTexture(0,occluders,m.occluders);
     gl.uniform2f(m.screen,input.width,input.height);
     gl.uniform3fv(m.eye,c.eye);gl.uniform3fv(m.rightDir,c.right);gl.uniform3fv(m.upDir,c.up);gl.uniform3fv(m.forwardDir,c.forward);
@@ -280,7 +280,7 @@ export function makeGodrays(gl,{visibility='float sunVisibility(vec3 world){retu
     frame.bind?.(gl,chosen.program,1);
     pass(lightFbo,chosen.program);
 
-    gl.useProgram(blur);
+    useProgram(gl,blur);
     gl.uniform2f(at.blur.size,width,height);
     bindTexture(1,occluders,at.blur.occluders);
     bindTexture(0,light,at.blur.light);gl.uniform2i(at.blur.axis,1,0);pass(spareFbo,blur);

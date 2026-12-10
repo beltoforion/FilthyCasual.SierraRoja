@@ -20,6 +20,11 @@ const pendingOf=gl=>{let m=waiting.get(gl);if(!m)waiting.set(gl,m=new Map());ret
 // (checkProgram), as without pacing.
 let paced=false;
 export function paceCompiles(on){paced=!!on}
+// A mark at the end of every shader source handed to the driver from now on (a comment). With
+// a mark of its own a start gets none of its programs from the browser's program cache: all
+// are linked anew. For measuring a start without the cache (?fresh in the game's address).
+let mark='';
+export function freshPrograms(text){mark=text?`\n// ${String(text).replace(/[^\w.-]/g,'')}\n`:''}
 // Moves the given programs, of those still waiting in the line, to its front (in the line's
 // order): what the first frame needs is compiled before the rest (render.js prepare).
 export function preferPrograms(gl,programs){
@@ -28,29 +33,45 @@ export function preferPrograms(gl,programs){
   const first=new Set(programs);
   line.queue=[...line.queue.filter(program=>first.has(program)),...line.queue.filter(program=>!first.has(program))];
 }
-// How many programs are with the driver at once: as many as it finishes in about batchSeconds,
-// at most paceMost. The driver compiles a batch side by side on its own threads, so wide
-// batches end sooner (16 of the game's splat programs: 22 s four at a time, 15 s sixteen at a
-// time), but while it links, the thread of the browser's GPU process that also shows the
-// frames answers nothing: with eight of the game's large programs it stood for 15 to 25 s,
-// and Chrome ends a GPU process that is silent for about 15 s (its watchdog; the page then
-// loses its context and never starts). So the width follows the clock, not a fixed count:
-// the first program goes alone, and each batch is as wide as the time per program of the
-// one before allows. A slow driver or a busy machine gets narrow batches, a fast one wide ones.
-const batchSeconds=4,paceMost=8;
+// How many programs are with the driver at once. The driver compiles a batch side by side on
+// its own threads, so a wide batch ends much sooner than its programs one by one (in the
+// player's v590 start eight large programs took one batch 15.9 s, alone each 4 to 7 s, two
+// together 6.5 to 8.7 s), but while it links, the thread of the browser's GPU process that
+// also shows the frames answers nothing, and Chrome ends a GPU process that is silent for
+// about 15 s (its watchdog; the page then loses its context and never starts). So the width
+// is learned from the clock, by the length of the programs' sources (line.budget, characters):
+// the first program goes alone; after a batch the next may take one program more of that
+// batch's mean length if even a driver without any parallel gain would stay within batchLimit
+// with it (the batch's seconds times (width+1)/width), and one less after a batch that came
+// close (over 85 %); otherwise it keeps the width. A slow driver or a busy machine keeps narrow
+// batches, a driver with a real parallel gain gets wide ones, and one without tries two at a
+// time and goes back.
+// A program more than four times as long as those of the batch before goes alone: the budget
+// learned on small programs says nothing about large ones. The renderer queues its programs
+// in the order prepare is given them, so like follows like.
+export const batchLimit=12;
+const paceMost=8;
 const lines=new WeakMap();
 // Hands a program's sources to the driver; a fence behind the link tells when it has come that far.
+// Every program's account for the start report (linkPrograms): its name, the length of its
+// sources, its batch, the seconds from hand-over to the driver until it was ready, and both
+// moments (ms since the page began, the clock of the report's steps), so overlaps show.
+const accounts=new WeakMap(),names=new WeakMap(),outputs=new WeakMap();
+const accountOf=gl=>{let list=accounts.get(gl);if(!list)accounts.set(gl,list=[]);return list};
 function begin(gl,program,record){
+  record.handed=performance.now();
+  record.account=[record.name||'?',record.size,lines.get(gl)?.batches.length??-1,null,Math.round(record.handed),null];
+  accountOf(gl).push(record.account);
   for(const [type,source] of [[gl.VERTEX_SHADER,record.vertex],[gl.FRAGMENT_SHADER,record.fragment]]){
     const shader=gl.createShader(type);
-    gl.shaderSource(shader,source);gl.compileShader(shader);
+    gl.shaderSource(shader,source+mark);gl.compileShader(shader);
     gl.attachShader(program,shader);record.shaders.push(shader);
   }
   gl.linkProgram(program);
   record.begun=true;record.vertex=record.fragment=null;
   record.linked=gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0)??null;
 }
-// The line of programs waiting for their turn, in batches of line.width. A batch is handed
+// The line of programs waiting for their turn, in batches (see batchLimit). A batch is handed
 // to the driver, which compiles it on its own threads; when all of it is linked (the
 // fences pass) and complete (KHR_parallel_shader_compile), its programs are made ready
 // for use one after the other (validateProgram, see settlePrograms): that part holds the
@@ -84,33 +105,45 @@ function advance(gl){
       if(!passed(record.validated))return wait();
       gl.deleteSync(record.validated);record.validated=true;
     }
-    record.settled=true;
+    record.settled=true;ready(record.account,record.handed);
+    // Its first draw, if asked for (whenReady), in a turn of its own.
+    if(record.onReady){const run=record.onReady;record.onReady=null;setTimeout(run,0)}
     // The next one in the next turn: a frame can be shown in between.
     if(flying.some(other=>!pending.get(other).settled))return wait();
   }
   if(line.flying.length){
-    const each=(performance.now()-line.began)/1000/line.flying.length;
-    line.batches.push([line.flying.length,Math.round(each*line.flying.length*100)/100]);
-    line.width=Math.max(1,Math.min(paceMost,Math.floor(batchSeconds/Math.max(each,1e-3))));
+    const seconds=(performance.now()-line.began)/1000,size=line.flying.reduce((sum,program)=>sum+(pending.get(program)?.size??0),0);
+    line.batches.push([line.flying.length,Math.round(seconds*100)/100,line.flying.map(program=>pending.get(program)?.name||'?')]);
+    line.mean=size/line.flying.length;
+    const width=line.flying.length;
+    line.budget=seconds*(width+1)/width<=batchLimit?Math.max(line.budget,size)+line.mean
+      :seconds>.85*batchLimit?Math.max(line.mean,size-line.mean):Math.max(line.budget,size);
   }
   line.done+=line.flying.length;line.flying.length=0;
   line.began=performance.now();
-  while(line.flying.length<line.width&&line.queue.length){
-    const program=line.queue.shift(),record=pending.get(program);
-    if(!record||record.begun){line.done++;continue}
+  let taken=0;
+  while(line.flying.length<paceMost&&line.queue.length){
+    const program=line.queue[0],record=pending.get(program);
+    if(!record||record.begun){line.queue.shift();line.done++;continue}
+    if(line.flying.length&&(taken+record.size>line.budget||record.size>4*line.mean))break;
+    line.queue.shift();taken+=record.size;
     begin(gl,program,record);line.flying.push(program);
   }
   if(line.flying.length){gl.flush();wait()}
 }
-// The batches handed to the driver so far, each [programs, seconds until all were ready].
-export function linkBatches(gl){return lines.get(gl)?.batches.map(b=>[...b])??[]}
+// The batches handed to the driver so far, each [programs, seconds until all were ready, their names].
+export function linkBatches(gl){return lines.get(gl)?.batches.map(([count,seconds,names])=>[count,seconds,[...names]])??[]}
 // Starts the compile and link of a program; its status is read later.
-export function compileProgram(gl,vertex,fragment){
-  const program=gl.createProgram(),record={vertex,fragment,shaders:[],linked:null,begun:false};
+// name (optional): how the program is listed in the line's batches (linkBatches, the start report).
+export function compileProgram(gl,vertex,fragment,name=''){
+  const program=gl.createProgram(),record={vertex,fragment,size:vertex.length+fragment.length,shaders:[],linked:null,begun:false,name};
+  names.set(program,name);
+  const declared=[...fragment.matchAll(/(?:layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*)?\bout\s+(?:highp\s+|mediump\s+|lowp\s+)?([iu]?)vec4\s+\w+/g)];
+  outputs.set(program,declared.length?declared.map(([,at,kind],i)=>[at!=null?+at:i,kind==='u'?'uint':kind==='i'?'int':'float']):[[0,'float']]);
   pendingOf(gl).set(program,record);
   if(!paced){begin(gl,program,record);return program}
   let line=lines.get(gl);
-  if(!line)lines.set(gl,line={queue:[],flying:[],timer:0,done:0,total:0,width:1,began:0,batches:[],parallel:gl.getExtension?.('KHR_parallel_shader_compile')});
+  if(!line)lines.set(gl,line={queue:[],flying:[],timer:0,done:0,total:0,budget:0,mean:0,began:0,batches:[],parallel:gl.getExtension?.('KHR_parallel_shader_compile')});
   line.queue.push(program);line.total++;
   if(!line.timer)line.timer=setTimeout(advance,0,gl);
   return program;
@@ -121,6 +154,8 @@ export function checkProgram(gl,program){
   if(!record)return program;
   if(!record.begun)begin(gl,program,record);
   pending.delete(program);
+  // (Out of turn, or not paced: ready once its status is known, which waits for the driver.)
+  const account=record.account;
   if(record.validated&&record.validated!==true)gl.deleteSync(record.validated);
   if(record.linked)gl.deleteSync(record.linked);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
@@ -128,7 +163,26 @@ export function checkProgram(gl,program){
     throw Error(logs.join('\n')+gl.getProgramInfoLog(program));
   }
   for(const shader of record.shaders)gl.deleteShader(shader);
+  if(account&&account[3]==null)ready(account,record.handed);
+  // Made ready out of turn: a first draw asked for (whenReady) still runs.
+  if(record.onReady){const run=record.onReady;record.onReady=null;setTimeout(run,0)}
   return program;
+}
+const ready=(account,handed)=>{const now=performance.now();account[3]=Math.round(now-handed)/1000;account[5]=Math.round(now)};
+// The programs made so far, each [name, length of its sources, its batch in linkBatches (-1:
+// not paced), seconds from hand-over until ready (null: not yet), handed over at, ready at (ms
+// since the page began)].
+export function linkPrograms(gl){return accountOf(gl).map(a=>[...a])}
+// The name a program was made with (compileProgram), and its fragment outputs [[location,
+// 'float'|'int'|'uint']] (from the source).
+export function programName(program){return names.get(program)??''}
+export function programOutputs(program){return outputs.get(program)??[[0,'float']]}
+// fn runs once the program is ready in its turn of the paced line, or at once (in a turn of its
+// own) without pacing or when it is ready already.
+export function whenReady(gl,program,fn){
+  const record=waiting.get(gl)?.get(program);
+  if(!record||!lines.get(gl)||record.settled){setTimeout(fn,0);return}
+  record.onReady=fn;
 }
 // Waits until every program started on gl so far is linked, and checks each, in short
 // turns of the event loop, so that the page never waits for the driver. Any question to
@@ -192,6 +246,10 @@ export async function settlePrograms(gl,progress=null,only=null){
     if(left.length)await turn();
   }
 }
+// Makes a program current, first making sure it is linked (checkProgram): a program made on
+// its first use (the passes' own) may still wait in the paced line, and a program that is not
+// linked yet is not valid for useProgram (WebGL logs an error and draws nothing).
+export function useProgram(gl,program){checkProgram(gl,program);gl.useProgram(program)}
 // The locations of a program's uniforms by name. They are looked up at the first
 // access, so that a program still being linked is not waited for before it is needed.
 export function uniformLocations(gl,program,names){

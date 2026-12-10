@@ -2084,6 +2084,18 @@ function makeEngine(canvas,options){
 // the light shafts of both quality levels. The driver compiles them in the background
 // (engine/gl.js); prepare() of the renderer waits for them. Not prepared, compiled when first
 // used: the debug counter (countOnly) and the programs of another primitive (primitive.js).
+// The uniforms of a batch (render.js batches: kind, length, firstTree, coarse, fade, air, stride,
+// phase). Every batch sets every one of them, whatever its kind: what a batch left unset held the
+// value of whichever batch was drawn before it, so the picture depended on the order of drawing.
+const noFade=[0,0,1e9,2e9];
+export function batchUniforms(shader,b){
+  shader.uniform1i('modelLength',b.length);shader.uniform1i('firstTree',b.firstTree);
+  shader.uniform1i('treeCoarse',b.coarse??0);
+  shader.uniform4fv('coverFade',b.fade??noFade);
+  shader.uniform1i('farBatch',b.air??0);
+  shader.uniform1i('coverStride',b.stride??1);
+  shader.uniform1i('primitivePhase',b.phase??0);
+}
 function prepareDrive(engine){
   // The small screen programs first (occlusion, half-resolution blend, light shafts): any
   // frame uses them, and a frame rehearsed before the others are ready (prepare) would wait for them.
@@ -2511,12 +2523,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   function bindBatch(shader){
     // The player's car is drawn a second time upside down in a pool it stands by.
     if(this.kind===1&&(this.mirror??-1)!==carMirror)shader.uniform1i('carMirror',carMirror=this.mirror??-1);
-    shader.uniform1i(u.modelLength,this.length);shader.uniform1i(u.firstTree,this.firstTree);
-    if(this.kind===3||this.kind===5||this.kind===8)shader.uniform1i(u.treeCoarse,this.coarse);
-    if(this.fade)shader.uniform4fv(u.coverFade,this.fade);
-    shader.uniform1i('farBatch',this.air??0);
-    if(this.kind===4)shader.uniform1i('coverStride',this.stride??1);
-    shader.uniform1i('primitivePhase',this.phase??0);
+    batchUniforms(shader,this);
   }
   // The casters of a light map: everything in its square that throws a sun shadow (trees,
   // understory near the camera, facades, rock tiles, built objects, traffic and the player's
@@ -3137,7 +3144,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(firePool?.sky.count){aloftBatches.push({first:firePool.sky.first,count:firePool.sky.count,kind:0,length:1,firstTree:0});meta.submitted+=firePool.sky.count}
     if(lavaPool?.sky.count){aloftBatches.push({first:lavaPool.sky.first,count:lavaPool.sky.count,kind:0,length:1,firstTree:0});meta.submitted+=lavaPool.sky.count}
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
-    for(const b of [dome,...cloudBatches,...aloftBatches,...cellSky,...all,...waterBatches])switchesOf(b);
+    for(const b of [background,dome,...cloudBatches,...aloftBatches,...cellSky,...all,...waterBatches])switchesOf(b);
     // Another primitive (primitive.js): the solid world's shapes are all drawn in the volume, where
     // the nearest wins; the stages keep what stays a Gaussian of theirs (water), and their detail
     // (markings, grains, the car's shadow blobs) joins the volume whole.
@@ -3223,6 +3230,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     await renderer.settle(share=>progress?.(.9+.1*share));
   }
   return {draw,prepare,readProfile:pipeline.readProfile,modelCount:baseCount,meta,settings,floating,timer:pipeline.timer,passNames:pipeline.passNames,
+    // The programs' first draws at the start: [program, seconds, began, ended] (engine/renderer.js prime).
+    get primeFrames(){return renderer.primeFrames},
     // The rain showers' map: rain, wetness and deck by place and shader time (showers.js).
     showers:showerFeed.map};
 }

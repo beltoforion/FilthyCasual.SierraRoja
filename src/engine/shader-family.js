@@ -34,14 +34,20 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     for(const name in key)if(Array.isArray(key[name]))source=narrow(source,name,key[name]);
     return source;
   }
+  // A short name for the start report: the switches set to one value or narrowed
+  // ("pass=2 batchKind=9 gaussOnly=true").
+  const nameOf=key=>Object.keys(types).filter(name=>name in key&&key[name]!==false).map(name=>`${name}=${key[name]}`).join(' ');
   function build(key){
     for(const name of Object.keys(key))if(!(name in types))throw Error(`Unbekannter Shader-Schalter: ${name}`);
+    // A switch whose value is undefined or null is not set: a uniform, as if it were missing
+    // (never the text "undefined" in the GLSL).
+    if(Object.values(key).some(value=>value==null))key=Object.fromEntries(Object.entries(key).filter(([,value])=>value!=null));
     const id=Object.keys(types).map(name=>name in key?key[name]:'').join('|');
     let entry=programs.get(id);
     if(entry)return entry;
     // The link result is read at first use (or by settlePrograms in gl.js), so the
     // driver may compile several programs in parallel.
-    entry={program:compileProgram(gl,specialise(vertex,key),specialise(fragment,key)),checked:false,synced:0,locations:new Map()};
+    entry={program:compileProgram(gl,specialise(vertex,key),specialise(fragment,key),nameOf(key)),checked:false,synced:0,locations:new Map()};
     programs.set(id,entry);
     return entry;
   }
@@ -88,6 +94,12 @@ export function makeShaderFamily(gl,vertex,fragment,types){
     },
     // Another program was activated behind the family's back.
     release(){current=null},
+    // A program's uniforms were changed behind the family's back (renderer.js prime): it sends
+    // all its values again at the program's next use. Returns whether the program was used before.
+    resend(program){
+      for(const entry of programs.values())if(entry.program===program){const used=entry.synced>0;entry.synced=0;if(current===entry)current=null;return used}
+      return false;
+    },
   };
   // A value equal to the last one set changes nothing: every program that took the last one
   // still has it, the others take it at their next use. Arrays (up to 16 numbers, so vectors

@@ -117,4 +117,23 @@ const types={pass:'int',kind:'int'};
   assert.equal(gl.programs.length,2,'eine Liste, ein Programm');
   assert.equal(narrow('k<0||k!=-1||k>=-2||k>3','k',[-1,-2]),'true||k!=-1||true||false');
 }
+{ // A switch without a value (undefined, null) is not set: a uniform, never "undefined" in the GLSL.
+  const source='#version 300 es\n//@constants\nvoid main(){c(kind);}';
+  const gl=fakeGl(),family=makeShaderFamily(gl,source,fragment,types);
+  family.use({pass:1,kind:undefined});
+  const [vs]=gl.programs[0].sources;
+  assert.match(vs,/uniform int kind;/);assert.doesNotMatch(vs,/undefined/);
+  family.use({pass:1});
+  assert.equal(gl.programs.length,1,'dasselbe Programm wie ohne den Schalter');
+}
+{ // resend: uniforms changed behind the family's back are sent again at the program's next use.
+  const gl=fakeGl(),family=makeShaderFamily(gl,vertex,fragment,types);
+  family.uniform1i('kind',4);family.use({pass:1});
+  const program=gl.programs[0];
+  const sent=()=>gl.calls.filter(c=>c[0]==='1i'&&c[1].endsWith(':kind')).length;
+  const before=sent();
+  assert.equal(family.resend(program),true,'war schon benutzt');
+  family.use({pass:1});
+  assert.equal(sent(),before+1,'der Wert geht noch einmal hinaus');
+}
 console.log('shader-family ok');
