@@ -52,6 +52,28 @@ const pliant={juniper:3.2,spruceYoung:3.2,garrigue:Infinity};
 // Radius of the solid foot as a share of the size, for collisions.
 const foot={saguaro:.055,cholla:.22,ocotillo:.02,termite:.2,menhir:.12,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
 
+// The same templates occur in the open country and in authored roadside stands.
+// Keep model units, yielding plants, ground alignment and solid feet consistent.
+export const wildRadius=(name,size)=>size*(foot[name]??.03);
+export function wildInstance(made,name,x,y,z,size,isSmall,rand,slopes){
+  let a=rand(0,TAU);
+  const scale=tall.has(name)?size/10:size,log=name==='fallenSpruce';
+  if(log){
+    // A fallen trunk lies across the slope, so that both its ends rest on the ground.
+    const [gx,gy]=slopes(x,y);
+    if(Math.hypot(gx,gy)>.02)a=Math.atan2(gx,-gy)+(a>Math.PI?Math.PI:0);
+  }
+  // Small plants, young junipers and young spruces give way to a car: a negative tint
+  // lets the shader bend them over where one has driven (see trackBend).
+  const yielding=isSmall||size<(pliant[name]??0);
+  const t={model:made[Math.floor(rand(0,made.length))],x,y,z,scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.10)*(yielding?-1:1)};
+  if(isSmall){
+    const [gx,gy]=slopes(x,y);
+    t.grade=Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
+  }
+  return t;
+}
+
 // How much likelier an element of a recipe is at a place than its chance says (the fifth
 // entry of a recipe line; without it, as likely everywhere): patch [size, seed, contrast]
 // gathers it in patches of about that size, north favours slopes that face north (cooler and
@@ -178,24 +200,11 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     function put(list,name,x,y,size,isSmall){
       const made=models[name];
       if(!made||laneEdge&&laneEdge(x,y)<(isSmall?.25:1.6+size*(foot[name]??.1)))return;
-      let a=rand(0,TAU);
-      const scale=tall.has(name)?size/10:size,log=name==='fallenSpruce';
-      if(log){
-        // A fallen trunk lies across the slope, so that both its ends rest on the ground.
-        const [gx,gy]=slopes(x,y);
-        if(Math.hypot(gx,gy)>.02)a=Math.atan2(gx,-gy)+(a>Math.PI?Math.PI:0);
-      }
-      // Small plants, young junipers and young spruces give way to a car: a negative tint
-      // lets the shader bend them over where one has driven (see trackBend).
-      const yielding=isSmall||size<(pliant[name]??0);
-      const t={model:made[Math.floor(rand(0,made.length))],x,y,z:surface(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.10)*(yielding?-1:1)};
-      if(isSmall){
-        const [gx,gy]=slopes(x,y);
-        t.grade=Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
-      }else if(log){
+      const t=wildInstance(made,name,x,y,surface(x,y),size,isSmall,rand,slopes);
+      if(name==='fallenSpruce'){
         // Solid along its whole length: the root plate and the trunk (modelled 10 m, lying along its own x).
-        for(const d of [.03,.2,.34,.48,.62,.76])obstacles.push({x:x+t.c*d*size,y:y+t.s*d*size,r:(d<.1?.55:.3)*scale});
-      }else if(!yielding)obstacles.push({x,y,r:size*(foot[name]??.03),name,size});
+        for(const d of [.03,.2,.34,.48,.62,.76])obstacles.push({x:x+t.c*d*size,y:y+t.s*d*size,r:(d<.1?.55:.3)*t.scale});
+      }else if(t.tint>0)obstacles.push({x,y,r:wildRadius(name,size),name,size});
       list.push(t);
     }
     // A rare landmark: a ring of standing stones around a clearing.

@@ -11,6 +11,7 @@ import {addUnderstory,forestHabitat} from './understory.js';
 import {addWildFloraSteps} from './wild-flora.js';
 import {refineTemplates} from './foliage.js';
 import {makeWilds} from './wilds.js';
+import {addRoadsideLandscape,coolRoadside} from './roadside-landscape.js';
 import {addHeathFloraSteps} from './heath-flora.js';
 import {addShrine,makeShrine,shrineTerrace} from './shrine.js';
 import {addCastle,castleMound,castleMoat,makeCastle} from './castle.js';
@@ -31,6 +32,7 @@ import {addSandstone} from './sandstone.js';
 import {addNightStars,addWeatherSky} from './weather.js';
 import {watersRelief,watersNearby,watersCover,watersWet,watersDry,watersBank} from './waters.js';
 import {addInlandWaters} from './riverscape.js';
+import {paseoHeight,paseoPaving} from './promenade-plan.js';
 import {bridgeGrade,bridgeKeep,makeDecks} from './bridges.js';
 import {volcanoCone,volcanoNear,volcanoTint,volcanoAuthored,volcanoWoods,addVolcano} from './volcano.js';
 import {visitorTerrace,visitorPaving} from './buildings/visitor-centre.js';
@@ -244,11 +246,11 @@ export function makeCourse() {
   const harbour=makeHarbour();
   // Bridge decks and landings above the ground (bridges.js); the height a road user stands on.
   const decks=makeDecks();
-  const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y);return deck!=null&&deck>z?deck:z};
+  const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y)??paseoHeight(x,y,elevation);return deck!=null&&deck>z?deck:z};
   // yosemitePaved: paved ground off the roads, for the physics, the grass and the fire: the
   // car park and forecourt of the visitor centre, and the
   // yard and threshing floor of the Cortijo del Romero.
-  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y)),shrine,castle:makeCastle(),harbour,
+  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y)),shrine,castle:makeCastle(),harbour,
     decks,roadHeight:(x,y)=>decks.height(x,y)??decked(x,y),
     hideLanes:hidden=>{lanesHidden=hidden}};
 
@@ -648,7 +650,7 @@ export function* landscapeSteps(route){
     const pick=cactusRandom(0,1),a=cactusRandom(0,TAU);
     const [type,scale]=pick<.55?['saguaro',cactusRandom(2.6,6.8)/10]:pick<.78?['cholla',cactusRandom(1.0,2.0)]:['pricklyPear',cactusRandom(.8,1.5)];
     const variant=cactusRandom(0,1);
-    if(route.shrine.clear(x,y))return;
+    if(route.shrine.clear(x,y)||coolRoadside(x,y))return;
     roadsideCacti.push({type,x,y,z:elevation(x,y),scale,c:Math.cos(a),s:Math.sin(a),pick:variant});
     // A saguaro stops the car; low chollas and prickly pears are driven over.
     if(type==='saguaro')obstacle(x,y,Math.max(.25,5.2*scale*.1));
@@ -784,6 +786,7 @@ export function* landscapeSteps(route){
     .flatMap(name=>wildModels[name]??[]));
   forest.nearLeaves=yield* refineTemplates(forest.models,{keepShape});
   route.hideLanes(false);
+  yield* addRoadsideLandscape(forest,route,{slopes,obstacle});
   return land;
 }
 export function makeLandscape(route){

@@ -36,7 +36,7 @@ for(const [crop,list] of Object.entries(templates)){
       assert.ok(Math.abs(d[0])<2.2&&Math.abs(d[1])<2.2&&d[2]>-.1&&d[2]<2.4,`${crop}: Splat ${n} bei ${d[0]},${d[1]},${d[2]}`);
       for(let k=6;k<9;k++)assert.ok(d[k]>=0&&d[k]<=1,`${crop}: Farbe`);
       if(n<m.coarse)assert.equal(d[14],M.farStandIn,`${crop}: Splat ${n} gehört zur Fernstufe`);
-      else if(n>=m.medium)assert.equal(d[14],M.nearFoliage,`${crop}: Splat ${n} gehört zur Nahstufe`);
+      else if(n>=m.medium)assert.equal(d[14],crop==='hay'&&n>=c.count-26?M.looseStraw:M.nearFoliage,`${crop}: Splat ${n} gehört zur Nahstufe`);
       else assert.ok(d[14]!==M.farStandIn&&d[14]!==M.nearFoliage,`${crop}: Splat ${n} gehört zur Mittelstufe`);
     }
     splats+=c.count;

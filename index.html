@@ -43,7 +43,7 @@
 <main id="stage">
   <canvas id="scene" tabindex="-1" aria-label="Drive a rally car through the city, along the coast and across the desert"></canvas>
   <div class="shade"></div>
-  <div class="title-block"><h1>Sierra Roja</h1></div>
+  <div class="title-block"><h1>Sierra Roja <small data-program-version>…</small></h1></div>
   <div id="playground" lang="de">
   <nav class="rail environment" aria-label="Spielwelt">
     <div class="picker">
@@ -109,7 +109,7 @@
     <svg id="map" viewBox="0 0 190 104" aria-label="Position und Bewegungsrichtung" aria-hidden="true">
       <g id="map-zones"></g><path id="map-sea"/><path id="map-road"/><g id="map-player"/>
     </svg>
-    <div class="map-bottom"><span>N ↑</span><strong id="distance">0.00 km</strong></div>
+    <div class="map-bottom"><span>N ↑</span><b id="program-version" data-program-version>…</b><strong id="distance">0.00 km</strong></div>
   </section>
   <div class="instruments" lang="de">
     <section class="flight" id="flight" aria-label="Fluginstrumente" hidden></section>
@@ -151,7 +151,7 @@
 <svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-sea"/><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>
 <ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Schnellreise</h3><div id="destinations"></div></dialog>
-<dialog id="guide" lang="de"><div class="dialog-head"><h2>Steuerung</h2><span>Splatdrive <strong id="program-version" data-program-version>…</strong></span><button id="close" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+<dialog id="guide" lang="de"><div class="dialog-head"><h2>Steuerung</h2><span>Splatdrive <strong data-program-version>…</strong></span><button id="close" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
   <h3>Fahren</h3>
   <dl>
     <div><dt>Beschleunigen</dt><dd><kbd>W</kbd> <kbd>↑</kbd></dd></div>

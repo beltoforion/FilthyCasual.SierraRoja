@@ -1,3 +1,4 @@
+import {pier,restaurant,shops} from './promenade-plan.js';
 import {rgb} from './cloud.js';
 import {gridX,gridY} from './regions.js';
 
@@ -41,10 +42,27 @@ export function addBeacon(cloud,x,y,z){
     cloud.add(x,y,z,2.1,radial*1.82,vertical*1.54,rgb('dcd9c9'),0,.38*alpha,10,0,0,94+(d+back)/512);
   }
 }
+// Front of a shop and the spacing of the lamps either side of its entrance.
+const shopLamps=s=>[s.x+s.w/2+s.porch,s.y,s.d/6].map(v=>v.toFixed(2)).join(',');
 export const cityLighting=`
 uniform vec4 streetlights[32];
 uniform float highestStreetlamp;
 vec3 streetIllumination(vec3 at){
+  // Nearest lanterns along the pier, plus the much warmer spill of the
+  // restaurant windows onto the tables and the timber deck beneath them.
+  if(at.x>=${pier.x}.&&at.x<=${pier.end+2}.&&at.y>=${pier.south-2}.&&at.y<=${pier.north+2}.&&at.z>1.){
+    vec2 d=abs(at.xy-vec2(${restaurant.x}.,${restaurant.y}));
+    vec2 outside=max(d-vec2(6.5),0.);
+    float spill=exp2(-.063*dot(outside,outside)-.08*abs(at.z-6.));
+    vec2 lamp=abs(vec2(mod(at.x-${pier.x}.+9.,18.)-9.,abs(at.y-${pier.y}.)-3.78));
+    float pool=at.x<=${pier.head}.?exp2(-.082*dot(lamp,lamp)):0.;
+    return vec3(1.,.74,.44)*(1.24*spill*(1.-.72*smoothstep(7.6,9.,at.z))+.84*pool);
+  }
+  if(at.x>645.&&at.x<674.&&at.y>170.&&at.y<254.&&at.z>2.){
+    vec3 front=at.y<199.?vec3(${shopLamps(shops[0])}):at.y<232.?vec3(${shopLamps(shops[1])}):vec3(${shopLamps(shops[2])});
+    vec3 d=vec3(at.x-front.x,abs(at.y-front.y)-front.z,at.z-6.1);
+    return vec3(.96,.69,.4)*exp2(-.18*dot(d,d));
+  }
   if(at.z>highestStreetlamp+.4||at.x<300.||at.x>534.||at.y< -114.||at.y>114.)return vec3(0);
   vec3 light=vec3(0);
   for(int side=0;side<2;side++){

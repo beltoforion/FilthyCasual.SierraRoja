@@ -3,6 +3,7 @@
 // tall and scaled per instance; rocks and small plants at their natural size.
 // A template lists its far silhouette first (`coarse` splats), then the detail
 // that is only drawn nearby.
+import {M} from './materials.js';
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
 import {autumnBirch} from './indian-summer.js';
@@ -371,7 +372,7 @@ export function cherry(seed,petals,weeping=false){
   // A carpet of fallen petals under the crown.
   for(let i=0;i<150;i++){
     const a=rand(0,TAU),r=rand(.5,5.0)*spread;
-    cloud.add(Math.cos(a)*r,Math.sin(a)*r,.03,rand(.05,.1),rand(.04,.07),.015,shade(petals[i%petals.length],rand(.88,1.02)),a,.85);
+    cloud.add(Math.cos(a)*r,Math.sin(a)*r,.03,rand(.05,.1),rand(.04,.07),.015,shade(petals[i%petals.length],rand(.88,1.02)),a,.85,8,0,0,M.loosePetal);
   }
   // Close up the clumps break into single clusters of flowers, with a few
   // darker calyces between them: near detail only.

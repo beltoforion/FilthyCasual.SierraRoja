@@ -6,6 +6,7 @@ import {landmarkLayer,landmarkReach} from './suspension-bridge.js';
 import {wildCell,wildLimits} from './wilds.js';
 import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
 import {packSplat,boxType,isBox} from './engine/splat-format.js';
+import {looseShader,looseTexels} from './loose-ground.js';
 import {dustLimit} from './wheel-dust.js';
 import {makeTrackWindow,trackCell,trackShader,trackFragmentShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
@@ -30,7 +31,7 @@ import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {houseShader,houseLightHook} from './buildings/house-shader.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
-import {carMorphShader,sportsPopupLamp,morphPivots} from './sports-car.js';
+import {carMorphShader,sportsPopupLamp,morphPivots,makeSpoiler} from './sports-car.js';
 import {boatLamp,boatLines,boatLightShader} from './boat-form.js';
 import {planeLines,planeName,planeHubShare} from './plane-form.js';
 import {bindPlane} from './plane.js';
@@ -530,6 +531,7 @@ ${assembleShader}
 // The records of the fire's pool (its smoke and flames share the wheel dust's material).
 uniform vec2 fireSplats;
 ${trackShader}
+${looseShader}
 ${impactShader}
 // How deeply the current splat is pressed by tyre tracks (set in the source hook).
 float trackPress=0.;
@@ -596,6 +598,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     rotation=tilt(slope.xy,a);
     surface=vec4(leafHue*(.72+.42*noise(leaf,10u)),float(M_plain));
     p.w=grass?.93:0.;
+    if(!distant)looseType=1;
   }else if(region.z>.5){
     // Seen from above the tufts of a cell would stand as a rosette round its middle: there they
     // lie scattered over the cell, each turned its own way.
@@ -630,6 +633,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     surface=vec4((roadDistance<5.7?vec3(.49,.48,.45):vec3(.61,.55,.47))*(.72+.50*noise(leaf,9u)),float(M_plain));
     // In the autumn wood the bare places are leaf mould, not pale pebbles.
     if(fallen>0.&&!birchFloor)surface.rgb=mix(surface.rgb,vec3(.36,.27,.19)*(.72+.50*noise(leaf,9u)),fallen);
+    if(shore>=10.&&roadDistance>5.7)looseType=4;
     p.w=blade<2?(roadDistance<5.7?.38:.70):0.;
     if(shore<0.){
       // On the water: glints of the sun on wavelets, and lace where waves break or whitecaps run.
@@ -746,6 +750,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   float groove=(abs(xy.y-trackY)-.79)/.23;
   col*=1.-.19*exp(-.5*groove*groove)*(1.-smoothstep(18.,31.,abs(xy.x-355.)));
   bool inlandDune=surface.y>=4.&&bank<.5;
+  if(!pavedGrain&&(inlandDune||axes.z-offset.x<13.)&&noise(salt,19u)<.15)looseType=5;
   float crest=0.,rippleAngle=.59;
   if(inlandDune){
     // Separate ellipsoids form physical centimetre-high ripples, elongated
@@ -865,6 +870,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==4)growCover((instance%modelLength)*coverStride,p,s,q,surface);
   if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
   if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
+  if(batchKind==0||batchKind==3||batchKind==8){
+    if(int(surface.a)>=M_looseLeaf&&int(surface.a)<=M_looseStone)looseType=int(surface.a)-M_looseLeaf+1;
+  }
   if(batchKind==10)growRain(instance,p,s,q,surface);
 ${compact?`  if(batchKind<=0||batchKind==4||batchKind==7){
     if(tracksNear&&distance(p.xy,eye.xy)<70.)trackPress=trackPressAt(ivec2(floor(p.xy/${trackCell})),snow.x>0.?1:0,trackOffset);
@@ -1100,7 +1108,7 @@ ${compact?`    if(level<-900.)level=0.;
     // pushed through lie bent over in the direction it drove. Each splat reads the
     // swath where its own stalk stands, so a group of plants is only partly flattened
     // at the edge of the swath. The splats stay the same; only their pose changes.
-    if(batchKind==8&&rot.z<0.&&tracksNear){
+    if(batchKind==8&&rot.z<0.&&tracksNear&&looseType==0){
       // Small plants are pressed down, not turned: everything above the ground is
       // pushed over in the driving direction by its height, so stalks and spikes lie
       // down while cushions, leaf rosettes and flower heads stay flat and are pressed
@@ -1146,7 +1154,7 @@ ${compact?`    if(level<-900.)level=0.;
     if(pass==6)d=max(d,batchKind==5?95.:lightDetail);
     float farMix=batchKind==8?smoothstep(52.,93.,d):batchKind==5?smoothstep(54.,90.,d):smoothstep(100.,175.,d);
     if(batchKind==8)p.w*=1.-smoothstep(168.,212.,d);
-    if(surface.a==float(M_barkGrain)||surface.a==float(M_nearFoliage))p.w*=1.-smoothstep(25.,42.,d);
+    if(surface.a==float(M_barkGrain)||surface.a==float(M_nearFoliage)||looseType==3)p.w*=1.-smoothstep(25.,42.,d);
     // Close up, where the fine leaves of the near level are drawn, the leaves of the
     // middle level are a little smaller: the crown breaks into finer leaves with gaps.
     // The soft sprays of a conifer (type 9 or 10, conifers.js) thin out to the cores of its twigs, which the needle
@@ -1301,6 +1309,12 @@ ${compact?compactEvents:`  // Meteor craters: one read of the impact map moves, 
   lavaSplat(p,s,q,surface,color,origin);
 `}  // Grass sways a little; not where the storm has laid it flat.
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4)*(1.-smoothstep(.1,.4,stormWind));
+  if(batchKind==0||batchKind==3||batchKind==4||batchKind==7||batchKind==8){
+    if(looseType>0&&p.w>.001){
+      if(batchKind==3||batchKind==8)origin+=stirGround((origin+orientation*p.xyz).xy,q);
+      else p.xyz+=stirGround(p.xy,q);
+    }
+  }
   // At the start of a game the world builds itself around the car (assemble.js).
   assembleSplat(p,s,surface,origin,pavedGrain);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
@@ -2202,7 +2216,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Behind them: the particles the wheels throw up, rewritten every frame.
   const dustOffset=chosenOffset+chosenRows*2048,dustRows=dustLimit*4/2048;
   // Then the tyre tracks around the camera, which the ground splats read.
-  const trackOffset=dustOffset+dustRows*2048;
+  const looseOffset=dustOffset+dustRows*2048,trackOffset=looseOffset+looseTexels;
   // Then the light of lit windows on the pavement, baked once, whole rows.
   yield;
   const windowLight=bakeWindowLight(facades.instances,facades.lamps);
@@ -2327,7 +2341,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     for(let i=0;i<m.cloud.count;i++){
       const k=i*step,reach=2.8*Math.max(data[k+axes],data[k+axes+1],data[k+axes+2]);
       fromCentre=Math.max(fromCentre,Math.hypot(data[k],data[k+1],data[k+2]-centre)+reach);
-      if(i>=(m.medium??m.cloud.count)&&data[k+material]!==M.barkGrain&&data[k+material]!==M.nearFoliage)fineFades=false;
+      if(i>=(m.medium??m.cloud.count)&&data[k+material]!==M.barkGrain&&data[k+material]!==M.nearFoliage&&data[k+material]!==M.looseStraw)fineFades=false;
     }
     return {centre,fromCentre,fromOrigin,fineFades};
   }
@@ -2464,6 +2478,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const carLeg={a:0,b:0,t:0},plainLeg={a:0,b:Math.max(1,sportsAt),t:0,wave:null};
   // The sports car's pop-up lids take 0.4 s to turn up or down.
   let lampLift=0,liftClock=null;
+  const spoiler=makeSpoiler();
   const wheelGeometry=new Float32Array(32);
   (trafficCloud.types??[]).forEach((t,i)=>wheelGeometry.set([t.hub.front,t.hub.rear,t.hub.R,t.hub.x],4*i));
   const trafficTypes=trafficCloud.types??[{levels:Array(3).fill({first:0,count:trafficCloud.count})}];
@@ -2981,6 +2996,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     add(playerAt,car.count,1);
     if(pondMirror)batches.push(...pondMirror.frame(splats,store,cam,hf,vf,vehicle,{first:playerAt,count:car.count,kind:1,length:1,firstTree:0}));
     if(rain>.001||snowing||showerRain)add(0,rainInstances,10,1);
+    const loose=vehicle.loose;
+    if(loose?.dirty){
+      store.uploadRows(looseOffset/2048,looseTexels/2048,loose.data);
+      loose.dirty=false;
+    }
+    splats.uniform3f('looseWindow',loose?.x??0,loose?.y??0,loose?.active?looseOffset:-1);
     const dust=vehicle.dust;
     if(route&&dust?.count){
       store.uploadRows(dustOffset/2048,Math.ceil(dust.count*4/2048),dust.records);
@@ -3120,7 +3141,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const clock=performance.now()/1000;
     // The plane (plane-form.js): its share in the shape and in a splat's look, and how its moving parts stand.
     bindPlane(splats,morphSet,carLeg,vehicle,clock);
-    lampLift=Math.min(1,Math.max(0,lampLift+(vehicle.headlights?1:-1)*Math.min(.1,clock-(liftClock??clock))/.4));liftClock=clock;
+    const liftDt=Math.min(.1,clock-(liftClock??clock));liftClock=clock;
+    lampLift=Math.min(1,Math.max(0,lampLift+(vehicle.headlights?1:-1)*liftDt/.4));
+    splats.uniform1f('spoilerLift',spoiler(vehicle.speed??0,morph,liftDt));
     splats.uniform1f('lampLift',lampLift);
     // The wheel hubs move with the shape; a form without hubs of its own keeps those of the form it is blended with.
     writeWheelPoses(wheelData,vehicle.wheels,carLeg.b?morphPivots(morphSet.forms[carLeg.b].name===planeName&&carLeg.a<2?planeHubShare(carLeg.t):carLeg.t,pivots,

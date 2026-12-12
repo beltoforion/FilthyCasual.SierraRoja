@@ -4,6 +4,7 @@
 // aspens, with a few dark hemlocks; trees from saplings to 25 m, an understory
 // of blueberry, sumac, young maples and bronze ferns, fallen leaves, logs and
 // mossy stones, and forest tracks from the coast road and the town street.
+import {M} from './materials.js';
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth,coastRoad} from './regions.js';
 import {barkGrain,treeLods} from './foliage.js';
@@ -385,7 +386,7 @@ function leafDrift(seed,long=1){
     for(let i=0;i<58;i++){
       const a=rand(0,TAU),r=1.9*Math.sqrt(rand(0,1));
       cloud.add(Math.cos(a)*r*long,Math.sin(a)*r/long,rand(.03,.09),rand(.055,.09),rand(.036,.058),.012,
-        shade(litterColours[Math.floor(rand(0,litterColours.length))],rand(.75,1.1)),rand(0,TAU),.95,8,rand(-.5,.5),rand(-.5,.5));
+        shade(litterColours[Math.floor(rand(0,litterColours.length))],rand(.75,1.1)),rand(0,TAU),.95,8,rand(-.5,.5),rand(-.5,.5),M.looseLeaf);
     }
   });
 }

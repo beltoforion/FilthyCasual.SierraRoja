@@ -3,6 +3,7 @@
 // plants of the forest floor and the bog. Trees are modelled 10 m tall and
 // scaled per instance; the small plants at their natural size. Every template
 // lists its far silhouette first (`coarse` splats), then the detail nearby.
+import {M} from './materials.js';
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
 import {facetRock,rockBody,rockCore} from './rock-facets.js';
@@ -317,7 +318,7 @@ export function birchLitter(seed){
   },(cloud,rand)=>{
     for(let i=0;i<50;i++){
       const a=rand(0,TAU),r=1.1*Math.sqrt(rand(0,1));
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,rand(.02,.05),.035,.025,.006,shade(tone[Math.floor(rand(0,6))],rand(.75,1.1)),rand(0,TAU),.95,8,rand(-.5,.5),rand(-.5,.5));
+      cloud.add(Math.cos(a)*r,Math.sin(a)*r,rand(.02,.05),.035,.025,.006,shade(tone[Math.floor(rand(0,6))],rand(.75,1.1)),rand(0,TAU),.95,8,rand(-.5,.5),rand(-.5,.5),M.looseLeaf);
     }
   });
 }

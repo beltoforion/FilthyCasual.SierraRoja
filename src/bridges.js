@@ -11,6 +11,7 @@
 // suspension-bridge.js (the Puente de la Ría).
 import {clamp} from './cloud.js';
 import {smooth} from './regions.js';
+import {pierDeck} from './promenade-plan.js';
 import {waterPlan} from './waters.js';
 
 function deck(spec){
@@ -107,9 +108,9 @@ export function bridgeKeep(x,y){
 // route.decks. A car that is up on a deck stands on it; one that is below drives under it.
 export function makeDecks(){
   return {list:decks,
-    height:(x,y)=>bridgeDeck(x,y),
+    height:(x,y)=>pierDeck(x,y)??bridgeDeck(x,y),
     ground(x,y,ground,z){
-      const top=bridgeDeck(x,y);
+      const top=pierDeck(x,y)??bridgeDeck(x,y);
       return top!==null&&top>ground&&!(z<top-1.4)?top:ground;
     }};
 }

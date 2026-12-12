@@ -10,6 +10,7 @@
 // A wave grows as it shoals (Green's law) until it is 0.78 times as high as the water
 // is deep; there it breaks, and the white bore runs in and up the beach.
 // The functions below mirror the GLSL for the tests and for the CPU.
+import {reefShader} from './promenade-plan.js';
 import {shoreline} from './regions.js';
 
 export const sea={
@@ -90,6 +91,7 @@ export function seaHeight(x,y,t,rough=0,sigma=2.25,out=null,lee=0){
 // Shared by the vertex and fragment stages; needs the uniforms seconds and storm and
 // coastDistance(). Sizes are standard deviations.
 export const seaSurfaceShader=`
+${reefShader}
 const float seaGravity=${sea.gravity},floorSlope=${sea.floorSlope};
 float seaRough(){return clamp(storm.x,0.,1.);}
 float swellOmega(){return 6.2831853/mix(${sea.period[0].toFixed(2)},${sea.period[1].toFixed(2)},seaRough());}
@@ -116,7 +118,7 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   float psi=swellPhase(offshore,xy.y),group=swellGroup(psi,xy.y);
   vec2 swell=swellAmplitude(offshore,group);
   // Behind the mole the harbour lies calm: a little of the swell gets in, and none of it breaks (harbour.js).
-  float lee=harbourShelter(xy);
+  float lee=max(harbourShelter(xy),reefLee(xy));
   swell*=vec2(1.-.93*lee,1.-lee);
   // The phase gradient across the coast and along it.
   float k=w/sqrt(seaGravity*floorSlope*max(offshore,.5));
@@ -192,7 +194,7 @@ vec2 swellFace(vec2 xy){
   float offshore=-coastDistance(xy),psi=swellPhase(offshore,xy.y),u=fract(psi/6.2831853);
   float group=swellGroup(psi,xy.y);
   float shoal=mix(${sea.swell[0].toFixed(2)},${sea.swell[1].toFixed(2)},seaRough())*group*pow(200./max(offshore,12.),.25);
-  float steep=smoothstep(.45,1.,shoal/max(.39*floorSlope*offshore,.0001))*smoothstep(1.,6.,offshore)*(1.-harbourShelter(xy));
+  float steep=smoothstep(.45,1.,shoal/max(.39*floorSlope*offshore,.0001))*smoothstep(1.,6.,offshore)*(1.-max(harbourShelter(xy),reefLee(xy)));
   float face=smoothstep(.62,.90,u)*(1.-smoothstep(.95,.99,u));
   float top=smoothstep(.86,.94,u)*(1.-smoothstep(.96,.995,u));
   return steep*vec2(face,top);
@@ -272,7 +274,7 @@ void placeSurf(inout vec4 p,inout vec4 s,float code){
     float breaking=swellAmplitude(offshore,swellGroup(swellPhase(offshore,y),y)).y;
     // The white water rides on the front face of the crest and widens as it runs in.
     p.xyz=vec3(xy+shift-vec2(.3,0.),max(surf.x,0.)+.07);
-    p.w*=breaking*(.72+.28*seed)*(1.-harbourShelter(xy));
+    p.w*=breaking*(.72+.28*seed)*(1.-max(harbourShelter(xy),reefLee(xy)));
     s.y*=1.+.5*seaRough();
     s.x*=1.2+1.6*breaking*smoothstep(4.,25.,offshore);
   }

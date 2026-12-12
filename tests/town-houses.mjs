@@ -1,4 +1,4 @@
-// The houses of Puerto Sol's street grid and the kiosks on the beach (scenery.js building):
+// The houses of Puerto Sol's street grid (scenery.js building):
 // everything they are made of is a box (README "Quader"); only the flowers in the balcony
 // pots stay soft, as the plants of the kit's houses do. Nothing soft is left on or round a
 // house in the land, and the houses keep their contact points and rain shelters.
@@ -8,7 +8,7 @@ import {isBox} from '../src/engine/splat-format.js';
 
 const route=makeCourse(),land=makeLandscape(route);
 const houses=route.townGrid;
-assert.equal(houses.length,22,'14 Häuser im Straßenraster und 8 Kioske am Strand');
+assert.equal(houses.length,14,'14 Häuser im Straßenraster, der Strand bleibt frei');
 for(const h of houses){
   const where=`Haus bei (${h.cx.toFixed(1)}, ${h.cy.toFixed(1)})`;
   assert.equal(h.soft,0,`${where}: ${h.soft} weiche Splats statt Quader`);
@@ -37,4 +37,4 @@ for(const h of houses){
   assert.ok(route.rainShelters.some(b=>Math.abs((b[0]+b[2])/2-h.cx)<.01&&Math.abs((b[1]+b[3])/2-h.cy)<.01),'Regendach');
 }
 const total=houses.reduce((n,h)=>n+h.boxes,0),pots=houses.reduce((n,h)=>n+h.flowers,0);
-console.log(`Häuser im Raster und Kioske: ${houses.length}, ${total} Quader (${boxes} über ihren Grundstücken), ${pots} Blüten in Töpfen, 0 weiche Splats`);
+console.log(`Häuser im Raster: ${houses.length}, ${total} Quader (${boxes} über ihren Grundstücken), ${pots} Blüten in Töpfen, 0 weiche Splats`);

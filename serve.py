@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+from io import BytesIO
 import json
 import os
 import re
@@ -164,7 +165,18 @@ class GameHandler(SimpleHTTPRequestHandler):
 
     def send_head(self):
         path = unquote(urlsplit(self.path).path)
-        if path in ('/', '/index.html', '/src/fahrzeug.html', '/src/version.js'):
+        if path in ('/', '/index.html', '/src/fahrzeug.html'):
+            # Include the number in the first paint, even before main.js loads.
+            version = publish(ROOT)
+            page = ROOT / ('src/fahrzeug.html' if path == '/src/fahrzeug.html' else 'index.html')
+            content = page.read_text(encoding='utf-8').replace(
+                'data-program-version>…', f'data-program-version>v{version}').encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(content)))
+            self.end_headers()
+            return BytesIO(content)
+        if path == '/src/version.js':
             publish(ROOT)
         if 'If-Modified-Since' in self.headers:
             del self.headers['If-Modified-Since']

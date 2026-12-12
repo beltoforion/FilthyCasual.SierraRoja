@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import struct
 import zlib
 
@@ -14,6 +14,20 @@ from tools.version import publish
 
 
 class VersionTests(unittest.TestCase):
+    def test_version_in_initial_html(self):
+        for path in ('/?shaders=full', '/index.html', '/src/fahrzeug.html'):
+            with self.subTest(path=path), patch.object(serve, 'publish', return_value=1234):
+                handler = Mock(path=path)
+                with serve.GameHandler.send_head(handler) as stream:
+                    content = stream.read()
+                handler.send_header.assert_any_call('Content-Length', str(len(content)))
+                html = content.decode('utf-8')
+                self.assertNotIn('data-program-version>…', html)
+                self.assertIn('data-program-version>v1234', html)
+                if path != '/src/fahrzeug.html':
+                    self.assertRegex(html, r'<h1>[^<]+<small data-program-version>v1234')
+                    self.assertRegex(html, r'class="map-bottom".+data-program-version>v1234')
+
     def test_equal_size_edit_and_parallel_publish(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

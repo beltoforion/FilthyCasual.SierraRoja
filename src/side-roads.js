@@ -5,6 +5,7 @@
 // draw them, fast travel finds them and the physics knows them; their own
 // grade (world.js) levels the ground under them, and nothing grows on them.
 // Their splats are laid once while the world is built.
+import {M} from './materials.js';
 import {clamp,random,rgb,shade} from './cloud.js';
 import {makePath,roundCorners} from './regions.js';
 import {cliffPlans} from './cliffs.js';
@@ -230,7 +231,7 @@ export function* paintSideRoads(land,route,lanes,{elevation,slopes,tint}){
         put(rand(-.25,.25),-.004,.4,.24,.02,shade(stone,rand(1.04,1.14)),.6,4);
         if(rand(0,1)<.45){
           const r=rand(.04,.11);
-          put(rand(-2,2),r*.3,r*1.3,r,r*.7,shade(stone,rand(.75,1.15)),.95,5);
+          put(rand(-2,2),r*.3,r*1.3,r,r*.7,shade(stone,rand(.75,1.15)),.95,5,M.looseStone);
         }
       }else{
         // A field or forest track: two bare ruts of packed earth, a strip of grass or

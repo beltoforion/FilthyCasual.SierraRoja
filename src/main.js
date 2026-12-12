@@ -2,6 +2,7 @@ import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {startThunder} from './weather.js';
 import {makeWheelDust} from './wheel-dust.js';
+import {makeLooseGround} from './loose-ground.js';
 import {makeTracks} from './tracks.js';
 import {rememberTracks} from './world-memory.js';
 import {setupScreenshots} from './screenshot.js';
@@ -41,7 +42,7 @@ import {makeRoamingStorm} from './tornado-here.js';
 import {setupPlayground,setupChoice,makeMeteorShower} from './playground.js';
 
 const el=id=>document.getElementById(id);
-el('program-version').textContent='v'+programVersion;
+for(const tag of document.querySelectorAll('[data-program-version]'))tag.textContent='v'+programVersion;
 const canvas=el('scene'), dialog=el('guide'), notice=el('notice');
 const shots=setupScreenshots(canvas);
 const thunder=startThunder();
@@ -53,6 +54,7 @@ const intro=makeIntro({stage:el('stage'),loading:el('loading'),ground:(x,y)=>rou
 route.assemble=intro.wave;
 const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>route.fire?route.fire.ashTint(x,y,groundTint(x,y,route)):groundTint(x,y,route)),tracks=makeTracks();
 vehicle.tracks=tracks;
+vehicle.loose=makeLooseGround();
 // Meteor craters: one impact map for the whole world, read by shader and physics.
 route.impacts=makeImpactMap(route);
 const meteors=makeMeteors(route,wheelDust);
@@ -88,7 +90,7 @@ let healAgain=false;
 function healWorld(){
   if(!stormReady)return;
   if(healWave.active){healAgain=true;tell('Eine weitere Welle folgt');return}
-  healWave.start(vehicle.x,vehicle.y);worldMemory.empty();
+  healWave.start(vehicle.x,vehicle.y);worldMemory.empty();vehicle.loose.clear();
   stormTime=0;stormDamage.reset();route.storm.home();
   tell('Die Welt wird wiederhergestellt');
 }
@@ -773,6 +775,7 @@ async function start(){
       meteors.step(dt,now/1000);
       wheelDust.step(dt,waterAt);
       vehicle.dust=wheelDust.pack();
+      vehicle.loose.step(vehicle,dt,driving,fire.air,snowCover);
       if(driving)tracks.roll(vehicle,snowCover);
       // Where the car has just flattened the plants the fire finds less to burn (a firebreak).
       if(driving&&(vehicle.dirt??0)>.5)fire.refuel(vehicle.x,vehicle.y,3.5);

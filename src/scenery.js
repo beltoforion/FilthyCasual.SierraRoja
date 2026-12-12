@@ -1,3 +1,4 @@
+import {paseoPaving} from './promenade-plan.js';
 import {mesaValley} from './mesa-habitat.js';
 import {duneField,duneCover} from './dunes.js';
 import {addMarket} from './market.js';
@@ -281,13 +282,8 @@ export function* populateZones(cloud,route,height,plant){
     }
   }
   plantMediterraneanGrove(route,plant);
-  for(let j=0;j<8;j++){
-    if(due())yield;
-    const y=178+j*13,x=shoreline(y)-13,z=height(x,y);
-    building(x,y,4.3,4.1,1,stucco[j%6],awnings[j%3]);
-    // Its canopy, inside the cornice under the eaves as the soft row it replaces was.
-    cloud.box([x,y,z+3.835],[2.4,2.5,.115],0,awnings[j%3]);
-  }
+  // Keep the desert's random stream independent of the old eight kiosks.
+  for(let i=0;i<8*(2*(10+9)*10+16+15*9);i++)rand(0,1);
   // The lighthouse stands on the head of the harbour mole (harbour-build.js).
 
   addArch(cloud,route,height);
@@ -334,7 +330,7 @@ export function* addMistAndFields(cloud,route,height){
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
     if(inTown(x,y)||townscapeAt(x,y)||shoreline(y)-x<8||route.nearest(x,y,true).d<6.2||fieldAt(x,y))continue;
     // The shrine lane came later: its random draws stay, its tussocks do not.
-    const shrine=route.shrine,hidden=route.nearest(x,y).d<6.2||!!shrine&&(road===shrine.road?shrine.court(x,y)<3:shrine.clear(x,y));
+    const shrine=route.shrine,hidden=paseoPaving(x,y)||route.nearest(x,y).d<6.2||!!shrine&&(road===shrine.road?shrine.court(x,y)<3:shrine.clear(x,y));
     const basin=mesaValley(x,y)>.08;
     const z=height(x,y),h=rand(.21,.76),dry=y< -400&&x>55||basin;
     const col=shade(dry?ochre:green,rand(.68,1.10));

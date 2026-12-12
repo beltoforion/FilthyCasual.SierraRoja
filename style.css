@@ -161,7 +161,9 @@ dialog{max-width:min(420px,92vw);width:420px;padding:24px;border:1px solid #6468
 #guide dl div{gap:10px}
 #guide dd{white-space:nowrap}
 .stats,#track-length,#guide .dialog-head span{font:11px var(--mono);color:#c8d0ca}
-#program-version{color:#ffb78e}
+[data-program-version]{color:#ffbe91;font-weight:700}
+h1 small{font:700 clamp(13px,1.3vw,20px) var(--mono);letter-spacing:0;vertical-align:middle}
+#program-version{font-size:12px}
 #debug{max-width:94vw;border-radius:12px;max-height:calc(100dvh - 100px)}
 #shot-result{max-width:95vw}
 @media(max-width:780px),(max-height:520px){

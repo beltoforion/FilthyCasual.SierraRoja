@@ -2,7 +2,7 @@
 // count, valid records, wheels around their hubs, body clear of the tyres.
 // Both are forms of one morph set (engine/morph.js).
 import assert from 'node:assert/strict';
-import {makePlayerCar,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,sportsPopupLamp,popupAngle,carMorphShader,sportsForm,carWave,rallyRecords} from '../src/sports-car.js';
+import {makePlayerCar,makeSpoiler,sportsWheelLayout,sportsWheelbase,morphPivots,morphSpec,sportsLamp,sportsPopupLamp,popupAngle,carMorphShader,sportsForm,carWave,rallyRecords} from '../src/sports-car.js';
 import {makeMorphState,modeStep,scatterForm} from '../src/engine/morph.js';
 import {makeRallyCar} from '../src/rally.js';
 import {wheelLayout,wheelbase,wheelRadius,writeWheelPoses} from '../src/wheels.js';
@@ -141,6 +141,31 @@ for(let i=roof.first;i<roof.first+roof.count;i++){
 }
 assert.ok(straight>.99*roof.count,'roof lamps sink straight into the roof');
 assert.ok(sinking>=roof.count);
+// The spoiler has no lamp flags and no rally partners. Both posts are
+// tucked below the deck, and the blade fits between the rear wings.
+const posts=new Set();
+let bladeCount=0;
+for(let k=0;k<car.body.count*F;k+=F){
+  if(m[k+23]>=0)continue;
+  assert.ok(m[k+7]>0&&m[k+19]===0&&m[k+1]<-1.74&&Math.abs(m[k])<.79);
+  if(m[k+23]===-1)bladeCount++;
+  else {assert.equal(m[k+23],-2);assert.ok(m[k+2]<.8);posts.add(Math.sign(m[k]))}
+}
+assert.ok(bladeCount>400&&posts.size===2);
+{
+  const spoiler=makeSpoiler();
+  assert.equal(spoiler(48,0,1),0);
+  assert.equal(spoiler(-30,1,1),0);
+  assert.equal(spoiler(99/3.6,1,1),0);
+  assert.equal(spoiler(100/3.6,1,.325),.5);
+  assert.equal(spoiler(90/3.6,1,.325),1);
+  assert.equal(spoiler(76/3.6,1,1),1);
+  assert.equal(spoiler(75/3.6,1,.325),.5);
+  assert.equal(spoiler(90/3.6,1,.325),0);
+  assert.equal(spoiler(31,1,1),1);
+  assert.equal(spoiler(31,0,0),0);
+  assert.equal(spoiler(24,1,1),0);
+}
 // The pop-up lids: some sports splats turn about a hinge on the bonnet; the
 // lamp faces and wells under them are marked to show only with the lights.
 let lids=0,faces=0,wells=0;
@@ -168,7 +193,7 @@ for(const p of beam){
 // Records run over texture rows: the shader fetches every texel on its own.
 assert.ok(carMorphShader.includes('morphTexel(k+5)')&&!carMorphShader.includes('uv+ivec3(5'));
 // The car's blend is the engine's, with the wheels and pop-up lamps hooked in.
-for(const part of ['void morphSplat(','bool sportsLeg=hinted&&morphFormA==0&&morphFormB==1;','void morphHinge(','uniform float carMorph,lampLift;','float sportsLocal=0.;'])
+for(const part of ['void morphSplat(','bool sportsLeg=hinted&&morphFormA==0&&morphFormB==1;','void morphHinge(','uniform float carMorph,lampLift,spoilerLift;','float sportsLocal=0.;'])
   assert.ok(carMorphShader.includes(part),part);
 assert.ok(!carMorphShader.includes('undefined'));
 // The wave runs from the nose to the tail, 4.10 m, in a band half as long.

@@ -19,6 +19,7 @@
 // drags on the ground; it never climbs dry land. A current carries it: thrust, drag and
 // rudder act on its way through the water, not over the ground.
 import {seaHeight} from './sea.js';
+import {reefLee} from './promenade-plan.js';
 import {shoreline} from './regions.js';
 import {harbourShelter,partAt} from './harbour.js';
 import {bodyAxes} from './vehicle-model.js';
@@ -71,7 +72,7 @@ function leeAt(i,j){
 }
 const inHarbourBox=(route,x,y)=>!!route.harbour&&x>=leeBox[0]&&x<=leeBox[2]&&y>=leeBox[1]&&y<=leeBox[3];
 export function waterLee(route,x,y){
-  if(!inHarbourBox(route,x,y))return 0;
+  if(!inHarbourBox(route,x,y))return route.harbour?reefLee(x,y):0;
   leeGrid??=new Float32Array(leeWide*leeHigh).fill(-1);
   const gx=(x-leeBox[0])/leeStep,gy=(y-leeBox[1])/leeStep,i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j;
   return (leeAt(i,j)*(1-fx)+leeAt(i+1,j)*fx)*(1-fy)+(leeAt(i,j+1)*(1-fx)+leeAt(i+1,j+1)*fx)*fy;

@@ -71,6 +71,18 @@ function profile(rows){
 // ---- dimensions ------------------------------------------------------------------
 export const sportsWheelbase=2.50;
 const frontAxle=1.22,rearAxle=-1.28,nose=2.12,tail=-1.98;
+// The two posts slide up through the deck. The blade turns about their tips.
+const spoilerY=-1.86,spoilerZ=.79,spoilerTravel=.215;
+export function makeSpoiler(){
+  let up=false,position=0;
+  return (speed,sports,dt)=>{
+    if(sports===0){up=false;position=0;return 0}
+    if(sports===1&&speed>=100/3.6)up=true;
+    else if(speed<=75/3.6||sports<1)up=false;
+    position=clamp(position+(up?1:-1)*dt/.65,0,1);
+    return smooth(0,1,position)*smooth(.6,1,sports);
+  };
+}
 // Tyres tucked under the arch lips, 236 mm at the front and 310 mm aft.
 export const sportsTrack={front:.84,rear:.835};
 const tyreHalf={front:.118,rear:.155},rimRadius=.262,archRadius=wheelRadius+.03;
@@ -164,7 +176,7 @@ function makeCollector(){
   out.disc=(p,ta,tb,sa,sb,c,material=0,opacity=.98,t=.0035)=>{
     const a=unit(ta);let b=sub(tb,a.map(v=>v*dot(tb,a)));b=unit(b);
     const n=cross(a,b);
-    out.push({p,axes:[a.map(v=>v*sa),b.map(v=>v*sb),n.map(v=>v*t)],c,material,opacity,orphan:out.orphan,kind:out.kind,popup:out.popup});
+    out.push({p,axes:[a.map(v=>v*sa),b.map(v=>v*sb),n.map(v=>v*t)],c,material,opacity,orphan:out.orphan,kind:out.kind,popup:out.popup,spoiler:out.spoiler});
   };
   return out;
 }
@@ -594,6 +606,25 @@ function* sportsBodySteps(step){
       line(out,row,.007,void_,0);
     }
   }
+  // Taper the blade towards the hips and follow the crown of the engine cover.
+  // Stowed, only the painted upper skin sits proud of the deck.
+  out.orphan=true;out.spoiler=-1;
+  const spoilerPoint=(u,v,h)=>{
+    const f=2*u-1,x=.776*f,y=spoilerY+(v-.5)*(.196-.056*f**4)+.022*f*f;
+    return [x,y,topAt(y,Math.abs(x))+.009+.004*Math.sin(Math.PI*v)-h*(.027+.009*v)];
+  };
+  patch(out,(u,v)=>spoilerPoint(u,v,0),step,topColour,{size:1.55});
+  patch(out,(u,v)=>spoilerPoint(u,v,1),step*1.25,()=>[rgb('2a2226'),0],{size:1.55});
+  for(const end of [0,1]){
+    patch(out,(u,h)=>spoilerPoint(u,end,h),step*.78,()=>[scaleC(rosso,.77)]);
+    patch(out,(v,h)=>spoilerPoint(end,v,h),step*.78,()=>[rosso]);
+  }
+  out.spoiler=-2;
+  for(const x of [-.47,.47]){
+    box(out,[x-.024,spoilerY-.037,spoilerZ-spoilerTravel-.012],[x+.024,spoilerY+.037,spoilerZ],step*.8,
+      (p,n,axis)=>[rgb(axis===0?'46434a':'211f24'),0]);
+  }
+  out.spoiler=0;
   // A minimal interior seen through the glass: dash top, two headrests and
   // the steering wheel rim (driver on the left).
   out.orphan=true;out.kind='trim';
@@ -853,6 +884,7 @@ function axesToSplat(a){
 //   paired splat:    how its rally neighbours travel  | how its sports neighbours travel
 //                    (w 1, or 2 for the door roundel, which fades into the paint by local t 0.3)
 //   without partner: the point on the body it sinks to | how that point travels
+//                    (w -1 for the spoiler blade, -2 for its sliding posts)
 //   wheel splat:     the rally hub                     | the sports hub
 // The w of the fifth texel is the height of the hinge for the pop-up lamp
 // lids (0 elsewhere).
@@ -891,7 +923,7 @@ function* sportsTargetSteps(car,base){
     // 1 lid (turns), 2 the rest of the pod (turns, only there while the lid
     // is up), 3 lamp well and 4 lamp halo (only there while the lid is up).
     const h=topAt(popupHinge,Math.abs(s.p[0])),hinge=s.popup===1?h:s.popup===2?h+10:s.popup===3?-1:s.popup===4?-2:0;
-    if(extra)out.set([...extra[0],hinge,...extra[1],extra[2]??0],i*morphFloats+16);
+    if(extra)out.set([...extra[0],hinge,...extra[1],s.spoiler||extra[2]||0],i*morphFloats+16);
   };
   const copy=(i,shift)=>{
     out.set(rally.subarray(i*16,i*16+16),i*morphFloats);
@@ -1118,11 +1150,19 @@ export function morphSpec(t){
 const doorOrange=rallyOrange.map(v=>v*.92);
 const carHooks={
 declarations:`
-// The pop-up lamp pods turn up about the rear edge of their lids.
-void morphHinge(inout vec3 p,inout vec4 q,float z,float angle){
-  vec2 r=p.yz-vec2(${popupHinge.toFixed(3)},z);
-  p.yz=vec2(${popupHinge.toFixed(3)},z)+vec2(cos(angle)*r.x-sin(angle)*r.y,sin(angle)*r.x+cos(angle)*r.y);
+void turnPanel(inout vec3 p,inout vec4 q,vec2 pivot,float angle){
+  vec2 r=p.yz-pivot;
+  p.yz=pivot+vec2(cos(angle)*r.x-sin(angle)*r.y,sin(angle)*r.x+cos(angle)*r.y);
   q=morphTurn(vec4(cos(angle*.5),sin(angle*.5),0,0),q);
+}
+void morphHinge(inout vec3 p,inout vec4 q,float z,float angle){
+  turnPanel(p,q,vec2(${popupHinge.toFixed(3)},z),angle);
+}
+void raiseSpoiler(inout vec3 p,inout vec4 q,float part){
+  if(part<0.){
+    if(part> -1.5)turnPanel(p,q,vec2(${spoilerY},${spoilerZ}),-.22*spoilerLift);
+    p.z+=${spoilerTravel}*spoilerLift;
+  }
 }${swarmShader.declarations}${planeShader.declarations}`,
 special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphFormB==${sportsForm};
   if(sportsLeg&&s.w>=5.){
@@ -1158,6 +1198,7 @@ special:`${swarmShader.special}  bool sportsLeg=hinted&&morphFormA==0&&morphForm
       q=morphTurn(vec4(0,1,0,0),q);
     }else{
       float mark=morphTexel(own+4).w;
+      if(spoilerLift>0.)raiseSpoiler(p.xyz,q,morphTexel(own+5).w);
       if(modeA>.5)s.xyz*=mark<-1.5?beamUp:mark>9.||mark<0.?smoothstep(0.,.25,lampLift):1.;
       else if(mark<-1.5)p.w*=beamUp;
       if(mark>0.)morphHinge(p.xyz,q,mark>9.?mark-10.:mark,${popupAngle.toFixed(4)}*lampLift);
@@ -1259,6 +1300,7 @@ ${planeShader.special}  if(!sportsLeg){
     }
   }`,
 grown:`      if(sportsLeg){
+        if(spoilerLift>0.)raiseSpoiler(p.xyz,q,e5.w);
         s.xyz*=e4.w<-1.5?beamUp:e4.w>9.||e4.w<0.?smoothstep(0.,.25,lampLift):1.;
         if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.8,1.,ty));
       }`,
@@ -1269,7 +1311,7 @@ paired:`  if(sportsLeg){
     if(popup>0.)morphHinge(p.xyz,q,hingeZ,popup*smoothstep(.9,1.,t));
   }`};
 export const carMorphShader=`
-uniform float carMorph,lampLift;
+uniform float carMorph,lampLift,spoilerLift;
 // The sports car's share in a splat's look is sportsLook.x+sportsLook.y*morphLocal.
 uniform vec2 sportsLook;
 float sportsLocal=0.;

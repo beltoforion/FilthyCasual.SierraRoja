@@ -1,6 +1,7 @@
 // Everything the inland waters put into the world while it is built: the drawn surface,
 // the colour of beds and banks, the life of the banks, the bridges and landings, and what
 // the game asks about them (route.waters, route.inlandWater, route.wading, route.waterSolids).
+import {addPromenade} from './promenade.js';
 import {noise} from './biomes.js';
 import {clamp} from './cloud.js';
 import {smooth} from './regions.js';
@@ -114,6 +115,7 @@ export function* addInlandWaters(land,route,tools){
   yield;
   const great=yield* addSuspensionBridgeSteps(land,route,works);
   yield;
+  yield* addPromenade(land,route,works);
   const life=yield* addBankLife(land,route,works);
   yield;
   // Wakes: behind everything that stands in running water (a pier, a pile, a boulder) the

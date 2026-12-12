@@ -1,3 +1,4 @@
+import {M} from './materials.js';
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {groveDensity} from './mediterranean-grove.js';
@@ -91,7 +92,7 @@ function specimen(kind,seed){
     }
   }
   const coarse=cloud.count;
-  for(const [a,b,width,col] of details)cloud.stroke(a,b,width,col,.93,0,width*.58);
+  for(const [a,b,width,col] of details)cloud.stroke(a,b,width,col,.93,kind==='litter'?M.looseLeaf:0,width*.58);
   if(stone)facetRock(cloud,rand,stone,{grain:.22,palette:stone.palette.slice(1),cracks:2,
     lichen:['8f9274','a39f7c'].map(rgb)});
   return {cloud,coarse};

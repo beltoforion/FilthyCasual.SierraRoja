@@ -1,3 +1,4 @@
+import {M} from './materials.js';
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 
 // A closed bark shell on a limb. Shorter offset fibres catch light along the
@@ -29,7 +30,7 @@ export function treeLods(cloud,coarse,nearFrom=cloud.count){
   for(let i=coarse;i<cloud.count;i++){
     const k=15*i,material=d[k+14],minor=Math.min(d[k+3],d[k+4]);
     const close=material===101||i>=nearFrom||(material!==104&&minor<.045&&d[k+5]<.052&&i%3!==0);
-    if(close&&material!==101)d[k+14]=102;
+    if(close&&material!==101&&material!==M.loosePetal)d[k+14]=102;
     (close?near:mid).push(i);
   }
   const staging=new Float32Array((cloud.count-coarse)*15);

@@ -1,5 +1,6 @@
 import {valleyView} from './yosemite.js';
-import {places} from './regions.js';
+import {shops} from './promenade-plan.js';
+import {places,coastRoad} from './regions.js';
 import {autumnView,autumnWood} from './indian-summer.js';
 import {cliffView,cliffZone} from './cliffs.js';
 import {birchView,birchWood,pondView} from './birch-swamp.js';
@@ -72,6 +73,9 @@ export function makeLocations(route){
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
   ['#gewitter',{...locations[1],weather:'storm'}],
+  ['#promenade',{x:672.45,y:278.1,angle:Math.PI}],
+  ...shops.map(s=>['#'+s.sign.toLowerCase().replaceAll(' ','-'),{x:coastRoad(s.y)-1.75,y:s.y,angle:-Math.PI/2}]),
+  ['#seebruecke',{x:680,y:220,angle:Math.PI/2}],
   ['#kuestenpalmen',{x:682.6,y:-647.4,angle:48.25*Math.PI/180}],
   // The lighthouse stands on the head of the mole now: seen from the town's edge at night, and from the mole.
   ['#leuchtturm-nacht',{x:539,y:-80.7,angle:Math.atan2(lighthouseAt.x-539,lighthouseAt.y+80.7),weather:'night'}],

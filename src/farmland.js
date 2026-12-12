@@ -45,7 +45,7 @@ function builder(seed){
   let material=M.farStandIn,coarse=0,medium=0;
   return {rand,
     mass(x,y,z,sx,sy,sz,color,angle=0,opacity=.95,gx=0,gy=0){cloud.add(x,y,z,sx,sy,sz,color,angle,opacity,8,gx,gy,material)},
-    stroke(a,b,width,color,opacity=.97,thickness=width){cloud.stroke(a,b,width,color,opacity,material,thickness)},
+    stroke(a,b,width,color,opacity=.97,thickness=width,kind=material){cloud.stroke(a,b,width,color,opacity,kind,thickness)},
     body(){coarse=cloud.count;material=M.cornPlant},
     detail(){medium=cloud.count;material=M.nearFoliage},
     done(){return {cloud,coarse,medium,crop:true}}};
@@ -258,7 +258,7 @@ function stubble(seed){
   }
   for(let k=0;k<26;k++){
     const x=rand(-.5,.5)*along,y=rand(-.5,.5)*across,a=rand(0,TAU),len=rand(.12,.26);
-    b.stroke([x,y,.025],[x+len*Math.cos(a),y+len*Math.sin(a),.035],.007,shade(straw[3],rand(.95,1.18)));
+    b.stroke([x,y,.025],[x+len*Math.cos(a),y+len*Math.sin(a),.035],.007,shade(straw[3],rand(.95,1.18)),.97,.007,M.looseStraw);
   }
   return b.done();
 }
