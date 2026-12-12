@@ -1,6 +1,10 @@
 # Sierra Roja
 
-Drive through the sandstone arch at Arco Rojo, skim past the pier at Costa Clara, or fly up the river between granite cliffs. Sierra Roja is an open-world browser game rendered with 3D Gaussian splats and WebGL 2.
+**[Download Sierra Roja for Windows or Linux (x64)](https://github.com/beltoforion/FilthyCasual.SierraRoja/releases/latest)**
+
+Extract the archive and run `Sierra Roja.exe` on Windows or `./sierra-roja` on Linux. Press **F11** for fullscreen.
+
+Drive through the sandstone arch at Arco Rojo, skim past the pier at Costa Clara, or fly up the river between granite cliffs. Sierra Roja is an open-world driving game rendered with 3D Gaussian splats and WebGL 2.
 
 ![A red sports car approaching the sandstone arch at Arco Rojo](docs/images/arco-rojo.jpg)
 
@@ -15,7 +19,7 @@ Drive through the sandstone arch at Arco Rojo, skim past the pier at Costa Clara
   <img src="docs/images/fissure.jpg" width="49%" alt="Aerial view of lava erupting along La Grieta">
 </p>
 
-## Play locally
+## Run in a browser
 
 The screenshots and features above show the [development build](https://github.com/beltoforion/FilthyCasual.SierraRoja/tree/engine-phase-0). To play it, use Git and Python 3.
 
