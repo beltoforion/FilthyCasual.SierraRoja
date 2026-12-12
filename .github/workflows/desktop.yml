@@ -1,0 +1,49 @@
+name: Desktop smoke test
+on:
+  push:
+    branches: [engine-phase-0, main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 desktop/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/releases/*-windows-x64.zip
+          compression-level: 0
+          retention-days: 1
+
+  windows:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+      - name: Check Windows startup and render the first frame
+        shell: pwsh
+        run: |
+          Expand-Archive -Path (Get-Item *.zip).FullName -DestinationPath game
+          $exe = (Get-ChildItem game -Recurse -Filter 'Sierra Roja.exe').FullName
+          function Test-SierraRoja($mode, $flags) {
+            $process = Start-Process $exe -ArgumentList $flags -Wait -PassThru -RedirectStandardOutput "$mode.out" -RedirectStandardError "$mode.err"
+            Get-Content "$mode.out","$mode.err" | Out-Host
+            return $process.ExitCode
+          }
+          $code = Test-SierraRoja hardware @('--sierra-smoke-test')
+          if (!(Select-String 'Requested ANGLE backend: gl$' hardware.out)) { throw 'Windows did not request OpenGL' }
+          if ($code -ne 0) {
+            # Hosted runners lack a hardware GPU. Use a software backend just for this test.
+            $code = Test-SierraRoja software @('--sierra-smoke-test','--sierra-default-gpu','--use-angle=swiftshader')
+            if ($code -ne 0) { throw "Windows game failed to start, exit code $code" }
+          }
