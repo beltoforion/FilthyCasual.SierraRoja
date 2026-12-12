@@ -1,6 +1,7 @@
 // Reproducible renders for the benchmark: fixed places, cameras, weather and
 // shader time, no simulation. Driven by tools/bench/run.mjs through window.splatBench.
 import {programVersion} from './version.js';
+import {makeTsunami} from './tsunami.js';
 import {makeCourse,makeLandscape,makeSky,groundTint} from './world.js';
 import {makeRallyCar} from './rally.js';
 import {makePlayerCar,morphSpec} from './sports-car.js';
@@ -43,6 +44,7 @@ const route=makeCourse();
 const traffic=createTraffic(route);
 route.traffic=traffic.cars;
 route.impacts=makeImpactMap(route);
+const tsunami=route.tsunami=makeTsunami(route);
 // The tornado's way and its damage (storm-track.js); the bench sets the storm's clock itself.
 route.storm=makeStormTrack(route);
 const stormDamage=makeStormDamage(route.impacts,route.storm);
@@ -73,7 +75,7 @@ function showFire(eye,weather,seconds){
     fire.pool.settle(fireSettle,eye,state);
   }
 }
-const healWave=route.heal=makeHealWave([benchTracks,route.impacts,fire,eruption],route.impacts.reach);
+const healWave=route.heal=makeHealWave([benchTracks,route.impacts,fire,eruption,tsunami],route.impacts.reach);
 // The wave the world assembles with at the start of a game (assemble.js); off until assemble() starts it.
 const assembly=route.assemble=makeAssembly();
 // Particles of the last meteor() call, shown by the next look() only.
@@ -582,6 +584,14 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
 }
 
 window.splatBench={
+  tsunami(seconds,x=698.9,y=220){
+    if(!tsunami.active&&!tsunami.water){
+      if(!tsunami.start())return null;
+      while(!tsunami.water)tsunami.step(0);
+    }
+    tsunami.step(seconds);
+    return {time:tsunami.time,level:tsunami.levelAt(x,y),bed:tsunami.height(x,y)};
+  },
   filmStart,filmFrame,travel,sail,fly,
   // The forms of the player's car (?morph: rally, sports, swarm) or of the
   // test clouds (?morphdemo: sphere, cube, tree, swarm), in the order of their numbers.

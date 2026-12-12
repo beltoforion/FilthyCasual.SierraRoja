@@ -1,3 +1,4 @@
+import {makeFloodFeed,bedDeclarations,moveBed} from './tsunami-render.js';
 import {compactKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
@@ -250,7 +251,7 @@ function gameHooks(compact){
 ${source}
     }`:source;
   return {
-vertexDeclarations:`${materials.glsl()}${drawbridgeShader}${waterVertexDeclarations}
+vertexDeclarations:`${bedDeclarations}${materials.glsl()}${drawbridgeShader}${waterVertexDeclarations}
 // Where a splat sits at rest, before wind, bending or morphing: the seed of its colour jitter
 // (surfaceDetail), so that moving splats keep their colour.
 vec3 detailSeed;
@@ -1307,7 +1308,7 @@ ${compact?compactEvents:`  // Meteor craters: one read of the impact map moves, 
   fireSplat(p,s,q,surface,color,origin);
   // Lava (lava-shader.js): the ground lifted onto the flows, what they bury, the snags of trees.
   lavaSplat(p,s,q,surface,color,origin);
-`}  // Grass sways a little; not where the storm has laid it flat.
+`}${moveBed}  // Grass sways a little; not where the storm has laid it flat.
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4)*(1.-smoothstep(.1,.4,stormWind));
   if(batchKind==0||batchKind==3||batchKind==4||batchKind==7||batchKind==8){
     if(looseType>0&&p.w>.001){
@@ -2439,6 +2440,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const fireFeed=makeFireFeed(gl,route?.fire??null,route?.fire?.pool??null);
   // The lava's two maps (lava-shader.js) on their own units; without a volcano, empty ones.
   splats.uniform1i('lavaMap',lavaUnit);splats.uniform1i('lavaGlowMap',lavaGlowUnit);
+  const floodFeed=makeFloodFeed(gl,splats,route?.tsunami);
   const lavaFeed=makeLavaFeed(gl,route?.lava??null);
   // The inland waters' maps (water-surface.js) and the lamps they mirror at night.
   const waterFeed=route?makeWaterFeed(route.waterSkyline):null,waterLampData=new Float32Array(4*waterLampLimit);
@@ -2738,6 +2740,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     function add(first,count,kind=0,length=1,firstTree=0,fade=null,coarse=0){
       batches.push({first,count,kind,length,firstTree,fade,coarse});
     }
+    floodFeed.bind();
     gl.activeTexture(gl.TEXTURE0);store.bind();
     const snap=groundLattice.snap,cx=Math.round(cam.eye[0]/snap)*snap,cy=Math.round(cam.eye[1]/snap)*snap;
     if(route&&(cx!==groundX||cy!==groundY)){pack(makeGround(cx,cy,route),0,3);upload(0,ground.count);groundX=cx;groundY=cy}
@@ -3219,6 +3222,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
     // Without float colour buffers there is no cloud layer: the clouds are painted with the sky, behind all.
     const layered=floating&&!!route;
+    floodFeed.add(waterBatches,cam,w,h,sun,lit,seconds);
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       post:{grade:realism.grade,occlusion:tier.occlusion?realism.occlusion:0,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
         // The one atmosphere (lighting.js): over land, sea, volume and the cloud layer alike.

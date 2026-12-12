@@ -89,7 +89,8 @@ const seaAt=(route,x,y,sigma)=>seaHeight(x,y,route.seaClock??0,route.seaRough??0
 // The height of the water's surface at a place, wherever that is (0 inland of the sea).
 // sigma: the width of what rides on it (short waves pass under a wide thing).
 export function waterLevel(route,x,y,sigma=2.25){
-  const still=bodyLevel(route,x,y);
+  const still=bodyLevel(route,x,y),flood=route.tsunami?.levelAt(x,y);
+  if(flood!=null&&flood>(still??0))return flood;
   if(still==null)return seaAt(route,x,y,sigma);
   const out=x-shoreline(y);
   if(out<=mouthBlend[0])return still;
@@ -98,7 +99,8 @@ export function waterLevel(route,x,y,sigma=2.25){
 // The level of the still inland water at a place, or null on land and in the sea: there the
 // water has no swell (the renderer cuts the hull by this plane instead of the sea's surface).
 export function stillWater(route,x,y){
-  const still=bodyLevel(route,x,y);
+  const still=bodyLevel(route,x,y),flood=route.tsunami?.levelAt(x,y);
+  if(flood!=null&&flood>(still??0))return flood;
   return still!=null&&x-shoreline(y)<.5*(mouthBlend[0]+mouthBlend[1])?still:null;
 }
 // Metres of water over the ground at a place; 0 or less on dry land. With `bottom`, the
@@ -108,7 +110,7 @@ export function stillWater(route,x,y){
 export function waterDepth(route,x,y,bottom=-Infinity){
   // The sea reaches as far as its shoreline; a hollow further inland is no water.
   // (The harbour's basin is dredged into the old shore: there the ground lies under water.)
-  if(x<shoreline(y)-2&&bodyLevel(route,x,y)==null&&!(inHarbourBox(route,x,y)&&route.surface(x,y)<-.3))return 0;
+  if(x<shoreline(y)-2&&route.tsunami?.levelAt(x,y)==null&&bodyLevel(route,x,y)==null&&!(inHarbourBox(route,x,y)&&route.surface(x,y)<-.3))return 0;
   return waterLevel(route,x,y)-Math.max(groundOf(route)(x,y),bottom);
 }
 // The plane a car's wheels stand on: its underside for the water (waterDepth, route.wading).
@@ -127,6 +129,7 @@ export function floatsAt(route,x,y,depth=waterDepth(route,x,y)){
 // The current at a place (route.inlandFlow), none in the sea: into `flow`, which is returned.
 const flow=[0,0];
 function currentAt(route,x,y){
+  if(route.tsunami?.current(x,y,flow))return flow;
   if(!route.inlandFlow||!route.inlandFlow(x,y,flow)){flow[0]=0;flow[1]=0;return flow}
   const out=x-shoreline(y);
   if(out>mouthBlend[0]){const k=1-smoothstep(mouthBlend[0],mouthBlend[1],out);flow[0]*=k;flow[1]*=k}

@@ -60,8 +60,29 @@ export const compactEvents=`
       if(impactAt(at,.35)){
         if(s.w==3.)impactPlane=vec3(impactHeight,impactSlope);
         float fall=max(impactFall,stormWind);
-        if(placed){origin.z+=impactHeight;p.z*=1.-.94*fall;}
-        else p.z+=impactHeight;
+        if(placed){
+          origin.z+=impactHeight;
+          if(batchKind==5){
+            // Facade templates are rooted one storey at a time.
+            if(impactFloor> -1000.)origin.z=mix(origin.z,impactFloor+impactHeight+.4,impactFall);
+            p.z*=1.-.93*impactFall;
+            s.xyz*=1.-.72*impactFall;
+          }else p.z*=1.-.94*fall;
+        }
+        else{
+          p.z+=impactHeight;
+          // Storm and surge damage share the structural footprint, so the
+          // walls, windows and roof fall together in the compact passes too.
+          if(batchKind==0&&impactFloor> -1000.&&impactFall>0.&&
+             (mat==M_plain||mat==M_masonryStone||mat==M_houseRoom||mat==M_landmarkFar||
+              (mat>=M_streetlampBulb&&mat<=M_aviationLight))){
+            float rubble=fract(sin(dot(floor(p.xyz*3.),vec3(.143,1.31,7.23)))*1193.);
+            p.z=mix(p.z,impactFloor+impactHeight+.12+.54*rubble,impactFall);
+            p.xy+=impactFall*(rubble-.5)*vec2(1.43,.83);
+            s.xyz*=1.-.6*impactFall;
+            color=mix(color,vec3(.24,.205,.17),impactFall*.7);
+          }
+        }
         if(batchKind==3&&impactScorch>0.&&treeLeaf(mat,surface.rgb))p.w*=1.-smoothstep(.15,.7,impactScorch);
         color*=1.-.65*max(impactScorch,stormScour);
         emission+=vec3(1.,.28,.05)*impactGlow;

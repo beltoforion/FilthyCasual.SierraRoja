@@ -276,6 +276,17 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     if(n)stormFalls(x,y,reach);
     return n;
   }
+  // Share the directional damage map with the tsunami. Stamp each grid
+  // square once per damage grade and check whole roofs once per batch.
+  function surge(x,y,size,load,dir){
+    const first=(p,o)=>Math.ceil((p-size*.5-o)/cell-.5);
+    const i0=Math.max(0,first(x,x0)),i1=Math.min(nx,first(x+size,x0));
+    const j0=Math.max(0,first(y,y0)),j1=Math.min(ny,first(y+size,y0));
+    let changed=false;
+    for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++)
+      if(stormCell(index(i,j),load,dir,load>>1))changed=true;
+    return changed;
+  }
   // Buildings near (x,y) whose centre the storm has hit hard enough collapse as a whole.
   function stormFalls(x,y,reach=Infinity){
     // During the healing wave only the wind that has blown since counts.
@@ -395,6 +406,9 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // Height change of the ground [m]: the map between cell centres, and the
   // craters still growing on top of it (as in the shader).
   function height(x,y,now=map.time){
+    return craterHeight(x,y,now)+(route.tsunami?.height(x,y)??0);
+  }
+  function craterHeight(x,y,now=map.time){
     if(!impacts.length)return 0;
     let v=0;
     const gx=(x-x0)/cell-.5,gy=(y-y0)/cell-.5,i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j;
@@ -528,7 +542,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // Impacts since the last call, for storing.
   const takeNew=()=>fresh.splice(0);
   Object.assign(map,{stamp,settle,syncStructures,recent,fell,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew,
-    storm,gustAt,takeStorm,restoreStorm,beginHeal,endHeal,reach});
+    storm,gustAt,takeStorm,restoreStorm,beginHeal,endHeal,reach,craterHeight,surge,finishSurge:()=>stormFalls(0,0)});
   Object.defineProperty(map,'healing',{get:()=>!!wave});
   // Whether the shader has anything to read: craters, the storm's track or what the lava felled.
   return Object.defineProperty(map,'active',{get:()=>impacts.length>0||map.stormCells>0||map.fallen>0});

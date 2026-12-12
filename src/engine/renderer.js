@@ -57,6 +57,11 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     return {program:shader.variant(compiled),uniforms};
   }
   function draw(batch,pass,counting){
+    // A connected surface may share the depth and colour targets of a stage.
+    if(batch.drawSurface){
+      if(!counting&&!shader.collect&&!pass){batch.drawSurface();shader.release()}
+      return;
+    }
     if(counting&&!shareCount){
       if(!shader.use(counter??=shader.variant({pass,countOnly:true})))return;
       for(const name in batch.switches)shader.uniform1i(name,batch.switches[name]);

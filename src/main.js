@@ -35,6 +35,7 @@ import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
 import {makeHealWave} from './heal.js';
 import {makeWorldFire} from './fire-world.js';
+import {makeTsunami} from './tsunami.js';
 import {makeEruption} from './eruption.js';
 import {volcanoSite} from './volcano.js';
 import {makeIntro} from './intro.js';
@@ -57,6 +58,7 @@ vehicle.tracks=tracks;
 vehicle.loose=makeLooseGround();
 // Meteor craters: one impact map for the whole world, read by shader and physics.
 route.impacts=makeImpactMap(route);
+const tsunami=route.tsunami=makeTsunami(route);
 const meteors=makeMeteors(route,wheelDust);
 // Wildfire: one fire map for the whole world, its spread, and its flames and smoke (fire.js).
 const fire=route.fire=makeWorldFire(route,{tracks});
@@ -76,7 +78,7 @@ let stormTime=0,stormReady=false;
 // It heals them with a wave that runs out from the car through the whole world
 // (heal.js): what the front passes re-forms. The store is emptied at once, and the
 // storm goes back to where it was born. What is damaged during the wave stays.
-const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}},fire,lava:eruption});
+const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}},fire,lava:eruption,tsunami});
 let pageTime=0,snowMelted=true;
 worldMemory.ready.then(()=>{
   stormTime=worldMemory.stormTime??0;stormDamage.resume(stormTime);stormReady=true;
@@ -84,7 +86,7 @@ worldMemory.ready.then(()=>{
   if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
   worldMemory.page(vehicle.x,vehicle.y);
 });
-const healWave=route.heal=makeHealWave([tracks,route.impacts,fire,eruption],route.impacts.reach);
+const healWave=route.heal=makeHealWave([tracks,route.impacts,fire,eruption,tsunami],route.impacts.reach);
 // Pressed again while the wave runs: another wave follows it, for what has been damaged since.
 let healAgain=false;
 function healWorld(){
@@ -375,6 +377,11 @@ function erupt(){
   tell(volcanoSite.name+' bricht aus'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
 }
 el('volcano').onclick=erupt;
+el('tsunami').onclick=()=>{
+  if(healWave.active){tell('Wiederherstellung läuft');return}
+  if(!tsunami.start()){tell('Der Tsunami läuft bereits');return}
+  tell('Tsunami aus Osten · Küste in etwa 30 Sekunden');
+};
 syncCamera();
 for(const button of cameraOptions)button.onclick=()=>{
   const view=button.dataset.camera;
@@ -738,6 +745,7 @@ async function start(){
       else traffic.step(dt,travel.claims?vehicle:nobody);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
+      tsunami.step(dt);
       boat.sea(route,now*.001,weatherMode);
       const wasAfloat=vehicle.afloat;
       vehicle.spec=morphSpec(vehicle.morph);

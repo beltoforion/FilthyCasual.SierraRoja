@@ -24,7 +24,7 @@ import {tileSpan} from './tracks.js';
 // lava: the volcano (eruption.js). The changed blocks of its lava map are stored the same way,
 // with the eruption's state; all are loaded, a flow or an eruption that was running runs on,
 // and the buildings the lava has reached are down again.
-export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null}={}){
+export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null,tsunami=null}={}){
   const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear();lava?.clear()};
   const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){},stormTime:0};
   if(!globalThis.indexedDB)return memory;
@@ -57,6 +57,7 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
     if(impacts&&storm){
       for(const r of await all(db,'storm')){
         if(r.key==='time')memory.stormTime=r.t;
+        else if(r.key==='seabed')tsunami?.restoreBed(r.change);
         else impacts.restoreStorm(r);
       }
       impacts.takeStorm();
@@ -96,7 +97,8 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
         for(const r of added)store.put({key:impactKey++,x:r.x,y:r.y,r:r.r});
       }
       if(impacts&&storm){
-        const blocks=impacts.takeStorm(),t=storm.time;
+        const blocks=impacts.takeStorm(),t=storm.time,change=tsunami?.takeBed();
+        if(change)blocks.push({key:'seabed',change});
         if(blocks.length||t!==memory.stormTime){
           const store=db.transaction('storm','readwrite').objectStore('storm');
           for(const r of blocks)store.put(r);
