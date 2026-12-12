@@ -125,7 +125,7 @@ for(const [name,c,reach,first,last] of [['Fluss',river,60,outlet+10,mouth-10],['
 // ---- 4. Lakes: level, deep, and closed by higher ground except at outlet, inflow and sea ----
 const area=c=>{let a=0;for(let i=0,j=c.X.length-1;i<c.X.length;j=i++)a+=c.X[j]*c.Y[i]-c.X[i]*c.Y[j];return a/2};
 const lakes=[
-  {name:waterNames.lake,c:lake,level:5,deep:4,open:(x,y)=>nearCourse(river,x,y,34)||nearCourse(stream,x,y,22)},
+  {name:waterNames.lake,c:lake,level:5,deep:4,open:(x,y)=>nearCourse(river,x,y,34)||nearCourse(stream,x,y,22)||nearCourse(waterPlan.granite[0],x,y,16)},
   {name:waterNames.estuary,c:bay,level:0,deep:1.2,open:(x,y)=>nearCourse(river,x,y,40)||shoreline(y)-x<30},
   {name:waterNames.tarn,c:tarn,level:17.1,deep:1.5,open:()=>false}];
 for(const {name,c,level,deep,open} of lakes){
@@ -276,14 +276,31 @@ for(const b of bridges){
   assert.ok(greatBridge.z(greatBridge.length/2)-(inlandLevel(mx,my)??0)>=14,'Puente de la Ría: Fahrbahn 14 m über dem Wasser (12 m lichte Höhe unter dem Träger)');
 }
 
-// ---- 8. No authored place is cut ----
+// The valley is itself a watershed. Every tributary reaches the trunk
+// on the same water surface. Measure the final drivable bed, including grades.
+assert.equal(waterPlan.granite.length,5);
+for(const c of waterPlan.granite){
+  let last=Infinity;
+  for(let i=0;i<c.X.length;i++){
+    const x=c.X[i],y=c.Y[i],w=inlandWater(x,y,route.surface(x,y));
+    assert.ok(w&&w.depth>.10,`Flussbett trocken bei ${x},${y}`);
+    assert.ok(w.level<=last+.002,`Pegel steigt bei ${x},${y}`);
+    last=w.level;
+  }
+  if(c===waterPlan.granite[0])assert.ok(inside(lake,c.X.at(-1),c.Y.at(-1))&&Math.abs(last-5)<.001,'Mündung in den Lago Espejo');
+  else{
+    const main=waterPlan.granite[0],j=main.X.findIndex((x,i)=>x===c.X.at(-1)&&main.Y[i]===c.Y.at(-1));
+    assert.ok(j>=0&&main.value('L',j)===c.value('L',c.X.length-1),'gleicher Pegel am Zusammenfluss');
+  }
+}
+// ---- 8. No unrelated authored place is cut ----
 {
-  const keys=['town','yosemite','shrine','castle','maples','cliffs','birchBog','farmland','olives','pinar','dunes','mesas','tornado'];
+  const keys=['town','shrine','castle','maples','cliffs','birchBog','farmland','olives','pinar','dunes','mesas','tornado'];
   const authored=zones.filter(z=>keys.includes(z.key));
   assert.equal(authored.length,keys.length,'die Zonen der gestalteten Orte sind bekannt');
   // The red rock round the Arco Rojo (its zone is a wide ellipse of desert; the rock itself
   // stands north of y = -800), the harbour site of the coast and the cliff coast.
-  const boxes=[['Arco Rojo',150,-800,520,-600],['Hafen',640,-50,780,80],['Steilküste',640,550,760,1250],['Yosemite',-1560,-832,-1236,-780]];
+  const boxes=[['Arco Rojo',150,-800,520,-600],['Hafen',640,-50,780,80],['Steilküste',640,550,760,1250]];
   const cut=new Map();
   for(const r of waterRegions()){
     for(let y=r.y0;y<=r.y0+(r.ny-1)*r.step;y+=8)for(let x=r.x0;x<=r.x0+(r.nx-1)*r.step;x+=8){
@@ -310,10 +327,11 @@ for(const b of bridges){
   const {scale,cx,cy}=atlasFrame(route),shapes=waterMapShapes();
   const onMap=([x,y])=>Math.abs(x-cx)*scale<94&&Math.abs(y-cy)*scale<51;
   assert.equal(shapes.areas.length,4);
+  assert.ok(shapes.tributaries.length===5&&shapes.tributaries.every(line=>line.every(onMap)));
   for(const ring of shapes.areas)assert.ok(ring.length>20&&ring.every(onMap),'Wasserfläche auf der Karte');
   assert.ok(shapes.stream.length>100&&shapes.stream.every(onMap));
   assert.deepEqual(shapes.bridges.map(b=>b.name),['Puente de la Ría','Puente Viejo']);
-  assert.ok(shapes.bridges.every(b=>onMap(b.a)&&onMap(b.b))&&shapes.fords.length===2&&shapes.islands.length>=2);
+  assert.ok(shapes.bridges.every(b=>onMap(b.a)&&onMap(b.b))&&shapes.fords.length===3&&shapes.islands.length>=2);
   assert.ok(cy-52/scale<waterFrame.south-40,'die Karte reicht südlich bis hinter die Ría');
   // The band of the river joins the lake and the bay: its ends lie in or at them.
   const band=shapes.areas[3],first=band[0],half=band[band.length/2-1];

@@ -42,6 +42,17 @@ const near=(a,b,eps=.02)=>a.every((v,i)=>Math.abs(v-b[i])<eps);
   assert.ok(evening.haze[0]>day.haze[0],'tiefe Sonne: dichterer Dunst');
   assert.ok(evening.sunLight[2]<evening.sunLight[0]*.6,'Abendsonne ist warm');
 }
+{ // Time and weather are independent. Low cloud decks still change brightness with the sun.
+  for(const sky of [{storm:true},{snowing:true}]){
+    const light=makeLighting();
+    const at=(sunElevation,night=false)=>light.update({sunAzimuth:90,sunElevation,realism:{aerial:1}},{...sky,night});
+    const day=at(50),morning=at(12),evening=at(4),night=at(50,true);
+    assert.ok(day.levels[0]>morning.levels[0]&&morning.levels[0]>evening.levels[0]);
+    assert.ok(day.zenith[0]>morning.zenith[0]&&morning.zenith[0]>evening.zenith[0]&&evening.zenith[0]>night.zenith[0]);
+    assert.deepEqual(day.atmosphere.hazeMurk,night.atmosphere.hazeMurk);
+    assert.deepEqual(at(50).zenith,day.zenith);
+  }
+}
 { // Wet roads: rain wets them within seconds, they dry over minutes; the bench may fix the value.
   const settings={sunAzimuth:290,sunElevation:40,realism:{wet:1},wetness:null};
   const lighting=makeLighting();

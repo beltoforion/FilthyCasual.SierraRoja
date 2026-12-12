@@ -1,14 +1,11 @@
 import {duneField,duneRise,duneSoil} from './dunes.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
-import {addYosemiteTunnel} from './yosemite-tunnel.js';
-import {addWawonaSigns} from './wawona-signs.js';
-import {addBridalveil} from './yosemite-water.js';
-import {addGraniteValley,graniteHeight,inValley,mouth,valleyCoverage,valleyTerrain,valleyView} from './yosemite.js';
+import {addGraniteValley,valleyCoverage,valleyTerrain,westernTerrain} from './yosemite.js';
 import {makeRoadGrade} from './road-grade.js';
 import {bedding,makeTalus,makeRockDetail} from './geology.js';
 import {circuitToWorld,connections,makePath,inTown,townGravel,shoreline,smooth} from './regions.js';
-import {wawonaAccess,wawonaMain,wawonaBranches,turnoutCoverage} from './yosemite-road.js';
+import {wawonaAccess,wawonaMain} from './yosemite-road.js';
 import {makeForest} from './trees.js';
 import {addUnderstory,forestHabitat} from './understory.js';
 import {addWildFloraSteps} from './wild-flora.js';
@@ -87,9 +84,9 @@ function naturalElevation(x,y){return cortijoTerrace(x,y,visitorTerrace(x,y,wate
 function openElevation(x,y) {
   const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
-  // The surveyed valley and its approach were modelled on the rolling ground and rise with it.
+  // The valley floor and the streams use absolute elevations in metres.
   // The cone of the Volcán Tizón rises from the forest inside the loop (volcano.js).
-  if(x<=185)return volcanoCone(x,y,castleMound(x,y,reshape(valleyTerrain(x,y,rolling),x,y)));
+  if(x<=185)return volcanoCone(x,y,castleMound(x,y,valleyTerrain(x,y,reshape(westernTerrain(x,y,rolling),x,y))));
   const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
@@ -102,7 +99,10 @@ function openElevation(x,y) {
 // The visitor centre's site stays level where its access road comes up to it.
 export function elevation(x,y){return visitorTerrace(x,y,gradedElevation(x,y),openElevation,22)}
 function gradedElevation(x,y){
-  const z=roadGrade.height(x,y,naturalElevation(x,y));
+  const ground=naturalElevation(x,y);
+  let z=roadGrade.height(x,y,ground);
+  // A road above the river must not fill the bed with its embankment.
+  if(x< -1150&&y< -950&&z!==ground)z=ground+(z-ground)*watersDry(x,y);
   if(!sideGrade.nearby(x,y))return castleMoat(x,y,z);
   // The grade of a side road never lifts or lowers a built road: it fades out before its edge,
   // and it stops at the rim of the sea cliffs.
@@ -110,7 +110,7 @@ function gradedElevation(x,y){
   return castleMoat(x,y,watersBank(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y)*bridgeKeep(x,y)*watersDry(x,y)));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||volcanoNear(x,y)||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -805&&y< -590)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(mesaValley(x,y)>0||volcanoNear(x,y)||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -660&&y< -490)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -151,11 +151,11 @@ const points=makeLoopPoints(),loop=makePath(points,true,16);
 const connectingRoads=connections(points[samples*4],points[samples*17]);
 // The narrow lane to the shrine leaves the northern coast road.
 const shrine=makeShrine(connectingRoads.at(-1)),shrineRoad=shrine.road;
-const roadGrade=makeRoadGrade([loop,...connectingRoads,wawonaAccess,shrineRoad],naturalElevation);
+const roadGrade=makeRoadGrade([loop,...connectingRoads,wawonaAccess,wawonaMain,shrineRoad],naturalElevation);
 // Side roads and tracks into every zone (side-roads.js), graded on top of the roads they join.
 const side=makeSideRoads([loop,...connectingRoads]);
 // Next to a built road a side road keeps to the ground that road was graded into.
-const builtEdge=edgeDistance([loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad],r=>r.halfWidth??(r.pavedByTurnout?2.45:4.42),8);
+const builtEdge=edgeDistance([loop,...connectingRoads,wawonaAccess,wawonaMain,shrineRoad],r=>r.halfWidth??4.42,8);
 // On a bridge the lane has the height of the deck (bridges.js).
 // and its approaches climb to the deck's ends at an even grade. In a ford and on a slipway
 // the lane lies on the bed (waters.js).
@@ -167,7 +167,7 @@ export function makeCourse() {
   const {length,at}=loop;
   // The harbour's lane runs on stone over the water (side.decks): the maps and fast travel know
   // it, but it has no ground of its own, so nearest() and the grades leave it out.
-  const roads=[loop,...connectingRoads,wawonaAccess,wawonaMain,...wawonaBranches,shrineRoad,...side.lanes];
+  const roads=[loop,...connectingRoads,wawonaAccess,wawonaMain,shrineRoad,...side.lanes];
   const cells=new Map(),owners=new Map(),roadOrder=new Map(roads.map((r,i)=>[r,i])),cellSize=60;
   const cellKey=(ix,iy)=>ix+','+iy;
   const cellAt=(x,y)=>cells.get(cellKey(Math.floor(x/cellSize),Math.floor(y/cellSize)));
@@ -195,7 +195,7 @@ export function makeCourse() {
          (road===wawonaMain&&other===wawonaAccess&&p.start>other.length-26))continue;
       if(other===road||(earlierOnly&&roadOrder.get(other)>=roadOrder.get(road)))continue;
       const dx=x-p.x,dy=y-p.y,along=(dx*p.dx+dy*p.dy)/p.len,t=clamp(along/p.len,0,1);
-      const halfWidth=other.lane?.half??other.halfWidth??(other.pavedByTurnout?2.45:4.42);
+      const halfWidth=other.lane?.half??other.halfWidth??4.42;
       let edge=Math.hypot(dx-t*p.dx,dy-t*p.dy)-halfWidth;
       if(!other.closed){
         if(p===other.segments[0])edge=Math.max(edge,-along);
@@ -246,9 +246,9 @@ export function makeCourse() {
   const decks=makeDecks();
   const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y);return deck!=null&&deck>z?deck:z};
   // yosemitePaved: paved ground off the roads, for the physics, the grass and the fire: the
-  // turnouts of the Wawona road, the car park and forecourt of the visitor centre, and the
+  // car park and forecourt of the visitor centre, and the
   // yard and threshing floor of the Cortijo del Romero.
-  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(turnoutCoverage(x,y),visitorPaving(x,y),cortijoPaving(x,y)),shrine,castle:makeCastle(),harbour,
+  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y)),shrine,castle:makeCastle(),harbour,
     decks,roadHeight:(x,y)=>decks.height(x,y)??decked(x,y),
     hideLanes:hidden=>{lanesHidden=hidden}};
 
@@ -429,7 +429,7 @@ export function* landscapeSteps(route){
   // Side roads and tracks are painted by side-roads.js.
   const laneRandom=random(5541);
   yield 'Paving the roads';
-  for(const road of route.roads.filter(r=>!r.pavedByTurnout&&!r.lane))for(let s=0;s<road.length;s+=.9){
+  for(const road of route.roads.filter(r=>!r.lane))for(let s=0;s<road.length;s+=.9){
     if(due())yield;
     const p=road.at(s),a=Math.atan2(p.ny,p.nx),narrow=road.halfWidth,grain=narrow?laneRandom:pavingRandom;
     const left=road===wawonaMain?road.length-s:Infinity,half=narrow??4.4;
@@ -437,8 +437,11 @@ export function* landscapeSteps(route){
     for(let j=-7;j<=7;j++){
       const off=j*.67,x=p.x+p.nx*off,y=p.y+p.ny*off;
       if(Math.abs(off)>capWidth)continue;
+      const gravel=smooth((22-left+.9*Math.sin(off*4+s))/16);
       const col=Math.abs(off)>half?shade(groundColor(x,y),.86):shade(asphalt,.99+.018*sin(s*.23)+grain(-.034,.034));
-      pave(road,p,off,.002,.52,.86,.021,col,a,.98,4,Math.abs(off)>half?10:11);
+      const stone=gravel?shade(rgb('a99777'),grain(.76,1.05)):null;
+      pave(road,p,off,.002,.52,.86,.021,gravel?col.map((v,k)=>v+gravel*(stone[k]-v)):col,a,
+        .98*smooth(left/5),4,Math.abs(off)>half||gravel>.55?10:11);
     }
     if(narrow){
       for(const off of [-4.6,4.6]){
@@ -447,7 +450,7 @@ export function* landscapeSteps(route){
       }
       continue;
     }
-    const mountainMark=(road===wawonaMain||road===wawonaAccess)&&p.x< -1210&&p.y< -732;
+    const mountainMark=road===wawonaMain||road===wawonaAccess&&p.y< -732;
     if(!mountainMark)for(const off of [-4.18,4.18,0]){
       if(!off&&s%9>4.1)continue;
       pave(road,p,off,.054,off?.062:.077,.70,.012,
@@ -460,20 +463,20 @@ export function* landscapeSteps(route){
   }
   // Paint is sampled at its own physical pitch: a centreline station on an
   // outside bend may cover twice as much distance as one on the inside.
-  yield 'Paving the Wawona road';
+  yield 'Paving the valley road';
   for(const road of [wawonaAccess,wawonaMain])for(let s=0;s<road.length;s+=.24){
     if(due())yield;
     const p=road.at(s);
-    if(p.x>=-1210||p.y>=-732)continue;
+    if(p.y>=-732)continue;
     const left=road===wawonaMain?road.length-s:Infinity;
-    if(left<=1.6)continue;
+    if(left<=18)continue;
     const distance=s+(road===wawonaMain?wawonaAccess.length:0);
     for(const off of [-4.18,4.18,0]){
       if(!off&&distance%9>4.1)continue;
       const edge=off?wawonaEdge(road,s,off):p;
       const yaw=Math.atan2(edge.ny,edge.nx);
       pave(road,edge,0,.057,off?.061:.073,.25,.012,rgb(off?'d8c6a9':'dfb96e'),
-        yaw,.94*smooth((left-1.6)/2),6,67);
+        yaw,.94*smooth((left-18)/6),6,67);
     }
   }
   yield 'Scattering sand and gravel';
@@ -709,12 +712,10 @@ export function* landscapeSteps(route){
       plant(i%7===0?'olive':i%4===0?'umbrella':'pine',x,y,rand(3.2,15.4));
     }
   }
-  yield 'Raising Yosemite Valley';
-  const fallPoint=yield* addGraniteValley(land,route.surface,route,detail);
-  yield* addYosemiteTunnel(land,route,route.surface,detail);
-  addWawonaSigns(land,route,obstacle);
-  yield* addBridalveil(land,fallPoint);
-  yield* addValleyForest(land,route,(x,y)=>graniteHeight(x,y,elevation),fallPoint,[mouth,[valleyView.x,valleyView.y]]);
+  yield 'Raising Valle del Granito';
+  yield* addGraniteValley(land,route.surface,route,detail,groundColor);
+  yield* addValleyForest(land,route,elevation);
+
   yield 'Building Puerto Sol and the fields';
   yield* populateZones(land,route,elevation,plant);
   yield 'Planting the undergrowth';
@@ -748,13 +749,13 @@ export function* landscapeSteps(route){
   yield* addShrine(land,route,{forest,models:wildModels,obstacle,floor,slopes});
   yield 'Open country';
   const authored=(x,y)=>{
-    if(inValley(x,y)||valleyCoverage(x,y)>.02||inFarmland(x,y)||townscapeAt(x,y))return 1;
+    if(valleyCoverage(x,y)>.57||inFarmland(x,y)||townscapeAt(x,y))return 1;
     const shrineWoods=route.shrine.cover(x,y);
     if(shrineWoods>.999)return 1;
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02||birchCover(x,y)>.02)return 1;
     // Mesas and the debris fans around them.
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
-    return Math.max(shrineWoods,volcanoAuthored(x,y),cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y),watersCover(x,y),cortijoCover(x,y));
+    return Math.max(smooth(valleyCoverage(x,y)/.57),shrineWoods,volcanoAuthored(x,y),cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y),watersCover(x,y),cortijoCover(x,y));
   };
   // The open country keeps its distance from the original roads only: the
   // shrine lane runs through the forest that replaces it there, and side lanes

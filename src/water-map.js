@@ -4,7 +4,7 @@
 import {waterPlan,waterNames,waterSpots} from './waters.js';
 import {bridges} from './bridges.js';
 
-const {river,stream,lake,bay,tarn}=waterPlan;
+const {river,stream,granite,lake,bay,tarn}=waterPlan;
 const boxOf=(c,pad=0)=>{
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
   for(let i=0;i<c.X.length;i++){x0=Math.min(x0,c.X[i]);x1=Math.max(x1,c.X[i]);y0=Math.min(y0,c.Y[i]);y1=Math.max(y1,c.Y[i])}
@@ -73,6 +73,7 @@ export function waterMapShapes(){
   const mid=c=>{const i=c.S.findIndex(s=>s>=c.length/2);return [c.X[i],c.Y[i]]};
   return {
     areas:[ring(lake),ring(bay),ring(tarn),[...band,...back.reverse()]],
+    tributaries:granite.map(c=>Array.from(c.X,(x,i)=>[x,c.Y[i]]).filter((_,i)=>i%3===0)),
     islands,stream:line,streamWidth:7,
     bridges:bridges.map(b=>({name:b.name,a:b.a,b:b.b,half:b.half})),
     fords:waterSpots.filter(s=>s.kind==='ford'),
@@ -108,6 +109,8 @@ export function drawWaterMap(map,named=new Set(),doc=document){
     water.append(svg('path',{d:areas,fill:'none',stroke:'#2c4650','stroke-width':.26*k,'stroke-linejoin':'round'}));
     // One path each: where two areas overlap, their windings must not cancel.
     for(const a of shapes.areas)water.append(svg('path',{d:path(a,true),fill:waterBlue,stroke:'none'}));
+    shapes.tributaries.forEach((line,i)=>water.append(svg('path',{d:path(line),fill:'none',stroke:waterBlue,
+      'stroke-width':Math.max((i?.3:.5)*k,(i?5:12)*s),'stroke-linejoin':'round','stroke-linecap':'round'})));
     water.append(svg('path',{d:path(shapes.stream),fill:'none',stroke:waterBlue,'stroke-width':Math.max(.26*k,shapes.streamWidth*s),'stroke-linejoin':'round','stroke-linecap':'round'}));
     if(shapes.islands.length)water.append(svg('path',{d:shapes.islands.map(a=>path(a,true)).join(''),fill:land,stroke:'none'}));
     doc.getElementById(type+'-sea').after(water);
@@ -131,7 +134,7 @@ export function drawWaterMap(map,named=new Set(),doc=document){
       over.append(svg('path',{d:`M${x.toFixed(2)} ${(y-h).toFixed(2)}L${x.toFixed(2)} ${(y+h).toFixed(2)}`,fill:'none',stroke:'#f3ead2','stroke-width':.3*k,
         'stroke-dasharray':`0 ${(.42*k).toFixed(2)}`,'stroke-linecap':'round','data-ford':f.name}));
     }
-    doc.getElementById(type==='map'?'map-halo':'atlas-zone-labels').before(over);
+    doc.getElementById(type==='map'?'map-player':'atlas-zone-labels').before(over);
   }
   // Zone names keep off the small mountain lake.
   {

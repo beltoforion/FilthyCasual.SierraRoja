@@ -17,6 +17,7 @@
 // splat reads its cell with the one texel fetch it already makes for craters.
 // Nothing is added to the world and nothing is forgotten: the map has a fixed
 // size, and the storm passing again only adds.
+import {divideDistance} from './granite-valley.js';
 import {shoreline} from './regions.js';
 import {tornadoSite} from './supercell.js';
 import {mapBox} from './meteor.js';
@@ -53,8 +54,8 @@ const hash=(a,b)=>{
   h=Math.imul(h^(h>>>13),1274126177);
   return ((h^(h>>>16))>>>0)/4294967296;
 };
-// The Yosemite valley (yosemite.js, inValley) widened by m metres, and the heart of Puerto Sol.
-export const nearValley=(x,y,m=0)=>x>-1510-m&&x<-838+m&&Math.abs(y+1010)<228+m;
+// Retain the waypoint exclusion box for deterministic storm tracks in saved games.
+export const nearValley=(x,y,m=0)=>m>0?x> -1510-m&&x< -838+m&&Math.abs(y+1010)<228+m:divideDistance(x,y)<0;
 const townHeart=(x,y)=>x>362&&x<520&&Math.abs(y)<100;
 // The opening: from the foot of the storm over the savanna and the Camino de la Sabana,
 // through the shrine in the cherry valley, the autumn wood, the rye and corn at the

@@ -1,6 +1,6 @@
 import {smooth} from './regions.js';
 
-// The driving approach crosses a succession of low shoulders before the bore.
+// The driving approach crosses a succession of low shoulders above the valley.
 // Axes are lengths in game metres. The inner valley retains its own relief.
 const shoulders=[
   [-1512,-775,78,33,.28,6],[-1431,-798,76,30,-.40,9],

@@ -27,6 +27,16 @@ float detailNoise(vec3 x){
 bool foliageMaterial(int m){
   return m==M_leafSpray||m==M_coniferMass||(m>=M_pineCrown&&m<=M_oliveCrown)||m==M_foliageMass||m==M_nearFoliage;
 }
+// Leaf and needle materials include the distant crown proxies. Some older
+// models also use plain, leaf-coloured strokes for shoots and palm fronds.
+// Classify the original pigment before fire, weather or ash has tinted it.
+bool treeLeaf(int m,vec3 pigment){
+  if(foliageMaterial(m)||(m>=M_cornCrown&&m<=M_cornDetail))return true;
+  if(m!=M_plain)return false;
+  bool green=pigment.g>pigment.r*1.02&&pigment.g>pigment.b;
+  bool pink=pigment.r>.6&&pigment.b>pigment.g*1.05;
+  return green||pink;
+}
 bool rockMaterial(int m){
   return m==M_solidRock||m==M_mesaFar||m==M_sandstoneDetail||m==M_graniteDetail||m==M_valleyTerrain;
 }

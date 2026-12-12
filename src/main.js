@@ -38,7 +38,7 @@ import {makeEruption} from './eruption.js';
 import {volcanoSite} from './volcano.js';
 import {makeIntro} from './intro.js';
 import {makeRoamingStorm} from './tornado-here.js';
-import {setupPlayground,makeMeteorShower} from './playground.js';
+import {setupPlayground,setupChoice,makeMeteorShower} from './playground.js';
 
 const el=id=>document.getElementById(id);
 el('program-version').textContent='v'+programVersion;
@@ -87,28 +87,28 @@ const healWave=route.heal=makeHealWave([tracks,route.impacts,fire,eruption],rout
 let healAgain=false;
 function healWorld(){
   if(!stormReady)return;
-  if(healWave.active){healAgain=true;tell('Another wave follows this one');return}
+  if(healWave.active){healAgain=true;tell('Eine weitere Welle folgt');return}
   healWave.start(vehicle.x,vehicle.y);worldMemory.empty();
   stormTime=0;stormDamage.reset();route.storm.home();
-  tell('The world heals');
+  tell('Die Welt wird wiederhergestellt');
 }
 document.getElementById('reset-environment')?.addEventListener('click',healWorld);
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
-let weatherMode=spawn.weather??'day',snowCover=0;
-const weatherButtons=document.querySelectorAll('button[data-weather]');
-function selectWeather(value){
-  weatherMode=value;
-  for(const button of weatherButtons)button.setAttribute('aria-pressed',String(button.dataset.weather===value));
-}
-for(const button of weatherButtons)button.onclick=()=>selectWeather(button.dataset.weather);
-selectWeather(weatherMode);
+// Historic photo links encode night as weather. In play the two controls are independent.
+let timeMode,weatherMode,snowCover=0,applySun;
+const selectTime=setupChoice('time',spawn.weather==='night'?'night':'noon',value=>{
+  timeMode=value;
+  applySun?.();
+});
+const selectWeather=setupChoice('weather',spawn.weather==='night'?'day':spawn.weather??'day',value=>{weatherMode=value});
 // The supercell with its tornado (supercell.js): on or off whatever the weather, off at the start.
 // Off, it is not drawn, darkens nothing, its wind does not blow and it scours no ground.
 let supercellOn=false;
 function showSupercell(on){
   supercellOn=on;route.supercell=on;
+  el('weather-toggle').classList.toggle('has-storm',on);
   el('supercell').setAttribute('aria-pressed',String(on));
 }
 el('supercell').onclick=()=>showSupercell(!supercellOn);
@@ -119,12 +119,22 @@ showSupercell(!!spawn.supercell);
 resetVehicle(vehicle,route,spawn);
 const numbers=new Intl.NumberFormat('en-US');
 let mode=spawn.mode??0,radius=5.8,follow=spawn.angle,noticeTimer;
-const modes=['Chase','Orbit','Hood'];
-el('camera-label').textContent=modes[mode];
+const cameraOptions=[...document.querySelectorAll('[data-camera]')];
+const modes=cameraOptions.filter(b=>b.dataset.camera!=='free').map(b=>b.textContent);
+function syncCamera(){
+  for(const button of cameraOptions){
+    const active=button.dataset.camera===(freeCam.active?'free':String(mode));
+    button.setAttribute('aria-pressed',String(active));
+    if(active){
+      el('camera-label').textContent=button.textContent;
+      el('camera').setAttribute('aria-label','Kamera · '+button.textContent);
+    }
+  }
+}
 const controls=['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyE','KeyQ','ShiftLeft','ShiftRight'];
 const down=(...keys)=>keys.some(key=>pressed.has(key));
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
-const km=m=>(m/1000).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' km';
+const km=m=>(m/1000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' km';
 function tell(msg){
   notice.textContent=msg;clearTimeout(noticeTimer);
   noticeTimer=setTimeout(()=>{notice.textContent=''},1700);
@@ -134,7 +144,7 @@ function changeCamera(){
   // From the free camera C goes back to the driving camera it left.
   if(freeCam.active){toggleFree();return}
   mode=(mode+1)%modes.length;
-  el('camera-label').textContent=modes[mode];
+  syncCamera();
 }
 // The free camera (free-camera.js; key G or its button): the eye leaves the vehicle, which
 // stays parked just as it is, and flies through the world to inspect it. The driving keys
@@ -147,15 +157,15 @@ attachFreeCamera(canvas,freeCam);
 let lastView=null;
 function toggleFree(pose=null){
   mouseLook.reset();pressed.clear();
-  if(freeCam.active&&!pose){freeCam.leave();el('camera-label').textContent=modes[mode];tell(modes[mode]+' camera')}
+  if(freeCam.active&&!pose){freeCam.leave();tell(modes[mode])}
   else{
     if(!pose&&!intro.released)return;
     const from=pose??lastView;
     if(!from)return;
-    freeCam.enter(from.eye,from.forward);el('camera-label').textContent='Free';
-    tell('Free camera · W A S D move · E Q up, down · SHIFT fast · wheel: speed · ENTER: bring the vehicle here');
+    freeCam.enter(from.eye,from.forward);
+    tell('Freie Kamera');
   }
-  el('free-cam').setAttribute('aria-pressed',String(freeCam.active));
+  syncCamera();
   document.body.classList.toggle('free',freeCam.active);
 }
 // Enter in the free camera: back to the vehicle, which comes here by fast travel: the car to
@@ -172,7 +182,7 @@ function reset(){
   travel.finish();
   mouseLook.reset();
   if(!flown){resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();follow=spawn.angle}
-  pressed.clear();tell(flown?'Arrived':'Vehicle reset');showModel();
+  pressed.clear();tell(flown?'Angekommen':'Fahrzeug zurückgesetzt');showModel();
 }
 // The plane in the air from the address, for pictures of the flight and its warnings:
 // #aloft=x,y,angle,agl,speed[,throttle] (metres, radians, metres above the ground, m/s);
@@ -201,10 +211,11 @@ window.addEventListener('hashchange',()=>{
   if(!place)return;
   travel.finish();
   if(freeCam.active)toggleFree();
-  if(place.weather)selectWeather(place.weather);
+  if(place.weather==='night')selectTime('night');
+  else if(place.weather)selectWeather(place.weather);
   if(place.supercell)showSupercell(true);
   spawn=atStorm(place);mode=place.mode??mode;
-  el('camera-label').textContent=modes[mode];
+  syncCamera();
   if(atlas.open)atlas.close();
   if(dialog.open)dialog.close();
   reset();
@@ -212,7 +223,7 @@ window.addEventListener('hashchange',()=>{
 function toggleLights(){
   vehicle.headlights=!vehicle.headlights;
   el('lights').setAttribute('aria-pressed',String(vehicle.headlights));
-  tell(vehicle.headlights?'Headlights and roof lamps on':'Headlights and roof lamps off');
+  tell(vehicle.headlights?'Scheinwerfer an':'Scheinwerfer aus');
 }
 el('lights').onclick=toggleLights;
 // The rally car flows into the sports car and back (sports-car.js); the choice is kept.
@@ -240,6 +251,7 @@ function pilotChoice(key,on,off){
 // rolls on, in the air it falls. Where the plane cannot be (afloat, under a roof) the turn
 // goes on to the rally car. Afloat, and during a fast travel, T chooses the car the boat or
 // the journey ends as; on the plane's journey, the car the plane becomes.
+const vehicleName=f=>f==='plane'?'Flugzeug':f===sportsForm?'Sportwagen':'Rallyeauto';
 const formName=f=>f==='plane'?'plane':f===sportsForm?'sports car':'rally car';
 // The form the vehicle has (or is on its way to), and the one T gives next.
 function formNow(){
@@ -255,31 +267,31 @@ function formNext(){
 }
 function keepCar(form){try{localStorage.setItem('splatdrive-vehicle',form===sportsForm?'sports':'rally')}catch{}}
 function showModel(){
-  const next=formNext(),label=next==='plane'?'Plane':next===sportsForm?'Sports car':'Rally car';
-  el('transform').setAttribute('aria-pressed','false');
+  const next=formNext(),label=vehicleName(next);
+  el('transform').setAttribute('aria-label','Wechseln zu '+label+' (T)');
   el('transform-label').textContent=label;
 }
 function transform(){
   const next=formNext();
-  if(planeTrip()){plane.choose(next);showModel();tell(`Landed the plane becomes the ${formName(next)}`);return}
-  if(travel.active){travel.home=next;showModel();keepCar(next);tell(`Arriving as the ${formName(next)}`);return}
-  if(boat.boating){boat.choose(next);showModel();keepCar(next);tell(`Ashore the boat becomes the ${formName(next)}`);return}
+  if(planeTrip()){plane.choose(next);showModel();tell(`Nach der Landung · ${vehicleName(next)}`);return}
+  if(travel.active){travel.home=next;showModel();keepCar(next);tell(`Am Ziel · ${vehicleName(next)}`);return}
+  if(boat.boating){boat.choose(next);showModel();keepCar(next);tell(`An Land · ${vehicleName(next)}`);return}
   if(next==='plane'){
-    if(freeCam.active){carShape.goTo(0);keepCar(0);showModel();tell('Transforming into the rally car (the plane waits until you leave the free camera, G)');return}
+    if(freeCam.active){carShape.goTo(0);keepCar(0);showModel();tell('Rallyeauto · Zum Fliegen die freie Kamera verlassen');return}
     const why=plane.toggle(vehicle,route,{afloat:vehicle.afloat,roofed:roofedAt(route,vehicle.x,vehicle.y,vehicle.z)});
-    if(why===null){showModel();tell('Transforming into the aeroplane · hold W for take-off');return}
+    if(why===null){showModel();tell('Flugzeug · Voller Schub');return}
     // No plane here: on to the rally car.
     carShape.goTo(0);keepCar(0);showModel();
-    tell('Transforming into the rally car · '+(why==='afloat'?'no plane on the water':why==='roof'?'no room for the wings here':'no plane now'));
+    tell('Rallyeauto · '+(why==='afloat'?'Kein Start auf dem Wasser':why==='roof'?'Zu wenig Platz für die Flügel':'Start gerade nicht möglich'));
     return;
   }
   if(vehicle.flying){
     plane.choose(next);plane.toggle(vehicle,route);keepCar(next);showModel();
-    tell(vehicle.airborne?`The plane becomes the ${formName(next)} – and falls`:`Transforming into the ${formName(next)}`);
+    tell(vehicle.airborne?`${vehicleName(next)} im freien Fall`:`${vehicleName(next)}`);
     return;
   }
   carShape.goTo(next);keepCar(next);showModel();
-  tell(`Transforming into the ${formName(next)}`);
+  tell(vehicleName(next));
 }
 // Fast travel (fast-travel.js): the car comes apart into its swarm, which runs off towards
 // the destination; there it streams in and builds the car again, in the form it had. The
@@ -294,7 +306,7 @@ function transform(){
 function arriveAt(p){
   const distance=vehicle.distance;
   mouseLook.reset();
-  if(p.mode!==undefined){mode=p.mode;el('camera-label').textContent=modes[mode]}
+  if(p.mode!==undefined){mode=p.mode;syncCamera()}
   if(p.supercell)showSupercell(true);
   spawn=atStorm(p.road??p);
   const spot=planeTrip()?arriveFlying(vehicle,route,p.road?p:spawn):(resetVehicle(vehicle,route,spawn),spawn);
@@ -312,52 +324,70 @@ el('transform').onclick=transform;
 function dropMeteor(){
   if(travel.active)return;
   const done=meteors.drop(vehicle,performance.now()/1000);
-  if(done==='water')tell('No meteor: the place ahead is water');
-  else if(done==='busy')tell('Wait for the meteors in the air to land');
+  if(done==='water')tell('Einschlag im Wasser nicht möglich');
+  else if(done==='busy')tell('Erst die nächsten Einschläge abwarten');
 }
-el('meteor').onclick=dropMeteor;
-// The forces of the playground bar (playground.js tells how to add one): a button in
-// index.html, its handler here.
-setupPlayground();
+const playground=setupPlayground();
+// Pointer actions return control to the game. Keep focus for keyboard navigation.
+el('stage').addEventListener('click',e=>{
+  if(e.detail&&e.target.closest('#playground button:not(.trigger), #transform')&&!dialog.open)
+    canvas.focus({preventScroll:true});
+});
+function hideHud(hidden){
+  playground.close();
+  if(!el('debug').hidden)toggleDebug();
+  document.body.classList.toggle('clean-view',hidden);
+  el('restore-hud').hidden=!hidden;
+  canvas.focus({preventScroll:true});
+}
+el('hide-hud').onclick=()=>hideHud(true);
+el('restore-hud').onclick=()=>hideHud(false);
 const shower=makeMeteorShower(meteors);
 el('meteor-shower').onclick=()=>{
   if(travel.active)return;
-  tell(shower.start(performance.now()/1000)?'Meteor shower':'The shower is still falling');
+  tell(shower.start(performance.now()/1000)?'Meteorschauer':'Meteorschauer läuft bereits');
 };
 // The tornado comes to a point 350 m ahead and wanders on from there, across the car's way.
 el('tornado-here').onclick=()=>{
   if(!stormReady||travel.active)return;
   const fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
   const spot=route.storm.moveTo(vehicle.x+350*fx,vehicle.y+350*fy,stormTime,{heading:Math.atan2(fy,fx)+1.1,from:vehicle,shown:supercellOn});
-  if(!spot){tell('No tornado: there is only sea ahead');return}
-  showSupercell(true);tell('The tornado touches down ahead');
+  if(!spot){tell('Kein Tornado auf dem Meer');return}
+  showSupercell(true);tell('Tornado voraus');
 };
-// The Fire button: sets the vegetation ahead of the car alight (fire-world.js).
+// Key B: sets the vegetation ahead of the car alight (fire-world.js).
 function lightFire(){
   if(travel.active)return;
   const lit=fire.lightAhead(vehicle);
-  if(lit==='snow')tell('No fire: snow covers everything');
-  else if(lit==='wet')tell('No fire: everything here is soaked');
-  else if(lit==='none')tell('Nothing to burn here');
-  else tell('Fire in the '+lit.name+' ahead');
+  if(lit==='snow')tell('Die Schneedecke verhindert ein Feuer');
+  else if(lit==='wet')tell('Für ein Feuer ist es hier zu nass');
+  else if(lit==='none')tell('Keine brennbare Vegetation in der Nähe');
+  else tell('Feuer voraus · '+lit.name);
 }
-el('fire').onclick=lightFire;
 // The Eruption button: the Volcán Tizón erupts, wherever the car is (eruption.js).
 function erupt(){
   const done=eruption.start();
-  if(done==='healing'){tell('The volcano rests while the world heals');return}
-  if(done==='erupting'){tell(volcanoSite.name+' is erupting');return}
+  if(done==='healing'){tell('Während der Wiederherstellung ruht der Vulkan');return}
+  if(done==='erupting'){tell(volcanoSite.name+' bricht bereits aus');return}
   const dx=volcanoSite.x-vehicle.x,dy=volcanoSite.y-vehicle.y,d=Math.hypot(dx,dy);
-  tell(volcanoSite.name+' erupts'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
+  tell(volcanoSite.name+' bricht aus'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
 }
 el('volcano').onclick=erupt;
-el('camera').onclick=changeCamera;el('free-cam').onclick=()=>toggleFree();el('reset').onclick=reset;
+syncCamera();
+for(const button of cameraOptions)button.onclick=()=>{
+  const view=button.dataset.camera;
+  if(view==='free'){if(!freeCam.active)toggleFree();return}
+  mode=Number(view);
+  if(freeCam.active)toggleFree();
+  else{mouseLook.reset();syncCamera()}
+};
 el('help').onclick=()=>{pressed.clear();mouseLook.reset();dialog.showModal()};
 el('close').onclick=()=>dialog.close();
+dialog.addEventListener('close',()=>canvas.focus({preventScroll:true}));
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
 el('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
-  catch{tell('Fullscreen is unavailable here')}
+  catch{tell('Vollbild ist hier nicht verfügbar')}
 };
 window.addEventListener('keydown',e=>{
   if(e.code==='F2'){e.preventDefault();if(!e.repeat)toggleDebug();return}
@@ -366,17 +396,19 @@ window.addEventListener('keydown',e=>{
   if(e.target?.matches?.('#debug input, #debug select, #shot-result input'))return;
   if(controls.includes(e.code)){
     if(e.code==='Space'&&document.activeElement?.tagName==='BUTTON')return;
-    e.preventDefault();canvas.focus({preventScroll:true});pressed.add(e.code);
+    playground.close();e.preventDefault();canvas.focus({preventScroll:true});pressed.add(e.code);
   }
   if(!e.repeat&&e.code==='KeyC')changeCamera();
   if(!e.repeat&&e.code==='KeyG')toggleFree();
-  if(!e.repeat&&e.code==='Enter'&&freeCam.active){e.preventDefault();bringVehicleHere()}
+  if(!e.repeat&&e.code==='Enter'&&freeCam.active&&!e.target.closest?.('button')){e.preventDefault();bringVehicleHere()}
   if(!e.repeat&&e.code==='KeyL')toggleLights();
   if(!e.repeat&&e.code==='KeyT')transform();
-  if(!e.repeat&&e.code==='KeyH')pilotChoice('autoLevel','Auto-level on: the plane levels itself when no key is held','Auto-level off: the plane keeps its bank and its path');
-  if(!e.repeat&&e.code==='KeyI')pilotChoice('invertPitch','Pitch keys inverted: W pulls up, S pushes down','Pitch keys: S pulls up, W pushes down');
+  if(!e.repeat&&e.code==='KeyH')pilotChoice('autoLevel','Automatische Stabilisierung an','Automatische Stabilisierung aus');
+  if(!e.repeat&&e.code==='KeyI')pilotChoice('invertPitch','Höhenruder invertiert','Höhenruder normal');
   if(!e.repeat&&e.code==='KeyR')reset();
   if(!e.repeat&&e.code==='KeyX')dropMeteor();
+  if(!e.repeat&&e.code==='KeyB')lightFire();
+  if(!e.repeat&&e.code==='KeyU')hideHud(el('restore-hud').hidden);
 });
 window.addEventListener('keyup',e=>pressed.delete(e.code));
 window.addEventListener('blur',()=>pressed.clear());
@@ -413,7 +445,7 @@ function travelTo(p){
   travel.go(atStorm(p),vehicle);
   if(land>=0&&travel.active)travel.home=land;
 }
-el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
+el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' Straßennetz';
 function toggleDebug(){
   el('debug').hidden=!el('debug').hidden;
   el('show-debug').setAttribute('aria-expanded',String(!el('debug').hidden));
@@ -472,15 +504,22 @@ function bindRenderControls(settings){
   boxSize.oninput=()=>{settings.boxSize=boxSize.valueAsNumber/100;el('box-size-value').value=boxSize.value+'%'};
   const controls=[opacity,size,azimuth,altitude,clouds];
   for(const control of controls)control.oninput=apply;
+  // Noon keeps the scene's original sun. The same two sliders drive the presets and F2.
+  applySun=()=>{
+    const [az,alt]=timeMode==='morning'?[82,12]:timeMode==='evening'?[278,4]:[azimuth.defaultValue,altitude.defaultValue];
+    azimuth.value=az;altitude.value=alt;
+    settings.night=timeMode==='night';
+    apply();
+  };
   // Give the keys back to driving: a focused checkbox would take the space bar (handbrake).
   realistic.onchange=()=>{apply();realistic.blur()};
   quality.onchange=()=>{try{localStorage.setItem(qualityKey,quality.value)}catch{}apply();quality.blur()};
   el('reset-render').onclick=()=>{
     for(const control of controls)control.value=control.defaultValue;realistic.checked=true;quality.value=qualityDefault;
     try{localStorage.removeItem(qualityKey)}catch{}
-    primitive.value=settings.primitive='gauss';usualSize();apply();
+    primitive.value=settings.primitive='gauss';usualSize();selectTime('noon');
   };
-  apply();
+  applySun();
 }
 function camera(now){
   if(freeCam.active){const v=freeCam.view();return lastView=cameraFrame(v.eye,v.target,.86,canvas.clientWidth<canvas.clientHeight)}
@@ -494,7 +533,7 @@ function camera(now){
   fov=intro.view(eye,target,fov,vehicle);
   return lastView=cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight,roll);
 }
-let gaugeAfloat=false,gaugeAloft=false,gaugeAirborne=false,lavaWarned=false;
+let gaugeForm,gaugeAloft=false,lavaWarned=false;
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
 const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -507,43 +546,40 @@ function locationText(cam){
   // The free camera tells where the eye is, how high above land or water, and its speed.
   if(freeCam.active){
     const [x,y,z]=freeCam.eye;
-    return ['Free · X '+pos(x)+' · Y '+pos(y)+' · Z '+pos(z)+' m · '+Math.round(z-freeFloor(x,y))+' m up',
-      'Heading '+pos(yaw)+'° '+compass+' · Pitch '+pos(pitch)+'° · '+Math.round(freeCam.speed)+' m/s'];
+    return ['X '+pos(x)+' · Y '+pos(y)+' · Z '+pos(z)+' m · '+Math.round(z-freeFloor(x,y))+' m über Grund',
+      'Kurs '+pos(yaw)+'° '+compass+' · Neigung '+pos(pitch)+'° · '+Math.round(freeCam.speed)+' m/s'];
   }
   return ['X '+pos(vehicle.x)+' · Y '+pos(vehicle.y)+' · Z '+pos(vehicle.z)+' m',
     // (Afloat the second number is the boat's trim, bow up; ashore how the camera looks down.)
-    'Heading '+pos(yaw)+'° '+compass+(vehicle.afloat?' · Trim '+pos(degrees(vehicle.pitch??0))+'°':' · Pitch '+pos(pitch)+'°')];
+    'Kurs '+pos(yaw)+'° '+compass+(vehicle.afloat?' · Trimmung '+pos(degrees(vehicle.pitch??0))+'°':' · Neigung '+pos(pitch)+'°')];
 }
 function telemetry(){
   // Afloat the gauge reads knots and ahead (F), neutral or astern (R).
   // As the plane it reads the airspeed, and the flight instruments show (flight-hud.js).
   const aloft=!!vehicle.flying;
   if(aloft!==gaugeAloft){gaugeAloft=aloft;el('flight').hidden=!aloft;document.body.classList.toggle('aloft',aloft)}
-  // (On its wheels the plane's keys do other things than in the air: its own row of hints.)
-  const airborne=aloft&&!!vehicle.airborne;
-  if(airborne!==gaugeAirborne){gaugeAirborne=airborne;document.body.classList.toggle('airborne',airborne)}
   if(aloft)flightPanel.update(vehicle);
   const afloat=vehicle.afloat,speed=Math.round(aloft?(vehicle.airborne?vehicle.airspeed:Math.abs(vehicle.speed))*3.6:vehicle.groundSpeed*(afloat?knots:3.6));
   const gear=afloat?(vehicle.throttle>.05?'F':vehicle.throttle<-.05?'R':'N'):speed<1?'N':vehicle.speed<0?'R':vehicle.gear;
-  // Afloat the transform button only chooses the car for the shore: it is dimmed.
-  if(afloat!==gaugeAfloat){
-    gaugeAfloat=afloat;el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H';el('transform').style.opacity=afloat?'.55':'';
-    // The key hints speak of the boat too: the helm, and the space bar that stops her.
-    const hints=document.querySelectorAll('.keys span');
-    if(hints.length>1){hints[0].lastChild.textContent=afloat?' Helm':' Drive';hints[1].lastChild.textContent=afloat?' Crash stop':' Handbrake'}
+  const current=afloat?'boat':aloft?'plane':carShape.goal===sportsForm?'sports':'rally';
+  if(current!==gaugeForm){
+    gaugeForm=current;
+    el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H';
+    el('vehicle-name').textContent=afloat?'Boot':aloft?'Flugzeug':current==='sports'?'Sportwagen':'Rallyeauto';
+    el('transform').querySelector('use').setAttribute('href',afloat?'#i-boat':aloft?'#i-plane':'#i-car');
+    el('transform').title=afloat?'Fahrzeug für den Landgang wählen (T)':'Fahrzeug wechseln (T)';
   }
-  el('speed').textContent=String(speed).padStart(3,'0');el('gear').textContent=gear;
+  el('speed').textContent=String(speed);el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
   const n=aloft?Math.round(vehicle.rpm/2600*22):speed>0?Math.round(vehicle.rpm/6550*22):3;
   revs.forEach((v,i)=>v.classList.toggle('on',i<n));
-  const [x,y]=map(vehicle.x,vehicle.y);
-  for(const id of ['map-dot','map-halo','atlas-dot']){el(id).setAttribute('cx',x);el(id).setAttribute('cy',y)}
+  map.updatePlayer(vehicle);
 }
 // Rough share of the start-up time of each step (milliseconds measured on a
 // desktop), so the bar moves at an even pace; unknown steps count 150.
-const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving the Wawona road':100,
+const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving the valley road':100,
   'Scattering sand and gravel':280,'Carving rocks and mesas':1100,'Distant outcrops':720,'Debris fans':50,
-  'Growing the forests':220,'Raising Yosemite Valley':1300,'Building Puerto Sol and the fields':250,
+  'Growing the forests':220,'Raising Valle del Granito':1300,'Building Puerto Sol and the fields':250,
   'Planting the undergrowth':160,'Pine slope and autumn wood':150,'Fields and morning mist':310,
   'Carving the sea cliffs':120,'Red rock around the Arco Rojo':1000,'Cacti, cherries and wild flowers':40,'The shrine in the cherry valley':100,'Open country':350,'Castillo del Espliego':500,
   'Pines and rails on the clifftop':40,
@@ -647,7 +683,7 @@ async function start(){
       startReport.shown({driver,compact,
         batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[],warmUp:renderer.primeFrames??[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
         splats:renderer.modelCount,quality:renderer.settings.quality,laps,
-        weather:weatherMode,supercell:supercellOn,stormTime:Math.round(stormTime),form:formName?.(formNow?.())??null});
+        weather:weatherMode,time:timeMode,supercell:supercellOn,stormTime:Math.round(stormTime),form:formName?.(formNow?.())??null});
       // From now on the play account: frame intervals, sent every 30 s and when the page goes.
       let objectsBefore={...objectsMade},programsBefore=gl?linkPrograms(gl).length:0;
       playReport=startReport.play(()=>{
@@ -656,14 +692,14 @@ async function start(){
         // The programs made since the last window (linkPrograms: name, length, batch, seconds, handed, ready).
         const all=gl?linkPrograms(gl):[],programs=all.slice(programsBefore).map(([name,size,,seconds])=>[name,size,seconds]);
         programsBefore=all.length;
-        return {quality:renderer.settings.quality,objects:made,weather:weatherMode,drive:drivePhase,
+        return {quality:renderer.settings.quality,objects:made,weather:weatherMode,time:timeMode,drive:drivePhase,
           ...(programs.length?{programs}:{})};
       });
     }
     if(intro.on&&!intro.still&&savedModel==='sports'){carShape.goTo(sportsForm);showModel()}
     // Zones on the maps, worked out in idle time now that the open country exists.
     drawZones(route,map,locations).catch(e=>console.error(e));
-    notice.textContent='';el('render-state').textContent='LIVE';
+    notice.textContent='';
   }
   el('splats').textContent=numbers.format(renderer.modelCount);
   let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
@@ -711,14 +747,14 @@ async function start(){
       const driving=!travel.active&&!freeCam.active;
       accumulator=driving?accumulator+dt:0;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
-      if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle recovered to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
+      if(vehicle.recovered){tell(vehicle.recovered===true?'Fahrzeug ans Ufer versetzt':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
       // The shape follows the water: the boat afloat, the car on land (boat.js); during a
       // fast travel it belongs to the journey.
       if(driving){
-        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Afloat · W S throttle · A D rudder':'Ashore: the boat becomes the car again');showModel()}
+        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Boot im Wasser':'Zurück an Land');showModel()}
         // The shape follows the flight (plane.js); a plane that was set down as the car again changes without a blend.
         const aloft=vehicle.flying&&vehicle.airborne;
-        if(aloft!==wasAloft&&vehicle.flying&&wasFlying&&!vehicle.crash&&(aloft||vehicle.throttle<.6))tell(aloft?'Airborne':vehicle.touchdown?.hard?'Hard landing':'Touchdown');
+        if(aloft!==wasAloft&&vehicle.flying&&wasFlying&&!vehicle.crash&&(aloft||vehicle.throttle<.6))tell(aloft?'Abgehoben':vehicle.touchdown?.hard?'Harte Landung':'Gelandet');
         plane.step(vehicle);
         if(vehicle.flying!==wasFlying)showModel();
         boat.step(vehicle);
@@ -731,7 +767,7 @@ async function start(){
       if(driving)wheelDust.emitWake(vehicle,dt,waterAt);
       // On hot lava the tyres smoke; molten lava stops the car (physics.js).
       if(driving)lavaTyreSmoke(wheelDust,vehicle,dt);
-      if(vehicle.lavaWall&&!lavaWarned)tell('Molten lava: no way through');
+      if(vehicle.lavaWall&&!lavaWarned)tell('Lava versperrt den Weg');
       lavaWarned=!!vehicle.lavaWall;
       shower.step(vehicle,now/1000);
       meteors.step(dt,now/1000);
@@ -759,7 +795,7 @@ async function start(){
     if(!dialog.open&&!atlas.open){
       fireGame.weather=weatherMode;fireGame.supercell=supercellOn;fireGame.foot=route.stormFoot;fireGame.seconds=now/1000;
       fireGame.showers=renderer.showers;fireGame.showersOn=renderer.settings.showers;fireGame.snowCover=snowCover;
-      fireGame.sunElevation=renderer.settings.sunElevation;fireGame.night=weatherMode==='night';fireGame.eye=cam.eye;
+      fireGame.sunElevation=renderer.settings.sunElevation;fireGame.night=timeMode==='night';fireGame.eye=cam.eye;
       fire.frame(dt,fireGame);
       // Hook: soot gathers on a car that stands in the flames (vehicle.soot 0..1; nothing draws it yet).
       fire.soot(vehicle,dt);
@@ -786,7 +822,7 @@ async function start(){
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
         'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=freeCam.active?'Free camera · '+zoneText(freeCam.eye[0],freeCam.eye[1],route.wilds):(vehicle.flying?(vehicle.airborne?'Airborne · ':'Aeroplane · '):vehicle.afloat?'Afloat · ':'')+zoneText(vehicle.x,vehicle.y,route.wilds)
+    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(freeCam.active?zoneText(freeCam.eye[0],freeCam.eye[1],route.wilds):zoneText(vehicle.x,vehicle.y,route.wilds)).split(' · ')[0];
       const burning=eruption.status()??fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
     // The stored changes of the world are paged in around the eye of the free camera too.
     if(now-pageTime>1000){const at=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];worldMemory.page(at[0],at[1]);pageTime=now}
@@ -795,4 +831,4 @@ async function start(){
   };
   requestAnimationFrame(loop);
 }
-start().catch(e=>{el('loading').hidden=true;notice.textContent=e.message;el('render-state').textContent='ERROR';console.error(e)});
+start().catch(e=>{el('loading').hidden=true;notice.textContent=e.message;console.error(e)});

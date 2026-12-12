@@ -62,12 +62,15 @@ export const compactEvents=`
         float fall=max(impactFall,stormWind);
         if(placed){origin.z+=impactHeight;p.z*=1.-.94*fall;}
         else p.z+=impactHeight;
+        if(batchKind==3&&impactScorch>0.&&treeLeaf(mat,surface.rgb))p.w*=1.-smoothstep(.15,.7,impactScorch);
         color*=1.-.65*max(impactScorch,stormScour);
         emission+=vec3(1.,.28,.05)*impactGlow;
       }
       float since,burn;int severity;bool renewed;
       if(fireNow.y>.5&&fireRead(at,since,burn,severity,renewed)){
-        vec4 state=fireCurve(since,burn)*fireHealed(at,renewed,0.,1.);
+        float keep=fireHealed(at,renewed,0.,1.);
+        vec4 state=fireCurve(since,burn)*keep;
+        if(batchKind==3&&treeLeaf(mat,surface.rgb))p.w*=1.-keep*smoothstep(.35*burn,burn,since);
         color*=1.-.82*state.y;
         emission+=fireColour(fract(seconds*.8+dot(p.xy,vec2(.3,.4))))*state.x;
       }
@@ -75,6 +78,7 @@ export const compactEvents=`
         vec4 flow=lavaRead(at);
         float thick=flow.r*lavaKept(at,step(.14,flow.g));
         float skin=smoothstep(.01,.25,thick);
+        if(batchKind==3&&treeLeaf(mat,surface.rgb))p.w*=1.-skin;
         if(!placed)p.z+=thick;
         if(s.w==3.)impactPlane.x+=thick;
         color=mix(color,vec3(.09,.07,.06),skin);

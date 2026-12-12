@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,makeSky,elevation} from '../src/world.js';
 import {createTraffic} from '../src/traffic.js';
 import {shoreline,places,coastRoad} from '../src/regions.js';
-import {wawonaMain,wawonaAccess,wawonaBranches,westPortal,eastPortal,boreXY,boreLength,boreX,boreY,tunnelHeading} from '../src/yosemite-road.js';
+import {wawonaMain,wawonaAccess} from '../src/yosemite-road.js';
 import {valleyView} from '../src/yosemite.js';
 import {makeCoverTile,coverLevels} from '../src/ground-cover.js';
 import {resetVehicle,stepVehicle} from '../src/physics.js';
@@ -50,23 +50,23 @@ const coast=route.roads.find(road=>road.points.some(([x,y])=>y===10&&x===coastRo
 assert.ok(route.clearance(coast,coastRoad(0)-4,0)<-2,'Offene Seite der T-Einmündung');
 assert.ok(route.clearance(coast,coastRoad(0)+4,0)>3,'Durchgehender Straßenrand gegenüber der T-Einmündung');
 const land=makeLandscape(route),mats=new Set();
-// The measured portal positions share a traversable surface with the roads
-// and parking on both sides. Cross the complete bore with normal driving input.
-assert.ok(route.roads.includes(wawonaMain)&&wawonaBranches.every(b=>route.roads.includes(b)));
-assert.deepEqual(wawonaBranches.map(b=>b.npsId),[36,39]);
+// The approach opens onto the valley floor, with room to leave the road.
+assert.ok(route.roads.includes(wawonaMain));
 const terminal=wawonaMain.at(wawonaMain.length),terminalCar={};
-assert.ok(Math.hypot(terminal.x+1326.8364,terminal.y+1032.2139)<.02);
+assert.ok(Math.hypot(terminal.x+1196,terminal.y+1004)<.02);
 resetVehicle(terminalCar,route,{x:terminal.x+2*terminal.ny,y:terminal.y-2*terminal.nx,angle:Math.atan2(-terminal.ny,terminal.nx)});
 let leftPavement=false;
 for(let i=0;i<240;i++){stepVehicle(terminalCar,{gas:true,steer:0},route,1/120);leftPavement||=terminalCar.surface==='Gelände'}
 assert.ok(leftPavement&&terminalCar.groundSpeed>8,'Offroad am Straßenende frei weiterfahren');
-assert.ok(route.nearest(-1232.914,-1031.028).d>60,'Abgebauter Ostabschnitt noch im Fahrnetz');
+assert.ok(route.nearest(-1232.914,-1031.028).d>30,'Straße greift in die Talaue ein');
+assert.ok(elevation(-1210,-1020)<18&&route.surface(terminal.x,terminal.y)<20,
+  'Die Straße darf keinen Damm zwischen Wiese und Fluss aufschütten');
 const access=route.roads[route.roads.indexOf(wawonaMain)-1];
 assert.deepEqual(access.points.at(-1),wawonaMain.points[0]);
 for(const road of [access,wawonaMain]){
   for(let s=0;s<road.length-.5;s+=.5){
     const a=road.at(s),b=road.at(s+.5);
-    assert.ok(Math.abs(route.surface(a.x,a.y)-route.surface(b.x,b.y))<.125,'Befahrbare Steigung am DEM-Übergang');
+    assert.ok(Math.abs(route.surface(a.x,a.y)-route.surface(b.x,b.y))<.125,'Befahrbare Steigung am Talübergang');
   }
 }
 for(const distance of [0,wawonaMain.length]){
@@ -81,21 +81,10 @@ for(let s=.5;s<wawonaMain.length;s+=.5){
   const before=wawonaMain.at(s-.5),after=wawonaMain.at(s);
   assert.ok(Math.abs(after.bank-before.bank)<.0035,'An abrupt bank reversal introduces a step in the road edge.');
 }
-assert.ok(Math.abs(Math.hypot(eastPortal[0]-westPortal[0],eastPortal[1]-westPortal[1])-boreLength)<.001);
-const tunnelCar={},[approachX,approachY]=boreXY(-1.5);
-resetVehicle(tunnelCar,route,{x:approachX,y:approachY,angle:tunnelHeading});
-let station=-1.5;
-for(let n=0;n<1200&&station<boreLength+4;n++){
-  stepVehicle(tunnelCar,{gas:true,steer:0},route,1/120);
-  const x=tunnelCar.x-westPortal[0],y=tunnelCar.y-westPortal[1];
-  assert.ok(Math.abs(-x*boreY+y*boreX)<.1,'Freie Fahrgasse durch beide Tunnelportale');
-  assert.equal(tunnelCar.surface,'Asphalt');
-  station=x*boreX+y*boreY;
-}
-assert.ok(station>=boreLength+4,'Tunnelausfahrt im Fahrversuch erreicht');
-resetVehicle(tunnelCar,route,valleyView);
-stepVehicle(tunnelCar,{gas:true,steer:0},route,1/120);
-assert.equal(tunnelCar.surface,'Asphalt','Befestigter nördlicher Parkplatz');
+const valleyCar={};
+resetVehicle(valleyCar,route,valleyView);
+stepVehicle(valleyCar,{gas:true,steer:0},route,1/120);
+assert.equal(valleyCar.surface,'Asphalt','Schnellreiseziel auf der Talstraße');
 // Run the actual suspension across the desert terraces and into the merge.
 // Both front wheels must meet the same rounded vertical curve at the junction.
 const desertRoad=route.roads.find(road=>road.points.some(([x,y])=>Math.hypot(x-180,y+765)<12));
@@ -111,12 +100,12 @@ for(let n=0;n<9600&&runIn+distance<desertRoad.length-3;n++){
 }
 assert.ok(distance>434&&desertCar.speed>15,'Wüstenanstieg und Einmündung in normaler Fahrt erreicht');
 assert.ok(peakPitchRate<.35,'Sprung des Straßenprofils unter der Vorderachse');
-// Three independent sightlines constrain the orientation, vertical scale and summit relief.
-// The valley lies 1.9 km inland and rose with the land around it; its relief is what counts.
+// Both flanks rise high above the floodplain, separated by a side valley.
 const valleyFloor=elevation(-1220,-1011);
-assert.ok(elevation(-1168.26,-958.13)>valleyFloor+77,'El Capitan muss den Talboden deutlich überragen');
-assert.ok(elevation(-952.77,-1009.68)>valleyFloor+68,'Half Dome muss im hinteren Tal liegen');
-assert.ok(valleyFloor>10&&valleyFloor<40,'Sohle des Yosemite Valley');
+assert.ok(elevation(-1250,-914)>valleyFloor+100,'Granitwand im Norden');
+assert.ok(elevation(-1120,-1145)>valleyFloor+85,'Südwand');
+assert.ok(elevation(-1156,-941)<valleyFloor+30,'Seitental zwischen den Rücken');
+assert.ok(valleyFloor>10&&valleyFloor<40,'Sohle des Granittals');
 const loop=route.roads[0],intersection=loop.points[112*4];
 const branch=route.roads.find(road=>road.points.at(-1)===intersection),approach=branch.at(branch.length);
 let surveySplats=0,paintedEdges=0,paintedDashes=0;
@@ -134,10 +123,10 @@ for(let i=0;i<land.count;i++){
   surveySplats++;
   const x=d[k],y=d[k+1];
   if(i%257===0&&x> -1300&&x< -940&&y> -1160&&y< -850)
-    assert.ok(Math.abs(d[k+2]+.11-elevation(x,y))<.20,'Höhe der Gelände-Gaussians weicht von der Fahrphysik ab');
+    assert.ok(Math.abs(d[k+2]+.11-route.surface(x,y))<.20,'Höhe der Gelände-Gaussians weicht von der Fahrphysik ab');
 }
 assert.ok(paintedEdges>36&&paintedDashes>8,'Rand- und Mittelmarkierungen jenseits der Einmündung fehlen');
-assert.ok(surveySplats>150000,'Das LiDAR-Gelände muss im regulären Spiel vorhanden sein');
+assert.ok(surveySplats>150000,'Das Granittal muss im regulären Spiel vorhanden sein');
 
 const hillside=land.forest.trees.filter(t=>t.x>325&&t.x<512&&t.y>355&&t.y<655);
 assert.ok(hillside.length>240&&new Set(hillside.map(t=>t.model)).size>=4,

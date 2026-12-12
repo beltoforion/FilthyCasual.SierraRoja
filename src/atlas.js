@@ -38,11 +38,47 @@ export function atlasFrame(route){
   return {scale,cx:west+95/scale,cy:north-52/scale};
 }
 
+// North is up. The white silhouette follows the nose, the orange pointer
+// follows motion over the ground (including drift, reverse and currents).
+const symbols={
+  car:'M-1.6 3.2 H1.6 L2.1 2 V-1.7 L1.35-3 H-1.35 L-2.1-1.7 V2 Z M-1.45-1.8 H1.45 L1.1-.55 H-1.1 Z',
+  boat:'M0-3.85 Q2.65-1.8 2.15 2.95 H-2.15 Q-2.65-1.8 0-3.85 Z M-1.3-.6 H1.3 V1.1 H-1.3 Z',
+  plane:'M0-4 L.65-3 .8-1 3.75.6 3.75 1.4 .65.65 .45 2.45 1.45 3.35 1.45 3.7 0 3.32 -1.45 3.7 -1.45 3.35 -.45 2.45 -.65.65 -3.75 1.4 -3.75.6 -.8-1 -.65-3 Z'
+};
+export function playerMarker([x,y],vehicle,size=1){
+  const inset=10*size;
+  const px=Math.max(inset,Math.min(190-inset,x)),py=Math.max(inset,Math.min(104-inset,y));
+  const {vx,vy,angle}=vehicle;
+  return {x:px,y:py,edge:px!==x||py!==y,kind:vehicle.flying?'plane':vehicle.afloat?'boat':'car',
+    heading:angle,course:Math.hypot(vx,vy)>.15?Math.atan2(vx,vy):angle};
+}
+function makeMarker(group,size){
+  const ring=svg('circle',{r:5,fill:'#16232c',stroke:'#ff924e','stroke-width':.85});
+  const icon=svg('path',{fill:'#fff8e4',stroke:'none','fill-rule':'evenodd'});
+  const pointer=svg('path',{d:'M0-9.6 3.9-5.3 0-6.1 -3.9-5.3 Z',fill:'#ff8441',stroke:'#221912','stroke-width':.65,'stroke-linejoin':'round'});
+  group.setAttribute('pointer-events','none');
+  group.append(ring,icon,pointer);
+  let kind;
+  return (point,vehicle)=>{
+    const m=playerMarker(point,vehicle,size);
+    group.setAttribute('transform',`translate(${m.x} ${m.y}) scale(${size})`);
+    ring.setAttribute('stroke-dasharray',m.edge?'2 1':'none');
+    if(kind!==m.kind){kind=m.kind;icon.setAttribute('d',symbols[kind])}
+    icon.setAttribute('transform',`rotate(${m.heading*180/Math.PI})`);
+    pointer.setAttribute('transform',`rotate(${m.course*180/Math.PI})`);
+  };
+}
+
 export function setupAtlas(route,places,travel){
   const el=id=>document.getElementById(id);
   const {scale,cx,cy}=atlasFrame(route);
   const map=(x,y)=>[95+(x-cx)*scale,52-(y-cy)*scale];
   // The world rectangle behind the whole 190 × 104 view box.
+  const small=makeMarker(el('map-player'),1),large=makeMarker(el('atlas-player'),.39);
+  map.updatePlayer=vehicle=>{
+    const point=map(vehicle.x,vehicle.y);
+    small(point,vehicle);large(point,vehicle);
+  };
   map.scale=scale;
   map.view={x0:cx-95/scale,x1:cx+95/scale,y0:cy-52/scale,y1:cy+52/scale};
   const xy=p=>map(...p).map(v=>v.toFixed(2)).join(' ');

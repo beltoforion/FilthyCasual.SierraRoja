@@ -95,8 +95,10 @@ export function makeLighting(){
     if(typeof settings.wetness==='number')wetness=clamp01(settings.wetness);
     const overcastLight=storm||snowing;
     const sunPower=overcastLight?0:1;
+    // The cloud deck diffuses the sun but still dims at dawn and dusk.
+    const diffuseGain=e=>.4+.6*smoothstep(-3,25,e);
     const reach=e=>{
-      const sky=overcastLight?scaled(storm?[.92,.97,1.06]:[.97,.99,1.03],storm?.42:.55):skyIrradiance(e);
+      const sky=overcastLight?scaled(storm?[.92,.97,1.06]:[.97,.99,1.03],(storm?.42:.55)*diffuseGain(e)):skyIrradiance(e);
       const direct=scaled(sunColour(e),sunPower);
       return {sky,direct,level:luminance(sky)+luminance(direct)*Math.max(0,Math.sin(e*radians))};
     };
@@ -109,6 +111,11 @@ export function makeLighting(){
     const ground=onGround.map((g,i)=>g*albedo[i]);
     const sky=night?{...clearSky(-6),...overcast.night}:storm?{...clearSky(elevation),...overcast.storm}:
       snowing?{...clearSky(elevation),...overcast.snow}:clearSky(elevation);
+    if(overcastLight&&!night){
+      const gain=Math.pow(diffuseGain(elevation),1/2.2);
+      sky.zenith=scaled(sky.zenith,gain);
+      sky.horizon=scaled(sky.horizon,gain);
+    }
     const quiet=night||storm||snowing;
     const low=1-smoothstep(4,30,elevation);
     const sunDisplay=sunColour(elevation).map(v=>Math.pow(Math.max(v,0),1/2.2));

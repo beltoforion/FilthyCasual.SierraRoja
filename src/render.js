@@ -19,7 +19,7 @@ import {assembleShader} from './assemble.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
 import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
-import {grid as surveyGrid} from './assets/yosemite-elevation.js';
+import {grid as surveyGrid} from './granite-valley.js';
 import {coverLevels,makeCoverTile} from './ground-cover.js';
 import {writeWheelPoses} from './wheels.js';
 import {trafficReach} from './traffic-cars.js';
@@ -29,7 +29,6 @@ import {Cloud} from './cloud.js';
 import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
 import {bakeWindowLight,windowLightShader} from './window-light.js';
 import {houseShader,houseLightHook} from './buildings/house-shader.js';
-import {westPortal,eastPortal} from './yosemite-road.js';
 import {lampMount,rallyLights,drivingLight} from './headlights.js';
 import {carMorphShader,sportsPopupLamp,morphPivots} from './sports-car.js';
 import {boatLamp,boatLines,boatLightShader} from './boat-form.js';
@@ -731,7 +730,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   vec2 offset=(vec2(ij)+vec2(noise(salt,1u),noise(salt,2u)))*stepSize-.5*p.w;
   vec2 xy=p.xy+offset;
   float road=rotation.z>80.?rotation.z:abs(rotation.w+dot(offset,rotation.xy));
-  // Prefer a conservative footprint at tight road bends and the tunnel portals.
+  // Prefer a conservative footprint at tight road bends.
   // This keeps coloured shoulder grains outside the visible paved surface.
   float cleared;
   if(xy.x< -1210.&&xy.y< -725.&&road<10.&&coverRoadDistance(xy,0,cleared))road=min(road,cleared);
@@ -2440,8 +2439,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
   const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] trafficWheel[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
   const light=names('sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
-  const weather=names('snow storm roofCount rainRoofs[0] night lightningAnchor boreRoof streetlights[0] highestStreetlamp');
-  const boreRoof=route?[route.surface(...westPortal),route.surface(...eastPortal)]:[0,0];
+  const weather=names('snow storm roofCount rainRoofs[0] night lightningAnchor streetlights[0] highestStreetlamp');
   if(windowLight){
     const rows=new Float32Array(windowRows*2048*4);rows.set(windowLight.values);
     store.uploadRows(windowOffset/2048,windowRows,rows);
@@ -2677,7 +2675,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   function draw(cam,vehicle,measure=false,frame={}){
     const began=performance.now(),seconds=frame.seconds??began*.001;
     anyShape=primitiveUniform(settings)[0]>0;
-    const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&settings.weather==='night';
+    const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&(settings.night||settings.weather==='night');
     // The lighthouse (layer 10) is lit at night, in a thunderstorm and from dusk (harbourDark in harbour.js).
     const beaconLit=night||rain>0||(!!route&&settings.sunElevation<10);
     // The supercell is switched on and off apart from the weather (settings.supercell, off by
@@ -3013,7 +3011,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     fireFeed.uniforms(splats,route?.fire?.air.wind(cam.eye[0],cam.eye[1]),rain,settings,cam.eye);
     const firePool=fireFeed.upload(store,fireOffset,cam.eye);
     // Lava (lava.js, eruption.js): its maps, the frame's uniforms and the eruption's pool.
-    lavaFeed.bind();lavaFeed.uniforms(splats,settings.weather==='night');
+    lavaFeed.bind();lavaFeed.uniforms(splats,night);
     // (Its column and plume go over to the sky beyond 400 m and are drawn in the cloud layer,
     // from the ground as from the air.)
     const lavaPool=lavaFeed.upload(store,eruptionOffset,cam.eye);
@@ -3041,7 +3039,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(cellShown){
       splats.uniform3f('cellShift',...cellShift);splats.uniform1f('cellLife',stormAt?stormAt.life:1);
       splats.uniform3f('cellFoot',tornadoSite.x+cellShift[0],tornadoSite.y+cellShift[1],stormAt?stormLift[3]:supercell.groundZ);
-      const c=supercellUniforms(seconds,cam.eye,route?settings.weather:'day',supercell.groundZ,cellShift);
+      const c=supercellUniforms(seconds,cam.eye,night?'night':route?settings.weather:'day',supercell.groundZ,cellShift);
       splats.uniform4f('cellLight',...c.light);splats.uniform4f('cellFlash',...c.flash);
       splats.uniform3f('cellSky',...c.sky);splats.uniform1i('cellOn',Number(c.on));
       // The composite's haze turns dark in the storm's shade as well (lighting.js, hazeGloom).
@@ -3150,7 +3148,6 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform2f(u.lamps,Number(vehicle.headlights)*carSolid,Number(vehicle.brakeLights)*carSolid);
     const strike=lightning(seconds,...cam.eye);
     splats.uniform1i(weather.night,Number(night));
-    splats.uniform2f(weather.boreRoof,...boreRoof);
     if(rain)splats.uniform3f(weather.lightningAnchor,...strike.anchor,route.surface(...strike.position));
     splats.uniform3f(weather.storm,rain,strike.pulse,strike.site);
     splats.uniform2f(weather.snow,snowCover,snowing);

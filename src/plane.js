@@ -14,7 +14,6 @@
 // plane.choose() sets which car the plane turns back into.
 import {planeWave,planeSeconds,planeName,planeLines} from './plane-form.js';
 import {launchPlane} from './plane-physics.js';
-import {westPortal,boreX,boreY,boreLength} from './yosemite-road.js';
 
 export {planeName};
 // The plane's box in the car's frame (centre, half span and half length): the swarm of a
@@ -52,6 +51,7 @@ export function makePlaneControl(shape,{rally=0,sports=1}={}){
       if(afloat)return 'afloat';
       if(roofed)return 'roof';
       launchPlane(vehicle,route);
+      vehicle.throttle=1;
       return null;
     },
     // Follows the physics. The wave runs from the nose to the tail and out along the wings
@@ -80,10 +80,8 @@ export function makePlaneControl(shape,{rally=0,sports=1}={}){
   return control;
 }
 
-// Whether there is a roof over a place (a building or the tunnel): no room to unfold wings.
+// Whether there is a roof over a place (a building): no room to unfold wings.
 export function roofedAt(route,x,y,z){
-  const dx=x-westPortal[0],dy=y-westPortal[1],s=dx*boreX+dy*boreY,u=-dx*boreY+dy*boreX;
-  if(s>-6&&s<boreLength+6&&Math.abs(u)<9)return true;
   for(const box of route.rainShelters??[]){
     if(x>box[0]-4&&x<box[2]+4&&y>box[1]-4&&y<box[3]+4&&z<box[4])return true;
   }

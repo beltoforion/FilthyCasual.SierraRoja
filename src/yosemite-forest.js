@@ -1,7 +1,8 @@
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {valleyConifer} from './conifers.js';
-import {canopyGrid,canopyWeights} from './assets/yosemite-canopy.js';
+import {meadow,divideDistance,valleyOpening} from './granite-valley.js';
+import {shoreAt} from './waters.js';
 import {addApproachConifers} from './wawona-granite.js';
 import {wawonaMain} from './yosemite-road.js';
 import {due} from './engine/steps.js';
@@ -54,52 +55,35 @@ function snag(seed){
   return {cloud,coarse,medium};
 }
 
-// Registered tree-class fraction, modulated by Sentinel-2 red and near-infrared reflectance.
+// Stands alternate with grass on the broad alluvial flats.
 export function valleyTreeCover(x,y){
-  const {west,south,step,cols,rows}=canopyGrid;
-  const gx=(x-west)/step,gy=(y-south)/step;
-  if(gx<0||gx>=cols||gy<0||gy>=rows)return 0;
-  const u=clamp(gx-.5,0,cols-1),v=clamp(gy-.5,0,rows-1),i=Math.floor(u),j=Math.floor(v);
-  const next=Math.min(i+1,cols-1),lo=j*cols,hi=Math.min(j+1,rows-1)*cols;
-  const bottom=canopyWeights[lo+i]+(canopyWeights[lo+next]-canopyWeights[lo+i])*(u-i);
-  const top=canopyWeights[hi+i]+(canopyWeights[hi+next]-canopyWeights[hi+i])*(u-i);
-  return (bottom+(top-bottom)*(v-j))/255;
+  const patch=.72+.21*Math.sin(.073*x+.032*y)+.18*Math.cos(.094*y-.03*x)+.12*Math.sin(.18*x+.21*y);
+  return clamp(patch,0,1)*(1-.99*smooth(meadow(x,y)*2));
 }
+const dry=(x,y)=>(shoreAt(x,y)?.shore??-10)<-2;
 
 // All model and instance coordinates are metres; height includes the valley walls.
-export function* addValleyForest(land,route,height,fallPoint,lookouts){
+export function* addValleyForest(land,route,height){
   const forest=land.forest,first=forest.models.length,rand=random(391891);
   for(let i=0;i<6;i++){if(due())yield;forest.models.push(valleyConifer(991+134*i,i%2===0?'fir':'pine',i>=4));}
   // Two incense cedars and two snags follow the six firs and pines.
   for(let i=0;i<2;i++){if(due())yield;forest.models.push(valleyConifer(2207+311*i,'cedar',false));}
   for(let i=0;i<2;i++){if(due())yield;forest.models.push(snag(4409+97*i));}
-  const [outsideX,outsideY]=lookouts[1],eyeZ=height(outsideX,outsideY)+2;
-  const ends=[fallPoint(0),fallPoint(1)];
-  const sightlines=lookouts.flatMap(([x,y])=>{
-    const z=height(x,y)+1.5;
-    return ends.map(([bx,by,bz])=>({x,y,z,dx:bx-x,dy:by-y,dz:bz-z,length2:(bx-x)**2+(by-y)**2}));
-  });
-  // Sample continuous ground independently of the satellite pixel grid.
+  // Follow the ribs of the divide down into the open country.
   // Nearby candidates use a minimum trunk spacing and leave irregular gaps.
   const trunkCells=new Map(),end=wawonaMain.at(wawonaMain.length);
-  for(let candidate=0;candidate<5100;candidate++){
+  for(let candidate=0;candidate<36200;candidate++){
     if(due())yield;
-    const x=rand(-1359,-880.6),y=rand(-1138,-883.2);
+    const x=rand(-1600,-755),y=rand(-1310,-625);
     const north=y+1010;
-    const edge=smooth((x+1354)/18)*smooth((-876-x)/22)*smooth((126-Math.abs(north))/20);
+    const edge=smooth((58-divideDistance(x,y))/94);
     const cover=valleyTreeCover(x,y);
-    if(rand(0,1)>=edge*cover||Math.hypot(x-outsideX,y-outsideY)<20)continue;
+    if(rand(0,1)>=edge*cover||!dry(x,y))continue;
     const z=height(x,y),gradient=Math.hypot(height(x+2,y)-height(x-2,y),height(x,y+2)-height(x,y-2))/4;
+    if(valleyOpening(x,y))continue;
+    if(z>115||Math.max(Math.abs(height(x+2,y)-z),Math.abs(height(x-2,y)-z),Math.abs(height(x,y+2)-z),Math.abs(height(x,y-2)-z))>1.8)continue;
     if(gradient>.97||rand(0,1)<smooth((gradient-.56)/.47)||route.nearest(x,y).d<6.2)continue;
     const age=rand(0,1),h=age<.17?rand(2.0,6.1):age>.91?rand(15.6,22):rand(7.0,15.2);
-    // Keep the eye-level foreground and the lip of the waterfall visible while
-    // allowing treetops below each line of sight to fill the floor of the valley.
-    const distance=x-outsideX,centre=Math.abs(y-outsideY);
-    if(distance>-15&&distance<95&&centre<8+distance*.09&&z+h>eyeZ-3)continue;
-    if(sightlines.some(s=>{
-      const t=((x-s.x)*s.dx+(y-s.y)*s.dy)/s.length2;
-      return t>=0&&t<=1&&z+h>s.z+t*s.dz-1.6&&Math.hypot(x-s.x-t*s.dx,y-s.y-t*s.dy)<2.7+.25*h;
-    }))continue;
     // A small opening past the actual end permits the first off-road turn.
     // The woodland beyond it and the understory keep their natural coverage.
     const tx=x-end.x,ty=y-end.y,along=-tx*end.ny+ty*end.nx,cross=tx*end.nx+ty*end.ny;
@@ -127,7 +111,7 @@ export function* addValleyForest(land,route,height,fallPoint,lookouts){
     route.obstacles.get(key).push({x,y,r:Math.max(.09,.021*h)});
   }
   addApproachConifers(land,first,route,height);
-  addDeadwood(land,route,height,lookouts[1]);
+  addDeadwood(land,route,height,[-1325,-1018]);
   // Thin, overlapping fog banks sit between tree belts at three different depths.
   const haze=[rgb('bac5ca'),rgb('c5cdd1'),rgb('aebbc4')];
   for(const [bx,phase,spread] of [[-1260,.53,54],[-1138,2.1,69],[-975,3.9,71]]){
@@ -140,17 +124,16 @@ export function* addValleyForest(land,route,height,fallPoint,lookouts){
       if(height(x,y)>z-.9)continue;
       const size=rand(.72,1.23);
       land.add(x,y,z,10*size,rand(12,21)*size,rand(.84,2.01)*size,haze[n%3],rand(-.48,.48),
-        rand(.040,.082)*(1-.70*t*t),8,0,0,7);
+        rand(.016,.038)*(1-.70*t*t),8,0,0,7);
     }
   }
 }
 
-// Fallen trunks, stumps and broken limbs on the forest floor below Tunnel
-// View. They are ordinary splats of the landscape, made once.
+// Fallen trunks, stumps and broken limbs on the forest floor between the meadows. They are ordinary splats of the landscape, made once.
 function addDeadwood(land,route,height,[cx,cy]){
   const rand=random(77031),grey=rgb('8a8378'),brownWood=rgb('6b5442'),moss=rgb('5d6b3a'),cut=rgb('b59a72');
   const slope=(x,y)=>Math.hypot(height(x+.7,y)-height(x-.7,y),height(x,y+.7)-height(x,y-.7))/1.4;
-  const free=(x,y)=>route.nearest(x,y).d>7.5&&route.yosemitePaved(x,y)<.01&&valleyTreeCover(x,y)>.15;
+  const free=(x,y)=>dry(x,y)&&route.nearest(x,y).d>7.5&&route.yosemitePaved(x,y)<.01&&valleyTreeCover(x,y)>.15;
   for(let n=0,logs=0;n<900&&logs<60;n++){
     const x=cx+rand(-20,170),y=cy+rand(-120,120);
     if(!free(x,y)||slope(x,y)>.32)continue;

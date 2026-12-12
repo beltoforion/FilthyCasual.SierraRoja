@@ -374,8 +374,9 @@ function extent(map,x,y){
   // The key: B (F flies the aeroplane).
   const {readFileSync}=await import('node:fs');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-  assert.match(html,/<button id="fire" data-key="KeyB"/);
-  assert.match(html,/Start a wildfire ahead<\/dt><dd><kbd>B<\/kbd>/);
+  assert.doesNotMatch(html,/<button id="fire"/);
+  assert.ok(main.includes("e.code==='KeyB')lightFire()"));
+  assert.match(html,/Lauffeuer<\/dt><dd><kbd>B<\/kbd>/);
   assert.doesNotMatch(main,/KeyF'[^\n]*lightFire/);
 }
 console.log('fire ok');

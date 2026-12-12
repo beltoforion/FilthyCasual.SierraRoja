@@ -1,4 +1,4 @@
-import {tunnelView,valleyView,tunnelPanorama} from './yosemite.js';
+import {valleyView} from './yosemite.js';
 import {places} from './regions.js';
 import {autumnView,autumnWood} from './indian-summer.js';
 import {cliffView,cliffZone} from './cliffs.js';
@@ -67,7 +67,7 @@ export function makeLocations(route){
   // The Cortijo del Romero: on its track 34 m before the yard, looking down it at the house and the barn.
   const farmView=onLane(cortijoLane,{back:34});
   const farm={name:cortijo.name,type:cortijo.type,...farmView,color:cortijo.color};
-  const locations=[...places,tunnelView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge,volcano,visitor,farm].map(p=>({...p}));
+  const locations=[...places,valleyView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge,volcano,visitor,farm].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -92,18 +92,12 @@ export function makeLocations(route){
   ['#puerto-sol-hochhaus',{x:464.3,y:47.8,angle:29.3*Math.PI/180}],
   ['#puerto-sol-steinhaus',{x:453.3,y:99,angle:179.4*Math.PI/180}],
   ['#puerto-sol-industrie',{x:424,y:-150,angle:265*Math.PI/180}],
-  ['#tunnel-view',tunnelView],['#yosemite-panorama',valleyView],
-  ['#tunnel-panorama',tunnelPanorama],
-  ['#tunnel-fahrbahn',{x:-1367.4,y:-1003.8,angle:107.25*Math.PI/180}],
-  ['#tunnel-gegenfahrt',{x:-1390.9,y:-995.5,angle:281.95*Math.PI/180}],
-  ['#wawona-westportal',{x:-1430.6,y:-988.6,angle:259.75*Math.PI/180}],
-  ['#wawona-nachtfahrt',{x:-1533,y:-893.7,angle:365.25*Math.PI/180,weather:'night'}],
-  ['#wawona-strassenbelag',{x:-1495,y:-1000.5,angle:367.95*Math.PI/180}],
-  ['#wawona-waldhang',{x:-1563.3,y:-1024.8,angle:72.25*Math.PI/180}],
+  ['#valle-del-granito',valleyView],
+  ['#granito-noche',{...valleyView,weather:'night'}],
+  ['#vega-del-rio',{x:-1232,y:-1027,angle:1.75}],
+  ['#bosque-del-valle',{x:-1382,y:-1016,angle:1.45}],
   ['#wawona-vorland',{x:-1492.2,y:-728.0,angle:162.85*Math.PI/180}],
-  ['#wawona-einfahrt',{x:-1483.7,y:-969.7,angle:109.25*Math.PI/180}],
-  ['#wawona-strassenende',{x:-1326.4,y:-1030.0,angle:116.35*Math.PI/180}],
-  ['#wawona-ostportal',{x:-1335.4,y:-1025.6,angle:329.85*Math.PI/180}],
+
   ['#waldkurve',{x:154.9,y:541.6,angle:23.05*Math.PI/180}],
   ['#waldkreuzung',{x:160.7,y:927.1,angle:177.35*Math.PI/180}],
   ['#kiefernhang',{x:218.6,y:665.7,angle:145.25*Math.PI/180}],

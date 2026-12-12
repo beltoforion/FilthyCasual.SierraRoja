@@ -14,6 +14,7 @@
 // for every height). Water stands wherever that ground lies below the level: terrain,
 // physics (inlandWater) and the drawn surface (water-surface.js reads the same fields as a
 // texture) agree by construction.
+import {graniteCourses} from './granite-valley.js';
 import {clamp} from './cloud.js';
 import {smooth,shoreline} from './regions.js';
 import {noise} from './biomes.js';
@@ -79,11 +80,9 @@ const rises=[{x:612,y:-940,rx:112,ry:96,a:.2,h:8.6},{x:604,y:-1486,rx:112,ry:70,
 export const waterSpots=[
   {name:'Embarcadero del Lago',kind:'slip',x:-548,y:-1031,r:20},{name:'Playa de Grava',kind:'beach',x:-470,y:-1046,r:34},
   {name:'Rampa del Río',kind:'slip',x:-34,y:-1166,r:18},{name:'Playa de la Ría',kind:'beach',x:500,y:-1026,r:42},
+  {name:'Vado del Granito',kind:'ford',x:-757,y:-1110,r:19},
   {name:'Vado del Collado',kind:'ford',x:-766,y:-1296,r:15},{name:'Vado del Llano',kind:'ford',x:-1164,y:-1283,r:14},
   {name:'Orilla de la Laguna',kind:'beach',x:-2036,y:1340,r:20}];
-// Authored land the valleys keep away from: [x0, x1, y0, y1, fade].
-const keepOut=[[-1560,-832,-1236,-780,34]];
-
 // ---- Curves ----------------------------------------------------------------------------
 function curve(points,closed,keys=null){
   const n=points.length,X=[],Y=[],U=[];
@@ -135,6 +134,9 @@ function curve(points,closed,keys=null){
 }
 const channelKeys=['w','L','D','v','b','m0','m1','r'];
 const river=curve(riverCourse,false,channelKeys),stream=curve(streamCourse,false,channelKeys);
+const granite=graniteCourses.map((points,i)=>curve(points.map(([x,y,p],j)=>[x,y,j?p:{
+  v:i?1.55:.85,b:i?.62:.87,m0:i?4:11,m1:i?24:40,r:i?.45:.9,D:i?.55:.85,...p
+}]),false,channelKeys));
 const lake=curve(lakeShore,true),bay=curve(bayShore,true),tarn=curve(tarnShore,true);
 
 // ---- Fields ----------------------------------------------------------------------------
@@ -322,7 +324,6 @@ function build(region,{areas=[],channels=[],bars=[],rises=[],spots=[],sea=false}
   for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
     const k=j*nx+i,x=x0+i*step,y=y0+j*step;
     let keep=smooth(Math.min(i,j,nx-1-i,ny-1-j)*step/24);
-    for(const [ax,bx,ay,by,fade] of keepOut)keep*=smooth(Math.max(ax-x,x-bx,ay-y,y-by)/fade);
     if(sea)keep*=smooth((shoreline(y)-x+20)/24);
     region.weight[k]*=keep;region.rise[k]*=keep;
   }
@@ -421,13 +422,14 @@ function ensure(){
   if(built)return;
   built=true;
   const began=typeof performance==='undefined'?Date.now():performance.now();
-  regions.push(build(makeRegion(-1480,-1570,764,-904),{sea:true,spots:waterSpots,bars,rises,
+  regions.push(build(makeRegion(-1480,-1570,764,-796),{sea:true,spots:waterSpots,bars,rises,
     areas:[
       {curve:lake,level:5,shelf:1.05,ease:5,deep:7.2,reach:[10,72],b:.9,e:4,fl:.012,m0:22,m1:70,r:2.4,gravel:.3,
         // Rock on the southern bluff and the headland, reeds and mud elsewhere.
         rockAt:(x,y)=>Math.max(smooth((-1262-y)/20)*smooth((x+705)/40)*smooth((-470-x)/60),smooth(1-Math.hypot(x+604,y+1096)/26))},
       {curve:bay,level:0,tone:.66,shelf:.75,ease:7,deep:1.25,reach:[24,90],shoals:.7,b:.55,e:7,fl:.007,m0:38,m1:112,r:3,sand:.85}],
     channels:[
+      ...granite.map((curve,i)=>({curve,tone:.17,radius:i?10:21,barWidth:i?2:5,cutWidth:1.3,flood:i?.14:.022,bars:'gravel',rocky:true})),
       {curve:river,tone:.33,radius:42,barWidth:13,cutWidth:2,flood:.009,bars:'gravel'},
       {curve:stream,tone:.15,radius:14,barWidth:3.5,cutWidth:1.1,flood:.035,bars:'gravel',rocky:true}]}));
   regions.push(build(makeRegion(-2260,1210,-1940,1490),{spots:waterSpots,
@@ -538,7 +540,7 @@ export function shoreAt(x,y){
 // The fields themselves, for the drawn surface, the maps and the tests.
 export function waterRegions(){ensure();return regions}
 // The plan, for bridges, bank life, maps and tests.
-export const waterPlan={river,stream,lake,bay,tarn,bars,rises,spots:waterSpots,
+export const waterPlan={river,stream,granite,lake,bay,tarn,bars,rises,spots:waterSpots,
   // Stations of the river [m]: the navigable part runs from the lake to the sea.
   riverMouth:()=>river.S[river.U.findIndex(u=>u>=17)],
   // Point, direction and values of a channel at a station.

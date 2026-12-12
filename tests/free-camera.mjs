@@ -112,14 +112,15 @@ const hill={floor:(x,y)=>x>500?(x-500)*.5:0};
 { // The game: the key G and the button, the vehicle parked, the keys move the eye, the camera
   // and the world's memory follow the eye, C and G return to the driving camera chosen before.
   const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-  for(const part of ["e.code==='KeyG')toggleFree();","el('free-cam').onclick=()=>toggleFree();",'const driving=!travel.active&&!freeCam.active;',
+  for(const part of ["e.code==='KeyG')toggleFree();","if(view==='free'){if(!freeCam.active)toggleFree();return}",'const driving=!travel.active&&!freeCam.active;',
     "if(freeCam.active){const v=freeCam.view();return lastView=cameraFrame(v.eye,v.target,",'if(freeCam.active){toggleFree();return}',
-    "freeCam.leave();el('camera-label').textContent=modes[mode];","const at=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];worldMemory.page(at[0],at[1]);",
-    "e.code==='Enter'&&freeCam.active){e.preventDefault();bringVehicleHere()}",'if(freeCam.active)toggleFree();','canvas.addEventListener(\'wheel\',e=>{if(mode===1&&!freeCam.active)'])
+    "freeCam.leave();","const at=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];worldMemory.page(at[0],at[1]);",
+    "e.code==='Enter'&&freeCam.active&&!e.target.closest?.('button')){e.preventDefault();bringVehicleHere()}",'if(freeCam.active)toggleFree();','canvas.addEventListener(\'wheel\',e=>{if(mode===1&&!freeCam.active)'])
     assert.ok(main.includes(part),part);
   // (The driving camera's number is not touched by the free camera.)
   assert.ok(!/mode=3|modes\.push|'Free'\]/.test(main),'die Fahrkameras bleiben drei');
   const page=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  assert.ok(page.includes('id="free-cam"')&&page.includes('class="keys free-keys"'));
+  assert.match(page,/id="camera-panel"[^]*?data-camera="free"/);
+  assert.doesNotMatch(page,/id="free-cam"|class="keys free-keys"/);
 }
 console.log('free-camera ok: Bewegung, Drehung, Geschwindigkeit, Weltgrenzen, Abstand über Land und Wasser, Einbindung ins Spiel');

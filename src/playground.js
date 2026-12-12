@@ -1,21 +1,3 @@
-// The playground bar over the scene: the weather on the left, the forces on the right.
-//
-// The bar itself is plain HTML (index.html, #playground). This module gives it what the
-// markup cannot: a tooltip for each button that says what is special about it, with its
-// key; the keys of buttons that name one (data-key); a menu the bar folds into where the
-// window is narrow; the place of the wind rose below it; and a hint for the first visit.
-//
-// A NEW FORCE is two lines:
-//   index.html, in the Forces group before #reset-environment:
-//     <button id="fire" type="button" data-key="KeyF" title="What makes it special, in one sentence">Fire</button>
-//   main.js, with the other handlers of the bar:
-//     el('fire').onclick=startFire;
-// data-key (a KeyboardEvent.code such as KeyF) is optional: the key then presses the button
-// and is shown on it. Nothing else has to be touched: the tooltip, the wrapping and the
-// menu take the button as it comes. A button that can be on or off sets aria-pressed.
-//
-// Also here: the meteor shower (makeMeteorShower), a force made of the meteor system as it is.
-
 // Meteors that fall ahead of the car over about six seconds: where (metres ahead, metres
 // to the right) and when (seconds after the start). No more than four are ever on their
 // way or in their shock (meteor.js recentLimit): a fifth waits for the first to settle.
@@ -50,95 +32,70 @@ export function makeMeteorShower(meteors,{count=6,lead=1.3}={}){
   };
 }
 
-const store={
-  get(key){try{return globalThis.localStorage?.getItem(key)??null}catch{return null}},
-  set(key,value){try{globalThis.localStorage?.setItem(key,value)}catch{}},
-};
-const keyName=code=>code.replace(/^Key|^Digit/,'');
-
-// Sets up the bar. bar: #playground; stage: the element it lies in; loading: the progress
-// element of the start (the hint waits until it has gone).
-export function setupPlayground({bar=document.getElementById('playground'),stage=bar?.parentElement,loading=document.getElementById('loading'),hintKey='splatdrive-hint-forces'}={}){
-  if(!bar)return null;
-  const toggle=bar.querySelector('.play-toggle'),panel=bar.querySelector('.play-panel'),hint=document.getElementById('play-hint');
-  const buttons=[...panel.querySelectorAll('button')];
-  // Tooltips: the title becomes a tooltip of the bar's own (the browser's would come late,
-  // small and without the key); the name for screen readers stays.
-  const tip=document.createElement('div');
-  tip.className='play-tip';tip.setAttribute('role','tooltip');tip.id='play-tip';tip.hidden=true;
-  stage.append(tip);
-  for(const button of buttons){
-    if(button.dataset.key&&!button.querySelector('kbd')){
-      const kbd=document.createElement('kbd');kbd.textContent=keyName(button.dataset.key);button.append(' ',kbd);
-    }
-    if(button.title){button.dataset.tip=button.title;button.removeAttribute('title');button.setAttribute('aria-describedby','play-tip')}
+// One open disclosure at a time. Keyboard and pointer share the same buttons.
+export function setupPlayground(bar=document.getElementById('playground')){
+  let active=null;
+  function close(focus=false){
+    if(!active)return;
+    const {trigger,panel}=active;
+    trigger.setAttribute('aria-expanded','false');
+    panel.hidden=true;active=null;
+    if(focus)trigger.focus({preventScroll:true});
   }
-  let tipFor=null;
-  function showTip(button){
-    if(!button?.dataset.tip){hideTip();return}
-    tipFor=button;
-    const key=button.querySelector('kbd')?.textContent;
-    tip.textContent=button.dataset.tip;
-    if(key){const kbd=document.createElement('kbd');kbd.textContent=key;tip.append(' ',kbd)}
-    tip.hidden=false;
-    // Under the button, inside the stage.
-    const b=button.getBoundingClientRect(),s=stage.getBoundingClientRect(),w=tip.offsetWidth;
-    const left=Math.min(s.width-w-10,Math.max(10,b.left-s.left+b.width/2-w/2));
-    tip.style.left=left+'px';tip.style.top=(b.bottom-s.top+9)+'px';
-    tip.style.setProperty('--arrow',(b.left-s.left+b.width/2-left)+'px');
+  for(const picker of bar.querySelectorAll('.picker')){
+    const trigger=picker.querySelector('.trigger'),panel=picker.querySelector('.choices');
+    trigger.onclick=()=>{
+      const opening=panel.hidden;
+      close();
+      if(opening){
+        panel.hidden=false;trigger.setAttribute('aria-expanded','true');
+        active={picker,trigger,panel};
+      }
+    };
+    picker.addEventListener('keydown',e=>{
+      if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+      e.preventDefault();e.stopPropagation();
+      if(panel.hidden)trigger.click();
+      const buttons=[...panel.querySelectorAll('button:enabled')],index=buttons.indexOf(e.target);
+      const next=e.key==='ArrowDown'?index+1:index<=0?buttons.length-1:index-1;
+      buttons[next%buttons.length]?.focus();
+    });
+    panel.addEventListener('click',e=>{
+      if(e.target.closest('button'))close(panel.contains(document.activeElement));
+    });
   }
-  function hideTip(){tipFor=null;tip.hidden=true}
-  panel.addEventListener('pointerover',e=>{const b=e.target.closest?.('button');if(b)showTip(b)});
-  panel.addEventListener('pointerout',e=>{if(e.target.closest?.('button')===tipFor&&!tipFor?.contains(e.relatedTarget))hideTip()});
-  panel.addEventListener('focusin',e=>{if(e.target.matches?.('button:focus-visible'))showTip(e.target)});
-  panel.addEventListener('focusout',hideTip);
-  // Keys of the buttons that name one: the key presses the button. Not while typing, in a
-  // dialog, with a modifier, or held down.
-  const keys=new Map(buttons.filter(b=>b.dataset.key).map(b=>[b.dataset.key,b]));
+  document.addEventListener('pointerdown',e=>{if(active&&!active.picker.contains(e.target))close()});
+  document.addEventListener('focusin',e=>{if(active&&!active.picker.contains(e.target))close()});
+  const keys=new Map();
+  for(const button of bar.querySelectorAll('button[data-key]')){
+    const code=button.dataset.key,kbd=document.createElement('kbd');
+    kbd.textContent=code.replace(/^Key/,'');button.append(kbd);keys.set(code,button);
+  }
   addEventListener('keydown',e=>{
+    if(e.code==='Escape'&&active){close(true);return}
     const button=keys.get(e.code);
     if(!button||e.repeat||e.altKey||e.ctrlKey||e.metaKey||document.querySelector('dialog[open]'))return;
-    if(e.target?.matches?.('input, select, textarea'))return;
-    button.click();
+    if(!e.target.matches?.('input, select, textarea'))button.click();
   });
-  // The menu: where the window is narrow the bar is one button that opens the panel (the
-  // style sheet decides when; here only open and shut).
-  const open=on=>{bar.classList.toggle('open',on);toggle.setAttribute('aria-expanded',String(on));if(!on)hideTip()};
-  toggle.onclick=()=>open(!bar.classList.contains('open'));
-  addEventListener('pointerdown',e=>{if(bar.classList.contains('open')&&!bar.contains(e.target))open(false)});
-  addEventListener('keydown',e=>{if(e.code==='Escape'&&bar.classList.contains('open')){open(false);toggle.focus()}});
-  // The wind rose lies below the bar, however many rows it has: its lower edge as --play-bottom.
-  const measure=()=>{
-    const folded=getComputedStyle(toggle).display!=='none';
-    // With the menu open the rose stays where it is (under the menu's button); the hint counts.
-    const box=(folded&&bar.classList.contains('open')?toggle:bar).getBoundingClientRect(),s=stage.getBoundingClientRect();
-    if(box.height)stage.style.setProperty('--play-bottom',Math.round(box.bottom-s.top)+'px');
-    if(!folded&&bar.classList.contains('open'))open(false);
-  };
-  if(globalThis.ResizeObserver)new ResizeObserver(measure).observe(bar);
-  addEventListener('resize',measure);measure();
-  // The hint of the first visit: one line under the bar once the world stands, until it is
-  // closed or a force is used; never again after that.
-  function dismiss(){
-    if(!hint||hint.hidden)return;
-    hint.hidden=true;store.set(hintKey,'1');
-  }
-  if(hint&&store.get(hintKey)===null){
-    const show=()=>{
-      if(store.get(hintKey)!==null)return;
-      const count=Number((document.getElementById('splats')?.textContent??'').replace(/\D/g,''));
-      const number=hint.querySelector('[data-splats]');
-      if(number&&count>=1e6)number.textContent=Math.round(count/1e6)+' million';
-      hint.hidden=false;
-    };
-    const wait=()=>setTimeout(show,4200);
-    if(!loading||loading.hidden)wait();
-    else{
-      const gone=new MutationObserver(()=>{if(loading.hidden){gone.disconnect();wait()}});
-      gone.observe(loading,{attributes:true,attributeFilter:['hidden']});
+  return {close};
+}
+
+// A button shows the current choice even when the list is closed.
+export function setupChoice(name,initial,change){
+  const trigger=document.getElementById(name+'-toggle'),panel=document.getElementById(name+'-panel');
+  const buttons=panel.querySelectorAll('button[data-'+name+']');
+  function select(value){
+    for(const button of buttons){
+      const on=button.dataset[name]===value;
+      button.setAttribute('aria-pressed',String(on));
+      if(!on)continue;
+      trigger.querySelector('use').setAttribute('href',button.querySelector('use').getAttribute('href'));
+      trigger.querySelector('span').textContent=button.textContent;
+      trigger.setAttribute('aria-label',trigger.title+' · '+button.textContent);
     }
-    hint.querySelector('button')?.addEventListener('click',dismiss);
-    bar.querySelector('.play-forces')?.addEventListener('click',e=>{if(e.target.closest('button'))dismiss()});
+    change(value);
   }
-  return {open,dismiss,measure};
+  for(const button of buttons)button.onclick=()=>select(button.dataset[name]);
+  select(initial);
+  return select;
 }

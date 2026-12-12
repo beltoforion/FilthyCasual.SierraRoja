@@ -6,7 +6,7 @@
 //
 // The caller (physics.js) supplies the route (surface, obstacles, wind) and
 //   input = {gas, brake, hand, steer} as for the car, plus {power: -1..1} (throttle keys);
-// on the ground gas and brake are the throttle and the wheel brakes, in the air they push
+// on the ground brake holds the wheels at idle. In the air gas and brake push
 // the nose down and pull it up (flipped with v.invertPitch), steer banks, hand sets flaps.
 // The pose is read back as for the car: x, y, z, angle, pitch, roll, frame, speed, wheels;
 // and airborne, agl (metres above the ground), airspeed, climb, throttle, stall (0..1),
@@ -295,13 +295,9 @@ export function stepPlane(v,input,route,dt,water=null){
   const ax=v.vx-wind[0],ay=v.vy-wind[1],az=v.vz-wind[2],V=Math.max(.01,Math.hypot(ax,ay,az));
   v.airspeed=V;
   const q=.5*air*V*V*S.wing,authority=clamp(V/27,0,1)**2;
-  // Throttle: its own keys anywhere; on the ground gas opens it and brake closes it.
-  const onGround=!v.airborne;
-  let power=input.power??0;
-  if(onGround)power=clamp(power+(input.gas?1:0)-(input.brake?1:0),-1,1);
-  v.throttle=clamp(v.throttle+power*S.throttleRate*dt,0,1);
-  // Pitch keys: armed only once they have been let go after leaving the ground (gas held
-  // for the take-off run must not push the nose down) and after touching down.
+  // The throttle lever is independent of pitch, including during take-off and landing.
+  v.throttle=clamp(v.throttle+(input.power??0)*S.throttleRate*dt,0,1);
+  // Release any pitch key held through take-off before it moves the elevator.
   const up=input.brake?1:0,down=input.gas?1:0;
   if(!v.airborne)v.pitchArmed=false;else if(!up&&!down)v.pitchArmed=true;
   let pitchKey=v.airborne&&v.pitchArmed?(up-down)*(v.invertPitch?-1:1):0;

@@ -177,7 +177,7 @@ export function makeFireWeather(route){
       weather.snow=game.snowCover??0;
       // A dry sunny afternoon burns best; the night air is damp, a thunderstorm's more so.
       const sun=Math.min(1,Math.max(0,((game.sunElevation??45)-8)/32));
-      weather.dry=storm?.5:state.weather==='night'?.6:state.weather==='snow'?.5:.72+.28*sun;
+      weather.dry=storm||state.weather==='snow'?.5:game.night||state.weather==='night'?.6:.72+.28*sun;
       return weather;
     },
     get soaked(){return soaked},set soaked(v){soaked=v},state};

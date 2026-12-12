@@ -9,6 +9,7 @@ import {barkGrain,treeLods} from './foliage.js';
 import {alder,cattails,cottonGrass,lichenStone,sedgeTussock} from './birch-flora.js';
 import {noise} from './biomes.js';
 import {smooth} from './regions.js';
+import {valleyOpening} from './granite-valley.js';
 import {inlandWater,shoreAt,waterPlan,waterRegions} from './waters.js';
 import {bridgeDeck,decks} from './bridges.js';
 import {due} from './engine/steps.js';
@@ -232,7 +233,7 @@ function driftwood(seed){
 
 // ---- The fall of the Arroyo del Salto ------------------------------------------------------
 // From the lip to the pool: wet rock, a translucent sheet, falling rivulets, the spray that
-// rises from the foot and the foam on the pool (materials of the Yosemite fall, yosemite-water.js).
+// rises from the foot and the foam on the pool.
 const mix3=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 function addFall(land,lip,foot,width){
   const rnd=random(77531),dx=foot[0]-lip[0],dy=foot[1]-lip[1],run=Math.hypot(dx,dy),out=[dx/run,dy/run],side=[-out[1],out[0]];
@@ -336,6 +337,7 @@ export function* addBankLife(land,route,works){
     if(!(d>=nearest[kind])){nearest[kind]=d;stats.examples[kind]=[+x.toFixed(1),+y.toFixed(1)]}
   };
   function tree(kind,x,y,height,z=elevation(x,y)){
+    if(valleyOpening(x,y))return false;
     const [crown,trunk]=treeShape[kind],gap=Math.max(2.2,crown*height*1.5);
     if(roadEdge(x,y)<1.6+crown*height*.55||built(x,y,3+crown*height*.5)||crowded(x,y,gap))return false;
     const ids=index[kind],a=rand(0,TAU);
@@ -370,7 +372,13 @@ export function* addBankLife(land,route,works){
       const s=shoreAt(x,y);
       if(!s||s.weight<.3)continue;
       const tone=tarn?1:r.tone[k],lake=tone<.08,stream=!lake&&tone<.24,river=!stream&&!lake&&tone<.5,estuary=!tarn&&tone>=.5;
-      const depth=-s.above,far=-s.shore,mud=s.gravel<.45&&s.rock<.3&&s.sand<.5,upland=stream&&x<-1236;
+      // On the outer fringe of a ravine the blended wall may be far above
+      // the riverbed profile. Keep riparian plants on gentle, low banks.
+      if(stream&&y> -1210){
+        s.above=elevation(x,y)-s.level;
+        if(s.above>4||s.above>=-.03&&Math.hypot(...slopes(x,y))>.68)continue;
+      }
+      const depth=-s.above,far=-s.shore,mud=s.gravel<.45&&s.rock<.3&&s.sand<.5,upland=stream&&(x<-1236||y> -1210);
       const patch=noise(x/21,y/21,61),clump=noise(x/7,y/7,62),beach=waterPlan.spots.some(q=>q.kind==='beach'&&Math.hypot(x-q.x,y-q.y)<q.r);
       if(depth>.03){
         // In the water.
@@ -411,6 +419,11 @@ export function* addBankLife(land,route,works){
       if(tarn){
         if(dice<.1)plant(pick<.4?'sedge':pick<.6?'cotton':pick<.85?'goldGrass':'stone',x,y,.7+.6*size);
         else if(dice>.996&&far>4)tree(pick<.6?'spruceWorn':'snag',x,y,5+5*size);
+        continue;
+      }
+      if(upland&&y> -1210&&s.above<2.6){
+        if(dice<.16)plant(pick<.4?'sedge':pick<.75?'goldGrass':'bluebells',x,y,.75+.64*size);
+        else if(dice>.991&&far>2&&far<10)tree(pick<.7?'alder':'willow',x,y,4.2+5*size);
         continue;
       }
       if(upland){

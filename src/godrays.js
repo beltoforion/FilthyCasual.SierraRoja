@@ -218,7 +218,7 @@ export function makeGodrayFeed(sky,route){
   function frame({settings,cam,sun,seconds,vehicle,now,showers=null,cloudBase=0}){
     const mode=settings.godrays===true?1:Number(settings.godrays)||0;
     if(!mode)return null;
-    const weather=settings.weather,elevation=sun[2];
+    const weather=settings.night?'night':settings.weather,elevation=sun[2];
     const eye=cam.eye;
     // The air of the zone, followed over a second or two; a jump (travel) takes it at once.
     const key=Math.round(eye[0]/24)+','+Math.round(eye[1]/24);

@@ -218,11 +218,7 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
     float reach=sev>=3?1e3:sev==2?3.2+2.6*tree:1.2+.9*tree;
     float start=since-7.*tree;
     float climb=sev>=3?(h<3.?h/.42:7.1+(h-3.)/1.5):h/.4;
-    bool green=color.g>color.r*1.02&&color.g>color.b;
-    float top=max(color.r,max(color.g,color.b)),sat=top>0.?(top-min(color.r,min(color.g,color.b)))/top:0.;
-    bool pink=color.r>.6&&color.b>color.g*1.05;
-    bool leaf=m==M_leafSpray||m==M_coniferMass||(m>=M_pineCrown&&m<=M_oliveCrown)||m==M_foliageMass||m==M_nearFoliage
-      ||(m>=M_cornCrown&&m<=M_cornDetail)||(m!=M_barkGrain&&m!=M_duneSand&&(green||pink||sat>.62));
+    bool leaf=treeLeaf(m,surface.rgb);
     float inReach=1.-smoothstep(reach-.6,reach+.6,h);
     if(leaf){
       // Foliage goes from the outside in: it darkens and shrivels as the heat reaches it,
@@ -231,14 +227,16 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
       float flare=5.+7.*h2;
       vec4 life=fireCurve(local,flare);
       float dark=smoothstep(0.,1.6,local)*inReach*keep;
-      float gone=smoothstep(.25*flare,.85*flare,local)*inReach*keep;
+      // Even above a ground fire the crown is bare by the end of the burn.
+      float shed=smoothstep(.35*burn,burn,since);
+      float gone=max(shed,smoothstep(.25*flare,.85*flare,local)*inReach)*keep;
       // Above the reach of a ground fire the heat still browns the foliage and thins it.
       float singed=(1.-inReach)*smoothstep(reach+(sev>=2?14.:5.5),reach+.5,h)*smoothstep(0.,25.,start)*keep*(sev>=2?1.:.8);
       color=mix(color,vec3(.30,.19,.09)*(.7+.6*h1),.9*singed);
       p.w*=1.-.5*singed*step(.45,h2);
       color=mix(color,scorched*(1.+.8*h1),dark);
       fireChar=max(fireChar,dark);
-      float flame=life.x*inReach*keep*wet;
+      float flame=life.x*inReach*keep*wet*(1.-shed);
       float pick=fireHash(p.zyx*1.31+.77);
       if(pick<(sev>=3?.30:.22)&&flame>.01){
         fireLick(p,s,q,flame,(sev>=3?5.2:sev==2?2.6:1.3)*surge*(.6+.8*h1),h1,.3+.7*h2,orientation,true);

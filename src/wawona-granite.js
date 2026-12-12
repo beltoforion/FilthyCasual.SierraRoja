@@ -1,13 +1,8 @@
 import {random,rgb,shade,TAU} from './cloud.js';
 import {makePath,smooth} from './regions.js';
-import {westPortal,eastPortal,wawonaApproach,wawonaMain} from './yosemite-road.js';
+import {wawonaApproach,wawonaMain} from './yosemite-road.js';
 
 const slate=rgb('777976'),feldspar=rgb('b5ada0'),warm=rgb('a59882'),lichens=rgb('82825d');
-export function portalRockWeight(x,y){
-  const west=((x-westPortal[0]+22)/83)**2+((y-westPortal[1]+4)/42)**2;
-  const east=((x-eastPortal[0]-5)/43)**2+((y-eastPortal[1])/47)**2;
-  return smooth(1-Math.min(west,east));
-}
 export function graniteColour(x,y,z){
   const mica=Math.sin(.21*x-.33*y+.30*z+.53*Math.cos(.42*x+.18*y));
   const quartz=Math.cos(.85*x+.59*y-.19*z+.40*Math.sin(.63*z));
@@ -48,7 +43,7 @@ export function addApproachRocks(land,route,detail){
       if(rand(0,1)>weight)continue;
       const dist=rand(9,53),cx=p.x+p.nx*dist*side,cy=p.y+p.ny*dist*side;
       const a=.27+.70*Math.sin(.053*cx+.022*cy)+rand(-.31,.31);
-      const n=Math.floor(rand(4,12)),shelf=rand(.53,1.58)*(.65+.63*portalRockWeight(cx,cy));
+      const n=Math.floor(rand(4,12)),shelf=rand(.53,1.58)*(.72+.35*weight);
       for(let j=0;j<n;j++){
         const along=rand(-7,7),cross=rand(-2.8,2.8);
         const x=cx+Math.cos(a)*along-Math.sin(a)*cross,y=cy+Math.sin(a)*along+Math.cos(a)*cross;
@@ -91,7 +86,7 @@ export function addApproachConifers(land,first,route,height){
     return true;
   }
   function canGrow(x,y){
-    return route.nearest(x,y).d>8.5&&Math.hypot(x-westPortal[0],y-westPortal[1])>17&&route.yosemitePaved(x,y)<.01;
+    return route.nearest(x,y).d>8.5&&rand(0,1)<smooth((-1375-x)/71)&&route.yosemitePaved(x,y)<.01;
   }
   for(let s=0;s<entry.length;s+=rand(3.2,6.4)){
     const p=entry.at(s),density=smooth((-490-p.y)/281);
@@ -108,10 +103,11 @@ export function addApproachConifers(land,first,route,height){
   // Mixed-age stands extend into the hollows beyond the road. Long, open
   // exposures between them leave sections of the granite ridge in sight.
   const sprig=rgb('6c7755'),branch=rgb('685647'),straw=rgb('b0a378');
-  for(let group=0;group<160;group++){
-    const cx=rand(-1630,-1363),cy=rand(-1110,-804);
+  for(let group=0;group<320;group++){
+    const cx=rand(-1725,-1363),cy=rand(-1185,-734);
     const wet=.56+.24*Math.cos((cx+.47*cy)*.048)+.18*Math.sin(cy*.077);
-    if(rand(0,1)>wet)continue;
+    const rim=((cx+1512+.28*(cy+955))/202)**2+((cy+955)/220)**2;
+    if(rand(0,1)>wet*smooth((1-rim)/.46))continue;
     const young=rand(0,1)<.28,spread=rand(7,28),deep=rand(4,16),angle=rand(-1.5,1.5);
     const c=Math.cos(angle),s=Math.sin(angle),n=Math.floor(rand(5,14));
     const fir=rand(0,1)<.55,adultSize=rand(.77,1.48);

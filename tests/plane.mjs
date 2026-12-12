@@ -80,6 +80,16 @@ const run=(v,input,seconds,each=null,route=flat)=>{
 };
 assert.ok(stallSpeed(0)*kmh>70&&stallSpeed(0)*kmh<82&&stallSpeed(1)<stallSpeed(0),'Überziehgeschwindigkeit');
 assert.ok(liftAt(planeSpec.stall+8*deg)<liftAt(planeSpec.stall),'jenseits des Abrisswinkels bricht der Auftrieb ein');
+// A held driving key must not move the throttle on the runway or in flight.
+for(const airborne of [false,true])for(const input of [{gas:true},{brake:true}]){
+  const v=fresh();
+  if(airborne)placePlane(v,flat,{x:0,y:0,agl:100,speed:45,throttle:.6});
+  else{launchPlane(v,flat);v.throttle=.6}
+  run(v,input,.4);
+  assert.equal(v.throttle,.6);
+  run(v,{...input,power:-1},.2);assert.ok(v.throttle<.5);
+  run(v,{...input,power:1},.4);assert.ok(v.throttle>.6);
+}
 // Take-off: where the car stands, on its three wheels; throttle, the tail comes up, it lifts off.
 {
   const v=fresh();launchPlane(v,flat);
@@ -87,7 +97,7 @@ assert.ok(liftAt(planeSpec.stall+8*deg)<liftAt(planeSpec.stall),'jenseits des Ab
   run(v,{},2);
   assert.ok(Math.abs(v.z)<.02&&Math.abs(v.speed)<.05&&Math.abs(v.pitch)<.01,`steht ruhig auf den Rädern (z ${v.z}, Nicken ${v.pitch})`);
   let off=null,tailUp=null,top=0;
-  run(v,{gas:true},45,(t,v)=>{
+  run(v,{power:1},45,(t,v)=>{
     if(tailUp===null&&v.attitude<planeLines.rest*.5)tailUp=v.airspeed;
     if(off===null&&v.airborne)off=[v.cgy,v.airspeed*kmh,t];
     top=Math.max(top,v.agl);
@@ -101,7 +111,7 @@ assert.ok(liftAt(planeSpec.stall+8*deg)<liftAt(planeSpec.stall),'jenseits des Ab
   {
     const w=fresh();launchPlane(w,flat);
     let at=null,one=0,four=0,low=9,side=0,warned='';
-    run(w,{gas:true},30,(t,w)=>{
+    run(w,{power:1},30,(t,w)=>{
       if(at===null&&w.airborne)at=t;
       if(at===null)return;
       if(t-at<=1)one=w.agl;
@@ -262,7 +272,7 @@ const touch=(sink,{slope=0,bank=0}={})=>{
     const d=makeWheelDust(()=>tint),g=fresh();launchPlane(g,flat);
     let slow=0,fast=0,most=0;
     for(let i=0;i<120*9;i++){
-      stepPlane(g,{gas:true},flat,1/120);g.dirt=dirt;
+      stepPlane(g,{power:1},flat,1/120);g.dirt=dirt;
       if(i%2){d.emitPlane(g,1/60);d.step(1/60);const n=d.pack().count;most=Math.max(most,n);if(i===120*4+1)slow=n;if(i===120*8+1)fast=n}
     }
     counts.push([slow,fast,most]);
@@ -329,6 +339,7 @@ for(const home of [0,sportsForm]){
   assert.ok(!v.flying);
   assert.equal(control.toggle(v,flat),null);
   assert.ok(v.flying&&!v.airborne,'das Auto wird, wo es steht, zum Flugzeug');
+  assert.equal(v.throttle,1,'beim Wechsel aus beiden Autos voller Schub');
   control.step(v);
   assert.equal(shape.goal,planeForm);assert.equal(control.land,home);assert.ok(control.flying&&control.involved);
   for(let i=0;i<Math.ceil(planeSeconds.out*60)+2;i++){control.step(v);shape.step(1/60)}
@@ -348,7 +359,11 @@ for(const home of [0,sportsForm]){
   for(let i=0;i<Math.ceil(planeSeconds.back*60)+2;i++){control.step(v);shape.step(1/60)}
   assert.equal(shape.form,home);assert.ok(!control.involved);
   // Key T as the plane chooses the car it becomes.
+  v.vy=12;v.speed=12;
   control.toggle(v,flat);control.step(v);
+  assert.equal(v.throttle,1,'auch beim erneuten Wechsel aus der Fahrt voller Schub');
+  stepPlane(v,{power:-1},flat,1/120);
+  assert.ok(v.throttle<1,'nach dem Wechsel lässt sich der Schub reduzieren');
   const other=home===sportsForm?0:sportsForm;
   assert.equal(control.choose(),other);
   placePlane(v,flat,{x:0,y:0,agl:0,speed:0});control.toggle(v,flat);control.step(v);
@@ -366,7 +381,7 @@ const route=makeCourse();
   assert.equal(v.flying,false);
   launchPlane(v,route);
   let off=null;
-  for(let i=0;i<120*30&&v.flying&&!(off!==null&&i/120>off+3);i++){stepVehicle(v,{gas:true},route,1/120);if(off===null&&v.airborne)off=i/120}
+  for(let i=0;i<120*30&&v.flying&&!(off!==null&&i/120>off+3);i++){stepVehicle(v,{power:1},route,1/120);if(off===null&&v.airborne)off=i/120}
   assert.ok(v.flying&&v.airborne&&off>6&&off<20,`hebt auf der Wüstenstraße nach ${off} s ab`);
   assert.equal(v.surface,'Air');
   // Into the ground: a tumble, then the car stands on the nearest road with a notice.

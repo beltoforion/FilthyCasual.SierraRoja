@@ -6,12 +6,12 @@ import {cameraTarget,cameraFrame} from '../src/camera.js';
 
 const route=makeCourse();
 const {locations,photoLocations}=makeLocations(route);
-assert.equal(locations.length,18,'Fünf Orte aus places, Tunnel View, Schrein, Herbstwald, Steilküste, Burg, Birkenmoor, Tornado, Hafen, See, Hängebrücke, Vulkan, Besucherzentrum und Cortijo');
-assert.equal(photoLocations.size,69,'Fotostationen, darunter #cortijo und #cortijo-noche');
+assert.equal(locations.length,18,'Fünf Orte aus places, Valle del Granito, Schrein, Herbstwald, Steilküste, Burg, Birkenmoor, Tornado, Hafen, See, Hängebrücke, Vulkan, Besucherzentrum und Cortijo');
+assert.equal(photoLocations.size,61,'Fotostationen, darunter #cortijo und #cortijo-noche');
 for(const place of [...locations,...photoLocations.values()])
   for(const key of ['x','y','angle'])assert.ok(Number.isFinite(place[key]),key);
 assert.equal(photoLocations.get('#gewitter').weather,'storm');
-assert.equal(locations[5].name,'Tunnel View');
+assert.equal(locations[5].name,'Valle del Granito');
 
 const near=(a,b,eps=1e-9)=>assert.ok(Math.abs(a-b)<=eps,`${a} ≠ ${b}`);
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -36,8 +36,8 @@ for(const mode of [0,1,2]){
   near(Math.hypot(frame.eye[0]-vehicle.x,frame.eye[1]-vehicle.y),Math.hypot(2.95,5.65));
 }
 {
-  const framed=[...photoLocations.values()].find(p=>p.framedView);
-  assert.ok(framed,'Ein Standort mit gerahmter Aussicht');
+  const framed={...locations[5],framedView:true};
+  assert.ok(!photoLocations.has('#tunnel-view'));
   assert.equal(view(framed,2,20).target.fov,1.04);
   assert.ok(view(framed,2,0).target.fov<1.04);
 }

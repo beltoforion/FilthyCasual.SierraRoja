@@ -624,7 +624,7 @@ function sign(g,text,u,v,z,h,ink,{accents=[],stroke=h*.13,options=NEAR}={}){
 
 // A car standing in a bay at (x,y) on the car park at height z, its nose towards +v (face 1)
 // or -v: one of the traffic's vehicles (traffic-cars.js, +Y forward) in the given paint,
-// placed as the parked cars of the Tunnel View turnout are. In full detail, drawn to 150 m
+// drawn in full detail to 150 m
 // (the traffic shows its full detail to 36 m and a lighter one to 125 m).
 function parkedCar(land,[x,y],z,face,kind,paintwork){
   const model=makeTrafficModel(kind),d=model.data;

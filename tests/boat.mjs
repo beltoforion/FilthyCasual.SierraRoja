@@ -213,7 +213,7 @@ route.seaRough=0;
   drive(b,6,{});
   assert.ok(b.speed>4&&b.speed<top-3,`ohne Gas läuft es aus (${b.speed.toFixed(1)} m/s nach 6 s)`);
   assert.ok(Math.hypot(b.x-from.x,b.y-from.y)>40,'und gleitet weit');
-  // Turning circles at slow and at full speed.
+  // Full helm for nine seconds. Include lateral drift in the turning radius.
   const circle=(speed,power)=>{
     const c={};
     resetBoat(c,route,{x:shore+400,y:Y,angle:Math.PI/2});
@@ -222,12 +222,14 @@ route.seaRough=0;
     drive(c,5,{power,steer:1});
     let roll=0,slide=0;
     drive(c,4,{power,steer:1},(c)=>{roll+=c.roll;slide+=(c.vx*Math.cos(c.angle)-c.vy*Math.sin(c.angle))});
-    return {radius:Math.abs(c.speed/c.yawRate),yaw:c.yawRate,roll:roll/480,slide:slide/480,speed:c.speed};
+    return {radius:Math.abs(c.groundSpeed/c.yawRate),yaw:c.yawRate,roll:roll/480,slide:slide/480,speed:c.speed};
   };
-  const slow=circle(3,.12),fast=circle(14,1);
+  const slow=circle(3,.12),medium=circle(11,.4),fast=circle(14,1);
   assert.ok(slow.yaw>0&&fast.yaw>0,'Ruder nach Steuerbord dreht nach Steuerbord');
-  assert.ok(slow.radius>4&&slow.radius<25,`langsam dreht es eng (${slow.radius.toFixed(1)} m)`);
-  assert.ok(fast.radius>1.8*slow.radius,`schnell weiter (${fast.radius.toFixed(1)} m)`);
+  assert.ok(slow.radius>4&&slow.radius<5,`langsam dreht es eng (${slow.radius.toFixed(1)} m)`);
+  assert.ok(medium.radius>slow.radius&&medium.radius<10,`Flussfahrt (${medium.radius.toFixed(1)} m)`);
+  assert.ok(fast.radius>1.8*medium.radius&&fast.radius<40,`Vollgas (${fast.radius.toFixed(1)} m)`);
+  assert.ok(fast.speed>60/3.6,'bei Vollgas bleibt das Boot auch in der Kurve über 60 km/h');
   assert.ok(fast.roll<-.1,'es legt sich in die Kurve');
   assert.ok(fast.slide<-.2,'und driftet nach außen');
   // Astern.

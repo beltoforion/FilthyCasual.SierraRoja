@@ -291,12 +291,12 @@ void lavaSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
     float deep=smoothstep(.3,1.,thick);
     // (Everything but the stem itself, a splat drawn out upright, is crown: leaves of any
     // tree's own material, twigs and branches burn away; the birches' crowns stood as a black wall.)
-    bool stem=s.z>2.5*max(s.x,s.y)&&!(m==M_leafSpray||m==M_coniferMass||(m>=M_pineCrown&&m<=M_oliveCrown)||m==M_foliageMass||m==M_nearFoliage);
+    bool leaf=treeLeaf(m,surface.rgb);
+    bool stem=s.z>2.5*max(s.x,s.y)&&!leaf;
     if(!stem)p.w*=1.-deep;
-    // A tree that stands in the lava at all is scorched: its leaves brown and half of them gone
-    // (the heat of the melt round its foot), whatever is left of the lava's heat now.
+    // The heat at the foot strips the crown even as the crust cools.
     float scorch=smoothstep(.03,.25,thick);
-    if(!stem){color=mix(color,vec3(.24,.15,.07)*(.7+.6*h1),scorch);p.w*=1.-.55*scorch*step(.45,h2);}
+    if(!stem){color=mix(color,vec3(.24,.15,.07)*(.7+.6*h1),scorch);p.w*=1.-scorch*(leaf?1.:.55*step(.45,h2));}
     color=mix(color,vec3(.045,.04,.037)*(.8+.5*h2),deep);
     // Just above the surface the snag glows while the lava is hot.
     lavaGlowShare=smoothstep(1.5,0.,p.z-thick)*smoothstep(.2,.6,heat)*.6;lavaGlowHeat=heat*.7;

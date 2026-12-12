@@ -40,7 +40,7 @@ const biome=(key,color,also=()=>false)=>{
 
 export const zones=[
   {key:'town',name:'Puerto Sol',type:'City',color:'#e8ac81',test:inTown},
-  {key:'yosemite',name:'Tunnel View',type:'Yosemite',color:'#bac7d0',test:inValley},
+  {key:'yosemite',name:'Valle del Granito',type:'Glacial valley',color:'#bac7d0',test:inValley},
   {key:'shrine',name:'Santuario de los Cerezos',type:'Shrine',color:'#c8324a',test:inShrineWoods},
   {key:'castle',name:'Castillo del Espliego',type:'Castle',color:'#8c7b9e',test:inCastleGrounds},
   // The bare upper cone of the Volcán Tizón (volcano.js); its forested foot is open country.

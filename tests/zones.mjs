@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {zones,zoneAt,zoneText,zoneRaster,zoneShapes} from '../src/zones.js';
 import {biomes,biomeIndex} from '../src/biomes.js';
 import {coastRoad,shoreline} from '../src/regions.js';
+import {grid,divideDistance} from '../src/granite-valley.js';
+import {valleyCoverage} from '../src/yosemite.js';
 
 const keys=new Set(),names=new Set();
 for(const z of zones){
@@ -19,7 +21,14 @@ for(const b of biomes)assert.ok(zones.some(z=>z.name===b.name&&z.type===b.type),
 const wild=key=>({place:()=>key===null?null:key==='coast'?{name:'Costa Brava',type:'Coast'}:biomes[biomeIndex[key]]});
 const expect=(x,y,name,wilds=wild(null))=>assert.equal(zoneAt(x,y,wilds).name,name,`${x}, ${y}`);
 expect(417.75,-67,'Puerto Sol');
-expect(-1300,-1000,'Tunnel View');
+expect(-1300,-1000,'Valle del Granito');
+// The watershed must have faded completely before the height texture ends.
+function checkRim(i,j){
+  const x=grid.x+i*grid.step,y=grid.y+j*grid.step;
+  assert.ok(divideDistance(x,y)>0&&valleyCoverage(x,y)===0,`Abgeschnittener Berghang bei ${x},${y}`);
+}
+for(let i=0;i<grid.width;i++){checkRim(i,1);checkRim(i,grid.height-2)}
+for(let j=0;j<grid.height;j++){checkRim(1,j);checkRim(grid.width-2,j)}
 expect(coastRoad(55),55,'Costa Clara');
 expect(shoreline(1500)-60,1500,'Costa Brava');
 expect(240,40,'Vega Dorada');

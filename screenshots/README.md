@@ -31,19 +31,20 @@ Die Bilder liegen direkt in diesem Ordner. Der Spielbutton speichert seine PNG-D
 | Felswand aus der Nähe | [Spielaufnahme v31](v31-felsnah-original.png) |  | [Nahansicht öffnen](http://127.0.0.1:8173/#felsnah) |
 | Heller Bogen über der Felswand | [Spielaufnahme v31](v31-felsbogen-defekt-original.png) |  | [Blick öffnen](http://127.0.0.1:8173/#felsbogen-defekt) |
 | Baumfarbe und dunkler Felskeil | [Spielaufnahme v41](v41-baumfarbe-und-felskeil-original.png) | [Licht und Baumfarben](v6-waldkurve-fotoreferenz.png) | [Blick öffnen](http://127.0.0.1:8173/#baumfarbe) |
-| Yosemite, Tunnelausfahrt | [Ausfahrt mit Wasserfall](v31-yosemite-vorlage-tunnel-wasserfall.webp) | [Portal und Parkplatz](v31-yosemite-vorlage-tunnel-parkplatz.webp) | [Tunnel öffnen](http://127.0.0.1:8173/#tunnel-view) |
-| Asphalt an der Wawona-Kurve | [Spielaufnahme v138](v138-wawona-strassenbelag-original.png) | | [Kurve öffnen](http://127.0.0.1:8173/#wawona-strassenbelag) |
-| Scheinwerfer an der Wawona-Zufahrt | [Spielaufnahme v138](v138-wawona-nachtfahrt-original.png) | | [Nachtfahrt öffnen](http://127.0.0.1:8173/#wawona-nachtfahrt) |
-| Bewaldeter Gegenhang der Wawona-Zufahrt | [Spielaufnahme v118](v118-wawona-waldhang-original.png) | | [Hang öffnen](http://127.0.0.1:8173/#wawona-waldhang) |
-| Yosemite, westliche Zufahrt | [Spielaufnahme v91](v91-wawona-westportal-original.png) | | [Westportal öffnen](http://127.0.0.1:8173/#wawona-westportal) |
+| Valle del Granito | | | [Talstraße](http://127.0.0.1:8173/#valle-del-granito) · [Flusswiese](http://127.0.0.1:8173/#vega-del-rio) |
+| Yosemite, Tunnelausfahrt | [Ausfahrt mit Wasserfall](v31-yosemite-vorlage-tunnel-wasserfall.webp) | [Portal und Parkplatz](v31-yosemite-vorlage-tunnel-parkplatz.webp) | Historischer Standort |
+| Asphalt an der Wawona-Kurve | [Spielaufnahme v138](v138-wawona-strassenbelag-original.png) | | Historischer Standort |
+| Scheinwerfer an der Wawona-Zufahrt | [Spielaufnahme v138](v138-wawona-nachtfahrt-original.png) | | Historischer Standort |
+| Bewaldeter Gegenhang der Wawona-Zufahrt | [Spielaufnahme v118](v118-wawona-waldhang-original.png) | | Historischer Standort |
+| Yosemite, westliche Zufahrt | [Spielaufnahme v91](v91-wawona-westportal-original.png) | | Historischer Standort |
 | Yosemite, Blick über das Vorland | [Spielaufnahme v91](v91-wawona-vorland-original.png) | | [Vorland öffnen](http://127.0.0.1:8173/#wawona-vorland) |
-| Yosemite, Anfahrt auf das Westportal | [Spielaufnahme v91](v91-wawona-einfahrt-original.png) | [Bereinigte Fahrbahn v133](v133-wawona-einfahrt-fotostandort.png) · [Fotoreferenz](v133-wawona-einfahrt-fotoreferenz.png) | [Einfahrt öffnen](http://127.0.0.1:8173/#wawona-einfahrt) |
-| Yosemite, Ende der Straße | [Spielaufnahme v91](v91-wawona-strassenende-original.png) | | [Straßenende öffnen](http://127.0.0.1:8173/#wawona-strassenende) |
-| Yosemite, Blick zurück auf das Ostportal | [Spielaufnahme v91](v91-wawona-ostportal-original.png) | | [Ostportal öffnen](http://127.0.0.1:8173/#wawona-ostportal) |
-| Yosemite, gerahmter Talblick | [Tal durch das Portal](v31-yosemite-vorlage-tunnel-talrahmen.webp) |  | [Portal öffnen](http://127.0.0.1:8173/#tunnel-panorama) |
-| Fahrbahn im Tunnel, Blick nach Osten | [Spielaufnahme v118](v118-tunnel-fahrbahn-original.png) | | [Standort öffnen](http://127.0.0.1:8173/#tunnel-fahrbahn) |
-| Fahrbahn im Tunnel, Blick nach Westen | [Spielaufnahme v118](v118-tunnel-gegenfahrt-original.png) | | [Gegenrichtung öffnen](http://127.0.0.1:8173/#tunnel-gegenfahrt) |
-| Yosemite, Aussichtspunkt | [Panorama](v31-yosemite-vorlage-talpanorama.jpg) | [Winter und Talnebel](v31-yosemite-vorlage-talnebel.jpg) | [Aussicht öffnen](http://127.0.0.1:8173/#yosemite-panorama) |
+| Yosemite, Anfahrt auf das Westportal | [Spielaufnahme v91](v91-wawona-einfahrt-original.png) | [Bereinigte Fahrbahn v133](v133-wawona-einfahrt-fotostandort.png) · [Fotoreferenz](v133-wawona-einfahrt-fotoreferenz.png) | Historischer Standort |
+| Yosemite, Ende der Straße | [Spielaufnahme v91](v91-wawona-strassenende-original.png) | | Historischer Standort |
+| Yosemite, Blick zurück auf das Ostportal | [Spielaufnahme v91](v91-wawona-ostportal-original.png) | | Historischer Standort |
+| Yosemite, gerahmter Talblick | [Tal durch das Portal](v31-yosemite-vorlage-tunnel-talrahmen.webp) |  | Historischer Standort |
+| Fahrbahn im Tunnel, Blick nach Osten | [Spielaufnahme v118](v118-tunnel-fahrbahn-original.png) | | Historischer Standort |
+| Fahrbahn im Tunnel, Blick nach Westen | [Spielaufnahme v118](v118-tunnel-gegenfahrt-original.png) | | Historischer Standort |
+| Yosemite, Aussichtspunkt | [Panorama](v31-yosemite-vorlage-talpanorama.jpg) | [Winter und Talnebel](v31-yosemite-vorlage-talnebel.jpg) | Historischer Standort |
 
 Die Fotoreferenzen der sechs früheren Spielstandorte wurden mit dem integrierten ImageGen anhand der jeweiligen Spielaufnahme erzeugt. Die Yosemite-Vorlagen stammen vom Nutzer. Die gespeicherten Blickwinkel für Felswand und Waldkurve entsprechen den Koordinaten und Objektivwerten im jeweiligen Ausgangsbild.
 

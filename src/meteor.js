@@ -972,8 +972,8 @@ void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 
   }
   // Burnt close to the bowl, powdered with light ejecta further out.
   float burn=batchKind==3?max(impactScorch,.75*smoothstep(.8,1.,blast)):min(1.,1.6*impactScorch);
-  bool leaves=m==M_foliageMass||m==M_nearFoliage||m==M_leafSpray||m==M_coniferMass||(m>=M_pineCrown&&m<=M_oliveCrown);
-  if(leaves)p.w*=1.-.85*burn;
+  bool leaves=batchKind==3?treeLeaf(m,surface.rgb):foliageMaterial(m);
+  if(leaves)p.w*=1.-smoothstep(.15,.7,burn);
   // Crowns the storm has stripped: thin, and the leaves left are torn and dark.
   if(strip>0.){
     if(leaves||batchKind==8)p.w*=1.-(leaves?.9:.45)*strip*(.55+.45*hash);

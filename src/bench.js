@@ -88,9 +88,9 @@ function station(place,mode,weather,seconds){
 }
 const list=[];
 for(const [name,place] of places)for(const seconds of [0,40])list.push(station(name,0,place.weather??'day',seconds));
-for(const name of ['puerto-sol-nord','tunnel-view','leuchtturm'])
+for(const name of ['puerto-sol-nord','valle-del-granito','leuchtturm'])
   for(const mode of [1,2])list.push(station(name,mode,places.get(name).weather??'day',0));
-for(const name of ['puerto-sol-nacht','leuchtturm-nacht','wawona-nachtfahrt'])
+for(const name of ['puerto-sol-nacht','leuchtturm-nacht','granito-noche'])
   for(const seconds of [13])list.push(station(name,0,'night',seconds));
 for(const name of ['gewitter','waldkurve'])
   for(const seconds of [0,5.85])list.push(station(name,0,'storm',seconds));

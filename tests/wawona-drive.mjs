@@ -25,7 +25,9 @@ for(const direction of [1,-1]){
     const curve=Math.max(Math.abs(pose(progress+2).curvature),Math.abs(pose(progress+9).curvature));
     const goal=Math.min(13,Math.sqrt(1.9/Math.max(.001,curve)));
     stepVehicle(car,{steer:Math.max(-1,Math.min(1,steer)),gas:car.speed<goal,brake:car.speed>goal+1},route,1/60);
-    peakGrade=Math.max(peakGrade,Math.abs(car.groundGrade));
+    const dx=Math.sin(car.angle),dy=Math.cos(car.angle);
+    const rise=route.surface(car.x+dx,car.y+dy)-route.surface(car.x-dx,car.y-dy);
+    peakGrade=Math.max(peakGrade,Math.abs(rise)/2);
   }
   assert.ok(progress>total-2,`Route unterbrochen bei ${progress.toFixed(1)} m, Richtung ${direction}`);
   assert.ok(maxDeviation<4.2,`Fahrspur verlassen bei Richtung ${direction} (${maxDeviation.toFixed(2)} m)`);

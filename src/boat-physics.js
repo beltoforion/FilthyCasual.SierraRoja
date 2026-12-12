@@ -45,8 +45,9 @@ export const boatHull=Object.freeze({waterline:.38,keel:.10,bowKeel:.20,sternKee
 export const boatSpec=Object.freeze({
   // Full ahead the engine holds 85 km/h (23.6 m/s, 46 knots) on the plane: thrust and drag balance there.
   thrust:4.5,thrustSpeed:86,astern:1.1,crashStop:2.2,throttleRate:1.7,
-  drag:[.08,.0045],planeRelief:.45,asternDrag:3,sideDrag:[1.8,.9],
-  plane:[4.5,9],turnRadius:5.5,turnSpread:.14,propWalk:.32,yawRate:2.6,steerIn:2.6,steerOut:3.2,
+  drag:[.08,.0045],planeRelief:.45,asternDrag:3,sideDrag:[2.4,1.1],
+  // Full helm: the minimum radius in metres grows with the square of forward speed.
+  plane:[4.5,9],turnRadius:3.8,turnSpread:.09,propWalk:.43,yawRate:3.6,steerIn:3.2,steerOut:4.2,
   // The hull follows the water under it closely (a spring near its critical damping); in
   // a rough sea the bow answers later, so it digs into the waves.
   heave:150,heaveDamp:23,pitch:[100,26],pitchDamp:[19,8],roll:70,rollDamp:15,

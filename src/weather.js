@@ -1,5 +1,4 @@
 import {random,rgb,shade,TAU} from './cloud.js';
-import {westPortal,boreX,boreY,boreLength} from './yosemite-road.js';
 
 export const rainInstances=25*25*14+25*25*9;
 const cellWidth=490;
@@ -74,7 +73,6 @@ export const rainWind=[8.7,-3.1],snowWind=[1.3,-.6];
 export const showerRainWind=[5.7,1.76];
 
 export const rainShader=`
-uniform vec2 boreRoof;
 // The eye's own speed through the air (m/s) when it flies (plane.js): rain and snow streak past.
 uniform vec3 planeAir;
 uniform vec3 lightningAnchor;
@@ -85,12 +83,6 @@ const float cloudPeriod=${cellWidth}.;
 vec3 strikeCenter(){
   const vec2 sites[3]=vec2[3](${strikeSites.map(s=>'vec2('+s.join(',')+')').join(',')});
   return lightningAnchor+vec3(sites[int(storm.z)],37.);
-}
-bool underBore(vec3 at){
-  vec2 rel=at.xy-vec2(${westPortal[0]},${westPortal[1]});
-  vec2 axis=vec2(${boreX},${boreY});
-  float s=dot(rel,axis),u=dot(rel,vec2(-axis.y,axis.x));
-  return s>=0.&&s<=${boreLength}&&abs(u)<5.48&&at.z<mix(boreRoof.x,boreRoof.y,s/${boreLength})+6.6;
 }
 void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material){
   bool far=id>=8750;int slot=far?id-8750:id;
@@ -115,7 +107,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float opacity=veil*(.30+.48*jitter.z)*gust*smoothstep(1.7,3.8,d);
   if(shower)opacity*=showers.w*showerAt(at.xy).r;
   vec3 cabin=transpose(bodyFrame)*(at-carPos);
-  if(underBore(at)||(abs(cabin.x)<1.02&&abs(cabin.y)<1.58&&cabin.z<1.58&&cabin.z>0.))opacity=0.;
+  if((abs(cabin.x)<1.02&&abs(cabin.y)<1.58&&cabin.z<1.58&&cabin.z>0.))opacity=0.;
   for(int i=0;i<12;i++){
     if(i>=roofCount)break;
     vec4 box=rainRoofs[2*i];
