@@ -584,6 +584,11 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
 }
 
 window.splatBench={
+  fissure(seconds){
+    if(eruption.split<0&&!eruption.front)eruption.startFissure();
+    eruption.advance(seconds);
+    return {front:eruption.front,split:eruption.split,lava:eruption.map.covered};
+  },
   tsunami(seconds,x=698.9,y=220){
     if(!tsunami.active&&!tsunami.water){
       if(!tsunami.start())return null;

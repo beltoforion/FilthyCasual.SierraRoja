@@ -1,12 +1,15 @@
 // Depth-averaged nonlinear shallow water, SI units, east and north positive.
 // Grid coordinates denote cell centres. The bed stays writable for scour and
 // deposition. Moving it lifts the free surface by the same amount at fixed h.
-export const tsunamiGrid=Object.freeze({x0:-2640,y0:-2912,dx:16,nx:251,ny:421});
+// Leave more than a kilometre of outflow beyond the westernmost road.
+// Keep the incident boundary at x=1360 and the original cell alignment.
+export const tsunamiGrid=Object.freeze({x0:-4480,y0:-2912,dx:16,nx:366,ny:421});
 const g=9.81,dry=.015;
-const pulseHeight=43.24,peakTime=23,pulseEnd=70;
+const pulseHeight=31.37,peakTime=23,pulseEnd=70;
 
 // One long surge arriving from the east. Its amplitude at the offshore
-// boundary is calibrated against the peak at Costa Clara, not the runup.
+// boundary gives a 40 m crest at Costa Clara (y=220 m). Other shores
+// can amplify or attenuate it as the wave crosses the shelf.
 function incident(t){
   if(t<=0||t>=pulseEnd)return 0;
   const phase=t<peakTime?t/peakTime:(pulseEnd-t)/(pulseEnd-peakTime);

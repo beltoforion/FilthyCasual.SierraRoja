@@ -20,7 +20,7 @@
 //     cells of the impact map); they fall as the meteor makes them fall (eruption.js)
 // Nothing reads the map while there is no lava, and outside the rectangle that holds
 // lava no splat reads it: the cost is two uniforms and a comparison per splat.
-import {lavaSide,lavaCoarse} from './lava.js';
+import {lavaSide,lavaRows,lavaCoarse} from './lava.js';
 import {healTimes} from './heal.js';
 import {boxType} from './engine/splat-format.js';
 import {fissure} from './volcano.js';
@@ -35,6 +35,7 @@ uniform highp sampler2D lavaMap;
 uniform highp sampler2D lavaGlowMap;
 // x0, y0 of the map, cells per metre, coarse cells per metre.
 uniform vec4 lavaBox;
+uniform vec2 rift;
 // The rectangle that holds lava: x0, y0, x1, y1 (with a margin for its glow).
 uniform vec4 lavaRect;
 // x: whether there is lava, y: whether any of it glows, z: the clock [s], w: how hard
@@ -53,8 +54,8 @@ flat out vec4 lavaTone;
 // lavaSkin: how much of the splat is lava (its own colour and light, not lit by the flow).
 // lavaBurnt: how scorched the ground beside a flow is (its colour for the flow's light).
 float lavaThick=0.,lavaHeat=0.,lavaGlowShare=0.,lavaGlowHeat=0.,lavaSkin=0.,lavaBurnt=0.;
-vec4 lavaRead(vec2 xy){return textureLod(lavaMap,(xy-lavaBox.xy)*lavaBox.z/${lavaSide.toFixed(1)},0.);}
-vec4 lavaCoarseAt(vec2 xy){return textureLod(lavaGlowMap,(xy-lavaBox.xy)*lavaBox.w/${gn.toFixed(1)},0.);}
+vec4 lavaRead(vec2 xy){return textureLod(lavaMap,(xy-lavaBox.xy)*lavaBox.z/vec2(${lavaSide.toFixed(1)},${lavaRows.toFixed(1)}),0.);}
+vec4 lavaCoarseAt(vec2 xy){return textureLod(lavaGlowMap,(xy-lavaBox.xy)*lavaBox.w/vec2(${gn.toFixed(1)},${(lavaRows/lavaCoarse).toFixed(1)}),0.);}
 bool lavaNear(vec2 xy,float margin){
   return lavaNow.x>.5&&xy.x>lavaRect.x-margin&&xy.y>lavaRect.y-margin&&xy.x<lavaRect.z+margin&&xy.y<lavaRect.w+margin;
 }
@@ -515,12 +516,12 @@ export function makeLavaFeed(gl,lava){
     bind(){
       gl.activeTexture(gl.TEXTURE0+lavaUnit);
       if(!fine){
-        fine=make(map?.n??1,map?.n??1,gl.RGBA16F,gl.LINEAR);
+        fine=make(map?.n??1,map?.rows??1,gl.RGBA16F,gl.LINEAR);
         if(!map)gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,1,1,gl.RGBA,gl.FLOAT,emptyFine);
         else map.allTiles();
       }else gl.bindTexture(gl.TEXTURE_2D,fine);
       if(map){
-        if(map.flush){map.flush=false;map.takeTiles(()=>{},Infinity,true);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,map.n,map.n,gl.RGBA,gl.FLOAT,map.texels)}
+        if(map.flush){map.flush=false;map.takeTiles(()=>{},Infinity,true);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,map.n,map.rows,gl.RGBA,gl.FLOAT,map.texels)}
         let sent=false;
         map.takeTiles((i0,j0,w,h)=>{
           if(!sent){gl.pixelStorei(gl.UNPACK_ROW_LENGTH,map.n);sent=true}
@@ -531,12 +532,12 @@ export function makeLavaFeed(gl,lava){
       }
       gl.activeTexture(gl.TEXTURE0+lavaGlowUnit);
       if(!coarse){
-        coarse=make(map?.gn??1,map?.gn??1,gl.RGBA8,gl.LINEAR);
+        coarse=make(map?.gn??1,map?.gh??1,gl.RGBA8,gl.LINEAR);
         if(!map)gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,empty);
-        else{map.takeCoarse(true);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,map.gn,map.gn,gl.RGBA,gl.UNSIGNED_BYTE,map.coarse)}
+        else{map.takeCoarse(true);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,map.gn,map.gh,gl.RGBA,gl.UNSIGNED_BYTE,map.coarse)}
       }else{
         gl.bindTexture(gl.TEXTURE_2D,coarse);
-        if(map?.takeCoarse())gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,map.gn,map.gn,gl.RGBA,gl.UNSIGNED_BYTE,map.coarse);
+        if(map?.takeCoarse())gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,map.gn,map.gh,gl.RGBA,gl.UNSIGNED_BYTE,map.coarse);
       }
       gl.activeTexture(gl.TEXTURE0);
     },
@@ -555,6 +556,7 @@ export function makeLavaFeed(gl,lava){
     // night: whether it is night.
     uniforms(splats,night=false){
       if(!map){splats.uniform4f('lavaNow',0,0,0,0);return}
+      splats.uniform2f('rift',lava.front??0,lava.splitHeat??0);
       splats.uniform4f('lavaLook',night?0:1,0,0,0);
       const r=map.rect,u=lava.uniform;
       splats.uniform4f('lavaBox',map.x0,map.y0,1/map.cell,1/(map.cell*lavaCoarse));

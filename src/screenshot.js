@@ -32,58 +32,115 @@ async function confirmLegacyArchive(endpoint,token){
   throw Error('Archive copy pending');
 }
 
-export function setupScreenshots(scene){
-  const button=el('screenshot'),result=el('shot-result'),pathField=el('shot-path');
-  const copy=el('copy-path'),choose=el('choose-shot-folder'),message=el('shot-message');
-  let pending=false,directory=null,archive=null,unsaved=null,filename='',archiveSaved=false;
+// Start the write in the click handler. The next WebGL frame and its PNG
+// arrive later, after the browser may have expired the user gesture.
+async function writeImage(png){
+  try{
+    await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+    return true;
+  }catch{return false}
+}
+
+export function setupScreenshots(scene,tell){
+  const button=el('screenshot'),direct=el('screenshot-copy'),result=el('shot-result'),pathField=el('shot-path');
+  const copy=el('copy-path'),imageCopy=el('copy-image'),download=el('download-shot');
+  const choose=el('choose-shot-folder'),message=el('shot-message'),close=el('dismiss-shot');
+  let pending=null,directory=null,archive=null,png=null,filename='',archiveSaved=false;
+  function busy(value){
+    for(const action of [direct,button,choose,copy,imageCopy,close])action.disabled=value;
+  }
+  function show(text){
+    message.textContent=text;
+    result.hidden=false;
+  }
+  function dismiss(){
+    result.hidden=pathField.hidden=copy.hidden=imageCopy.hidden=choose.hidden=download.hidden=true;
+    png=null;
+  }
+  function imageFailed(){
+    const supported=!!(navigator.clipboard?.write&&window.ClipboardItem);
+    imageCopy.hidden=!supported;
+    download.hidden=false;
+    show(supported?'Bild konnte nicht kopiert werden. Bitte Zwischenablage erlauben und erneut versuchen.':
+      'Dieser Browser unterstützt hier keine Bilder in der Zwischenablage.');
+  }
   async function copyPath(){
     try{
       await navigator.clipboard.writeText(pathField.value);
-      message.textContent=(archiveSaved?'Screenshot archived':'Saved to /tmp')+' · Path copied';
-      copy.hidden=true;
+      show((archiveSaved?'Screenshot archiviert':'In /tmp gespeichert')+' · Pfad kopiert');
     }catch{
-      message.textContent='Screenshot saved · Copy the path below';
-      copy.hidden=false;pathField.focus();pathField.select();
+      show('Screenshot gespeichert · Pfad zum Kopieren markiert');
+      pathField.focus();pathField.select();
     }
   }
   async function saved(path){
-    pathField.value=path;pathField.hidden=false;choose.hidden=archiveSaved;result.hidden=false;
-    if(archiveSaved)unsaved=null;
+    pathField.value=path;pathField.hidden=copy.hidden=false;choose.hidden=!window.showDirectoryPicker||archiveSaved;
+    download.hidden=true;result.hidden=false;
     await copyPath();
   }
   async function writeInFolder(folder){
     const file=await folder.getFileHandle(filename,{create:true}),out=await file.createWritable();
-    await out.write(unsaved);await out.close();
+    await out.write(png);await out.close();
   }
   async function saveLocally(){
     await writeInFolder(directory);
     if(archive){await writeInFolder(archive);archiveSaved=true}
-    choose.textContent='Choose the screenshots archive folder';
+    choose.textContent='Archivordner wählen';
     await saved('/tmp/'+filename);
   }
   choose.onclick=async()=>{
-    choose.disabled=button.disabled=true;
+    busy(true);
     try{
       const handle=await window.showDirectoryPicker({id:directory?'splatdrive-archiv':'splatdrive-feedback',mode:'readwrite'});
       if(!directory){
-        if(handle.name!=='tmp'){message.textContent='Choose the /tmp system folder.';return}
+        if(handle.name!=='tmp'){show('Bitte den Ordner /tmp wählen.');return}
         directory=handle;
       }else{
-        if(handle.name!=='screenshots'){message.textContent='Choose the project’s screenshots folder.';return}
+        if(handle.name!=='screenshots'){show('Bitte den Projektordner screenshots wählen.');return}
         archive=handle;
       }
       await saveLocally();
     }catch(err){
-      if(err.name!=='AbortError')message.textContent='Save failed. Choose the folder again or run python3 serve.py.';
-    }finally{choose.disabled=button.disabled=false}
+      if(err.name!=='AbortError')show('Speichern fehlgeschlagen. Bitte den Ordner erneut wählen.');
+    }finally{busy(false)}
   };
-  copy.onclick=copyPath;el('dismiss-shot').onclick=()=>{result.hidden=true};
-  button.disabled=true;
-  button.onclick=()=>{pending=true;button.disabled=true;result.hidden=true};
+  copy.onclick=async()=>{busy(true);try{await copyPath()}finally{busy(false)}};
+  imageCopy.onclick=async()=>{
+    busy(true);
+    try{
+      if(await writeImage(png))show('Bild in die Zwischenablage kopiert');
+      else imageFailed();
+    }finally{busy(false)}
+  };
+  download.onclick=()=>{
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(png);link.download=filename;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  };
+  close.onclick=dismiss;
+  busy(true);
+  button.onclick=()=>request(false);
+  direct.onclick=()=>request(true);
+  async function request(clipboardOnly){
+    dismiss();busy(true);
+    try{
+      const frame=new Promise(resolve=>{pending=resolve});
+      const writing=clipboardOnly&&writeImage(frame);
+      png=await frame;
+      if(!png){show('Screenshot konnte nicht erstellt werden.');return}
+      filename='splatdrive-v'+programVersion+'-'+(crypto.randomUUID?.()??Date.now())+'.png';
+      if(clipboardOnly){
+        if(await writing){dismiss();tell('Bild in die Zwischenablage kopiert')}
+        else imageFailed();
+      }else{
+        imageCopy.hidden=false;
+        await save(png);
+      }
+    }finally{busy(false)}
+  }
   async function save(blob){
     try{
-      if(!blob)throw Error('Could not create the PNG.');
-      blob=tagCapture(blob);
       const url=new URL('/api/screenshot',location.protocol==='file:'?'http://127.0.0.1:8173':location.href);
       const response=await fetch(url,{method:'POST',headers:{'Content-Type':'image/png'},body:blob});
       if(!response.ok)throw Error('Save failed');
@@ -96,26 +153,27 @@ export function setupScreenshots(scene){
       archiveSaved=true;
       await saved(verifiedPath);
     }catch{
-      unsaved=blob;filename='splatdrive-v'+programVersion+'-'+crypto.randomUUID()+'.png';archiveSaved=false;
-      pathField.hidden=true;copy.hidden=true;result.hidden=false;
-      if(directory&&blob){
+      archiveSaved=false;
+      if(directory){
         try{await saveLocally();return}catch{directory=null;archive=null}
       }
-      choose.textContent='Choose /tmp folder';
-      choose.hidden=!blob||!window.showDirectoryPicker;
-      message.textContent=choose.hidden?'To save screenshots in /tmp, start the local game server with python3 serve.py.':
-        'Select the /tmp system folder to save the screenshot.';
-    }finally{button.disabled=false}
+      choose.textContent='Ordner /tmp wählen';
+      choose.hidden=!window.showDirectoryPicker;
+      download.hidden=false;
+      show('Archiv nicht erreichbar. Du kannst das Bild kopieren oder herunterladen.');
+    }
   }
   return {
-    ready(){button.disabled=false},
+    ready(){busy(false)},
     capture(lines){
       if(!pending)return;
-      pending=false;
+      const resolve=pending;
+      pending=null;
       // Copy the WebGL drawing buffer before the browser presents and clears it.
       const image=document.createElement('canvas'),strip=62;
       image.width=Math.max(scene.width,640);image.height=scene.height+strip;
       const ctx=image.getContext('2d');
+      if(!ctx){resolve(null);return}
       ctx.fillStyle='#19201c';ctx.fillRect(0,0,image.width,image.height);
       ctx.drawImage(scene,Math.floor((image.width-scene.width)/2),0);
       const versionLabel='v'+programVersion;
@@ -126,8 +184,8 @@ export function setupScreenshots(scene){
       const textLeft=badgeWidth+24;
       ctx.fillStyle='#f6f2e9';ctx.font='13px monospace';
       lines.forEach((s,i)=>ctx.fillText(s,textLeft,scene.height+16+i*18,image.width-textLeft-10));
-      image.toBlob(save,'image/png');
+      image.toBlob(blob=>resolve(blob?tagCapture(blob):null),'image/png');
     },
-    get pending(){return pending}
+    get pending(){return !!pending}
   };
 }

@@ -206,6 +206,7 @@ uniform highp sampler2D hazeShowerMap;
 uniform vec4 hazeShowers;
 // The floor of the clouds at the eye (cloud-floor.js): the showers' rain falls below 130 m over it.
 uniform float hazeCloudFloor;
+uniform float floodDepth;
 ${skyDomeShader}
 float hazeGround(vec2 xy){return textureLod(hazeFloor,(xy-hazeFloorBox.xy)*hazeFloorBox.z,0.).g;}
 // The mean density exp(-max(h,0)/scale) along a path whose height over the floor runs
@@ -267,6 +268,15 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
     vec3 grey=dot(tone,vec3(.27,.58,.15))*vec3(.54,.58,.64);
     transmittance*=1.-veil;
     inscatter=inscatter*(1.-veil)+grey*veil;
+  }
+  if(floodDepth>0.){
+    // Approximate the path to the free surface with the local water plane.
+    // Attenuate distant scenery much more than the nearby vehicle.
+    float path=min(distance,floodDepth/max(.0001,ray.z));
+    vec3 clear=exp(-vec3(.138,.105,.122)*path*smoothstep(0.,.32,floodDepth));
+    vec3 water=vec3(.105,.156,.135)*skyHorizon*(.28+.72*exp(-.10*floodDepth));
+    transmittance*=clear;
+    inscatter=inscatter*clear+water*(1.-clear);
   }
 }
 `;

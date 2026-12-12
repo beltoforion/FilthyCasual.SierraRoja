@@ -53,12 +53,7 @@ export const vents={crater:[S.x,S.y],breach:[S.x+bx*(S.rim+6),S.y+by*(S.rim+6)]}
 // and the south-east that come to rest as glowing rubble at its foot (Etna 2021, La Palma).
 export const overflows=[{name:'W',angle:3.05,share:.09,from:40,to:290},{name:'SE',angle:-.62,share:.08,from:55,to:270}]
   .map(v=>({...v,x:S.x+(S.rim+5)*Math.cos(v.angle),y:S.y+(S.rim+5)*Math.sin(v.angle)}));
-// The dike that feeds the eruption runs on to the north-east under the ground: a minute
-// into the eruption it reaches the surface 600 m from the crater on the knoll of the birch
-// swamp and opens a fissure there (a curtain of fire), whose lava runs into its ponds.
-// Its ends, when it opens [s], its peak rate [m3/s] and when it closes.
-// (Most of it pours from its lower, eastern end, nearest the ponds; it keeps off the road.)
-export const fissure={from:[-410,580],to:[-370,610],share:[.1,.3,.6],opens:50,rise:20,peak:300,hold:300,end:380};
+export {fissure} from './rift.js';
 const reach=S.foot+45;
 // Whether (x,y) lies within the cone's reach (its relief may be there).
 export const volcanoNear=(x,y)=>Math.abs(x-S.x)<reach&&Math.abs(y-S.y)<reach;

@@ -102,8 +102,18 @@ export const compactEvents=`
         if(batchKind==3&&treeLeaf(mat,surface.rgb))p.w*=1.-skin;
         if(!placed)p.z+=thick;
         if(s.w==3.)impactPlane.x+=thick;
-        color=mix(color,vec3(.09,.07,.06),skin);
-        emission+=lavaGlowColour(flow.g)*flow.g*skin;
+        if(skin>0.){
+          // Cooled clinker has grey faces, rusty weathering and dark joints.
+          // Let incandescent melt show through breaks in the crust.
+          float grain=lavaHash(vec3(floor(at*1.7),.7));
+          float rough=lavaNoise(at*.24)+.42*(grain-.5);
+          vec3 clinker=mix(vec3(.135,.145,.16),vec3(.34,.32,.305),smoothstep(.15,.83,rough));
+          clinker=mix(clinker,vec3(.34,.195,.116),smoothstep(.72,.93,lavaNoise(at*.064))*.72);
+          color=mix(color,clinker,skin);
+          float seam=1.-smoothstep(.02,.16,abs(rough-.56));
+          emission+=lavaGlowColour(flow.g)*flow.g*skin*(.17+.86*seam);
+          if(batchKind==4||batchKind==8)p.w*=1.-skin;
+        }
       }
     }
   }`;

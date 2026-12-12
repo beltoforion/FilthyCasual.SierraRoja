@@ -1,7 +1,8 @@
 // One inundation field serves the water mesh, the hull and the bed. The expensive
 // arrays and the terrain survey are needed only when a wave is called.
 import {makeTsunamiFlow,tsunamiGrid,settleTsunami} from './tsunami-flow.js';
-import {shoreline} from './regions.js';
+import {shoreline,smooth} from './regions.js';
+import {surveyRock} from './geology.js';
 
 const {nx,ny,x0,y0,dx}=tsunamiGrid,count=nx*ny;
 const field=()=>new Float32Array(count);
@@ -48,13 +49,30 @@ function surface(flow,level,wet){
   for(let k=0;k<count;k++){
     const h=depth[k];
     if(h>.025){level[k]=bed[k]+h;wet[k]=h;continue}
-    let z=-Infinity;
-    if(k%nx&&depth[k-1]>.025)z=bed[k-1]+depth[k-1];
-    if(k%nx<nx-1&&depth[k+1]>.025)z=Math.max(z,bed[k+1]+depth[k+1]);
-    if(depth[k+nx]>.025)z=Math.max(z,bed[k+nx]+depth[k+nx]);
-    if(depth[k-nx]>.025)z=Math.max(z,bed[k-nx]+depth[k-nx]);
-    level[k]=z===-Infinity?bed[k]:Math.min(z,bed[k]);
-    wet[k]=z===-Infinity?-dx:Math.min(0,z-bed[k]);
+    // Include both diagonal edges of the rendered triangles. Where two
+    // pools flank a ridge, never lift the lower one up to the upper pool.
+    const i=k%nx;
+    let z=Infinity;
+    if(i&&depth[k-1]>.025)z=bed[k-1]+depth[k-1];
+    if(i<nx-1&&depth[k+1]>.025)z=Math.min(z,bed[k+1]+depth[k+1]);
+    if(depth[k+nx]>.025)z=Math.min(z,bed[k+nx]+depth[k+nx]);
+    if(depth[k-nx]>.025)z=Math.min(z,bed[k-nx]+depth[k-nx]);
+    if(i&&depth[k+nx-1]>.025)z=Math.min(z,bed[k+nx-1]+depth[k+nx-1]);
+    if(i<nx-1&&depth[k-nx+1]>.025)z=Math.min(z,bed[k-nx+1]+depth[k-nx+1]);
+    level[k]=Math.min(z,bed[k]);
+    wet[k]=z===Infinity?-dx:Math.min(0,z-bed[k]);
+  }
+  // Blend the remote fringe back into the procedural world. Keep the
+  // solver's outflow independent of the mesh and hull interpolation.
+  for(let j=0;j<ny;j++){
+    const side=Math.min(j,ny-1-j,16);
+    for(let i=0;i<nx;i++){
+      if(side===16&&i===16)i=nx-16;
+      const k=j*nx+i;
+      const w=smooth(Math.min(side,i,nx-1-i)/16);
+      level[k]=Math.max(0,bed[k])*(1-w)+w*level[k];
+      wet[k]*=w;
+    }
   }
 }
 
@@ -68,7 +86,16 @@ export function makeTsunami(route){
     },
     endHeal(){},
     takeBed(){if(dirty){dirty=false;return wave.change}},
-    restoreBed(bed){if(!wave.active&&bed?.length===count){wave.change=bed;wave.version++}}
+    restoreBed(bed){
+      if(wave.active||!bed)return;
+      // v619 saved 251 columns with the same eastern edge and row spacing.
+      if(bed.length===251*ny){
+        const expanded=field();
+        for(let j=0;j<ny;j++)expanded.set(bed.subarray(j*251,(j+1)*251),(j+1)*nx-251);
+        bed=expanded;
+      }
+      if(bed.length===count){wave.change=bed;wave.version++}
+    }
   };
   function start(){
     if(wave.active||route.heal?.active)return false;
@@ -79,22 +106,39 @@ export function makeTsunami(route){
   function* survey(){
     const ground=field(),roughness=field().fill(.025),limit=field(),exposed=new Uint8Array(count);
     const density=new Uint16Array(count);
+    const buildings=[];
+    route.impacts?.syncStructures();
     for(const list of route.obstacles?.values()??[])for(const {x,y} of list)if(inside(x,y))density[cell(x,y)]++;
     for(const [a,b,c,d] of route.rainShelters??[]){
+      const cx=(a+c)/2,cy=(b+d)/2;
+      if(inside(cx,cy)){
+        // Use the short side of the footprint as a proxy for resistance.
+        // A long, narrow shelter still behaves like a light structure.
+        const width=Math.min(c-a,d-b);
+        const endurance=15*Math.max(.7,Math.min(1.7,.6+width/20));
+        buildings.push({x:cx,y:cy,k:cell(cx,cy),endurance,stress:0});
+      }
       for(let y=b;y<=d+dx/2;y+=dx/2)for(let x=a;x<=c+dx/2;x+=dx/2)
         if(inside(x,y))roughness[cell(x,y)]=.055;
     }
     const change=wave.change??field();
+    // The driving surface includes talus, but many cliff faces and mesa
+    // tops are built separately. Use the actual rock patches for the bed.
+    const rock=field().fill(-Infinity);
+    yield* surveyRock(route.rockTiles,tsunamiGrid,rock);
     for(let j=0;j<ny;j++){
       const y=y0+j*dx,coast=shoreline(y);
       for(let i=0;i<nx;i++){
         const x=x0+i*dx,k=j*nx+i,near=route.nearest(x,y);
-        const z=route.ground(x,y,near)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+        const floor=route.ground(x,y,near);
+        const solid=near.d>near.half+2&&rock[k]>floor+.5;
+        const z=(solid?rock[k]:floor)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
         ground[k]=z+change[k];
         // The pier restaurant stands on piles over the sea.
         // Count exposed structures even where the bed itself is submerged.
         if(roughness[k]>.05||z>=0&&x<=coast)exposed[k]=1;
         if(z<0||x>coast){roughness[k]=.025;continue}
+        if(solid){roughness[k]=.045;continue}
         if(density[k]>1)roughness[k]=Math.max(.036,roughness[k]);
         limit[k]=near.d<near.half+2||roughness[k]>.05?.16:coast-x<95?1.6:z<15?.94:.52;
       }
@@ -103,7 +147,7 @@ export function makeTsunami(route){
     const initialDepth=flow?.depth;
     flow=makeTsunamiFlow({ground,shoreline,roughness,initialDepth});
     wave.change=change;
-    soil={limit,exposed,change,load:field(),next:field()};
+    soil={limit,exposed,buildings,change,load:field(),next:field()};
     level=field();wet=field();force=field();previous=new Uint8Array(count);
     wave.water=new Float32Array(count*4);wave.last=wave.water.slice();
     update();wave.last.set(wave.water);
@@ -119,8 +163,7 @@ export function makeTsunami(route){
   }
   function damage(dt){
     if(!route.impacts)return;
-    const {depth,vx,vy}=flow;
-    let changed=false;
+    const {depth,vx,vy,bed}=flow;
     for(let k=0;k<count;k++){
       if(!soil.exposed[k]||depth[k]<.12||previous[k]===255)continue;
       // Momentum flux per metre of exposed wall; shallow, fast return
@@ -132,7 +175,23 @@ export function makeTsunami(route){
       previous[k]=load;
       const x=x0+(k%nx)*dx,y=y0+Math.floor(k/nx)*dx;
       const dir=Math.round(Math.atan2(vy[k],vx[k])*128/Math.PI)&255;
-      changed=route.impacts.surge(x,y,dx,load,dir)||changed;
+      route.impacts.surge(x,y,dx,load,dir);
+    }
+    // A brief impact can take down trees. Walls need sustained loading,
+    // even during backwash. These are gameplay parameters: currents below
+    // the yield threshold do no damage. Cap the rate at one second of
+    // full load per simulated second, even for an extreme first impact.
+    let changed=false;
+    for(const house of soil.buildings){
+      const {x,y,k}=house;
+      if(house.stress>=1||depth[k]<.12)continue;
+      const h=Math.min(3.5,depth[k]+Math.min(0,bed[k]));
+      const flux=h*(vx[k]*vx[k]+vy[k]*vy[k]);
+      if(flux<=70)continue;
+      house.stress+=dt*Math.min(1,(flux-70)/900)/house.endurance;
+      if(house.stress<1)continue;
+      const dir=Math.round(Math.atan2(vy[k],vx[k])*128/Math.PI)&255;
+      changed=route.impacts.surgeBuilding(x,y,dir)||changed;
     }
     if(changed)route.impacts.finishSurge();
   }

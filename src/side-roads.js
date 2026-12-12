@@ -1,3 +1,4 @@
+import {riftRoad} from './rift.js';
 // Side roads and tracks: every zone of the map can be reached by a road or a track.
 // A few narrow roads branch off the built network into the open country: one
 // narrow paved road, gravel roads (Schotterwege) and field and forest tracks
@@ -83,7 +84,13 @@ const plans=[
   {name:visitorLane,kind:'paved',from:'road',points:visitorAccess},
   // From the Camino de los Cerezos south through the dry valley of the heath to the yard of the
   // Cortijo del Romero (buildings/cortijo.js).
-  {name:cortijoLane,kind:'track',from:'Camino de los Cerezos',join:'onto',points:cortijoAccess}
+  {name:cortijoLane,kind:'track',from:'Camino de los Cerezos',join:'onto',points:cortijoAccess},
+  // The spur fits inside the northern damage map's existing buffer.
+  // Keep the map extent and the deterministic tornado path unchanged.
+  {name:riftRoad,kind:'gravel',from:'road',to:'road',damageMargin:220,points:[
+    [-1256,1291],[-1322,1350],[-1381,1419],[-1416,1496],[-1412,1549],[-1370,1594],
+    [-1332,1606],[-1235,1617],[-1196,1632],[-1150,1638],[-1050,1633],[-995,1644],
+    [-924,1674],[-857,1687],[-802,1682],[-759,1659],[-744,1601]]}
 ];
 
 // The nearest point on any of the paths, exactly on its centre line.
@@ -116,6 +123,7 @@ export function makeSideRoads(mainRoads){
     }
     const kind=laneKinds[plan.kind],path=makePath(roundCorners(points,plan.kind==='main'?90:plan.kind==='paved'?60:45,3));
     path.lane={name:plan.name,kind:plan.kind,...kind,pad:4.42-kind.half};
+    if(plan.damageMargin!=null)path.lane.damageMargin=plan.damageMargin;
     for(const s of path.segments)s.lane=true;
     if(plan.from==='road'||plan.join==='onto')pins.push(path.points[0]);
     if(plan.to==='road')pins.push(path.points.at(-1));

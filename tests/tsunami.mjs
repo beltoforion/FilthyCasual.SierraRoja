@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape} from '../src/world.js';
 import {makeImpactMap} from '../src/meteor.js';
 import {makeTsunami} from '../src/tsunami.js';
+import {tsunamiGrid} from '../src/tsunami-flow.js';
 import {makeHealWave} from '../src/heal.js';
 import {waterLevel,waterDepth,stillWater,stepBoat,placeBoat} from '../src/boat-physics.js';
 import {shoreline} from '../src/regions.js';
+import {restaurant} from '../src/promenade-plan.js';
 
 const route=makeCourse(),impacts=route.impacts=makeImpactMap(route);
 const wave=route.tsunami=makeTsunami(route);
@@ -16,12 +18,32 @@ assert.equal(wave.start(),true);
 assert.equal(wave.start(),false);
 while(!wave.water)wave.step(0);
 assert.equal(wave.levelAt(500,220),null);
-let peak=0,incoming=0,outgoing=0;
+// The weaker wave leaves the western meadows dry on its first pass.
+// Check the bed separately so a truncated grid cannot pass as dry land.
+const {x0,y0,dx,nx}=tsunamiGrid;
+for(const x of [-2896,-2688,-2656,-2640,-2624]){
+  assert.ok(x>=x0);
+  const k=(x-x0)/dx+nx*((-224-y0)/dx);
+  assert.ok(Math.abs(wave.water[4*k]-route.ground(x,-224))<.01);
+}
+let peak=0,incoming=0,outgoing=0,cliffPeak=0;
 for(let i=1;i<=1800;i++){
   wave.step(.1);
+  assert.equal(wave.levelAt(-2663.9,-217.7),null);
+  assert.equal(wave.levelAt(-2681,-310),null);
+  assert.equal(wave.levelAt(-2900,-310),null);
+  assert.equal(wave.levelAt(-3200,-310),null);
+  assert.equal(wave.levelAt(-159,210),null);
+  cliffPeak=Math.max(cliffPeak,wave.levelAt(654.2,1011.2)??0);
   peak=Math.max(peak,wave.levelAt(x,220)??0);
   if(wave.current(x,220,flow)){
     incoming=Math.min(incoming,flow[0]);outgoing=Math.max(outgoing,flow[0]);
+  }
+  if(i===400){
+    const {x,y}=restaurant;
+    assert.ok(wave.levelAt(x,y)>10,'the first surge has hit the pier');
+    assert.ok(impacts.gustAt(x,y).scour>0,'the damage map records the passing current');
+    assert.equal(impacts.collapsed(x,y),false,'the restaurant withstands the first impact');
   }
   if(i===640){
     assert.ok(waterDepth(route,500,220)>15);
@@ -30,15 +52,24 @@ for(let i=1;i<=1800;i++){
     for(let j=0;j<90;j++)stepBoat(boat,{},route,1/90,()=>false);
     assert.ok(boat.x<499&&boat.z>30,'inland surge carries the hull west');
   }
+  if(i===900)assert.ok(impacts.collapsed(restaurant.x,restaurant.y),'sustained current brings the restaurant down');
 }
-assert.ok(Math.abs(peak-50)<.35&&incoming< -15&&outgoing>4);
+console.log({peak,incoming,outgoing,cliffPeak});
+assert.ok(Math.abs(peak-40)<.35&&incoming< -15&&outgoing>4);
+assert.ok(cliffPeak>57&&cliffPeak<65,'local runup at Cabo de los Farallones');
 assert.ok(waterDepth(route,500,220)<.5,'the hillside drains again');
 assert.ok(route.rainShelters.some(([a,b,c,d])=>impacts.collapsed((a+c)/2,(b+d)/2)));
 const bed=wave.takeBed();
 assert.ok(bed.every(Number.isFinite)&&bed.some(h=>h<-.3)&&bed.some(h=>h>.1));
 const restored=makeTsunami(route);restored.restoreBed(bed);
 assert.equal(restored.height(666,220),impacts.height(666,220));
+const oldBed=new Float32Array(251*421);
+oldBed[251*182]=-.75;oldBed[251*182+250]=.5;
+restored.restoreBed(oldBed);
+assert.equal(restored.height(-2640,0),-.75);
+assert.equal(restored.height(1344,0),0);
+assert.equal(restored.height(1352,0),.25);
+assert.equal(restored.height(-2656,0),0);
 heal.start(500,220);assert.equal(wave.start(),false);heal.finish();
 assert.equal(wave.water,null);assert.equal(impacts.height(666,220),0);
 assert.equal(impacts.stormCells,0);
-console.log({peak,incoming,outgoing});

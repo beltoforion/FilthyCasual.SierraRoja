@@ -99,6 +99,8 @@ void main(){
   vec3 light=skyLight+sunLight*(.32+.54*max(0.,dot(n,sun)));
   vec3 color=mix(body*light,sky,fresnel)+sunLight*glitter*.38;
   color=mix(color,vec3(.89,.94,.91)*light,foam);
+  // From below the surface the camera sees the turbid water column.
+  if(dot(n,view)<0.)color=body*light*(.42+.32*foamNoise)+.13*foam*light;
   float offshore=smoothstep(0.,40.,p.x-(682.+26.*sin(p.y/129.)+10.*sin(p.y/52.)));
   float opacity=mix(.31,.995,smoothstep(.025,.85,h))*smoothstep(.035,mix(.25,1.3,offshore),where.z);
   opacity*=1.-smoothstep(1100.,1356.,where.x);

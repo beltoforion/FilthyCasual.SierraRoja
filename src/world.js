@@ -1,3 +1,4 @@
+import {ridge,riftTint,addRift} from './rift.js';
 import {duneField,duneRise,duneSoil} from './dunes.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
@@ -88,7 +89,7 @@ function openElevation(x,y) {
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The valley floor and the streams use absolute elevations in metres.
   // The cone of the Volcán Tizón rises from the forest inside the loop (volcano.js).
-  if(x<=185)return volcanoCone(x,y,castleMound(x,y,valleyTerrain(x,y,reshape(westernTerrain(x,y,rolling),x,y))));
+  if(x<=185)return ridge(x,y)+volcanoCone(x,y,castleMound(x,y,valleyTerrain(x,y,reshape(westernTerrain(x,y,rolling),x,y))));
   const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
@@ -112,7 +113,7 @@ function gradedElevation(x,y){
   return castleMoat(x,y,watersBank(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y)*bridgeKeep(x,y)*watersDry(x,y)));
 }
 export function slopes(x,y) {
-  if(mesaValley(x,y)>0||volcanoNear(x,y)||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -660&&y< -490)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
+  if(ridge(x,y)>0||mesaValley(x,y)>0||volcanoNear(x,y)||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -660&&y< -490)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
   const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
   const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
   const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
@@ -492,7 +493,7 @@ export function* landscapeSteps(route){
   // Keep the existing scenery seed independent of the number of paving splats.
   const rand=random(3702546593);
   yield 'Carving rocks and mesas';
-  const detail=makeRockDetail();land.rockTiles=detail.tiles;
+  const detail=makeRockDetail();land.rockTiles=route.rockTiles=detail.tiles;
   const strata=['ad6849','bc7853','955941','c3865e','b67550','c48b63','a56549','cb8c61'].map(rgb);
   function* mesa(cx,cy,rx,ry,H){
     const phase=Array.from({length:6},()=>rand(0,TAU)),rings=Math.max(20,Math.floor(H/.49));
@@ -734,6 +735,8 @@ export function* landscapeSteps(route){
   const cliffTops=yield* addCliffRock(land,route,{height:elevation,detail});
   yield 'Red rock around the Arco Rojo';
   const sandstone=yield* addSandstone(land,route,{height:elevation,detail});
+  yield 'La Grieta';
+  yield* addRift(land,route,obstacle);
   yield 'Volcán Tizón';
   yield* addVolcano(land,route,{height:elevation,tint:(x,y)=>groundTint(x,y,route),detail,obstacle,forest});
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
@@ -751,7 +754,7 @@ export function* landscapeSteps(route){
   yield* addShrine(land,route,{forest,models:wildModels,obstacle,floor,slopes});
   yield 'Open country';
   const authored=(x,y)=>{
-    if(valleyCoverage(x,y)>.57||inFarmland(x,y)||townscapeAt(x,y))return 1;
+    if(ridge(x,y)>4||valleyCoverage(x,y)>.57||inFarmland(x,y)||townscapeAt(x,y))return 1;
     const shrineWoods=route.shrine.cover(x,y);
     if(shrineWoods>.999)return 1;
     if(mesaValley(x,y)>.05||groveDensity(x,y)>.1||duneField(x,y)>.05||pinarCover(x,y)>.05||autumnCover(x,y)>.02||birchCover(x,y)>.02)return 1;
@@ -811,7 +814,7 @@ export function groundTint(x,y,route){
   c=litterTint(x,y,c,light);
   c=birchTint(x,y,c,light);
   // The bare cone of the volcano: scoria, ash, rust-red rim, sulphur in the crater.
-  c=volcanoTint(x,y,c,light);
+  c=riftTint(x,y,volcanoTint(x,y,c,light),light);
   const shore=shoreline(y)-x,sea=shore<0;
   if(shore<75){
     const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];

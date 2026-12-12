@@ -12,9 +12,8 @@
 //                at the foot of the breach. The rate rises to 1600 m3/s within half a
 //                minute, holds for four and a half minutes and dies away within two (about
 //                half a million m3 in all)
-//   50 to 380 s  the fissure on the knoll of the birch swamp, 600 m north-east, pours up to
-//                300 m3/s (some 80,000 m3); its lava runs into the ponds, where it is quenched
-//                and raises white steam, now and then in a blast (lava.js setWater)
+// A separate clock drives the northern fissure. Either event can run
+// independently or both may feed the same lava field at the same time.
 // The flows run on as long as they are fed, and come to rest some minutes after the
 // vent has stopped; they glow on for a while as they set.
 //
@@ -34,7 +33,9 @@
 // reload; the buildings that fell stay down. "Reset Environment" heals it with the wave
 // (heal.js): the volcano falls quiet, molten lava sets where it is, and the wave lets
 // the field sink back into the ground; then the map is empty.
-import {makeLavaMap,lavaCell,lavaSide,lavaRheology} from './lava.js';
+import {riftY,riftDrop} from './rift.js';
+import {healKeep,healTimes} from './heal.js';
+import {makeLavaMap,lavaCell,lavaSide,lavaRows,lavaRheology} from './lava.js';
 import {makeEruptionPool} from './eruption-pool.js';
 import {pondAt} from './birch-swamp.js';
 import {volcanoSite as S,vents,overflows,fissure} from './volcano.js';
@@ -47,7 +48,7 @@ const C=eruptionCourse;
 export function effusionRate(t){
   return courseRate(t,C.rumble,C.rise,C.hold,C.end,C.peak);
 }
-// The rate of the fissure on the birch knoll t seconds into the eruption [m3/s].
+// The rate of the fissure on the northern ridge t seconds into the eruption [m3/s].
 const F=fissure;
 export const fissureRate=t=>courseRate(t,F.opens,F.opens+F.rise,F.hold,F.end,F.peak);
 function courseRate(t,c0,c1,c2,c3,peak){
@@ -70,7 +71,7 @@ const smooth=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3
 export function makeEruption(route,{fire=route.fire??null}={}){
   const half=lavaSide*lavaCell/2;
   const ground=(x,y)=>route.surface(x,y)+(route.impacts?.height(x,y)??0);
-  const map=makeLavaMap({x0:S.x-half,y0:S.y-half},ground);
+  const map=makeLavaMap({x0:S.x-half,y0:S.y-half,rows:lavaRows},ground);
   const pool=makeEruptionPool({surface:(x,y)=>ground(x,y)+map.height(x,y)});
   const floor=route.surface(S.x,S.y);
   // The ponds of the birch swamp in the lava's square: open water the lava may run into
@@ -86,6 +87,7 @@ export function makeEruption(route,{fire=route.fire??null}={}){
   syncWater();
   const cone={x:S.x,y:S.y,rim:S.rim,rimZ:S.top,flank:S.flank};
   // The eruption that runs (its time on the lava clock), or null; how many there have been.
+  let split=-1,front=0;
   let running=null,count=0,afterglow=0,longest=0,shake=0;
   // Seconds since the last eruption ended (-1: none since loading or healing): the vent
   // degasses for ten minutes after it, and its crater glows at night for some minutes.
@@ -103,7 +105,7 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     const list=route.rainShelters;
     if(!list||(list===shelters&&list.length===shelterCount))return;
     shelters=list;shelterCount=list.length;buildings.length=0;
-    const x1=map.x0+map.n*map.cell,y1=map.y0+map.n*map.cell;
+    const x1=map.x0+map.n*map.cell,y1=map.y0+map.rows*map.cell;
     for(const box of list){
       if(box[2]<map.x0||box[0]>x1||box[3]<map.y0||box[1]>y1)continue;
       const z=route.surface((box[0]+box[2])/2,(box[1]+box[3])/2);
@@ -157,7 +159,7 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     const [vx,vy]=vents.breach;
     for(const c of cells){
       const [x,y]=map.centre(c);
-      longest=Math.max(longest,Math.hypot(x-vx,y-vy));
+      if(y<1000)longest=Math.max(longest,Math.hypot(x-vx,y-vy));
       fire?.ignite(x,y,2.6,fire.air,.2,fire.igniters?.lava);
     }
   }
@@ -198,22 +200,41 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     if(blastClock<=0){blastClock=5+25*Math.random();const s=steam[Math.floor(Math.random()*steam.length)];blasts.push([s[0],s[1],s[2]])}
   }
   // ---- The eruption's course ----
+  // The vent opens along strike over 15 s. Each segment feeds both
+  // slopes. Unequal pulses produce distinct tongues below each lip.
+  const mouths=Array.from({length:101},(_,i)=>{
+    const x=F.from[0]+7.5*i;
+    return [x,riftY(x),0];
+  });
+  const curtain={mouths:[],strength:0,jets:false};
+  function startFissure(){
+    if(map.healing)return 'healing';
+    if(split>=0)return 'erupting';
+    split=0;return true;
+  }
+  function pourFissure(dt){
+    split+=dt;
+    if(split>=F.end){split=-1;return}
+    const advance=Math.max(0,Math.min(762,(split-F.opens)*50));
+    front=Math.max(front,advance);
+    const volume=fissureRate(split)*effusionPulse(split+20)*dt/mouths.length;
+    if(volume<=0)return;
+    for(let i=0;i<mouths.length&&7.5*i<advance;i++){
+      const [x,y]=mouths[i];
+      const pulse=volume*(1+.35*Math.sin(1.7*i+split*.31)+.35*Math.cos(.42*i));
+      for(const side of [-1,1]){
+        const v=pulse*(.5+side*.21*Math.sin(.63*i+split*.045));
+        map.pour(x,y+side*(10+1.6*Math.sin(i)),v*.96,4.4);
+        map.heap(x,y+side*7,v*.04,3);
+      }
+    }
+  }
   const pour=dt=>{
+    if(split>=0)pourFissure(dt);
     if(!running)return;
     const t=running.t,rate=effusionRate(t)*effusionPulse(t);
     if(t>C.rumble&&t<C.end)uniform.ash[2]=Math.min(2,uniform.ash[2]+dt*smooth(C.rumble,C.rumble+20,t)/420);
     running.t+=dt;
-    // The fissure on the knoll: three mouths along it.
-    const fr=fissureRate(t)*effusionPulse(t+20);
-    if(fr>0)for(let k=0;k<3;k++){const u=(k+.5)/3;map.pour(F.from[0]+(F.to[0]-F.from[0])*u,F.from[1]+(F.to[1]-F.from[1])*u,fr*F.share[k]*dt,5)}
-    // Its spatter heaps up into ramparts on both sides of the line, 2 to 5 m high by its end
-    // (some 2000 m3, a few metres a second at full rate; set at once, so the lava runs out
-    // through the gaps and the ends).
-    if(fr>0){
-      const len=Math.hypot(F.to[0]-F.from[0],F.to[1]-F.from[1]),nx=-(F.to[1]-F.from[1])/len,ny=(F.to[0]-F.from[0])/len;
-      const u=.08+.84*Math.random(),side=Math.random()<.5?-1:1,off=side*(7+2*Math.random());
-      map.heap(F.from[0]+(F.to[0]-F.from[0])*u+nx*off,F.from[1]+(F.to[1]-F.from[1])*u+ny*off,7*fr/F.peak*dt,3);
-    }
     if(rate>0){
       // The crater and the breach take what spills over the rim at its low points.
       let spilt=0;
@@ -269,7 +290,7 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     if(fumeClock>.5){fumeClock=0;findFumes(game.eye)}
     steamClock+=dt;
     if(steamClock>.5){findSteam(steamClock);steamClock=0}
-    if(running||pool.alive||fumes.length||steam.length||quietState()){pool.step(dt,poolState(game));blasts.length=0;bombFires()}
+    if(running||split>=0||pool.alive||fumes.length||steam.length||quietState()){pool.step(dt,poolState(game));blasts.length=0;bombFires()}
   }
   // Fumes rise over molten lava near the eye: a few places, chosen anew twice a second.
   function findFumes(eye=[S.x,S.y,0]){
@@ -282,18 +303,16 @@ export function makeEruption(route,{fire=route.fire??null}={}){
       fumes.push([x,y,map.land(c)+map.thickness(c),Math.min(1,map.glow[c]*1.4)]);
     }
   }
-  // The curtain of fire along the fissure: seven fountains 5 to 7 m apart over the middle 36 m
-  // of the line (their fans overlap into a nearly closed wall), at the ground with the lava on
-  // it; strength 0..1 by its course; black jets of ash and steam in its first 25 s (the dike
-  // meets the wet ground of the bog).
-  const curtain={mouths:[0,1,2,3,4,5,6].map(()=>[0,0,0]),strength:0,jets:false};
-  function fissureState(t){
-    curtain.strength=Math.min(1.2,fissureRate(t)/F.peak);
-    curtain.jets=t>=F.opens&&t<F.opens+25;
-    if(curtain.strength>0||curtain.jets)curtain.mouths.forEach((m,k)=>{
-      const u=.14+.72*(k+.25*Math.sin(k*2.7))/6;m[0]=F.from[0]+(F.to[0]-F.from[0])*u;m[1]=F.from[1]+(F.to[1]-F.from[1])*u;
-      m[2]=route.surface(m[0],m[1])+map.height(m[0],m[1]);
-    });
+  function fissureState(){
+    if(split<F.opens)return null;
+    curtain.strength=fissureRate(split)/F.peak;
+    curtain.jets=split<F.opens+18;
+    curtain.mouths.length=0;
+    for(const m of mouths){
+      if(m[0]>F.from[0]+(split-F.opens)*50)break;
+      m[2]=ground(m[0],m[1])+map.height(m[0],m[1]);
+      curtain.mouths.push(m);
+    }
     return curtain;
   }
   // What the pool is told: the fountain, the column, the wind, the fumes, the fissure.
@@ -302,7 +321,7 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     const plume=running?smooth(C.rumble,C.rumble+20,t)*(.4+.6*Math.min(1,uniform.fountain)):0;
     // The column climbs higher the stronger the eruption: two to three and a half kilometres.
     return {vent:uniform.vent,radius:S.rim,cone,fountain:running&&t>=C.rumble?uniform.fountain:0,plume,top:2000+1500*Math.min(1,uniform.fountain),
-      wind:game.wind??[2,1],wet:game.rain??fire?.air?.rain??0,fumes,steam,blasts,night:!!game.night,fissure:running?fissureState(t):null,
+      wind:game.wind??[2,1],wet:game.rain??fire?.air?.rain??0,fumes,steam,blasts,night:!!game.night,fissure:fissureState(),
       quiet:quietState()};
   }
   // After the eruption: how strongly the vent still degasses (0..1, gone after ten minutes),
@@ -320,13 +339,13 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     uniform.vent[2]=floor+map.height(S.x,S.y);
     // (A still picture shows no steam blast: one found now would go off at every step.)
     syncWater();findFumes(game.eye);findSteam(0);blasts.length=0;pool.clear();
-    if(!running&&after>=0&&after<quietTime+300){
+    if(!running&&split<0&&after>=0&&after<quietTime+300){
       // After the eruption: the column as it stood at its end, then the seconds since, so that
       // the last pulses of ash rise, the column lifts off and drifts away and the vent degasses.
       const late=poolState(game),dt=1/15;
       pool.settle(150,{...late,fountain:0,plume:1,top:2500,quiet:null});
       for(let s=0;s<after;s+=dt)pool.step(dt,{...late,quiet:quietState(s)});
-    }else if(running||fumes.length||steam.length){
+    }else if(running||split>=0||fumes.length||steam.length){
       // (Where lava boils water, one littoral blast some seconds before the picture.)
       const state=poolState(game),boiling=steam.find(s=>s[3]>.2);
       pool.settle(Math.max(0,seconds-4),state);
@@ -344,6 +363,7 @@ export function makeEruption(route,{fire=route.fire??null}={}){
   // What the status line says: null, or e.g. "Volcán Tizón erupting · lava 420 m".
   function status(){
     const length=longest>=1000?(longest/1000).toFixed(1)+' km':Math.round(longest/10)*10+' m';
+    if(split>=0)return (running?S.name+' · ':'')+F.name+' · '+Math.round(Math.min(750,front))+' m';
     if(running)return running.t<C.rumble?S.name+' rumbling':S.name+' erupting · lava '+length;
     if(map.flowing)return 'Lava flowing · '+length;
     return null;
@@ -356,12 +376,12 @@ export function makeEruption(route,{fire=route.fire??null}={}){
   }
   // ---- The healing wave ----
   function beginHeal(w){
-    running=null;uniform.fountain=0;afterglow=0;shake=0;after=-1;
+    split=-1;running=null;uniform.fountain=0;afterglow=0;shake=0;after=-1;
     map.beginHeal(w);
   }
   function endHeal(){
     if(!map.healing)return;
-    map.endHeal();longest=0;uniform.ash[2]=0;
+    map.endHeal();front=0;longest=0;uniform.ash[2]=0;
     // The buildings stand again (the impact map raises them) and hold the lava back.
     for(const b of buildings){b.down=false;map.setWall(b.box[0],b.box[1],b.box[2],b.box[3],b.wall)}
   }
@@ -370,16 +390,18 @@ export function makeEruption(route,{fire=route.fire??null}={}){
   // The state is kept only while there is lava or an eruption: a healed world stores nothing.
   let stored='';
   function takeChanges(){
-    const out=map.takeChanges(),state={key:'state',clock:map.clock,t:running?running.t:-1,count,ash:[...uniform.ash]};
+    const out=map.takeChanges(),state={key:'state',split,front,clock:map.clock,t:running?running.t:-1,count,ash:[...uniform.ash]};
     // Written with every save while the volcano erupts (a reload goes on from there), then
     // once a minute while lava flows, and no more once it rests.
-    const kept=!!running||map.covered>0,key=!kept?'':running?JSON.stringify(state):JSON.stringify([count,map.flowing>0?Math.floor(map.clock/60):-1,uniform.ash[2].toFixed(3)]);
+    const live=!!running||split>=0,kept=live||front>0||map.covered>0,key=!kept?'':live?JSON.stringify(state):JSON.stringify([front,count,map.flowing>0?Math.floor(map.clock/60):-1,uniform.ash[2].toFixed(3)]);
     if(!map.healing&&key!==stored){out.push(kept?state:{key:'state',gone:true});stored=key}
     return out;
   }
   function restore(r){
     if(r.key==='state'){
       if(r.clock>map.clock)map.clock=r.clock;
+      if(r.split>=0&&split<0)split=r.split;
+      front=Math.max(front,r.front??0);
       if(r.t>=0&&!running)running={t:r.t};
       count=Math.max(count,r.count??0);
       if(r.ash&&r.ash[2]>uniform.ash[2])uniform.ash=[...r.ash];
@@ -394,15 +416,21 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     map.takeChanges();
   }
   function clear(){
-    stored='';running=null;uniform.fountain=0;afterglow=0;shake=0;longest=0;uniform.ash[2]=0;after=-1;
+    stored='';front=0;split=-1;running=null;uniform.fountain=0;afterglow=0;shake=0;longest=0;uniform.ash[2]=0;after=-1;
     map.clear();pool.clear();
     for(const b of buildings){b.down=false;map.setWall(b.box[0],b.box[1],b.box[2],b.box[3],b.wall)}
   }
-  return {map,pool,uniform,start,frame,settle,shakeAt,status,advance,beginHeal,endHeal,takeChanges,restore,resume,clear,
+  function displacement(x,y){
+    if(front<=0)return 0;
+    const drop=riftDrop(x,y,front);
+    return map.wave&&drop?drop*healKeep(map.wave.age(x,y),healTimes.ground):drop;
+  }
+  return {map,pool,uniform,start,startFissure,displacement,frame,
+    get front(){return front},get split(){return split},get splitHeat(){return fissureRate(split)/F.peak},settle,shakeAt,status,advance,beginHeal,endHeal,takeChanges,restore,resume,clear,
     // What the physics and the traffic ask: lava height [m], molten lava at a place, its state.
-    height:(x,y)=>map.height(x,y),molten:(x,y)=>map.molten(x,y),stateAt:(x,y,out)=>map.stateAt(x,y,out),
+    height:(x,y)=>map.height(x,y)-displacement(x,y),molten:(x,y)=>map.molten(x,y),stateAt:(x,y,out)=>map.stateAt(x,y,out),
     get erupting(){return !!running},get time(){return running?.t??-1},get count(){return count},get longest(){return longest},
     get buildings(){syncBuildings();return buildings},
     // How far the furthest corner of the map lies from (x,y) (for the healing wave's reach).
-    reach:(x,y)=>Math.hypot(Math.max(Math.abs(x-map.x0),Math.abs(map.x0+map.n*map.cell-x)),Math.max(Math.abs(y-map.y0),Math.abs(map.y0+map.n*map.cell-y)))};
+    reach:(x,y)=>Math.hypot(Math.max(Math.abs(x-map.x0),Math.abs(map.x0+map.n*map.cell-x)),Math.max(Math.abs(y-map.y0),Math.abs(map.y0+map.rows*map.cell-y)))};
 }

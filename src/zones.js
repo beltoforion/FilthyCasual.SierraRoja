@@ -26,6 +26,7 @@ import {stormZone} from './supercell.js';
 import {harbourZone,inHarbour} from './harbour.js';
 import {waterZones} from './water-map.js';
 import {volcanoZone} from './volcano.js';
+import {fissure,riftY} from './rift.js';
 import {cortijo,inCortijo} from './buildings/cortijo.js';
 
 const pineHabitat=(x,y)=>forestHabitat(x,y,woods(x,y))>.45;
@@ -45,6 +46,9 @@ export const zones=[
   {key:'castle',name:'Castillo del Espliego',type:'Castle',color:'#8c7b9e',test:inCastleGrounds},
   // The bare upper cone of the Volcán Tizón (volcano.js); its forested foot is open country.
   volcanoZone,
+  {key:'rift',name:fissure.name,type:'Basalt rift',color:'#bf6938',
+    test:(x,y)=>x>fissure.from[0]-100&&x<fissure.to[0]+100&&
+      Math.hypot(Math.max(0,fissure.from[0]-x,x-fissure.to[0])*1.2,y-riftY(x))<120},
   {key:'maples',...autumnWood,color:'#d9472b',test:(x,y)=>autumnCover(x,y)>.15},
   {...cliffZone,test:inCliffs},
   {key:'birchBog',...birchWood,color:'#d6b84a',test:(x,y)=>birchCover(x,y)>.3},

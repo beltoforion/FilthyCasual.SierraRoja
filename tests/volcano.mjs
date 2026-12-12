@@ -73,7 +73,7 @@ const sum=a=>a.reduce((s,v)=>s+v,0);
   assert.equal(effusionRate((C.rise+C.hold)/2),C.peak);
   let total=0,side=0;for(let t=0;t<C.end;t+=.1){total+=effusionRate(t)*.1;side+=fissureRate(t)*.1}
   assert.ok(total>450000&&total<800000,`gefördert ${Math.round(total)} m³`);
-  assert.ok(side>50000&&side<110000&&fissureRate(fissure.opens-1)===0,`die Spalte am Birkenhügel fördert ${Math.round(side)} m³`);
+  assert.ok(side>175000&&side<210000&&fissureRate(fissure.opens-1)===0,`die Spalte von La Grieta fördert ${Math.round(side)} m³`);
 }
 {
   // The fountain stands 120 to 240 m over the vent (60 % of the 200 to 400 m it had: it stood
@@ -257,10 +257,11 @@ assert.ok(eruption.molten((vents.breach[0]-1026)/2,(vents.breach[1]-214)/2)===fa
     if(Math.hypot(x-S.x,y-S.y)>S.rim+20&&route.surface(x,y)>S.top+2)higher++;
   }
   assert.equal(higher,0,'keine Lava liegt außerhalb des Kraters höher als der Kraterrand');
-  // The fissure's lava has run into the ponds of the birch swamp and set there (quenched).
+  // The cone never sets off the separate fissure or pours lava in the birch swamp.
+  assert.equal(eruption.front,0);
   let inPond=0;
   for(let c=0;c<eruption.map.cells;c++)if(eruption.map.water[c]>0&&eruption.map.rock[c]>.3)inPond++;
-  assert.ok(inPond>10,`die Lava der Spalte füllt Teiche der Turbera (${inPond} Zellen)`);
+  assert.equal(inPond,0);
 }
 // The traffic waits before molten lava and crawls over cooled lava (traffic.js reads it).
 assert.match(readFileSync('src/traffic.js','utf8'),/lava\.molten\(look\.x,look\.y\)/);

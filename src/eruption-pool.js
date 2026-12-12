@@ -147,7 +147,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
   // it ends on the ground (landed 2 marks it: the cone's shape does not hold there).
   // The height of each mouth's jet now [m]: 15 to 40 m by the fissure's strength, each pulsing
   // on its own beat of 2 to 5 s (set by step, drawn by pack); the way along the fissure.
-  const curtainH=new Float32Array(8),curtainDir=[1,0];
+  const curtainH=new Float32Array(101),curtainDir=[1,0];
   let curtain=null;
   function curtainClot(i,m,k){
     // Most clots are thrown to the top of the jet, where it breaks into clots that fan out to its
@@ -203,7 +203,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
       curtainDir[0]=(last[0]-ms[0][0])/l;curtainDir[1]=(last[1]-ms[0][1])/l;
       const strong=Math.min(1.2,fis.strength);
       for(let k=0;k<ms.length;k++){
-        const beat=.5+.3*Math.sin(clock*6.2832/(2+.45*k)+1.7*k)+.2*Math.sin(clock*6.2832/(3.1+.6*((k*3)%5))+.9*k);
+        const beat=.5+.3*Math.sin(clock*6.2832/(2+.45*(k%7))+1.7*k)+.2*Math.sin(clock*6.2832/(3.1+.6*((k*3)%5))+.9*k);
         curtainH[k]=(15+25*beat)*(.75+.25*hashOf(k,3))*(.45+.55*Math.min(1,strong));
       }
       // (By day more of them: there the top of a jet is its clots, not a glow.)
@@ -508,7 +508,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
     // overlap into a nearly closed wall of fire.
     if(curtain){
       const yaw=Math.atan2(curtainDir[1],curtainDir[0]),q=[Math.cos(yaw/2),0,0,Math.sin(yaw/2)],on=Math.min(1,curtain.strength*2);
-      for(let k=0;k<curtain.mouths.length&&room(16);k++){
+      for(let k=0;k<curtain.mouths.length&&room(28);k++){
         const m=curtain.mouths[k],h=curtainH[k],w=1+.15*Math.sin(clock*9.1+k*2.3);
         const d=Math.hypot(m[0]-at[0],m[1]-at[1],m[2]-at[2]),hand=handOf(d);
         for(let j=0;j<7;j++){
@@ -539,7 +539,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
     // A continuous line of fire 3 to 6 m high along the whole active fissure, at its foot.
     if(curtain&&room(24)){
       const ms=curtain.mouths,yaw=Math.atan2(curtainDir[1],curtainDir[0]),q=[Math.cos(yaw/2),0,0,Math.sin(yaw/2)],on=Math.min(1,curtain.strength*2);
-      for(let k=0;k+1<ms.length;k++)for(let j=0;j<3;j++){
+      for(let k=0;k+1<ms.length&&room(6);k++)for(let j=0;j<3;j++){
         const u=(j+.5)/3,x=ms[k][0]+(ms[k+1][0]-ms[k][0])*u,y=ms[k][1]+(ms[k+1][1]-ms[k][1])*u,z0=ms[k][2]+(ms[k+1][2]-ms[k][2])*u;
         const h=4.5+1.5*Math.sin(clock*5.3+k*1.7+j*2.1),d=Math.hypot(x-at[0],y-at[1],z0-at[2]),hand=handOf(d);
         const sx=Math.max(1.6,.002*d),sz=Math.max(h*.5,.002*d),a=(night?.7:.85)*on;

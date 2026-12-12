@@ -1,3 +1,4 @@
+import {riftShader} from './rift.js';
 import {makeFloodFeed,bedDeclarations,moveBed} from './tsunami-render.js';
 import {compactKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
@@ -1308,7 +1309,7 @@ ${compact?compactEvents:`  // Meteor craters: one read of the impact map moves, 
   fireSplat(p,s,q,surface,color,origin);
   // Lava (lava-shader.js): the ground lifted onto the flows, what they bury, the snags of trees.
   lavaSplat(p,s,q,surface,color,origin);
-`}${moveBed}  // Grass sways a little; not where the storm has laid it flat.
+`}${moveBed}${riftShader}  // Grass sways a little; not where the storm has laid it flat.
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4)*(1.-smoothstep(.1,.4,stormWind));
   if(batchKind==0||batchKind==3||batchKind==4||batchKind==7||batchKind==8){
     if(looseType>0&&p.w>.001){
@@ -3223,11 +3224,13 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // Without float colour buffers there is no cloud layer: the clouds are painted with the sky, behind all.
     const layered=floating&&!!route;
     floodFeed.add(waterBatches,cam,w,h,sun,lit,seconds);
+    const floodLevel=route?.tsunami?.levelAt(cam.eye[0],cam.eye[1]);
     renderer.render({camera:cam,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       post:{grade:realism.grade,occlusion:tier.occlusion?realism.occlusion:0,bloom:realism.bloom?.08:0,exposure:lit.levels[1],
         // The one atmosphere (lighting.js): over land, sea, volume and the cloud layer alike.
         grading:lit.grading,atmosphere:floating&&lit.atmosphere?{...lit.atmosphere,...cellHaze,hazeFloor:floorSampler,hazeFloorBox:cloudFloor.box,
-          hazeShowerMap:showerSampler,hazeShowers:showerPlace,hazeCloudFloor:[eyeFloor]}:null,
+          hazeShowerMap:showerSampler,hazeShowers:showerPlace,hazeCloudFloor:[eyeFloor],
+          floodDepth:[floodLevel==null?0:Math.max(0,floodLevel-cam.eye[2])]}:null,
         // Sun shadows of the stages: with the light model the composite takes out the sun's
         // share in the colour of the hour, else it darkens by the fixed tint.
         stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12],

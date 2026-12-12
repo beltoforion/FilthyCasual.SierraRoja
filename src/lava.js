@@ -31,7 +31,7 @@ import {healTimes,healKeep} from './heal.js';
 // Metres per cell, cells per side of the map, cells per side of a tile sent to the GPU,
 // of a block whose ground is asked at once and of a block stored in the browser, and
 // fine cells per side of a cell of the coarse map.
-export const lavaCell=3,lavaSide=512,lavaTile=32,groundBlock=16,lavaBlock=64,lavaCoarse=8;
+export const lavaCell=3,lavaSide=512,lavaRows=896,lavaTile=32,groundBlock=16,lavaBlock=64,lavaCoarse=8;
 // Seconds of one step of the flow.
 export const lavaStep=.2;
 // Material of the lava. rho: density [kg/m3]; eta: viscosity at the vent [Pa s] and how
@@ -83,9 +83,9 @@ const rough=(i,j)=>lavaRough.ground*(1.1*(blob(i,j,8,977)-.5)+.6*(blob(i,j,2.6,3
 const moves=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
 const edge=lavaCell/(1+Math.SQRT2);
 
-// The map over the square with corner (x0,y0). ground(x,y): height of the land there.
-export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
-  const cells=n*n,area=cell*cell;
+// The map over the grid with corner (x0,y0). ground(x,y): height of the land there.
+export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
+  const cells=n*rows,area=cell*cell;
   // base: the land (NaN until asked); rock: lava set there; h: molten lava; heat: of the
   // molten lava, or of the rock while it cools; u,v: the flow's velocity [m/s]; wall:
   // what stands on a cell and holds lava back (a building), until it falls.
@@ -108,16 +108,16 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   const flag=new Uint8Array(cells),LIVE=1,TOUCHED=2,COOLING=4,COVERED=8;
   let liveCount=0,touchCount=0,coolCount=0;
   // Tiles for the GPU, blocks for the store, the coarse map and its rows.
-  const tiles=n/lavaTile,blocks=n/lavaBlock,gn=n/lavaCoarse;
+  const tiles=n/lavaTile,blocks=n/lavaBlock,gn=n/lavaCoarse,gh=rows/lavaCoarse,tileCount=tiles*rows/lavaTile;
   // The tiles to send are a queue (first in, first out), so that none waits for ever.
-  const gpuDirty=new Uint8Array(tiles*tiles),gpuList=new Int32Array(tiles*tiles),changed=new Set();
+  const gpuDirty=new Uint8Array(tileCount),gpuList=new Int32Array(tileCount),changed=new Set();
   let gpuCount=0,gpuHead=0,coarseCount=0;
-  const coarseFlag=new Uint8Array(gn*gn),coarseList=new Int32Array(gn*gn);
-  const texels=new Float32Array(cells*4),coarse=new Uint8Array(gn*gn*4);
+  const coarseFlag=new Uint8Array(gn*gh),coarseList=new Int32Array(gn*gh);
+  const texels=new Float32Array(cells*4),coarse=new Uint8Array(gn*gh*4);
   // Cells first covered since they were last handed out (for the fire and the buildings).
   const fresh=[];
   let wave=null,clock=0,sinceCool=0,erupted=0,lavaCells=0,rect=[0,0,-1,-1];
-  const map={x0,y0,n,cell,cells,texels,coarse,gn,tiles,base,rock,h,heat,glow,u,v,flush:false,
+  const map={x0,y0,n,rows,gh,cell,cells,texels,coarse,gn,tiles,base,rock,h,heat,glow,u,v,flush:false,
     get clock(){return clock},set clock(t){clock=t},
     // Volume poured out in all, molten cells now, cells with lava of any kind.
     get erupted(){return erupted},get flowing(){return liveCount},get cooling(){return coolCount},get covered(){return lavaCells},
@@ -125,10 +125,10 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
     get rect(){return rect},get healing(){return !!wave},get wave(){return wave},
     // Whether the shader has anything to read, and whether anything glows.
     get active(){return lavaCells>0},get glowing(){return liveCount>0||coolCount>0},
-    bytesGPU:cells*8+gn*gn*4,bytesCPU:cells*(4*15+4*3+1)+cells*16+gn*gn*4};
+    bytesGPU:cells*8+gn*gh*4,bytesCPU:cells*(4*15+4*3+1)+cells*16+gn*gh*4};
   const at=(x,y)=>{
     const i=Math.floor((x-x0)/cell),j=Math.floor((y-y0)/cell);
-    return i<0||j<0||i>=n||j>=n?-1:j*n+i;
+    return i<0||j<0||i>=n||j>=rows?-1:j*n+i;
   };
   // The land under cell c, asked of the world for its whole block the first time.
   function land(c){
@@ -163,7 +163,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
     const r=Math.ceil(radius/cell),ci=Math.floor((x-x0)/cell),cj=Math.floor((y-y0)/cell);
     let spots=0;
     for(let pass=0;pass<2;pass++)for(let j=cj-r;j<=cj+r;j++)for(let i=ci-r;i<=ci+r;i++){
-      if(i<1||j<1||i>=n-1||j>=n-1||Math.hypot(x0+(i+.5)*cell-x,y0+(j+.5)*cell-y)>Math.max(radius,cell*.75))continue;
+      if(i<1||j<1||i>=n-1||j>=rows-1||Math.hypot(x0+(i+.5)*cell-x,y0+(j+.5)*cell-y)>Math.max(radius,cell*.75))continue;
       if(!pass){spots++;continue}
       const c=j*n+i;land(c);
       rock[c]=(rock[c]>0?rock[c]:0)+volume/spots/area;
@@ -178,7 +178,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   function pour(x,y,volume,radius=4,hot=1){
     const r=Math.ceil(radius/cell),ci=Math.floor((x-x0)/cell),cj=Math.floor((y-y0)/cell),spots=[];
     for(let j=cj-r;j<=cj+r;j++)for(let i=ci-r;i<=ci+r;i++){
-      if(i<1||j<1||i>=n-1||j>=n-1)continue;
+      if(i<1||j<1||i>=n-1||j>=rows-1)continue;
       if(Math.hypot(x0+(i+.5)*cell-x,y0+(j+.5)*cell-y)<=Math.max(radius,cell*.75))spots.push(j*n+i);
     }
     if(!spots.length||volume<=0)return 0;
@@ -196,7 +196,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   // (the surface glow drawn toward the heat inside, time constant `every` s).
   function churn(x,y,radius,dt,every=4){
     const r=Math.ceil(radius/cell),ci=Math.floor((x-x0)/cell),cj=Math.floor((y-y0)/cell),k=Math.min(1,dt/every);
-    for(let j=Math.max(1,cj-r);j<=Math.min(n-2,cj+r);j++)for(let i=Math.max(1,ci-r);i<=Math.min(n-2,ci+r);i++){
+    for(let j=Math.max(1,cj-r);j<=Math.min(rows-2,cj+r);j++)for(let i=Math.max(1,ci-r);i<=Math.min(n-2,ci+r);i++){
       const c=j*n+i;
       if(!(h[c]>.3)||Math.hypot(x0+(i+.5)*cell-x,y0+(j+.5)*cell-y)>radius)continue;
       const was=glow[c];glow[c]+=(heat[c]-glow[c])*k;
@@ -228,7 +228,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
       if(hc<=0)continue;
       touch(c);
       const i=c%n,j=(c-i)/n;
-      if(i<1||j<1||i>=n-1||j>=n-1)continue;
+      if(i<1||j<1||i>=n-1||j>=rows-1)continue;
       const top=land(c)+rock[c]+hc,T=heat[c],G=glow[c],ycr=yieldOf(T)*stiff[c],k3=fluxOf(T);
       // Into bare ground the lava has to break its crust first: the front holds until the
       // lava behind it stands high enough, then bursts out glowing (a breakout).
@@ -360,7 +360,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   function height(x,y){
     if(!lavaCells)return 0;
     const gx=(x-x0)/cell-.5,gy=(y-y0)/cell-.5,i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j;
-    if(i<0||j<0||i+1>=n||j+1>=n)return 0;
+    if(i<0||j<0||i+1>=n||j+1>=rows)return 0;
     const c=j*n+i;
     let v=(shown(c)*(1-fx)+shown(c+1)*fx)*(1-fy)+(shown(c+n)*(1-fx)+shown(c+n+1)*fx)*fy;
     // The hummocks of a thick crusted flow, as the shader draws them (lava-shader.js).
@@ -396,7 +396,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   const centre=c=>{const i=c%n;return [x0+(i+.5)*cell,y0+((c-i)/n+.5)*cell]};
   // A building's footprint holds lava back until it falls (height 0).
   function setWall(x0b,y0b,x1b,y1b,height){
-    for(let j=Math.max(0,Math.floor((y0b-y0)/cell));j<=Math.min(n-1,Math.floor((y1b-y0)/cell));j++)
+    for(let j=Math.max(0,Math.floor((y0b-y0)/cell));j<=Math.min(rows-1,Math.floor((y1b-y0)/cell));j++)
       for(let i=Math.max(0,Math.floor((x0b-x0)/cell));i<=Math.min(n-1,Math.floor((x1b-x0)/cell));i++)wall[j*n+i]=height;
   }
   // ---- The GPU ----
@@ -421,7 +421,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   }
   // Every tile is to be sent again; flush: the renderer sends the whole map at once.
   function allTiles(whole=false){
-    gpuCount=gpuHead=0;for(let t=0;t<tiles*tiles;t++){gpuDirty[t]=1;gpuList[gpuCount++]=t}
+    gpuCount=gpuHead=0;for(let t=0;t<tileCount;t++){gpuDirty[t]=1;gpuList[gpuCount++]=t}
     takeCoarse(true);if(whole)map.flush=true;
   }
   // The coarse map (24 m cells): r the glow of molten lava and hot rock, g the share of
@@ -429,7 +429,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   // light of the lava reaches only so high over it), a the molten share. The coarse cells whose fine cells changed are worked out again; returns
   // whether any was (force: all of them).
   function takeCoarse(force=false){
-    if(force){coarseCount=0;for(let g=0;g<gn*gn;g++){coarseFlag[g]=1;coarseList[coarseCount++]=g}}
+    if(force){coarseCount=0;for(let g=0;g<gn*gh;g++){coarseFlag[g]=1;coarseList[coarseCount++]=g}}
     if(!coarseCount)return false;
     const N=lavaCoarse*lavaCoarse;
     for(let k=0;k<coarseCount;k++){
@@ -498,13 +498,13 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
     // The ground is asked of the world again (healed craters, the stiffness of rubble).
     base.fill(NaN);
     liveCount=touchCount=coolCount=0;lavaCells=0;erupted=0;owed=0;fresh.length=0;
-    for(let b=0;b<blocks*blocks;b++)changed.add(b);
+    for(let b=0;b<blocks*rows/lavaBlock;b++)changed.add(b);
     allTiles(true);rect=[0,0,-1,-1];
   }
   // The ground changed within `radius` of (x,y) (a crater): it is asked of the world again.
   function reground(x,y,radius){
     const b0=Math.max(0,Math.floor((x-radius-x0)/cell/groundBlock)),b1=Math.min(n/groundBlock-1,Math.floor((x+radius-x0)/cell/groundBlock));
-    const c0=Math.max(0,Math.floor((y-radius-y0)/cell/groundBlock)),c1=Math.min(n/groundBlock-1,Math.floor((y+radius-y0)/cell/groundBlock));
+    const c0=Math.max(0,Math.floor((y-radius-y0)/cell/groundBlock)),c1=Math.min(rows/groundBlock-1,Math.floor((y+radius-y0)/cell/groundBlock));
     for(let bj=c0;bj<=c1;bj++)for(let bi=b0;bi<=b1;bi++){
       for(let q=bj*groundBlock;q<(bj+1)*groundBlock;q++)for(let p=bi*groundBlock;p<(bi+1)*groundBlock;p++){const c=q*n+p;base[c]=NaN;if(h[c]>0)list(c)}
     }
@@ -513,14 +513,14 @@ export function makeLavaMap({x0,y0,n=lavaSide,cell=lavaCell},ground){
   // (also after a reload, when the house is brought down again without spilling).
   function soften(x0b,y0b,x1b,y1b){
     const i0=Math.max(2,Math.floor((x0b-x0)/cell)),i1=Math.min(n-3,Math.floor((x1b-x0)/cell));
-    const j0=Math.max(2,Math.floor((y0b-y0)/cell)),j1=Math.min(n-3,Math.floor((y1b-y0)/cell));
+    const j0=Math.max(2,Math.floor((y0b-y0)/cell)),j1=Math.min(rows-3,Math.floor((y1b-y0)/cell));
     for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){land(j*n+i);stiff[j*n+i]=.2}
   }
   // A building that held the lava back has fallen: the molten lava round its footprint
   // (two cells wide) slumps into it, as far as there is enough, up to the level round it.
   function spill(x0b,y0b,x1b,y1b){
     const i0=Math.max(2,Math.floor((x0b-x0)/cell)),i1=Math.min(n-3,Math.floor((x1b-x0)/cell));
-    const j0=Math.max(2,Math.floor((y0b-y0)/cell)),j1=Math.min(n-3,Math.floor((y1b-y0)/cell));
+    const j0=Math.max(2,Math.floor((y0b-y0)/cell)),j1=Math.min(rows-3,Math.floor((y1b-y0)/cell));
     if(i1<i0||j1<j0)return 0;
     let level=0,count=0,spare=0,hot=0;
     const ring=[],inside=[];

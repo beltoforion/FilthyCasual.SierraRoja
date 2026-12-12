@@ -86,7 +86,7 @@ for(let i=0;i<1500;i++){
     assert.ok(f.vx.every(Number.isFinite)&&f.vy.every(Number.isFinite));
   }
 }
-assert.ok(Math.abs(peak-50)<.35,'coastal crest in metres: '+peak);
+assert.ok(Math.abs(peak-40)<.35,'coastal crest in metres: '+peak);
 assert.ok(coastArrival>20&&coastArrival<townArrival&&townArrival<peakAt);
 assert.ok(incoming< -10&&outgoing>4,'runup and seaward return');
 assert.ok(town(f.depth)<.5,'the inundated hillside drained');

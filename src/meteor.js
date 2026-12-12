@@ -84,11 +84,16 @@ export const stormFells=190,stormFellsTree=170;
 // cells that are not marked are emptied, and the marks are dropped.
 // The rectangle of the world the map covers: the road network with a margin.
 export function mapBox(route,{cell=impactCell,margin=260}={}){
-  const pts=route.roads.flatMap(r=>r.points);
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
-  for(const [x,y] of pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
-  x0=Math.floor((x0-margin)/cell)*cell;y0=Math.floor((y0-margin)/cell)*cell;
-  const nx=Math.ceil((x1+margin-x0)/cell),ny=Math.ceil((y1+margin-y0)/cell);
+  for(const road of route.roads){
+    const pad=Math.min(margin,road.lane?.damageMargin??margin);
+    for(const [x,y] of road.points){
+      x0=Math.min(x0,x-pad);x1=Math.max(x1,x+pad);
+      y0=Math.min(y0,y-pad);y1=Math.max(y1,y+pad);
+    }
+  }
+  x0=Math.floor(x0/cell)*cell;y0=Math.floor(y0/cell)*cell;
+  const nx=Math.ceil((x1-x0)/cell),ny=Math.ceil((y1-y0)/cell);
   return {x0,y0,nx,ny,x1:x0+nx*cell,y1:y0+ny*cell};
 }
 export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
@@ -276,16 +281,24 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     if(n)stormFalls(x,y,reach);
     return n;
   }
-  // Share the directional damage map with the tsunami. Stamp each grid
-  // square once per damage grade and check whole roofs once per batch.
+  // The ground can be scoured long before a house fails. Keep the high
+  // vegetation load out of structure cells, including in saved damage.
   function surge(x,y,size,load,dir){
     const first=(p,o)=>Math.ceil((p-size*.5-o)/cell-.5);
     const i0=Math.max(0,first(x,x0)),i1=Math.min(nx,first(x+size,x0));
     const j0=Math.max(0,first(y,y0)),j1=Math.min(ny,first(y+size,y0));
     let changed=false;
-    for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++)
-      if(stormCell(index(i,j),load,dir,load>>1))changed=true;
+    for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
+      const c=index(i,j);
+      if(stormCell(c,flags[c]&STRUCTURE?0:load,dir,load>>1))changed=true;
+    }
     return changed;
+  }
+  // Store failure at the roof centre, just as stormFalls and restoreStorm
+  // read it. Other disasters keep their own thresholds.
+  function surgeBuilding(x,y,dir){
+    const c=at(x,y);
+    return c>=0&&stormCell(c,255,dir,0);
   }
   // Buildings near (x,y) whose centre the storm has hit hard enough collapse as a whole.
   function stormFalls(x,y,reach=Infinity){
@@ -542,7 +555,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // Impacts since the last call, for storing.
   const takeNew=()=>fresh.splice(0);
   Object.assign(map,{stamp,settle,syncStructures,recent,fell,height,craterOf,blastAt,damage,collapsed,clears,upload,uniforms,clear,takeNew,
-    storm,gustAt,takeStorm,restoreStorm,beginHeal,endHeal,reach,craterHeight,surge,finishSurge:()=>stormFalls(0,0)});
+    storm,gustAt,takeStorm,restoreStorm,beginHeal,endHeal,reach,craterHeight,surge,surgeBuilding,finishSurge:()=>stormFalls(0,0)});
   Object.defineProperty(map,'healing',{get:()=>!!wave});
   // Whether the shader has anything to read: craters, the storm's track or what the lava felled.
   return Object.defineProperty(map,'active',{get:()=>impacts.length>0||map.stormCells>0||map.fallen>0});

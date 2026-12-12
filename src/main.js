@@ -45,7 +45,7 @@ import {setupPlayground,setupChoice,makeMeteorShower} from './playground.js';
 const el=id=>document.getElementById(id);
 for(const tag of document.querySelectorAll('[data-program-version]'))tag.textContent='v'+programVersion;
 const canvas=el('scene'), dialog=el('guide'), notice=el('notice');
-const shots=setupScreenshots(canvas);
+const shots=setupScreenshots(canvas,tell);
 const thunder=startThunder();
 const mouseLook=attachCameraLook(canvas);
 const pressed=new Set();
@@ -377,10 +377,15 @@ function erupt(){
   tell(volcanoSite.name+' bricht aus'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
 }
 el('volcano').onclick=erupt;
+el('fissure').onclick=()=>{
+  const result=eruption.startFissure();
+  tell(result==='healing'?'Wiederherstellung läuft':result==='erupting'?'La Grieta bricht bereits aus':
+    'Spalteneruption · La Grieta am nördlichen Rundkurs');
+};
 el('tsunami').onclick=()=>{
   if(healWave.active){tell('Wiederherstellung läuft');return}
   if(!tsunami.start()){tell('Der Tsunami läuft bereits');return}
-  tell('Tsunami aus Osten · Küste in etwa 30 Sekunden');
+  tell('Tsunami aus Osten · Costa Clara in etwa 35 Sekunden');
 };
 syncCamera();
 for(const button of cameraOptions)button.onclick=()=>{
@@ -548,6 +553,7 @@ const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
 const degrees=r=>r*180/Math.PI;
 const pos=n=>n.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:false});
+const compactMap=matchMedia('(max-width:460px),(max-height:420px)');
 function locationText(cam){
   const [dx,dy,dz]=cam.forward;
   const yaw=(degrees(Math.atan2(dx,dy))+360)%360,pitch=degrees(Math.asin(clamp(dz,-1,1)));
@@ -580,6 +586,11 @@ function telemetry(){
   }
   el('speed').textContent=String(speed);el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
+  // Follow the marker even while the free camera has its own readout.
+  const precision=compactMap.matches?0:1;
+  el('map-x').textContent=vehicle.x.toFixed(precision);
+  el('map-y').textContent=vehicle.y.toFixed(precision);
+  el('map-z').textContent=vehicle.z.toFixed(1);
   const n=aloft?Math.round(vehicle.rpm/2600*22):speed>0?Math.round(vehicle.rpm/6550*22):3;
   revs.forEach((v,i)=>v.classList.toggle('on',i<n));
   map.updatePlayer(vehicle);

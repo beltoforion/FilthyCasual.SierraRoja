@@ -1,3 +1,4 @@
+import {riftRoad,fissure} from './rift.js';
 import {valleyView} from './yosemite.js';
 import {shops} from './promenade-plan.js';
 import {places,coastRoad} from './regions.js';
@@ -68,7 +69,9 @@ export function makeLocations(route){
   // The Cortijo del Romero: on its track 34 m before the yard, looking down it at the house and the barn.
   const farmView=onLane(cortijoLane,{back:34});
   const farm={name:cortijo.name,type:cortijo.type,...farmView,color:cortijo.color};
-  const locations=[...places,valleyView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge,volcano,visitor,farm].map(p=>({...p}));
+  const riftView=onLane(riftRoad,{before:[-1224,1621],towards:[-1100,1745]});
+  const rift={...riftView,name:fissure.name,type:'Fissure',color:'#bf6938'};
+  const locations=[...places,valleyView,shrine,autumn,cliffs,castle,birches,tornado,harbour,lakeShore,bridge,volcano,visitor,farm,rift].map(p=>({...p}));
   const forest=route.at(1150);
   Object.assign(locations[3],{x:forest.x+1.75*forest.nx,y:forest.y+1.75*forest.ny,angle:Math.atan2(-forest.ny,forest.nx)});
   const photoLocations=new Map([
@@ -132,6 +135,7 @@ export function makeLocations(route){
   ['#puente-viejo',{...oldBridgeView}],
   ['#salto-del-cerro',{...fallView}],
   ['#laguna-de-las-nieves',{...tarnView}],
+  ['#spalte',riftView],
   ['#vulkan',{...volcanoView}],
   ['#vulkan-nacht',{...volcanoView,weather:'night'}],
   ['#centro-de-visitantes',{...visitorView}],

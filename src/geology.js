@@ -56,6 +56,25 @@ export function makeRockDetail(){
   return {patch,clast,tiles};
 }
 
+// Project solid cliff and cap samples onto a coarser height field. Ignore
+// loose rubble and keep the footprint local to the centre of each cell.
+export function* surveyRock(tiles,{x0,y0,dx,nx,ny},top){
+  let batch=0;
+  for(const {records,small} of tiles?.values()??[]){
+    if(small)continue;
+    for(let k=0;k<records.length;k+=16){
+      if(records[k+7])continue;
+      const u=(records[k]-x0)/dx,v=(records[k+1]-y0)/dx;
+      const i=Math.round(u),j=Math.round(v);
+      if(i<0||i>=nx||j<0||j>=ny||Math.abs(i-u)>.2||Math.abs(j-v)>.2)continue;
+      const index=i+j*nx;
+      top[index]=Math.max(top[index],records[k+2]);
+    }
+    batch+=records.length/16;
+    if(batch>12000){yield;batch=0}
+  }
+}
+
 // Broad debris fans use the same height field for the terrain, vegetation and suspension.
 export function makeTalus(){
   const cell=80,tiles=new Map(),formations=[];
