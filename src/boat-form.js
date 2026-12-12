@@ -928,7 +928,9 @@ function* boatTargetSteps(car,base){
   for(let k=0;k<170;k++){
     if(due())yield;
     const c=carIn[k],b=boatIn[k],n=Math.min(c.length,b.length);
-    const keep=i=>wheel(i)?hash(i,7):carZ(i)<.34?carZ(i)-10:2+hash(i,7);
+    // Use all submerged bodywork, including the skirts of the flared
+    // arches, before taking splats from a rotating wheel.
+    const keep=i=>wheel(i)?hash(i,7):carZ(i)<WL?carZ(i)-10:2+hash(i,7);
     c.sort((p,q)=>keep(q)-keep(p));
     const kept=c.slice(0,n).sort((p,q)=>carZ(q)-carZ(p));
     b.sort((p,q)=>boat[q].p[2]-boat[p].p[2]);
@@ -960,7 +962,9 @@ function* boatTargetSteps(car,base){
     if(!wheel(i)){late.push(i);continue}
     const at=slabOf(carY(i));
     let j=-1;
-    for(let d=0;d<=6&&j<0;d++)for(const k of d?[at-d,at+d]:[at]){
+    // Four neighbouring slabs plus the width of the wheel splat's own
+    // slab keep the longitudinal displacement within 20 cm.
+    for(let d=0;d<=4&&j<0;d++)for(const k of d?[at-d,at+d]:[at]){
       const list=bySlab[k];
       if(j<0&&list&&list.length)j=list.pop();
     }

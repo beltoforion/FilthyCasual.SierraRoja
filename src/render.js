@@ -1,3 +1,4 @@
+import {compactKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
@@ -6,7 +7,7 @@ import {wildCell,wildLimits} from './wilds.js';
 import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './engine/cells.js';
 import {packSplat,boxType,isBox} from './engine/splat-format.js';
 import {dustLimit} from './wheel-dust.js';
-import {makeTrackWindow,trackShader,trackFragmentShader,trackTexels} from './tracks.js';
+import {makeTrackWindow,trackCell,trackShader,trackFragmentShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
 import {healShader,healTimes} from './heal.js';
 import {fireShader,makeFireFeed,fireUnit,fireGlowUnit} from './fire-shader.js';
@@ -74,7 +75,7 @@ const shadowLimit=14;
 const rockSamples=32;
 const coverStarts=coverLevels.map((_,level)=>groundLattice.side**2+
   coverLevels.slice(0,level).reduce((sum,l)=>sum+64*l.side*l.side,0));
-const groundGridShader=`
+const groundGridShader=compact=>`
 const int groundSide=${groundLattice.side};
 const float groundStep=${groundLattice.step.toFixed(1)},groundSnap=${groundLattice.snap.toFixed(1)};
 vec2 groundOffset(vec2 eyeXY){return (groundSnap/groundStep)*floor(eyeXY/groundSnap+.5);}
@@ -127,7 +128,7 @@ bool coverProfile(vec2 xy,int level,out vec3 profile){
 float nearGroundFade(float distanceXY){return 1.-smoothstep(90.,119.,distanceXY);}
 float middleGroundFade(float distanceXY){return 1.-smoothstep(170.,204.,distanceXY);}
 float coastDistance(vec2 xy){return 682.+26.*sin(xy.y/129.)+10.*sin(xy.y/52.)-xy.x;}
-${harbourBasinShader}
+${compact?compactBasin:harbourBasinShader}
 ${seaSurfaceShader}
 
 `;
@@ -162,8 +163,93 @@ vec3 carShadowAt(vec2 xy){
   return 1.-mix(vec3(.64,.62,.56),vec3(.34,.30,.27),boatMorph)*max(max(.97*bodyShadow,contact)*(1.-planeMorph),planeShade)*carSolid;
 }`;
 
+const carFinish=`  if(batchKind==1&&surfaceType>=M_carPaint&&surfaceType<=M_sideGlass){
+    vec3 localView=normalize(transpose(bodyFrame)*(eye-world));
+    vec3 n;
+    if(surfaceType==M_screenGlass)n=normalize(vec3(p.x*.12,p.y<0.?-.63:.70,.82));
+    else if(surfaceType==M_sideGlass)n=normalize(vec3(sign(p.x),0.,.31));
+    else{
+      float top=smoothstep(.43,.88,p.z),side=smoothstep(.67,.99,abs(p.x));
+      n=normalize(vec3(sign(p.x)*side,sign(p.y)*smoothstep(1.65,2.09,abs(p.y)),
+        .18+top*(1.-side*.91)));
+    }
+    // The sports car's flat splats carry their surface normal as third axis.
+    if(sportsLocal>0.){
+      vec3 flatNormal=rotateQ(vec3(0,0,1),q);
+      if(dot(flatNormal,p.xyz-vec3(0,clamp(p.y,-1.3,1.5),.48))<0.)flatNormal=-flatNormal;
+      n=normalize(mix(n,flatNormal,sportsLocal));
+    }
+    // The boat's splats carry their outward normal as third axis (boat-form.js).
+    if(boatLocal>0.)n=normalize(mix(n,rotateQ(vec3(0,0,1),q),boatLocal));
+    if(planeLocal>0.)n=normalize(mix(n,rotateQ(vec3(0,0,1),q),planeLocal));
+    vec3 own=color;
+    vec3 refl=bodyFrame*reflect(-localView,n);
+    vec3 sun=normalize(${sunVector});
+    float fresnel=pow(1.-clamp(dot(n,localView),0.,1.),4.);
+    vec3 environment=mix(vec3(.32,.28,.22),vec3(.65,.77,.85),smoothstep(-.09,.20,refl.z));
+    float gloss=pow(max(0.,dot(refl,sun)),surfaceType==M_carPaint?54.:85.);
+    if(surfaceType==M_carPaint){
+      color*=.78+.22*max(0.,dot(bodyFrame*n,sun));
+      float sheen=pow(max(0.,dot(refl,sun)),10.);
+      vec3 highlight=vec3(1.,.92,.76)*(.55*gloss+.07*sheen);
+      // The sports car's clear coat: a broad, soft highlight that never burns out.
+      // Upright faces keep 60 % of it, so no haze rises on the buttresses.
+      float upright=mix(.6,1.,smoothstep(.5,.9,n.z));
+      highlight=mix(highlight,vec3(.42,.26,.24)*pow(max(0.,dot(refl,sun)),9.)*upright,sportsLocal);
+      // The plane's doped skin: a broad sheen that runs over the splats as a gradient, no sharp glint on single ones.
+      // A face turned from the sun carries none of it: the shaded cabin side stays orange.
+      highlight=mix(highlight,vec3(.50,.42,.34)*pow(max(0.,dot(refl,sun)),11.)*.40*smoothstep(-.05,.30,dot(bodyFrame*n,sun)),planeLocal);
+      color=mix(color,environment,.05+.25*fresnel)+highlight;
+      color=min(color,mix(vec3(8.),mix(vec3(.56,.10,.12),vec3(.94,.72,.72),smoothstep(.5,.9,n.z)),sportsLocal));
+    }else{
+      // Trace the two headrests, shoulder bolsters and their steel posts
+      // through each pane so the cabin retains depth from any angle.
+      float upholstery=0.,edgeLight=0.,nearestHit=8.;
+      for(int i=0;i<8;i++){
+        int part=i/2;
+        float cx=i%2==0?-.38:.38;
+        vec3 size=part==0?vec3(.205,.101,.161):part==1?vec3(.129,.066,.068):vec3(.011,.013,.072);
+        vec3 center=part==0?vec3(cx,-.09,.998):part==1?vec3(cx,-.139,1.291):
+          vec3(cx+(part==2?.065:-.065),-.127,1.194);
+        // The sports car's seats sit lower and further back.
+        center+=carMorph*vec3(0,-.06,-.055-.36*(center.z-.998));
+        vec3 origin=(p.xyz-center)/size,ray=localView/size;
+        float nearest=max(0.,dot(origin,ray)/dot(ray,ray));
+        float shell=length(origin-nearest*ray);
+        float hit=1.-smoothstep(.82,1.08,shell);
+        if(hit>.02&&nearest<nearestHit){
+          nearestHit=nearest;upholstery=hit;
+          edgeLight=part>=2?.29:.20*smoothstep(.35,1.0,shell)+.10*clamp((p.z-nearest*localView.z-center.z)/size.z,0.,1.);
+        }
+      }
+      // Smoked blue glazing softens the seat silhouettes under the white roof.
+      vec3 cabin=mix(vec3(.070,.105,.134),vec3(.25,.33,.40),smoothstep(.98,1.46,p.z));
+      cabin=mix(cabin,vec3(.058,.079,.095)+vec3(edgeLight)*.35,upholstery*.57*(1.-carMorph));
+      float horizon=smoothstep(-.05,.08,refl.z+.035*sin(11.*refl.x)+.018*cos(27.*refl.y));
+      vec3 glassSky=mix(vec3(.12,.16,.19),environment,horizon);
+      float film=surfaceType==M_screenGlass?(p.y<0.?.22:.18):.17;
+      color=mix(cabin,glassSky,film+.40*fresnel)+vec3(.60*gloss)+.10*(color-vec3(.20));
+      if(surfaceType==M_screenGlass&&p.y<0.){
+        float wire=1.-smoothstep(.045,.15,abs(fract((p.y+1.33)*10.)-.5));
+        color=mix(color,vec3(.34,.32,.28),.12*wire*(1.-carMorph));
+      }
+      // The curved glass picks up a cool sky above the reflected horizon.
+      // Keep the tint of the cabin visible through the bottom of the panes.
+      vec3 glazing=own+vec3((.40-.28*planeLocal)*gloss)+(.12+.2*planeLocal)*fresnel*environment;
+      glazing+=sportsLocal*vec3(.076,.108,.14)*smoothstep(-.08,.38,refl.z)*(.55+.45*fresnel);
+      color=mix(color,glazing,max(sportsLocal,max(boatLocal,planeLocal)));
+    }
+  }
+`;
+
 // Splatdrive's content for the engine's splat shader.
-const hooks={
+function gameHooks(compact){
+  // The compact path shares passes. Limit the terrain walk to the ground
+  // group so it doesn't end up in the fragment shader for every other kind.
+  const groundOnly=source=>compact?`    if(batchKind==-1||batchKind==-2){
+${source}
+    }`:source;
+  return {
 vertexDeclarations:`${materials.glsl()}${drawbridgeShader}${waterVertexDeclarations}
 // Where a splat sits at rest, before wind, bending or morphing: the seed of its colour jitter
 // (surfaceDetail), so that moving splats keep their colour.
@@ -437,7 +523,7 @@ vec4 tilt(vec2 gradient,float angle){
   float c=cos(angle*.5),s=sin(angle*.5);
   return vec4(w*c,q.x*c+q.y*s,q.y*c-q.x*s,w*s);
 }
-${groundGridShader}
+${groundGridShader(compact)}
 ${showerShader}
 ${rainShader}
 ${healShader}
@@ -781,7 +867,10 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
   if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
   if(batchKind==10)growRain(instance,p,s,q,surface);
-  // Tyre tracks press the ground splats near the camera: soil and sand sink into
+${compact?`  if(batchKind<=0||batchKind==4||batchKind==7){
+    if(tracksNear&&distance(p.xy,eye.xy)<70.)trackPress=trackPressAt(ivec2(floor(p.xy/${trackCell})),snow.x>0.?1:0,trackOffset);
+  }
+`:`  // Tyre tracks press the ground splats near the camera: soil and sand sink into
   // ruts and grass is flattened. Paved splats only lose their snow (light hook).
   if(tracksNear&&!rigid&&(batchKind==-1||batchKind==-2||batchKind==4||batchKind==7||surface.a==float(M_ground)
       ||surface.a==float(M_grass)||surface.a==float(M_duneSand)||surface.a==float(M_roadVerge)||surface.a==float(M_valleyTerrain)
@@ -799,12 +888,12 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       if(trackOldOffset>=0)trackOldKeep=healKeep(healAge(p.xy),${healTimes.tracks.toFixed(2)});
     }
   }
-  if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
+`}  if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
   // The far copy of a landmark (suspension-bridge.js) takes over before the 550 m limit and fades out towards its own.
   if(surface.a==float(M_landmarkFar)){float far=distance(eye.xy,p.xy);p.w*=smoothstep(430.,520.,far)*(1.-smoothstep(${(landmarkReach*.8).toFixed(1)},${landmarkReach.toFixed(1)},far));}
   if(int(surface.a)==M_drawbridge||int(surface.a)==M_drawbridgeChain)moveDrawbridge(p,q,surface.a);
   color=surface.rgb;
-  if(surface.a==float(M_seaWater)){
+${compact?compactSea:`  if(surface.a==float(M_seaWater)){
     // Each marine Gaussian rides the waves and leans with the surface; waves shorter
     // than the splat only colour it (sea.js).
     vec2 shift;float whitecap;
@@ -855,7 +944,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     color=mix(color,seaWhite,white);
     p.w*=mix(.45,1.25,white);
   }
-  // Tail lamps burn whenever the headlights do; braking brightens them further.
+`}  // Tail lamps burn whenever the headlights do; braking brightens them further.
   if(surface.a==float(M_tailLampLens)) color=mix(color*.67,vec3(1.,.165,.055),max(lamps.y,.82*lamps.x));
   // The boat's side lights: red to port, green to starboard.
   if(batchKind==1&&surface.a==float(M_tailLampLens)&&boatLocal>.5&&p.x>0.) color=mix(surface.rgb*.67,vec3(.10,1.,.42),.82*lamps.x);
@@ -913,9 +1002,13 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==1&&s.w>=5.){
     mat4 wheel=wheelPose[int(s.w)-5];
     p.xyz-=wheel[3].xyz;
-    // The sports car's gold dial face is brighter on its upper half (#b8913f
-    // to #e2c47a), wherever the wheel has turned.
-    if(sportsLocal>.5&&distance(color,vec3(.722,.569,.247))<.03)color=mix(color,vec3(.886,.769,.478),smoothstep(-.05,.2,(mat3(wheel)*p.xyz).z));
+    // The machined rim picks up the sky above and the road below. Keep the
+    // reflection level as the spokes rotate and leave the tyre in shade.
+    if(sportsLocal>0.){
+      float height=(mat3(wheel)*p.xyz).z;
+      float metal=smoothstep(.22,.55,color.g);
+      color*=1.+sportsLocal*metal*mix(-.27,.20,smoothstep(-.16,.19,height));
+    }
     // The wheel turns about its hub; the spring moves the hub along the body's up axis.
     origin+=bodyFrame*(wheel[3].xyz+vec3(0.,0.,wheel[3].w));
     orientation=bodyFrame*mat3(wheel);
@@ -935,13 +1028,14 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     // (On an inland water, carWater.y is its level: a plane without swell.)
     vec3 at=origin+orientation*p.xyz;
     float level=carWater.y;
-    if(level<-900.){
+${compact?`    if(level<-900.)level=0.;
+`:`    if(level<-900.){
       vec2 shift;float cap;
       vec4 over=seaSurface(at.xy,.6,shift,cap);
       over=seaSurface(at.xy-shift,.6,shift,cap);
       level=over.x;
     }
-    float under=level-at.z+.010*sin(seconds*1.9+at.x*3.1+at.y*2.3);
+`}    float under=level-at.z+.010*sin(seconds*1.9+at.x*3.1+at.y*2.3);
     bool dry=boatLocal>.5&&abs(p.x)<.80&&p.y>-1.45&&p.y<.70&&p.z>.50;
     if(under>-.065&&!dry){
       float broken=clamp(.78+.22*sin(at.x*11.+at.y*8.+seconds*1.3)*sin(at.x*5.-at.y*7.-seconds*.7)+.2*sin(at.x*4.1+at.y*5.3+seconds*.9),0.,1.);
@@ -1070,7 +1164,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(modelIndex>=treeCoarse)p.w*=1.-farMix;
     else if(surface.a==float(M_farStandIn)||surface.a==float(M_windowGlassFar)||int(surface.a)==M_officeGlassFar)p.w*=farMix;
   }
-  if(s.w==2.&&surface.a>=float(M_sunDisc)){
+${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
     vec3 sun=normalize(${sunVector});
     // Rotate positive Z onto the sun; this quaternion also aligns the scattering ellipsoids.
     float w=sqrt((1.+sun.z)*.5);
@@ -1152,7 +1246,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
       if(litSwitch.y<.5)color=mix(color,vec3(.76,.80,.83),.25*smoothstep(630.,1220.,length(p.xy)));
     }
   }
-  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
+${compact?'  }\n':''}  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
   // Obstruction lamps flash together; their faint halo only shows in the dark.
   if(surface.a==float(M_aviationLight)&&p.w<.5)p.w*=float(night)*step(.45,fract(seconds*.62));
   if(surface.a>=float(M_beaconLamp)&&surface.a<=float(M_beaconHalo)){
@@ -1198,7 +1292,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     s.xyz*=.76+.69*cycle;p.w*=sin(3.141593*cycle);
   }
   if(surface.a==float(M_mistBank))p.x+=1.8*sin(seconds*.10+p.y*.021);
-  // Meteor craters: one read of the impact map moves, turns and tints the splat.
+${compact?compactEvents:`  // Meteor craters: one read of the impact map moves, turns and tints the splat.
   // It draws each splat's own random numbers from where the splat lies, so it
   // comes before anything that moves with the time.
   impactSplat(p,s,q,surface,color,origin,pavedGrain);
@@ -1206,7 +1300,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   fireSplat(p,s,q,surface,color,origin);
   // Lava (lava-shader.js): the ground lifted onto the flows, what they bury, the snags of trees.
   lavaSplat(p,s,q,surface,color,origin);
-  // Grass sways a little; not where the storm has laid it flat.
+`}  // Grass sways a little; not where the storm has laid it flat.
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4)*(1.-smoothstep(.1,.4,stormWind));
   // At the start of a game the world builds itself around the car (assemble.js).
   assembleSplat(p,s,surface,origin,pavedGrain);
@@ -1247,82 +1341,9 @@ visibility:`${primitiveShader.bound}  if(s.w==4.){
       ||(kind==M_harbour&&fract(surface.a)>=.25))visible=false;
   }`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
-shade:`  // Afloat the shade lies on the water, not on the sea bed under it (seen at a slant the two would part).
+shade:compact?'':`  // Afloat the shade lies on the water, not on the sea bed under it (seen at a slant the two would part).
   if((batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)&&!(boatMorph>.5&&carWater.x>.5&&world.z<max(carWater.y,0.)-.04))color*=carShadowAt(world.xy);
-  if(batchKind==1&&surfaceType>=M_carPaint&&surfaceType<=M_sideGlass){
-    vec3 localView=normalize(transpose(bodyFrame)*(eye-world));
-    vec3 n;
-    if(surfaceType==M_screenGlass)n=normalize(vec3(p.x*.12,p.y<0.?-.63:.70,.82));
-    else if(surfaceType==M_sideGlass)n=normalize(vec3(sign(p.x),0.,.31));
-    else{
-      float top=smoothstep(.43,.88,p.z),side=smoothstep(.67,.99,abs(p.x));
-      n=normalize(vec3(sign(p.x)*side,sign(p.y)*smoothstep(1.65,2.09,abs(p.y)),
-        .18+top*(1.-side*.91)));
-    }
-    // The sports car's flat splats carry their surface normal as third axis.
-    if(sportsLocal>0.){
-      vec3 flatNormal=rotateQ(vec3(0,0,1),q);
-      if(dot(flatNormal,p.xyz-vec3(0,clamp(p.y,-1.3,1.5),.48))<0.)flatNormal=-flatNormal;
-      n=normalize(mix(n,flatNormal,sportsLocal));
-    }
-    // The boat's splats carry their outward normal as third axis (boat-form.js).
-    if(boatLocal>0.)n=normalize(mix(n,rotateQ(vec3(0,0,1),q),boatLocal));
-    if(planeLocal>0.)n=normalize(mix(n,rotateQ(vec3(0,0,1),q),planeLocal));
-    vec3 own=color;
-    vec3 refl=bodyFrame*reflect(-localView,n);
-    vec3 sun=normalize(${sunVector});
-    float fresnel=pow(1.-clamp(dot(n,localView),0.,1.),4.);
-    vec3 environment=mix(vec3(.32,.28,.22),vec3(.65,.77,.85),smoothstep(-.09,.20,refl.z));
-    float gloss=pow(max(0.,dot(refl,sun)),surfaceType==M_carPaint?54.:85.);
-    if(surfaceType==M_carPaint){
-      color*=.78+.22*max(0.,dot(bodyFrame*n,sun));
-      float sheen=pow(max(0.,dot(refl,sun)),10.);
-      vec3 highlight=vec3(1.,.92,.76)*(.55*gloss+.07*sheen);
-      // The sports car's clear coat: a broad, soft highlight that never burns out.
-      // Upright faces keep 60 % of it, so no haze rises on the buttresses.
-      float upright=mix(.6,1.,smoothstep(.5,.9,n.z));
-      highlight=mix(highlight,vec3(.42,.26,.24)*pow(max(0.,dot(refl,sun)),9.)*upright,sportsLocal);
-      // The plane's doped skin: a broad sheen that runs over the splats as a gradient, no sharp glint on single ones.
-      // A face turned from the sun carries none of it: the shaded cabin side stays orange.
-      highlight=mix(highlight,vec3(.50,.42,.34)*pow(max(0.,dot(refl,sun)),11.)*.40*smoothstep(-.05,.30,dot(bodyFrame*n,sun)),planeLocal);
-      color=mix(color,environment,.05+.25*fresnel)+highlight;
-      color=min(color,mix(vec3(8.),mix(vec3(.56,.10,.12),vec3(.94,.72,.72),smoothstep(.5,.9,n.z)),sportsLocal));
-    }else{
-      // Trace the two headrests, shoulder bolsters and their steel posts
-      // through each pane so the cabin retains depth from any angle.
-      float upholstery=0.,edgeLight=0.,nearestHit=8.;
-      for(int i=0;i<8;i++){
-        int part=i/2;
-        float cx=i%2==0?-.38:.38;
-        vec3 size=part==0?vec3(.205,.101,.161):part==1?vec3(.129,.066,.068):vec3(.011,.013,.072);
-        vec3 center=part==0?vec3(cx,-.09,.998):part==1?vec3(cx,-.139,1.291):
-          vec3(cx+(part==2?.065:-.065),-.127,1.194);
-        // The sports car's seats sit lower and further back.
-        center+=carMorph*vec3(0,-.06,-.055-.36*(center.z-.998));
-        vec3 origin=(p.xyz-center)/size,ray=localView/size;
-        float nearest=max(0.,dot(origin,ray)/dot(ray,ray));
-        float shell=length(origin-nearest*ray);
-        float hit=1.-smoothstep(.82,1.08,shell);
-        if(hit>.02&&nearest<nearestHit){
-          nearestHit=nearest;upholstery=hit;
-          edgeLight=part>=2?.29:.20*smoothstep(.35,1.0,shell)+.10*clamp((p.z-nearest*localView.z-center.z)/size.z,0.,1.);
-        }
-      }
-      vec3 cabin=mix(vec3(.14,.16,.16),vec3(.43,.48,.48),smoothstep(.98,1.46,p.z));
-      cabin=mix(cabin,vec3(.083,.090,.089)+vec3(edgeLight)*.48,upholstery*.89*(1.-carMorph));
-      float horizon=smoothstep(-.05,.08,refl.z+.035*sin(11.*refl.x)+.018*cos(27.*refl.y));
-      vec3 glassSky=mix(vec3(.20,.24,.25),environment,horizon);
-      float film=surfaceType==M_screenGlass?(p.y<0.?.26:.15):.19;
-      color=mix(cabin,glassSky,film+.40*fresnel)+vec3(.60*gloss)+.10*(color-vec3(.20));
-      if(surfaceType==M_screenGlass&&p.y<0.){
-        float wire=1.-smoothstep(.045,.15,abs(fract((p.y+1.33)*10.)-.5));
-        color=mix(color,vec3(.34,.32,.28),.24*wire*(1.-carMorph));
-      }
-      // The sports car's glass carries its own tint and reflection streak.
-      color=mix(color,own+vec3((.40-.28*planeLocal)*gloss)+(.12+.2*planeLocal)*fresnel*environment,max(sportsLocal,max(boatLocal,planeLocal)));
-    }
-  }
-  // The seam of the morph glows like metal being re-formed.
+${carFinish}  // The seam of the morph glows like metal being re-formed.
   if(batchKind==1)color+=morphGlow;
   if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)){
     // Curtain walls mirror the sky. Each pane sits a little out of plane, so
@@ -1432,7 +1453,7 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
 shape:primitiveShader.shape,
 exactness:`  if(s.w==3.||surfaceType==M_inlandWater)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
   stoneShape=vec3(0);
-  // The harbour's broad plates and its boats' planks keep their true depth at any distance:
+${compact?'  if(batchKind==0||batchKind==5){\n':''}  // The harbour's broad plates and its boats' planks keep their true depth at any distance:
   // a plate drawn at its middle's depth would stand in front of what lies on it or before it.
   // (So does the concrete slab of the quay, down to the small splats of its edge: the joints drawn on it
   // are sorted by its depth, and its rim must not stand before the kerb stones.)
@@ -1480,8 +1501,10 @@ exactness:`  if(s.w==3.||surfaceType==M_inlandWater)exact=2;else if(surfaceType=
       vec2 shalf=sqrt(max(vec2(0),smid*smid-(sc*sc-vec2(dot(sr,sr),dot(su,su)))/szz));
       local=(want-smid)/max(shalf,vec2(1e-5))*reach;
     }else local=want*2.*focal/viewport*reach;
-  }`,
-light:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
+  }${compact?'\n  }':''}`,
+light:compact?`  if(batchKind==1){
+${carFinish}  }
+${compactLight}`:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
   // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
   // The first pass shows at once; each further pass darkens the rut a little more.
   trackTone=vec4(0);trackPlane=vec4(0);trackSnow=vec4(0);trackKeep=trackOldKeep;
@@ -1863,8 +1886,8 @@ ${houseLightHook.glow}  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType
   // The supercell lights its own splats and darkens everything around it.
   if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);
   else if(cellOn)cellGloom(pigment,world,delta,sky,surfaceType,headlightGlow);${primitiveShader.light}`,
-shapeTint:primitiveShader.shapeTint,
-fragmentTint:`    if(trackTone.a>0.||trackSnow.a>0.)tint=trackTint(tint);
+shapeTint:compact?'':primitiveShader.shapeTint,
+fragmentTint:compact?'':`    if(trackTone.a>0.||trackSnow.a>0.)tint=trackTint(tint);
     if(lavaTone.x>0.)tint=lavaTint(tint);`,
 fragmentDeclarations:`${sunMapGLSL}${primitiveShader.fragmentDeclarations}
 ${trackFragmentShader}
@@ -1911,7 +1934,7 @@ vec3 duneTone(vec2 xy){
   return mix(vec3(1),tone,smoothstep(.01,.10,sunDirection.z));
 }
 
-${groundGridShader}
+${groundGridShader(compact)}
 float groundHeight(ivec2 cell){
   int i=cell.x+groundSide*cell.y;
   return texelFetch(cloud,ivec3((4*i)%2048,i/512,0),0).z;
@@ -1973,14 +1996,17 @@ float groundOcclusion(float depth){
   }
   discard;
 }`,
-surfaceCheck:`    // A broad Gaussian on a steep convexity can put its far tail above the
+surfaceCheck:groundOnly(`    // A broad Gaussian on a steep convexity can put its far tail above the
     // hillside in front of it. Verify the supported surface before shading.
     vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
     vec3 hit=eye+depth*ray;
-    if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`,
-groundDepth:`      depth=groundOcclusion(depth);
-      if(pondHole(depth))discard;`,
-fragmentClip:`${waterFragmentClip}
+    if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`),
+groundDepth:groundOnly(`      depth=groundOcclusion(depth);
+      if(pondHole(depth))discard;`),
+fragmentClip:compact?`
+  if(batchKind==0){${waterFragmentClip}}
+  if(mirrorIndex>=0)pondClip(depth);
+  if(stoneShape.x>0.)clipStone(r);`:`${waterFragmentClip}
   if(duneSpot.w>.5&&pass==0){
     // Where the sight line meets the splat's plane, the dune's slope lights the sand.
     vec3 sight=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
@@ -1995,6 +2021,8 @@ fragmentClip:`${waterFragmentClip}
   if(mirrorIndex>=0)pondClip(depth);
   if(stoneShape.x>0.)clipStone(r);`,
 };
+}
+const hooks=gameHooks(false);
 // For the shader tests: the game's hooks of the splat shader.
 export const splatHooks=hooks;
 
@@ -2052,10 +2080,12 @@ function programKey(key){
   return {...key,gaussOnly,...(group?{batchKind:group}:{})};
 }
 // The engine of the game: context, shader programs and passes (engine/renderer.js).
-// Every pass gets its own programs, with the splat kinds as programGroups shares them.
+// Full shaders specialise by pass. Compact shaders share passes within each kind group.
 function makeEngine(canvas,options){
   try{
-    return makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},programKey,
+    const compact=options.compact??true;
+    const engine=makeSplatRenderer(canvas,{hooks:compact?gameHooks(true):hooks,switches:{batchKind:'int'},
+      programKey:compact?compactKey:programKey,shareCount:compact,
       // The stages that prepare the opaque world, in drawing order.
       // The sky stage is the dome at infinity (colour, sun, moon, stars); everything that hangs
       // in the air at a place of the world (clouds, rain shafts, the thunderstorm's deck, the far
@@ -2074,6 +2104,7 @@ function makeEngine(canvas,options){
       atmosphere:hazeShader,
       // Light shafts (godrays.js); their sunVisibility includes the sun's light maps.
       godrays:{visibility:godrayVisibility}});
+    return Object.assign(engine,{compact});
   }catch(error){
     if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
     throw error;
@@ -2082,8 +2113,8 @@ function makeEngine(canvas,options){
 // Starts the compile of the programs of a drive: every pass of every splat kind the frames
 // draw (weather, supercell and sun view included), the occlusion, the half-resolution storm and
 // the light shafts of both quality levels. The driver compiles them in the background
-// (engine/gl.js); prepare() of the renderer waits for them. Not prepared, compiled when first
-// used: the debug counter (countOnly) and the programs of another primitive (primitive.js).
+// (engine/gl.js); prepare() of the renderer waits for them. The full path also prepares
+// a separate debug counter, the compact path counts with the same programs.
 // The uniforms of a batch (render.js batches: kind, length, firstTree, coarse, fade, air, stride,
 // phase). Every batch sets every one of them, whatever its kind: what a batch left unset held the
 // value of whichever batch was drawn before it, so the picture depended on the order of drawing.

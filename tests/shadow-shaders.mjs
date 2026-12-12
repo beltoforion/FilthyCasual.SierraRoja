@@ -11,7 +11,7 @@ import {makeShaderFamily} from '../src/engine/shader-family.js';
 import {makePipeline} from '../src/engine/pipeline.js';
 import {makeTerrainShadow} from '../src/terrain-shadow.js';
 import {sunShadowGLSL} from '../src/sun-shadow.js';
-import {splatHooks} from '../src/render.js';
+import {splatHooks,startRenderer} from '../src/render.js';
 
 // Collect sources through the recording stand-in: [vertex, fragment] pairs.
 function pairs(gl){
@@ -26,6 +26,13 @@ const programs=[];
   const family=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',gaussOnly:'bool',batchKind:'int'});
   for(const pass of [0,2,6])for(const batchKind of [-1,1,3,5])for(const gaussOnly of [true,false])family.variant({pass,countOnly:false,gaussOnly,batchKind});
   programs.push(...pairs(gl).map(p=>['splat',...p]));
+}
+{ // Compact programs share the passes, including the debug counter.
+  const gl=fakeGl();
+  startRenderer({getContext:()=>gl},{compact:true,noTimer:true});
+  const compact=pairs(gl).filter(([vertex])=>vertex.includes('fetchSplat('));
+  assert.equal(compact.length,7);
+  programs.push(...compact.map((p,i)=>['compact '+i,...p]));
 }
 { // Composite, occlusion and blur.
   const gl=fakeGl(),pipeline=makePipeline(gl,{stages:[{name:'s',mode:'blend'}],family:{release(){}},noTimer:true});

@@ -599,16 +599,18 @@ async function start(){
   paceCompiles(true);
   // For a measurement: ?fresh links every program anew, past the browser's program cache.
   if(new URLSearchParams(location.search).has('fresh'))freshPrograms(Date.now().toString(36)+Math.random().toString(36).slice(2,8));
-  const engine=startRenderer(canvas);
+  const shaders=new URLSearchParams(location.search).get('shaders');
+  const engine=startRenderer(canvas,{compact:shaders!=='full'});
+  const {gl,compact}=engine;
+  const names=gl.getExtension('WEBGL_debug_renderer_info');
+  const driver=gl.getParameter(names?.UNMASKED_RENDERER_WEBGL??gl.RENDERER);
   // The GL objects the page makes, for the play account (start-report.js).
-  const objectsMade=watchObjects(canvas.getContext('webgl2'));
+  const objectsMade=watchObjects(gl);
   // While the start runs, what is known so far goes into the account kept on this machine
   // (start-report.js progress), so that a start somebody gives up on still tells its driver
   // and which programs were ready when.
-  const driverName=gl=>{const names=gl?.getExtension('WEBGL_debug_renderer_info');return names?gl.getParameter(names.UNMASKED_RENDERER_WEBGL):gl?.getParameter(gl.RENDERER)};
   {
-    const gl=canvas.getContext('webgl2'),driver=driverName(gl);
-    const note=()=>startReport.progress({driver,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
+    const note=()=>startReport.progress({driver,compact,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
     note();
     const timer=setInterval(()=>{if(el('loading').hidden)clearInterval(timer);else note()},2000);
   }
@@ -629,7 +631,7 @@ async function start(){
   // (render.js prepare).
   await loadingStep('Compiling the shaders');
   renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;
-  await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:new URLSearchParams(location.search).get('shaders')==='first'});
+  await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:shaders==='first'});
   await loadingStep('Drawing the first frame');
   // The bar goes when the first frame has been drawn and shown, at the start of the next one.
   let drawn=false,shown=false,playReport=null;
@@ -641,9 +643,8 @@ async function start(){
     intro.open(vehicle);
     {
       // The account of this start for the development server (start-report.js).
-      const gl=canvas.getContext('webgl2');
       let swarm=null;try{swarm=JSON.parse(el('stage').dataset.intro??'null')}catch{}
-      startReport.shown({driver:driverName(gl),
+      startReport.shown({driver,compact,
         batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[],warmUp:renderer.primeFrames??[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
         splats:renderer.modelCount,quality:renderer.settings.quality,laps,
         weather:weatherMode,supercell:supercellOn,stormTime:Math.round(stormTime),form:formName?.(formNow?.())??null});

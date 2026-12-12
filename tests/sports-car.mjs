@@ -16,6 +16,15 @@ assert.ok(set.index('swarm')>sportsForm);
 assert.equal(sportsForm,1);assert.equal(set.count,car.count);
 assert.equal(sports.records.length,car.count*16,'one target record per rally splat');
 assert.equal(sports.hints.length,car.count*8,'and two texels of hints');
+// A warm section cache must give the same surfaces and morph partners.
+{
+  const rebuilt=makePlayerCar().morph.forms[sportsForm];
+  for(const key of ['records','hints']){
+    const a=sports[key],b=rebuilt[key];
+    assert.equal(a.length,b.length);
+    assert.ok(a.every((value,i)=>value===b[i]),'repeatable sports car '+key);
+  }
+}
 // The sports car costs 96 bytes of store memory per splat, as before.
 assert.equal(set.formTexels(sportsForm),6);assert.equal(set.formBytes(sportsForm),car.count*96);
 const builtIn=set.forms.length,builtBytes=set.bytes;
@@ -72,11 +81,17 @@ const rally=new Float32Array(car.count*16);
 for(let i=0;i<car.count;i++)packSplat(rally,i,car.data,i,1);
 car.wheels.forEach((w,i)=>{
   const to=sportsWheelLayout[i].pivot;
+  // The wheel has a fixed splat budget. Truncating a rim after fitting it
+  // used to leave a hole where the centre cap should be on the front axle.
+  let hub=false;
   for(let n=w.first;n<w.first+w.count;n++){
     const k=n*F;
-    assert.ok(Math.hypot(m[k+1]-to[1],m[k+2]-to[2])<wheelRadius+.01,'wheel splat inside the tyre');
+    const r=Math.hypot(m[k+1]-to[1],m[k+2]-to[2]);
+    assert.ok(r<wheelRadius+.01,'wheel splat inside the tyre');
     assert.ok(Math.abs(m[k]-to[0])<.2,'wheel splat within the tyre width');
+    if(r<.04&&Math.sign(to[0])*(m[k]-to[0])>.06&&m[k+3]>.5)hub=true;
   }
+  assert.ok(hub,`outward-facing centre cap on wheel ${i}`);
 });
 
 // The rally arches fit the tyres; no visible sports body splat reaches into a tyre.

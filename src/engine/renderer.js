@@ -21,6 +21,8 @@
 //                By default each such key has its own program. A switch the returned key leaves
 //                out, or gives as a list of values (shader-family.js), stays a uniform of a
 //                program several keys share, and is set per draw; prepare(keys) maps keys alike
+//   shareCount   use the same per-batch programs for the debug counter. programKey
+//                must then leave countOnly as a uniform.
 import {buildSplatShader,layerDepthUnit} from './splat-shader.js';
 import {makeShaderFamily} from './shader-family.js';
 import {makeSplatStore,splatTexels} from './splat-store.js';
@@ -28,7 +30,7 @@ import {makePipeline} from './pipeline.js';
 import {settlePrograms,preferPrograms,whenReady,programName,programOutputs} from './gl.js';
 
 export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacity=0,extraTexels=0,texels=capacity*splatTexels+extraTexels,context={},
-    forceFallback=false,noTimer=false,atmosphere,godrays=null,programKey=key=>key}){
+    forceFallback=false,noTimer=false,atmosphere,godrays=null,programKey=key=>key,shareCount=false}){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance',...context});
   if(!gl)throw Error('WebGL 2 with hardware acceleration is required.');
   const {vertex,fragment}=buildSplatShader(hooks);
@@ -46,7 +48,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   }
   // A batch is {first,count,switches?,bind?}: a run of instances drawn with one
   // program. bind(shader) may set uniforms for this batch.
-  // Counting uses one program for all batches; there the switches are plain uniforms.
+  // By default counting uses one program for all batches; there the switches are plain uniforms.
   let counter=null;
   // A handle: the program of a key, and the switches its program takes as uniforms, as name, value, …
   function handleOf(key){
@@ -55,12 +57,12 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     return {program:shader.variant(compiled),uniforms};
   }
   function draw(batch,pass,counting){
-    if(counting){
+    if(counting&&!shareCount){
       if(!shader.use(counter??=shader.variant({pass,countOnly:true})))return;
       for(const name in batch.switches)shader.uniform1i(name,batch.switches[name]);
     }else{
       const handles=handlesFor(batch.switches);
-      const handle=handles[pass]??=handleOf({...batch.switches,pass,countOnly:false});
+      const handle=handles[counting?'count':pass]??=handleOf({...batch.switches,pass,countOnly:counting});
       if(!shader.use(handle.program))return;
       for(let i=0;i<handle.uniforms.length;i+=2)shader.uniform1i(handle.uniforms[i],handle.uniforms[i+1]);
     }
@@ -189,7 +191,8 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
   }
   const primed=new WeakSet();
   function prepare(keys){
-    const handles=[...keys.map(key=>shader.variant(programKey(key))),counter??=shader.variant({pass:2,countOnly:true})];
+    const handles=keys.map(key=>shader.variant(programKey(key)));
+    if(!shareCount)handles.push(counter??=shader.variant({pass:2,countOnly:true}));
     for(const {program} of handles)if(!primed.has(program)){primed.add(program);whenReady(gl,program,()=>prime(program))}
   }
   function rehearse(drawFrame){

@@ -1,0 +1,135 @@
+// The D3D11 compiler's cost grows very rapidly with the amount of live code in
+// one program. Share passes (including the debug count), but keep unrelated
+// geometry generators apart. narrow() folds the batchKind guards before ANGLE.
+const groups=[[-3,-2,-1,6],[0],[1],[2,3,5,8],[4],[7,9],[10,11]];
+export function compactKey({batchKind}){
+  return {batchKind:groups.find(g=>g.includes(batchKind))??[batchKind]};
+}
+
+// Keep the sea's swell, wind waves and the boat in sync. Approximate the
+// sheltered basin so each seaSurface call avoids an inlined polygon walk.
+export const compactBasin=`
+float harbourInside(vec2 p){
+  vec2 d=vec2(48.,70.)-abs(p-vec2(716.,33.));
+  return min(d.x,d.y);
+}
+float harbourShelter(vec2 p){return smoothstep(-8.,1.,harbourInside(p));}
+`;
+
+// One wave evaluation per marine splat, including foam. The basin's mirror
+// copies and storm spray need the detailed harbour shader, so leave them out.
+export const compactSea=`
+  if(batchKind<=0){
+    int mat=int(surface.a);
+    // The harbour's mortar beds (+.5) would wash out the joints between nearby stones.
+    if(batchKind==0){
+      if(mat==M_masonryBed&&fract(surface.a)>.25)p.w*=mix(.2,1.,smoothstep(18.,44.,distance(p.xyz,eye)));
+    }
+    if(mat==M_seaWater||mat==M_seaFoam){
+      vec2 shift;float cap;
+      vec4 sea=seaSurface(p.xy,max(.5,s.y),shift,cap);
+      p.xyz=vec3(p.xy+shift,sea.x);
+      q=tilt(sea.yz,atan(sea.z,sea.y+.0000001));
+      if(mat==M_seaFoam){
+        p.z+=.05;p.w*=smoothstep(.15,.6,max(sea.w,cap));color=seaWhite;
+      }else{
+        s.x=s.y*sqrt(1.+dot(sea.yz,sea.yz));
+        color=seaShade(p.xyz,normalize(vec3(-sea.yz,1.)),seaBody(p.xy),0.,40.,sea.w,vec2(0));
+      }
+    }else if(mat==M_surfFoam||mat==M_cliffSurf)p.w=0.;
+    else if(mat==M_pondWater)placePondWater(p,fract(surface.a),color);
+    else if(mat==M_pondRipple)placePondRipple(p,s,fract(surface.a),color);
+    else if(mat==M_moatWater)placeMoatWater(p,color,fract(surface.a),color);
+    else if(mat==M_harbour){
+      int kind=harbourKind(surface.a);
+      if(kind==2||kind==3)p.w=0.;
+      if(kind>=4&&kind<=6)p.w*=harbourDark();
+    }
+  }`;
+
+// Use the simulation maps directly. A single sample per effect replaces the
+// detailed deformation, crack, ember and debris calculations of the full path.
+export const compactEvents=`
+  impactPlane=vec3(0);
+  vec3 emission=vec3(0);
+  if(batchKind<=0||batchKind==3||batchKind==4||batchKind==5||batchKind==7||batchKind==8){
+    int mat=int(surface.a);
+    if(s.w!=2.&&!noGround(mat)){
+      bool placed=batchKind==3||batchKind==5||batchKind==8;
+      vec2 at=placed?origin.xy:p.xy;
+      if(impactAt(at,.35)){
+        if(s.w==3.)impactPlane=vec3(impactHeight,impactSlope);
+        float fall=max(impactFall,stormWind);
+        if(placed){origin.z+=impactHeight;p.z*=1.-.94*fall;}
+        else p.z+=impactHeight;
+        color*=1.-.65*max(impactScorch,stormScour);
+        emission+=vec3(1.,.28,.05)*impactGlow;
+      }
+      float since,burn;int severity;bool renewed;
+      if(fireNow.y>.5&&fireRead(at,since,burn,severity,renewed)){
+        vec4 state=fireCurve(since,burn)*fireHealed(at,renewed,0.,1.);
+        color*=1.-.82*state.y;
+        emission+=fireColour(fract(seconds*.8+dot(p.xy,vec2(.3,.4))))*state.x;
+      }
+      if(lavaNear(at,1.)){
+        vec4 flow=lavaRead(at);
+        float thick=flow.r*lavaKept(at,step(.14,flow.g));
+        float skin=smoothstep(.01,.25,thick);
+        if(!placed)p.z+=thick;
+        if(s.w==3.)impactPlane.x+=thick;
+        color=mix(color,vec3(.09,.07,.06),skin);
+        emission+=lavaGlowColour(flow.g)*flow.g*skin;
+      }
+    }
+  }`;
+
+export const compactLight=`
+  vec3 view=normalize(delta);
+  bool lamp=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens
+    ||surfaceType==M_headlampReflector||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp
+    ||surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow||surfaceType==M_rainDrop
+    ||(surfaceType==M_wheelDust&&surface.r>1.01)||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight);
+  if(sky){
+    if(surfaceType==M_plain){if(batchKind==0)color=skyColourAt(view);}
+    else if(surfaceType!=M_sunDisc&&surfaceType!=M_star){
+      if(night)color*=vec3(.04,.05,.07);
+      else color=cloudColour(color,.5);
+    }
+  }else if(!lamp&&batchKind!=6){
+    vec3 n=vec3(0,0,1);
+    if(box)n=boxFacing;
+    else if(batchKind==0||batchKind==5||batchKind==9){
+      float flatness;n=splatNormal(ax,ay,az,-delta,flatness);
+      if(surfaceType==M_asphalt||surfaceType==M_ground)n=vec3(0,0,1);
+    }
+    if(shadowing.x>0.){
+      sunShadow=terrainShade(world)*shadowing.x;
+      if(pass==0)stageShade=sunReach(n,0.);
+      else if(shadowing.y>.5)sunShadow=max(sunShadow,shadowing.x*(1.-sunMapVisibility(world,.1+.3*layerSoft,0.)));
+    }
+    if(batchKind<=0||batchKind==4||batchKind==7){
+      if(surfaceType==M_asphalt||surfaceType==M_ground||batchKind==4||batchKind==7){
+        color*=carShadowAt(world.xy);
+        color*=1.-.42*trackPress;
+      }
+      if(surfaceType==M_asphalt||pavedGrain)color*=1.-.35*litSwitch.z;
+    }
+    if(snow.x>0.&&n.z>0.&&batchKind!=1&&batchKind!=2&&surfaceType!=M_seaWater)
+      color=mix(color,vec3(.89,.92,.96),.93*snow.x*n.z*(1.-trackPress));
+    if(night)color*=nightLight(n)+.72*streetIllumination(world);
+    else if(litSwitch.x>.5)color=litColour(color,n,0.,false,view,false);
+    if(box)faceTone=boxTones(boxNormals(ax,ay,az,-delta),boxChief,night);
+    if(lamps.x>.5&&batchKind!=1){
+      vec3 r=transpose(bodyFrame)*(world-carPos);
+      float beam=smoothstep(0.,2.,r.y)*(1.-smoothstep(20.,90.,r.y));
+      float strength=night?.70:mix(.055,.36,storm.x);
+      color+=vec3(1.,.94,.76)*strength*beam*exp(-max(0.,r.y)/48.-dot(r.xz,r.xz)/max(1.,.04*r.y*r.y));
+    }
+    if(surfaceType==M_houseRoom)houseGlow(surfaceType,surface,color,0.,impactFall,true);
+  }
+  if(surfaceType==M_wheelDust)blendWeight=surface.r>1.01?-4.:10.;
+  if(surfaceType==M_harbour)blendWeight=harbourWeight(surface.a);
+  if(batchKind==11)color=cellColour(surface.rgb,vec3(0));
+  else if(cellOn)color*=1.-.65*cellGloomAt(world.xy);
+  pigment.rgb=color+emission+morphGlow;
+  if(litSwitch.y<.5&&!sky)pigment.rgb=mix(pigment.rgb,night?vec3(.039,.058,.086):vec3(.75,.78,.80),1.-exp(-.00175*max(0.,z-12.)));`;

@@ -9,6 +9,9 @@ const toe=.10,rake=.37,uX=Math.cos(toe),uY=-Math.sin(toe);
 const nX=-uY*Math.cos(rake),nY=uX*Math.cos(rake),nZ=Math.sin(rake);
 const vX=uY*nZ,vY=-uX*nZ,vZ=Math.cos(rake);
 const width=.124,height=.130;
+// Stagger neighbouring spokes of a reflector by a golden-ratio fraction
+// of one radial step so highlights cannot pick out concentric sample rings.
+const radialOffset=i=>(i*.6180339887498949)%1;
 // The lamp's own axes: across the lens, up the lens and out of it (left-hand lamp mirrored).
 export const lampAxes={u:[uX,uY,0],v:[vX,vY,vZ],n:[nX,nY,nZ],width,height};
 
@@ -22,6 +25,9 @@ export function insideLampOpening(x,y,z){
 export function addHeadlight(cloud,side,paint){
   const seal=rgb('393735'),alloy=rgb('c5c6bf'),silver=rgb('d4d2c9'),glass=rgb('dee3dd');
   function sample(u,v,n,sx,sy,sz,col,alpha=.98,mat=0){
+    // Seat the lens and its bezel proud of the rolled edge. The housing
+    // stays recessed in the wing and the optical centre is unchanged.
+    if(mat!==12)n+=.027;
     const x=side*(lampMount.x+u*uX+v*vX+n*nX),y=lampMount.y+u*uY+v*vY+n*nY,z=lampMount.z+v*vZ+n*nZ;
     cloud.add(x,y,z,sx,sy,sz,col,side*Math.atan2(uY,uX),alpha,8,0,0,mat);
   }
@@ -44,18 +50,18 @@ export function addHeadlight(cloud,side,paint){
     const bridge=Math.max(0,(-s*.82-c*.65+.12)/1.21);
     for(let k=0;k<9;k++){
       const t=k/8;
-      sample((width+.014+.047*t)*c,(height+.014+.045*t)*s,.002+t*.083*bridge,
+      sample((width+.014+.047*t)*c,(height+.014+.045*t)*s,.002+t*.043*bridge,
         .009,.013,.010,shade(paint,.93+.08*s-.04*c),.99,12);
     }
     for(let g=0;g<6;g++)sample((width+.002)*c,(height+.002)*s,-.05+g*.009,.008,.008,.008,shade(seal,.82+.10*s));
     sample((width+.009)*c,(height+.009)*s,.003,.007,.006,.007,seal);
     sample((width+.005)*c,(height+.005)*s,.010,.007,.006,.007,shade(alloy,.81+.18*Math.max(0,s)));
     for(let j=0;j<=12;j++){
-      const r=j/12,u=width*r*c,v=height*r*s;
-      const n=-.104+.093*r*r;
+      const r=(j+radialOffset(i))/13,u=width*r*c,v=height*r*s;
+      const n=-.048+.046*r*r;
       const belt=Math.exp(-((r*s+.36-.15*r*c)**2)/.045);
       const glint=.53-.17*r*s+.29*belt+.09*r*c+.025*Math.cos(5*angle)*r;
-      sample(u,v,n,.010,.008,.010,shade(silver,glint),.99,2);
+      sample(u,v,n,.011,.011,.011,shade(silver,glint),.99,2);
       if(i%2===0&&j%2===0)sample(u,v,.010+.013*(1-r*r),.013,.0035,.013,glass,.20);
     }
   }
@@ -67,8 +73,8 @@ export function addHeadlight(cloud,side,paint){
       sample(u,v,.016+.013*(1-r2),.0032,.004,.012,glass,.50);
     }
   }
-  sample(0,0,-.056,.027,.022,.022,seal);
-  sample(0,0,-.039,.016,.018,.016,rgb('ffe7bc'),.97,2);
+  sample(0,0,-.023,.027,.022,.022,seal);
+  sample(0,0,-.006,.016,.018,.016,rgb('ffe7bc'),.97,2);
   for(const a of [.36,2.52,4.52])sample((width+.011)*Math.cos(a),(height+.011)*Math.sin(a),.008,.004,.004,.004,alloy);
 }
 
@@ -97,8 +103,8 @@ export function addRoofLights(cloud){
         cloud.add(x+r*c,y+.002,z+r*s,.007,.009,.007,k===0?gasket:k===1?chrome:rim);
       }
       for(let k=1;k<=10;k++){
-        const r=k*.0108,n=r/.108,glint=.65+.22*Math.exp(-((n*s+.31-.13*c)**2)/.027)-.12*n*s;
-        cloud.add(x+r*c,y-.064+.061*n*n,z+r*s,.010,.008,.010,shade(chrome,glint),0,.99,8,0,0,2);
+        const r=(k-1+radialOffset(j))*.0108,n=r/.108,glint=.65+.22*Math.exp(-((n*s+.31-.13*c)**2)/.027)-.12*n*s;
+        cloud.add(x+r*c,y-.023+.021*n*n,z+r*s,.013,.012,.013,shade(chrome,glint),0,.99,8,0,0,2);
       }
     }
     for(let a=-4;a<=4;a++){
