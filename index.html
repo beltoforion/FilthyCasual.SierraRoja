@@ -47,102 +47,102 @@
   <canvas id="scene" tabindex="-1" aria-label="Drive a rally car through the city, along the coast and across the desert"></canvas>
   <div class="shade"></div>
   <div class="title-block"><h1>Sierra Roja <small data-program-version>…</small></h1></div>
-  <div id="playground" lang="de">
-  <nav class="rail environment" aria-label="Spielwelt">
+  <div id="playground" >
+  <nav class="rail environment" aria-label="World">
     <div class="picker">
-      <button id="time-toggle" type="button" class="trigger" aria-label="Tageszeit" title="Tageszeit" aria-expanded="false" aria-controls="time-panel"><svg aria-hidden="true"><use href="#i-noon"/></svg><span>Mittag</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-      <div id="time-panel" class="choices" role="group" aria-label="Tageszeit" hidden>
-        <strong>Tageszeit</strong>
-        <button data-time="morning" aria-pressed="false"><svg aria-hidden="true"><use href="#i-morning"/></svg>Morgen</button>
-        <button data-time="noon" aria-pressed="true"><svg aria-hidden="true"><use href="#i-noon"/></svg>Mittag</button>
-        <button data-time="evening" aria-pressed="false"><svg aria-hidden="true"><use href="#i-evening"/></svg>Abend</button>
-        <button data-time="night" aria-pressed="false"><svg aria-hidden="true"><use href="#i-night"/></svg>Nacht</button>
+      <button id="time-toggle" type="button" class="trigger" aria-label="Time of day" title="Time of day" aria-expanded="false" aria-controls="time-panel"><svg aria-hidden="true"><use href="#i-noon"/></svg><span>Noon</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div id="time-panel" class="choices" role="group" aria-label="Time of day" hidden>
+        <strong>Time of day</strong>
+        <button data-time="morning" aria-pressed="false"><svg aria-hidden="true"><use href="#i-morning"/></svg>Morning</button>
+        <button data-time="noon" aria-pressed="true"><svg aria-hidden="true"><use href="#i-noon"/></svg>Noon</button>
+        <button data-time="evening" aria-pressed="false"><svg aria-hidden="true"><use href="#i-evening"/></svg>Evening</button>
+        <button data-time="night" aria-pressed="false"><svg aria-hidden="true"><use href="#i-night"/></svg>Night</button>
       </div>
     </div>
     <div class="picker">
-      <button id="weather-toggle" type="button" class="trigger" aria-label="Wetter" title="Wetter" aria-expanded="false" aria-controls="weather-panel"><svg aria-hidden="true"><use href="#i-day"/></svg><span>Heiter</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-      <div id="weather-panel" class="choices" role="group" aria-label="Wetter" hidden>
-        <strong>Wetter</strong>
-        <button data-weather="day" aria-pressed="true"><svg aria-hidden="true"><use href="#i-day"/></svg>Heiter</button>
-        <button data-weather="storm" aria-pressed="false"><svg aria-hidden="true"><use href="#i-storm"/></svg>Gewitter</button>
-        <button data-weather="snow" aria-pressed="false"><svg aria-hidden="true"><use href="#i-snow"/></svg>Schnee</button>
-        <button id="supercell" class="separate" aria-pressed="false" title="Die Superzelle mit Tornado unabhängig vom Wetter ein- oder ausschalten"><svg aria-hidden="true"><use href="#i-supercell"/></svg>Superzelle</button>
+      <button id="weather-toggle" type="button" class="trigger" aria-label="Weather" title="Weather" aria-expanded="false" aria-controls="weather-panel"><svg aria-hidden="true"><use href="#i-day"/></svg><span>Clear</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div id="weather-panel" class="choices" role="group" aria-label="Weather" hidden>
+        <strong>Weather</strong>
+        <button data-weather="day" aria-pressed="true"><svg aria-hidden="true"><use href="#i-day"/></svg>Clear</button>
+        <button data-weather="storm" aria-pressed="false"><svg aria-hidden="true"><use href="#i-storm"/></svg>Thunderstorm</button>
+        <button data-weather="snow" aria-pressed="false"><svg aria-hidden="true"><use href="#i-snow"/></svg>Snow</button>
+        <button id="supercell" class="separate" aria-pressed="false" title="Toggle the supercell and its tornado independently of the weather"><svg aria-hidden="true"><use href="#i-supercell"/></svg>Supercell</button>
       </div>
     </div>
     <div class="picker">
-      <button id="forces-toggle" type="button" class="trigger" aria-label="Katastrophen" title="Katastrophen" aria-expanded="false" aria-controls="forces-panel"><svg aria-hidden="true"><use href="#i-forces"/></svg><span>Katastrophen</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-      <div id="forces-panel" class="choices" role="group" aria-label="Katastrophen" hidden>
-        <strong>Katastrophen</strong>
-        <button id="meteor-shower" data-key="KeyV" title="Sechs Meteoriten schlagen vor dem Fahrzeug ein"><svg aria-hidden="true"><use href="#i-meteor-shower"/></svg>Meteorschauer</button>
-        <button id="tornado-here" data-key="KeyN" title="Ein Tornado setzt 350 Meter vor dem Fahrzeug auf"><svg aria-hidden="true"><use href="#i-tornado"/></svg>Tornado</button>
-        <button id="tsunami" title="Eine Flutwelle aus Osten erreicht an der Costa Clara 40 m Höhe"><svg aria-hidden="true"><use href="#i-tsunami"/></svg>Tsunami</button>
-        <button id="volcano" data-key="KeyK" title="Der Volcán Tizón bricht aus"><svg aria-hidden="true"><use href="#i-volcano"/></svg>Vulkanausbruch</button>
-        <button id="fissure" title="Eine 750 m lange Spalte öffnet sich bei La Grieta am nördlichen Rundkurs"><svg aria-hidden="true"><use href="#i-fissure"/></svg>Spalteneruption</button>
-        <button id="reset-environment" class="separate undo" title="Schäden und Spuren in der gesamten Welt zurücksetzen"><svg aria-hidden="true"><use href="#i-reset"/></svg>Welt zurücksetzen</button>
+      <button id="forces-toggle" type="button" class="trigger" aria-label="Disasters" title="Disasters" aria-expanded="false" aria-controls="forces-panel"><svg aria-hidden="true"><use href="#i-forces"/></svg><span>Disasters</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div id="forces-panel" class="choices" role="group" aria-label="Disasters" hidden>
+        <strong>Disasters</strong>
+        <button id="meteor-shower" data-key="KeyV" title="Trigger six meteor strikes ahead of your vehicle"><svg aria-hidden="true"><use href="#i-meteor-shower"/></svg>Meteor shower</button>
+        <button id="tornado-here" data-key="KeyN" title="Spawn a tornado 350 m ahead of your vehicle"><svg aria-hidden="true"><use href="#i-tornado"/></svg>Tornado</button>
+        <button id="tsunami" title="Send a tsunami from the east with a 40 m wave at Costa Clara"><svg aria-hidden="true"><use href="#i-tsunami"/></svg>Tsunami</button>
+        <button id="volcano" data-key="KeyK" title="Trigger an eruption at Volcán Tizón"><svg aria-hidden="true"><use href="#i-volcano"/></svg>Volcanic eruption</button>
+        <button id="fissure" title="Open a 750 m fissure at La Grieta on the northern loop"><svg aria-hidden="true"><use href="#i-fissure"/></svg>Fissure eruption</button>
+        <button id="reset-environment" class="separate undo" title="Repair damage and clear tracks across the world"><svg aria-hidden="true"><use href="#i-reset"/></svg>Reset world</button>
       </div>
     </div>
   </nav>
-  <nav class="rail tools" aria-label="Ansicht und Werkzeuge">
+  <nav class="rail tools" aria-label="View and tools">
     <div class="picker">
-      <button id="camera" class="trigger" title="Kamera (C)" aria-label="Kamera" aria-expanded="false" aria-controls="camera-panel"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="camera-label">Verfolger</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-      <div id="camera-panel" class="choices" role="group" aria-label="Kamera" hidden>
-        <strong>Kamera</strong>
-        <button data-camera="0" aria-pressed="true"><svg aria-hidden="true"><use href="#i-camera"/></svg>Verfolger</button>
+      <button id="camera" class="trigger" title="Camera (C)" aria-label="Camera" aria-expanded="false" aria-controls="camera-panel"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="camera-label">Chase</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <div id="camera-panel" class="choices" role="group" aria-label="Camera" hidden>
+        <strong>Camera</strong>
+        <button data-camera="0" aria-pressed="true"><svg aria-hidden="true"><use href="#i-camera"/></svg>Chase</button>
         <button data-camera="1" aria-pressed="false"><svg aria-hidden="true"><use href="#i-orbit"/></svg>Orbit</button>
-        <button data-camera="2" aria-pressed="false"><svg aria-hidden="true"><use href="#i-car"/></svg>Motorhaube</button>
-        <button data-camera="free" aria-pressed="false" title="Freie Kamera (G)"><svg aria-hidden="true"><use href="#i-free"/></svg>Freie Kamera</button>
+        <button data-camera="2" aria-pressed="false"><svg aria-hidden="true"><use href="#i-car"/></svg>Hood</button>
+        <button data-camera="free" aria-pressed="false" title="Free camera (G)"><svg aria-hidden="true"><use href="#i-free"/></svg>Free camera</button>
       </div>
     </div>
-    <button id="lights" aria-label="Scheinwerfer" aria-pressed="true" title="Scheinwerfer (L)"><svg aria-hidden="true"><use href="#i-light"/></svg></button>
+    <button id="lights" aria-label="Headlights" aria-pressed="true" title="Headlights (L)"><svg aria-hidden="true"><use href="#i-light"/></svg></button>
     <div class="picker">
-      <button id="more-toggle" type="button" class="trigger" aria-label="Optionen" title="Optionen" aria-expanded="false" aria-controls="more-panel"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
-      <div id="more-panel" class="choices" role="group" aria-label="Optionen" hidden>
-        <strong>Optionen</strong>
-        <button id="screenshot-copy" title="Aktuelles Bild als PNG in die Zwischenablage kopieren"><svg aria-hidden="true"><use href="#i-copy"/></svg>Screenshot kopieren</button>
-        <button id="screenshot" title="PNG speichern und Dateipfad kopieren"><svg aria-hidden="true"><use href="#i-shot"/></svg>Screenshot speichern</button>
-        <button id="full"><svg aria-hidden="true"><use href="#i-size"/></svg>Vollbild</button>
-        <button id="hide-hud"><svg aria-hidden="true"><use href="#i-hud"/></svg>HUD ausblenden <kbd>U</kbd></button>
-        <button id="show-debug" aria-controls="debug" aria-keyshortcuts="F2" aria-expanded="false"><svg aria-hidden="true"><use href="#i-debug"/></svg>Messwerte <kbd>F2</kbd></button>
-        <button id="help" class="separate"><svg aria-hidden="true"><use href="#i-help"/></svg>Steuerung</button>
+      <button id="more-toggle" type="button" class="trigger" aria-label="Options" title="Options" aria-expanded="false" aria-controls="more-panel"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+      <div id="more-panel" class="choices" role="group" aria-label="Options" hidden>
+        <strong>Options</strong>
+        <button id="screenshot-copy" title="Copy the current view to the clipboard as a PNG"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy screenshot</button>
+        <button id="screenshot" title="Save a PNG and copy its file path"><svg aria-hidden="true"><use href="#i-shot"/></svg>Save screenshot</button>
+        <button id="full"><svg aria-hidden="true"><use href="#i-size"/></svg>Fullscreen</button>
+        <button id="hide-hud"><svg aria-hidden="true"><use href="#i-hud"/></svg>Hide HUD <kbd>U</kbd></button>
+        <button id="show-debug" aria-controls="debug" aria-keyshortcuts="F2" aria-expanded="false"><svg aria-hidden="true"><use href="#i-debug"/></svg>Metrics <kbd>F2</kbd></button>
+        <button id="help" class="separate"><svg aria-hidden="true"><use href="#i-help"/></svg>Controls</button>
       </div>
     </div>
   </nav>
   </div>
-  <button id="restore-hud" hidden title="HUD einblenden (U)" aria-label="HUD einblenden"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+  <button id="restore-hud" hidden title="Show HUD (U)" aria-label="Show HUD"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
   <div id="compass" class="compass" role="img" aria-label="Compass" hidden></div>
-  <section class="map-card" lang="de" aria-label="Navigation">
-    <button id="open-atlas" title="Weltkarte und Schnellreise (M)" aria-label="Weltkarte und Schnellreise"><svg aria-hidden="true"><use href="#i-pin"/></svg><span id="biome">Sierra Roja</span><svg aria-hidden="true"><use href="#i-size"/></svg></button>
-    <svg id="map" viewBox="0 0 190 104" aria-label="Position und Bewegungsrichtung" aria-hidden="true">
+  <section class="map-card"  aria-label="Navigation">
+    <button id="open-atlas" title="World map and fast travel (M)" aria-label="World map and fast travel"><svg aria-hidden="true"><use href="#i-pin"/></svg><span id="biome">Sierra Roja</span><svg aria-hidden="true"><use href="#i-size"/></svg></button>
+    <svg id="map" viewBox="0 0 190 104" aria-label="Position and direction of travel" aria-hidden="true">
       <g id="map-zones"></g><path id="map-sea"/><path id="map-road"/><g id="map-player"/>
     </svg>
-    <div class="map-coordinates" role="group" aria-label="Fahrzeugposition in Metern" title="X und Y in Metern · Z ist die Höhe über dem Meeresspiegel">
+    <div class="map-coordinates" role="group" aria-label="Vehicle position in meters" title="X and Y in meters · Z is elevation above sea level">
       <span><b>X</b> <span id="map-x">–</span></span>
       <span><b>Y</b> <span id="map-y">–</span></span>
       <span><b>Z</b> <span id="map-z">–</span> m</span>
     </div>
     <div class="map-bottom"><span>N ↑</span><b id="program-version" data-program-version>…</b><strong id="distance">0.00 km</strong></div>
   </section>
-  <div class="instruments" lang="de">
-    <section class="flight" id="flight" aria-label="Fluginstrumente" hidden></section>
-    <section class="gauge" aria-label="Fahrdaten">
-      <button id="transform" title="Fahrzeug wechseln (T)"><svg aria-hidden="true"><use href="#i-car"/></svg><span id="vehicle-name">Rallyeauto</span><svg aria-hidden="true"><use href="#i-change"/></svg><span id="transform-label">Sportwagen</span></button>
-      <div class="telemetry"><strong id="speed">0</strong><span>KM/H</span><div class="gear-box"><small>GANG</small><b id="gear">N</b></div></div>
+  <div class="instruments" >
+    <section class="flight" id="flight" aria-label="Flight instruments" hidden></section>
+    <section class="gauge" aria-label="Vehicle instruments">
+      <button id="transform" title="Switch vehicle (T)"><svg aria-hidden="true"><use href="#i-car"/></svg><span id="vehicle-name">Rally car</span><svg aria-hidden="true"><use href="#i-change"/></svg><span id="transform-label">Sports car</span></button>
+      <div class="telemetry"><strong id="speed">0</strong><span>KM/H</span><div class="gear-box"><small>GEAR</small><b id="gear">N</b></div></div>
       <div id="revbar" aria-hidden="true"></div>
     </section>
   </div>
   <div class="view-readout"><span id="coordinates"></span><span id="view-angle"></span></div>
   <div id="fire-status" role="status" hidden></div>
   <div class="touch"><button data-key="ArrowLeft" aria-label="Steer left">←</button><button data-key="ArrowRight" aria-label="Steer right">→</button><span></span><button class="plane-power" data-key="KeyQ" aria-label="Reduce throttle">−</button><button class="plane-power" data-key="KeyE" aria-label="Increase throttle">+</button><button data-key="ArrowDown" aria-label="Brake or reverse">↓</button><button data-key="ArrowUp" aria-label="Accelerate">↑</button></div>
-  <div id="shot-result" hidden lang="de">
+  <div id="shot-result" hidden >
     <span id="shot-message" role="status"></span>
-    <input id="shot-path" readonly hidden aria-label="Dateipfad des Screenshots">
+    <input id="shot-path" readonly hidden aria-label="Screenshot file path">
     <div class="shot-actions">
-      <button id="copy-image" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg>Bild kopieren</button>
-      <button id="copy-path" hidden>Pfad kopieren</button>
-      <button id="download-shot" hidden>PNG herunterladen</button>
-      <button id="choose-shot-folder" hidden>Ordner wählen</button>
+      <button id="copy-image" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy image</button>
+      <button id="copy-path" hidden>Copy path</button>
+      <button id="download-shot" hidden>Download PNG</button>
+      <button id="choose-shot-folder" hidden>Choose folder</button>
     </div>
-    <button id="dismiss-shot" aria-label="Schließen">×</button>
+    <button id="dismiss-shot" aria-label="Close">×</button>
   </div>
   <div id="notice" role="status"></div>
   <div id="loading" role="progressbar" aria-label="Generating splats" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><strong>Generating splats</strong><div class="loading-bar"><i id="loading-fill"></i></div><span id="loading-step">Laying out the roads</span><small id="loading-percent">0 %</small><button id="loading-report" class="report-link" type="button" title="Saves how this start and the one before went on this machine, as a file">Save load report</button></div>
@@ -159,7 +159,7 @@
     <label for="sun-elevation">Sun elevation <output id="sun-elevation-value" for="sun-elevation"></output></label>
     <input id="sun-elevation" type="range" min="-4" max="90" step="0.1">
     <label class="toggle" for="realistic-light">Realistic light, haze and tone curve <input id="realistic-light" type="checkbox" checked></label>
-    <label class="toggle" for="quality">Quality <select id="quality" title="Hoch: full shadows, occlusion and light shafts. Mittel (default): smaller near shadow map, no ambient occlusion, cheaper light shafts. Niedrig: as Mittel, without light shafts and surface variation."><option value="hoch">Hoch</option><option value="mittel" selected>Mittel</option><option value="niedrig">Niedrig</option></select></label>
+    <label class="toggle" for="quality">Quality <select id="quality" title="High enables full shadows, ambient occlusion and light shafts. Medium (default) reduces shadow resolution and light shaft detail and disables ambient occlusion. Low also disables light shafts and surface variation."><option value="hoch">High</option><option value="mittel" selected>Medium</option><option value="niedrig">Low</option></select></label>
     <label for="cloud-height">Cloud height <output id="cloud-height-value" for="cloud-height">100%</output></label>
     <input id="cloud-height" type="range" min="0" max="150" step="1" value="100">
     <label class="toggle" for="primitive">Primitive <select id="primitive" title="Draws the same splats with another primitive, for comparison. Gaussian: the normal look. Box / Hard ellipsoid: the solid world as opaque, hard-edged cuboids or ellipsoids. Hybrid: only built things as boxes. Everything: clouds, water and foliage too."><option value="gauss" selected>Gaussian</option><option value="box">Box</option><option value="hard">Hard ellipsoid</option><option value="hybrid">Hybrid (built things as boxes)</option><option value="allbox">Box, everything</option></select></label>
@@ -168,68 +168,68 @@
     <button id="reset-render">Reset to defaults</button>
     <button id="save-report" title="Saves how this start and the one before went on this machine, and the frame times since, as a file">Save load report</button>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
-<dialog id="world-atlas" lang="de"><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="close-atlas" aria-label="Weltkarte schließen">×</button></div>
+<dialog id="world-atlas" ><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="close-atlas" aria-label="Close world map">×</button></div>
 <svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-sea"/><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>
 <ul id="atlas-legend" aria-label="Zones"></ul>
-<h3>Schnellreise</h3><div id="destinations"></div></dialog>
-<dialog id="guide" lang="de"><div class="dialog-head"><h2>Steuerung</h2><span>Splatdrive <strong data-program-version>…</strong></span><button id="close" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
-  <h3>Fahren</h3>
+<h3>Fast travel</h3><div id="destinations"></div></dialog>
+<dialog id="guide" ><div class="dialog-head"><h2>Controls</h2><span>Splatdrive <strong data-program-version>…</strong></span><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <h3>Driving</h3>
   <dl>
-    <div><dt>Beschleunigen</dt><dd><kbd>W</kbd> <kbd>↑</kbd></dd></div>
-    <div><dt>Bremsen und rückwärts fahren</dt><dd><kbd>S</kbd> <kbd>↓</kbd></dd></div>
-    <div><dt>Lenken</dt><dd><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></dd></div>
-    <div><dt>Handbremse</dt><dd><kbd>Leertaste</kbd></dd></div>
-    <div><dt>Scheinwerfer</dt><dd><kbd>L</kbd></dd></div>
-    <div><dt>Fahrzeug wechseln</dt><dd><kbd>T</kbd></dd></div>
-    <div><dt>Am Startort neu aufsetzen</dt><dd><kbd>R</kbd></dd></div>
+    <div><dt>Accelerate</dt><dd><kbd>W</kbd> <kbd>↑</kbd></dd></div>
+    <div><dt>Brake or reverse</dt><dd><kbd>S</kbd> <kbd>↓</kbd></dd></div>
+    <div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></dd></div>
+    <div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div>
+    <div><dt>Headlights</dt><dd><kbd>L</kbd></dd></div>
+    <div><dt>Switch vehicle</dt><dd><kbd>T</kbd></dd></div>
+    <div><dt>Reset at the starting point</dt><dd><kbd>R</kbd></dd></div>
   </dl>
-  <p>Mit T wechselst du zwischen Rallyeauto, Sportwagen und Flugzeug. Im Flug fällt das Auto zu Boden. Im Meer verwandelt es sich automatisch in ein Boot.</p>
-  <h3>Ansicht und Navigation</h3>
+  <p>Press T to cycle through the rally car, sports car and plane. Switching to a car in midair makes it fall. Drive into deep water to turn your car into a boat.</p>
+  <h3>View and navigation</h3>
   <dl>
-    <div><dt>Fahrkamera wechseln</dt><dd><kbd>C</kbd></dd></div>
-    <div><dt>Weltkarte und Schnellreise</dt><dd><kbd>M</kbd></dd></div>
-    <div><dt>HUD ein- oder ausblenden</dt><dd><kbd>U</kbd></dd></div>
-    <div><dt>Messwerte und Grafik</dt><dd><kbd>F2</kbd></dd></div>
+    <div><dt>Cycle camera views</dt><dd><kbd>C</kbd></dd></div>
+    <div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div>
+    <div><dt>Toggle HUD</dt><dd><kbd>U</kbd></dd></div>
+    <div><dt>Metrics and graphics</dt><dd><kbd>F2</kbd></dd></div>
   </dl>
-  <p>Zum Umsehen mit gedrückter linker Maustaste ziehen. Das Mausrad regelt im Orbit den Abstand und bei freier Kamera die Geschwindigkeit.</p>
-  <h3>Freie Kamera</h3>
+  <p>Hold the left mouse button and drag to look around. Scroll to zoom in orbit view or adjust the free camera speed.</p>
+  <h3>Free camera</h3>
   <dl>
-    <div><dt>Freie Kamera ein- oder ausschalten</dt><dd><kbd>G</kbd></dd></div>
-    <div><dt>Bewegen</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>
-    <div><dt>Aufsteigen oder sinken</dt><dd><kbd>E</kbd> <kbd>Q</kbd></dd></div>
-    <div><dt>Schneller bewegen</dt><dd><kbd>Shift</kbd></dd></div>
-    <div><dt>Fahrzeug hierher holen</dt><dd><kbd>Enter</kbd></dd></div>
+    <div><dt>Toggle free camera</dt><dd><kbd>G</kbd></dd></div>
+    <div><dt>Move</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>
+    <div><dt>Move up or down</dt><dd><kbd>E</kbd> <kbd>Q</kbd></dd></div>
+    <div><dt>Move faster</dt><dd><kbd>Shift</kbd></dd></div>
+    <div><dt>Bring vehicle here</dt><dd><kbd>Enter</kbd></dd></div>
   </dl>
-  <h3>Boot</h3>
+  <h3>Boat</h3>
   <dl>
-    <div><dt>Vorwärts oder rückwärts</dt><dd><kbd>W</kbd> <kbd>S</kbd></dd></div>
-    <div><dt>Ruder</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
-    <div><dt>Gas wegnehmen</dt><dd><kbd>Leertaste</kbd></dd></div>
-    <div><dt>Auto für den Landgang auswählen</dt><dd><kbd>T</kbd></dd></div>
+    <div><dt>Forward or reverse</dt><dd><kbd>W</kbd> <kbd>S</kbd></dd></div>
+    <div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
+    <div><dt>Cut throttle</dt><dd><kbd>Space</kbd></dd></div>
+    <div><dt>Choose a car for land</dt><dd><kbd>T</kbd></dd></div>
   </dl>
-  <h3>Flugzeug</h3>
+  <h3>Plane</h3>
   <dl>
-    <div><dt>Mehr Schub</dt><dd><kbd>E</kbd> <kbd>Shift</kbd></dd></div>
-    <div><dt>Weniger Schub</dt><dd><kbd>Q</kbd></dd></div>
-    <div><dt>Nase heben oder senken</dt><dd><kbd>S</kbd> <kbd>W</kbd></dd></div>
-    <div><dt>Lenken oder rollen</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
-    <div><dt>Radbremsen oder Landeklappen</dt><dd><kbd>Leertaste</kbd></dd></div>
-    <div><dt>Automatische Stabilisierung</dt><dd><kbd>H</kbd></dd></div>
-    <div><dt>Höhenruder invertieren</dt><dd><kbd>I</kbd></dd></div>
+    <div><dt>Increase throttle</dt><dd><kbd>E</kbd> <kbd>Shift</kbd></dd></div>
+    <div><dt>Decrease throttle</dt><dd><kbd>Q</kbd></dd></div>
+    <div><dt>Pitch up or down</dt><dd><kbd>S</kbd> <kbd>W</kbd></dd></div>
+    <div><dt>Steer or bank</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
+    <div><dt>Wheel brakes or flaps</dt><dd><kbd>Space</kbd></dd></div>
+    <div><dt>Toggle auto-level</dt><dd><kbd>H</kbd></dd></div>
+    <div><dt>Invert pitch controls</dt><dd><kbd>I</kbd></dd></div>
   </dl>
-  <h3>Katastrophen</h3>
+  <h3>Disasters</h3>
   <dl>
-    <div><dt>Meteorschauer</dt><dd><kbd>V</kbd></dd></div>
+    <div><dt>Meteor shower</dt><dd><kbd>V</kbd></dd></div>
     <div><dt>Tornado</dt><dd><kbd>N</kbd></dd></div>
-    <div><dt>Vulkanausbruch</dt><dd><kbd>K</kbd></dd></div>
-    <div><dt>Einzelner Meteorit</dt><dd><kbd>X</kbd></dd></div>
-    <div><dt>Lauffeuer</dt><dd><kbd>B</kbd></dd></div>
+    <div><dt>Volcanic eruption</dt><dd><kbd>K</kbd></dd></div>
+    <div><dt>Single meteor</dt><dd><kbd>X</kbd></dd></div>
+    <div><dt>Wildfire</dt><dd><kbd>B</kbd></dd></div>
   </dl>
-  <h3>Quellen</h3>
+  <h3>Credits</h3>
   <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>
   <p>Tree scan in Puerto Sol · <a target="_blank" rel="noopener" href="https://sketchfab.com/3d-models/tree-scaniverse-3d-gaussian-splat-ply-6fa62a71aa184963a5082c4436e07920">Tree – Scaniverse 3D Gaussian Splat ply</a> by Kana (@kana2205), <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. Converted to two splat levels of detail for the game.</p>
-  <h3>Impressum</h3>
-  <p class="impressum">Angaben gemäß § 5 DDG<br>Ingo Berg<br>Münzbachtal 21<br>09599 Freiberg<br>E-Mail: webmaster@computerspielereien.de</p>
+  <h3>Legal notice</h3>
+  <p class="impressum">Information under Section 5 of the German Digital Services Act (DDG)<br>Ingo Berg<br>Münzbachtal 21<br>09599 Freiberg<br>Email: webmaster@computerspielereien.de</p>
 </dialog>
 <script type="module" src="src/main.js"></script>
 </body></html>

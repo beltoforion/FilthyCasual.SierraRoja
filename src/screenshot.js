@@ -61,15 +61,15 @@ export function setupScreenshots(scene,tell){
     const supported=!!(navigator.clipboard?.write&&window.ClipboardItem);
     imageCopy.hidden=!supported;
     download.hidden=false;
-    show(supported?'Bild konnte nicht kopiert werden. Bitte Zwischenablage erlauben und erneut versuchen.':
-      'Dieser Browser unterstützt hier keine Bilder in der Zwischenablage.');
+    show(supported?'Could not copy the image. Allow clipboard access and try again.':
+      'This browser cannot copy images to the clipboard here.');
   }
   async function copyPath(){
     try{
       await navigator.clipboard.writeText(pathField.value);
-      show((archiveSaved?'Screenshot archiviert':'In /tmp gespeichert')+' · Pfad kopiert');
+      show((archiveSaved?'Screenshot archived':'Saved to /tmp')+' · Path copied');
     }catch{
-      show('Screenshot gespeichert · Pfad zum Kopieren markiert');
+      show('Screenshot saved · File path selected for copying');
       pathField.focus();pathField.select();
     }
   }
@@ -85,7 +85,7 @@ export function setupScreenshots(scene,tell){
   async function saveLocally(){
     await writeInFolder(directory);
     if(archive){await writeInFolder(archive);archiveSaved=true}
-    choose.textContent='Archivordner wählen';
+    choose.textContent='Choose archive folder';
     await saved('/tmp/'+filename);
   }
   choose.onclick=async()=>{
@@ -93,22 +93,22 @@ export function setupScreenshots(scene,tell){
     try{
       const handle=await window.showDirectoryPicker({id:directory?'splatdrive-archiv':'splatdrive-feedback',mode:'readwrite'});
       if(!directory){
-        if(handle.name!=='tmp'){show('Bitte den Ordner /tmp wählen.');return}
+        if(handle.name!=='tmp'){show('Select the /tmp folder.');return}
         directory=handle;
       }else{
-        if(handle.name!=='screenshots'){show('Bitte den Projektordner screenshots wählen.');return}
+        if(handle.name!=='screenshots'){show('Select the screenshots folder in the project.');return}
         archive=handle;
       }
       await saveLocally();
     }catch(err){
-      if(err.name!=='AbortError')show('Speichern fehlgeschlagen. Bitte den Ordner erneut wählen.');
+      if(err.name!=='AbortError')show('Could not save the image. Select the folder again.');
     }finally{busy(false)}
   };
   copy.onclick=async()=>{busy(true);try{await copyPath()}finally{busy(false)}};
   imageCopy.onclick=async()=>{
     busy(true);
     try{
-      if(await writeImage(png))show('Bild in die Zwischenablage kopiert');
+      if(await writeImage(png))show('Image copied to clipboard');
       else imageFailed();
     }finally{busy(false)}
   };
@@ -128,10 +128,10 @@ export function setupScreenshots(scene,tell){
       const frame=new Promise(resolve=>{pending=resolve});
       const writing=clipboardOnly&&writeImage(frame);
       png=await frame;
-      if(!png){show('Screenshot konnte nicht erstellt werden.');return}
+      if(!png){show('Could not capture the screenshot.');return}
       filename='splatdrive-v'+programVersion+'-'+(crypto.randomUUID?.()??Date.now())+'.png';
       if(clipboardOnly){
-        if(await writing){dismiss();tell('Bild in die Zwischenablage kopiert')}
+        if(await writing){dismiss();tell('Image copied to clipboard')}
         else imageFailed();
       }else{
         imageCopy.hidden=false;
@@ -157,10 +157,10 @@ export function setupScreenshots(scene,tell){
       if(directory){
         try{await saveLocally();return}catch{directory=null;archive=null}
       }
-      choose.textContent='Ordner /tmp wählen';
+      choose.textContent='Choose /tmp folder';
       choose.hidden=!window.showDirectoryPicker;
       download.hidden=false;
-      show('Archiv nicht erreichbar. Du kannst das Bild kopieren oder herunterladen.');
+      show('Archive unavailable. You can copy or download the image.');
     }
   }
   return {

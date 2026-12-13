@@ -87,7 +87,7 @@ try{
   poses.bind(renderer.shader);
   setEnvironment(renderer.shader,{sun,sunColour:[1.25,.62,.42],ambient:[.035,.04,.06]});
   document.querySelector('#facts').textContent=
-    `${(counts.world+counts.moving+counts.backdrop).toLocaleString('de-DE')} Splats unter einem roten Stern. Mond und Sonde sind bewegte Splat-Gruppen; die Sonde trägt ein Punktlicht.`;
+    `${(counts.world+counts.moving+counts.backdrop).toLocaleString('en-US')} splats make up the scene under a red star. The moon and probe move as separate groups of splats. The probe carries a point light.`;
 
   const view={azimuth:-1.55,elevation:.28,distance:330,spin:true};
   let drag=null;
@@ -125,6 +125,6 @@ try{
   requestAnimationFrame(frame);
 }catch(error){
   const box=document.querySelector('#error');
-  box.style.display='grid';box.textContent=`Die Demo kann nicht starten: ${error.message}`;
+  box.style.display='grid';box.textContent=`The demo could not start. ${error.message}`;
   throw error;
 }

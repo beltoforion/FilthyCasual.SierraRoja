@@ -91,10 +91,10 @@ const healWave=route.heal=makeHealWave([tracks,route.impacts,fire,eruption,tsuna
 let healAgain=false;
 function healWorld(){
   if(!stormReady)return;
-  if(healWave.active){healAgain=true;tell('Eine weitere Welle folgt');return}
+  if(healWave.active){healAgain=true;tell('Another reset is queued');return}
   healWave.start(vehicle.x,vehicle.y);worldMemory.empty();vehicle.loose.clear();
   stormTime=0;stormDamage.reset();route.storm.home();
-  tell('Die Welt wird wiederhergestellt');
+  tell('Restoring the world');
 }
 document.getElementById('reset-environment')?.addEventListener('click',healWorld);
 route.traffic=traffic.cars;
@@ -131,14 +131,14 @@ function syncCamera(){
     button.setAttribute('aria-pressed',String(active));
     if(active){
       el('camera-label').textContent=button.textContent;
-      el('camera').setAttribute('aria-label','Kamera · '+button.textContent);
+      el('camera').setAttribute('aria-label','Camera · '+button.textContent);
     }
   }
 }
 const controls=['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyE','KeyQ','ShiftLeft','ShiftRight'];
 const down=(...keys)=>keys.some(key=>pressed.has(key));
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
-const km=m=>(m/1000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' km';
+const km=m=>(m/1000).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' km';
 function tell(msg){
   notice.textContent=msg;clearTimeout(noticeTimer);
   noticeTimer=setTimeout(()=>{notice.textContent=''},1700);
@@ -167,7 +167,7 @@ function toggleFree(pose=null){
     const from=pose??lastView;
     if(!from)return;
     freeCam.enter(from.eye,from.forward);
-    tell('Freie Kamera');
+    tell('Free camera');
   }
   syncCamera();
   document.body.classList.toggle('free',freeCam.active);
@@ -186,7 +186,7 @@ function reset(){
   travel.finish();
   mouseLook.reset();
   if(!flown){resetVehicle(vehicle,route,spawn);wheelDust.clear();tracks.clearPath();follow=spawn.angle}
-  pressed.clear();tell(flown?'Angekommen':'Fahrzeug zurückgesetzt');showModel();
+  pressed.clear();tell(flown?'Arrived':'Vehicle reset');showModel();
 }
 // The plane in the air from the address, for pictures of the flight and its warnings:
 // #aloft=x,y,angle,agl,speed[,throttle] (metres, radians, metres above the ground, m/s);
@@ -227,7 +227,7 @@ window.addEventListener('hashchange',()=>{
 function toggleLights(){
   vehicle.headlights=!vehicle.headlights;
   el('lights').setAttribute('aria-pressed',String(vehicle.headlights));
-  tell(vehicle.headlights?'Scheinwerfer an':'Scheinwerfer aus');
+  tell(vehicle.headlights?'Headlights on':'Headlights off');
 }
 el('lights').onclick=toggleLights;
 // The rally car flows into the sports car and back (sports-car.js); the choice is kept.
@@ -255,8 +255,8 @@ function pilotChoice(key,on,off){
 // rolls on, in the air it falls. Where the plane cannot be (afloat, under a roof) the turn
 // goes on to the rally car. Afloat, and during a fast travel, T chooses the car the boat or
 // the journey ends as; on the plane's journey, the car the plane becomes.
-const vehicleName=f=>f==='plane'?'Flugzeug':f===sportsForm?'Sportwagen':'Rallyeauto';
-const formName=f=>f==='plane'?'plane':f===sportsForm?'sports car':'rally car';
+const vehicleName=f=>f==='plane'?'Plane':f===sportsForm?'Sports car':'Rally car';
+const formName=f=>vehicleName(f).toLowerCase();
 // The form the vehicle has (or is on its way to), and the one T gives next.
 function formNow(){
   if(planeTrip())return 'plane';
@@ -272,26 +272,26 @@ function formNext(){
 function keepCar(form){try{localStorage.setItem('splatdrive-vehicle',form===sportsForm?'sports':'rally')}catch{}}
 function showModel(){
   const next=formNext(),label=vehicleName(next);
-  el('transform').setAttribute('aria-label','Wechseln zu '+label+' (T)');
+  el('transform').setAttribute('aria-label','Switch to '+label+' (T)');
   el('transform-label').textContent=label;
 }
 function transform(){
   const next=formNext();
-  if(planeTrip()){plane.choose(next);showModel();tell(`Nach der Landung · ${vehicleName(next)}`);return}
-  if(travel.active){travel.home=next;showModel();keepCar(next);tell(`Am Ziel · ${vehicleName(next)}`);return}
-  if(boat.boating){boat.choose(next);showModel();keepCar(next);tell(`An Land · ${vehicleName(next)}`);return}
+  if(planeTrip()){plane.choose(next);showModel();tell(`After landing · ${vehicleName(next)}`);return}
+  if(travel.active){travel.home=next;showModel();keepCar(next);tell(`At destination · ${vehicleName(next)}`);return}
+  if(boat.boating){boat.choose(next);showModel();keepCar(next);tell(`On shore · ${vehicleName(next)}`);return}
   if(next==='plane'){
-    if(freeCam.active){carShape.goTo(0);keepCar(0);showModel();tell('Rallyeauto · Zum Fliegen die freie Kamera verlassen');return}
+    if(freeCam.active){carShape.goTo(0);keepCar(0);showModel();tell('Rally car · Exit free camera to fly');return}
     const why=plane.toggle(vehicle,route,{afloat:vehicle.afloat,roofed:roofedAt(route,vehicle.x,vehicle.y,vehicle.z)});
-    if(why===null){showModel();tell('Flugzeug · Voller Schub');return}
+    if(why===null){showModel();tell('Plane · Full throttle');return}
     // No plane here: on to the rally car.
     carShape.goTo(0);keepCar(0);showModel();
-    tell('Rallyeauto · '+(why==='afloat'?'Kein Start auf dem Wasser':why==='roof'?'Zu wenig Platz für die Flügel':'Start gerade nicht möglich'));
+    tell('Rally car · '+(why==='afloat'?'Cannot take off from water':why==='roof'?'Not enough room for the wings':'Cannot take off right now'));
     return;
   }
   if(vehicle.flying){
     plane.choose(next);plane.toggle(vehicle,route);keepCar(next);showModel();
-    tell(vehicle.airborne?`${vehicleName(next)} im freien Fall`:`${vehicleName(next)}`);
+    tell(vehicle.airborne?`${vehicleName(next)} in free fall`:`${vehicleName(next)}`);
     return;
   }
   carShape.goTo(next);keepCar(next);showModel();
@@ -328,8 +328,8 @@ el('transform').onclick=transform;
 function dropMeteor(){
   if(travel.active)return;
   const done=meteors.drop(vehicle,performance.now()/1000);
-  if(done==='water')tell('Einschlag im Wasser nicht möglich');
-  else if(done==='busy')tell('Erst die nächsten Einschläge abwarten');
+  if(done==='water')tell('Meteors can only strike land');
+  else if(done==='busy')tell('Wait for the current meteor strikes to finish');
 }
 const playground=setupPlayground();
 // Pointer actions return control to the game. Keep focus for keyboard navigation.
@@ -349,43 +349,43 @@ el('restore-hud').onclick=()=>hideHud(false);
 const shower=makeMeteorShower(meteors);
 el('meteor-shower').onclick=()=>{
   if(travel.active)return;
-  tell(shower.start(performance.now()/1000)?'Meteorschauer':'Meteorschauer läuft bereits');
+  tell(shower.start(performance.now()/1000)?'Meteor shower':'Meteor shower already in progress');
 };
 // The tornado comes to a point 350 m ahead and wanders on from there, across the car's way.
 el('tornado-here').onclick=()=>{
   if(!stormReady||travel.active)return;
   const fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
   const spot=route.storm.moveTo(vehicle.x+350*fx,vehicle.y+350*fy,stormTime,{heading:Math.atan2(fy,fx)+1.1,from:vehicle,shown:supercellOn});
-  if(!spot){tell('Kein Tornado auf dem Meer');return}
-  showSupercell(true);tell('Tornado voraus');
+  if(!spot){tell('Cannot spawn a tornado at sea');return}
+  showSupercell(true);tell('Tornado ahead');
 };
 // Key B: sets the vegetation ahead of the car alight (fire-world.js).
 function lightFire(){
   if(travel.active)return;
   const lit=fire.lightAhead(vehicle);
-  if(lit==='snow')tell('Die Schneedecke verhindert ein Feuer');
-  else if(lit==='wet')tell('Für ein Feuer ist es hier zu nass');
-  else if(lit==='none')tell('Keine brennbare Vegetation in der Nähe');
-  else tell('Feuer voraus · '+lit.name);
+  if(lit==='snow')tell('Snow cover prevents fires');
+  else if(lit==='wet')tell('Too wet to start a fire here');
+  else if(lit==='none')tell('No flammable vegetation nearby');
+  else tell('Fire ahead · '+lit.name);
 }
 // The Eruption button: the Volcán Tizón erupts, wherever the car is (eruption.js).
 function erupt(){
   const done=eruption.start();
-  if(done==='healing'){tell('Während der Wiederherstellung ruht der Vulkan');return}
-  if(done==='erupting'){tell(volcanoSite.name+' bricht bereits aus');return}
+  if(done==='healing'){tell('Wait for the world to reset before triggering an eruption');return}
+  if(done==='erupting'){tell(volcanoSite.name+' is already erupting');return}
   const dx=volcanoSite.x-vehicle.x,dy=volcanoSite.y-vehicle.y,d=Math.hypot(dx,dy);
-  tell(volcanoSite.name+' bricht aus'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
+  tell(volcanoSite.name+' is erupting'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
 }
 el('volcano').onclick=erupt;
 el('fissure').onclick=()=>{
   const result=eruption.startFissure();
-  tell(result==='healing'?'Wiederherstellung läuft':result==='erupting'?'La Grieta bricht bereits aus':
-    'Spalteneruption · La Grieta am nördlichen Rundkurs');
+  tell(result==='healing'?'World reset in progress':result==='erupting'?'La Grieta is already erupting':
+    'Fissure eruption at La Grieta on the northern loop');
 };
 el('tsunami').onclick=()=>{
-  if(healWave.active){tell('Wiederherstellung läuft');return}
-  if(!tsunami.start()){tell('Der Tsunami läuft bereits');return}
-  tell('Tsunami aus Osten · Costa Clara in etwa 35 Sekunden');
+  if(healWave.active){tell('World reset in progress');return}
+  if(!tsunami.start()){tell('Tsunami already in progress');return}
+  tell('Tsunami from the east · Costa Clara in about 35 seconds');
 };
 syncCamera();
 for(const button of cameraOptions)button.onclick=()=>{
@@ -401,7 +401,7 @@ dialog.addEventListener('close',()=>canvas.focus({preventScroll:true}));
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
 el('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
-  catch{tell('Vollbild ist hier nicht verfügbar')}
+  catch{tell('Fullscreen is unavailable')}
 };
 window.addEventListener('keydown',e=>{
   if(e.code==='F2'){e.preventDefault();if(!e.repeat)toggleDebug();return}
@@ -417,8 +417,8 @@ window.addEventListener('keydown',e=>{
   if(!e.repeat&&e.code==='Enter'&&freeCam.active&&!e.target.closest?.('button')){e.preventDefault();bringVehicleHere()}
   if(!e.repeat&&e.code==='KeyL')toggleLights();
   if(!e.repeat&&e.code==='KeyT')transform();
-  if(!e.repeat&&e.code==='KeyH')pilotChoice('autoLevel','Automatische Stabilisierung an','Automatische Stabilisierung aus');
-  if(!e.repeat&&e.code==='KeyI')pilotChoice('invertPitch','Höhenruder invertiert','Höhenruder normal');
+  if(!e.repeat&&e.code==='KeyH')pilotChoice('autoLevel','Auto-level on','Auto-level off');
+  if(!e.repeat&&e.code==='KeyI')pilotChoice('invertPitch','Pitch controls inverted','Pitch controls normal');
   if(!e.repeat&&e.code==='KeyR')reset();
   if(!e.repeat&&e.code==='KeyX')dropMeteor();
   if(!e.repeat&&e.code==='KeyB')lightFire();
@@ -459,7 +459,7 @@ function travelTo(p){
   travel.go(atStorm(p),vehicle);
   if(land>=0&&travel.active)travel.home=land;
 }
-el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' Straßennetz';
+el('track-length').textContent=km(route.roads.reduce((sum,r)=>sum+r.length,0))+' of roads';
 function toggleDebug(){
   el('debug').hidden=!el('debug').hidden;
   el('show-debug').setAttribute('aria-expanded',String(!el('debug').hidden));
@@ -488,8 +488,8 @@ function updateMetrics(m,ms){
 function bindRenderControls(settings){
   const opacity=el('transparency'),size=el('splat-size');
   const azimuth=el('sun-azimuth'),altitude=el('sun-elevation'),realistic=el('realistic-light'),clouds=el('cloud-height');
-  // Quality (render.js qualityLevels): Hoch is the full look, Mittel (the default) cheaper shadows,
-  // occlusion and shafts, Niedrig also without shafts and surface variation. Only a choice of the
+  // Quality (render.js qualityLevels): High enables all effects. Medium (the default) reduces shadow detail
+  // and disables ambient occlusion. Low also turns off light shafts and surface variation. Only a choice of the
   // player is kept, under a key of its own: the old key held whatever was shown at every start.
   const quality=el('quality'),qualityKey='splatdrive-quality-choice',qualityDefault=quality.querySelector('option[selected]')?.value??'mittel';
   try{const saved=localStorage.getItem(qualityKey);if(['hoch','mittel','niedrig'].includes(saved))quality.value=saved}catch{}
@@ -561,12 +561,12 @@ function locationText(cam){
   // The free camera tells where the eye is, how high above land or water, and its speed.
   if(freeCam.active){
     const [x,y,z]=freeCam.eye;
-    return ['X '+pos(x)+' · Y '+pos(y)+' · Z '+pos(z)+' m · '+Math.round(z-freeFloor(x,y))+' m über Grund',
-      'Kurs '+pos(yaw)+'° '+compass+' · Neigung '+pos(pitch)+'° · '+Math.round(freeCam.speed)+' m/s'];
+    return ['X '+pos(x)+' · Y '+pos(y)+' · Z '+pos(z)+' m · '+Math.round(z-freeFloor(x,y))+' m above ground',
+      'Heading '+pos(yaw)+'° '+compass+' · Pitch '+pos(pitch)+'° · '+Math.round(freeCam.speed)+' m/s'];
   }
   return ['X '+pos(vehicle.x)+' · Y '+pos(vehicle.y)+' · Z '+pos(vehicle.z)+' m',
     // (Afloat the second number is the boat's trim, bow up; ashore how the camera looks down.)
-    'Kurs '+pos(yaw)+'° '+compass+(vehicle.afloat?' · Trimmung '+pos(degrees(vehicle.pitch??0))+'°':' · Neigung '+pos(pitch)+'°')];
+    'Heading '+pos(yaw)+'° '+compass+(vehicle.afloat?' · Trim '+pos(degrees(vehicle.pitch??0))+'°':' · Pitch '+pos(pitch)+'°')];
 }
 function telemetry(){
   // Afloat the gauge reads knots and ahead (F), neutral or astern (R).
@@ -580,9 +580,9 @@ function telemetry(){
   if(current!==gaugeForm){
     gaugeForm=current;
     el('speed').nextElementSibling.textContent=afloat?'KN':'KM/H';
-    el('vehicle-name').textContent=afloat?'Boot':aloft?'Flugzeug':current==='sports'?'Sportwagen':'Rallyeauto';
+    el('vehicle-name').textContent=afloat?'Boat':vehicleName(aloft?'plane':carShape.goal);
     el('transform').querySelector('use').setAttribute('href',afloat?'#i-boat':aloft?'#i-plane':'#i-car');
-    el('transform').title=afloat?'Fahrzeug für den Landgang wählen (T)':'Fahrzeug wechseln (T)';
+    el('transform').title=afloat?'Choose a car for land (T)':'Switch vehicle (T)';
   }
   el('speed').textContent=String(speed);el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
@@ -768,14 +768,14 @@ async function start(){
       const driving=!travel.active&&!freeCam.active;
       accumulator=driving?accumulator+dt:0;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
-      if(vehicle.recovered){tell(vehicle.recovered===true?'Fahrzeug ans Ufer versetzt':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
+      if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle returned to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
       // The shape follows the water: the boat afloat, the car on land (boat.js); during a
       // fast travel it belongs to the journey.
       if(driving){
-        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Boot im Wasser':'Zurück an Land');showModel()}
+        if(vehicle.afloat!==wasAfloat&&!vehicle.placed){tell(vehicle.afloat?'Boat afloat':'Back on land');showModel()}
         // The shape follows the flight (plane.js); a plane that was set down as the car again changes without a blend.
         const aloft=vehicle.flying&&vehicle.airborne;
-        if(aloft!==wasAloft&&vehicle.flying&&wasFlying&&!vehicle.crash&&(aloft||vehicle.throttle<.6))tell(aloft?'Abgehoben':vehicle.touchdown?.hard?'Harte Landung':'Gelandet');
+        if(aloft!==wasAloft&&vehicle.flying&&wasFlying&&!vehicle.crash&&(aloft||vehicle.throttle<.6))tell(aloft?'Airborne':vehicle.touchdown?.hard?'Hard landing':'Landed');
         plane.step(vehicle);
         if(vehicle.flying!==wasFlying)showModel();
         boat.step(vehicle);
@@ -788,7 +788,7 @@ async function start(){
       if(driving)wheelDust.emitWake(vehicle,dt,waterAt);
       // On hot lava the tyres smoke; molten lava stops the car (physics.js).
       if(driving)lavaTyreSmoke(wheelDust,vehicle,dt);
-      if(vehicle.lavaWall&&!lavaWarned)tell('Lava versperrt den Weg');
+      if(vehicle.lavaWall&&!lavaWarned)tell('Lava blocks the road');
       lavaWarned=!!vehicle.lavaWall;
       shower.step(vehicle,now/1000);
       meteors.step(dt,now/1000);
