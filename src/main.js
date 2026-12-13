@@ -714,6 +714,9 @@ async function start(){
     const [key,value]=pair.split(':');
     if(key in renderer.settings.realism)renderer.settings.realism[key]=Number(value??1);
   }
+  const viewOptions=new URLSearchParams(location.search);
+  if(viewOptions.get('terrain')==='splats')renderer.settings.terrain='splats';
+  if(viewOptions.get('sky')==='splats')renderer.settings.sky='splats';
   {const prim=new URLSearchParams(location.search).get('prim');if(primitiveModes.includes(prim))renderer.settings.primitive=prim}
   bindRenderControls(renderer.settings);
   aloftFromAddress();freeFromAddress();

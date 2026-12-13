@@ -1,5 +1,5 @@
-// One surface for the whole view. The central metre grid resolves narrow
-// channels. Increase spacing smoothly towards the horizon, with shared
+// One surface for the whole view. The inner grid follows the 25 cm
+// terrain samples at shorelines. Increase spacing smoothly towards the horizon, with shared
 // vertices across the entire mesh (including the edge of the flood grid).
 import {compileProgram,useProgram,uniformLocations} from './engine/gl.js';
 import {tsunamiGrid} from './tsunami-flow.js';
@@ -35,8 +35,12 @@ out float mobileShare;
 ${waterStateShader}
 void main(){
   vec2 cell=vec2(gl_VertexID%${side},gl_VertexID/${side})-${half}.;
-  vec2 r=max(vec2(0),abs(cell)-108.)/132.;
-  vec2 offset=cell+sign(cell)*r*r*r*(420.+r*r*5400.);
+  // World-aligned quarter, half and whole metres. Only the geometry
+  // is refined here, the water solver and its volume are unchanged.
+  vec2 a=abs(cell);
+  vec2 span=.25*a+.25*max(a-40.,vec2(0))+.5*max(a-72.,vec2(0));
+  vec2 r=max(vec2(0),a-136.)/104.;
+  vec2 offset=sign(cell)*(span+r*r*r*(466.+r*r*5400.));
   vec2 xy=floor(eye.xy)+offset;
   vec4 state=vec4(0.,-16.,0.,0.);
   float foam=0.;

@@ -396,14 +396,7 @@ mat3 bendOver(float angle,float heading){
 // dark imprint with the tyre's tread; each further pass widens it and wears the ground down
 // to the same pale earth, until the ruts of a field track remain. In lying snow the wheels
 // leave two clean lanes of packed snow, down to the ground where the snow is thin.
-export const trackFragmentShader=`
-uniform vec2 trackWindow;
-uniform int trackOffset,trackOldOffset;
-flat in vec4 trackPlane;
-flat in vec4 trackTone;
-flat in vec4 trackSnow;
-flat in float trackKeep;
-float trackCellFragment(ivec2 c,int layer,int offset){
+export const trackSamples=`float trackCellFragment(ivec2 c,int layer,int offset){
   ivec2 tile=ivec2(floor(vec2(c)/${trackTile}.));
   ivec2 t=tile-ivec2(trackWindow);
   if(any(lessThan(t,ivec2(0)))||any(greaterThanEqual(t,ivec2(${trackSlots}))))return 0.;
@@ -417,7 +410,15 @@ vec4 trackQuad(ivec2 c,int layer,int offset){
     trackCellFragment(c+ivec2(0,1),layer,offset),trackCellFragment(c+ivec2(1,1),layer,offset));
 }
 float trackBlend(vec4 v,vec2 f){return mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y);}
-vec3 trackTint(vec3 tint){
+`;
+export const trackFragmentShader=`
+uniform vec2 trackWindow;
+uniform int trackOffset,trackOldOffset;
+flat in vec4 trackPlane;
+flat in vec4 trackTone;
+flat in vec4 trackSnow;
+flat in float trackKeep;
+${trackSamples}vec3 trackTint(vec3 tint){
   vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
   float facing=dot(trackPlane.xyz,ray);
   if(abs(facing)<.003)return tint;

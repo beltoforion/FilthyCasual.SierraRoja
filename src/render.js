@@ -1,3 +1,5 @@
+import {makeSkyBackground} from './sky-background.js';
+import {makeTerrainMesh} from './terrain-mesh.js';
 import {spanCapacity} from './road-crossings.js';
 import {riftShader} from './rift.js';
 import {makeFloodFeed,bedDeclarations,moveBed} from './tsunami-render.js';
@@ -2055,7 +2057,7 @@ function makeEngine(canvas,options){
       // against the land, near and far, and hazed by its own distance (engine/pipeline.js).
       stages:[{name:'sky',mode:'backdrop',occluding:false},
         // Far land first, then the near land over it, back to front.
-        {name:'background',mode:'backdrop'},
+        {name:'background',mode:'backdrop'},{name:'terrain',mode:'surface'},
         {name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
         // One continuous surface over the finished ground (water-grid.js).
@@ -2392,6 +2394,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   splats.uniform1i('lavaMap',lavaUnit);splats.uniform1i('lavaGlowMap',lavaGlowUnit);
   const floodFeed=makeFloodFeed(gl,splats,route?.tsunami);
   const lavaFeed=makeLavaFeed(gl,route?.lava??null);
+  const drawSky=sky.background?makeSkyBackground(gl):null;
+  const drawTerrain=route?makeTerrainMesh(gl,route,store,terrainShadow,impactOffset):null;
+  const meshTracks={x:0,y:0,at:-1};
   const drawWater=route?makeSurface(gl,route):null;
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
@@ -2721,6 +2726,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform1i('cloudFloor',cloudFloorUnit);splats.uniform3f('cloudFloorBox',...cloudFloor.box);
     splats.uniform4f('showers',...showerPlace);splats.uniform4f('showerEye',showerHere[0],showerHere[1],showerHere[2],0);
     const sunStrength=night||rain||snowing?0:Math.min(1,Math.max(0,(settings.sunElevation-.5)/2.5))*(1-(t=>t*t*(3-2*t))(Math.min(1,Math.max(0,(gloom-.2)/.6))));
+    const mesh=drawTerrain&&settings.terrain!=='splats'&&!route.assemble?.active;
     const realismSwitches=settings.realism;
     const terrainOn=!!terrainShadow&&realismSwitches.terrainShadows>0&&sunStrength>.02;
     if(terrainOn)terrainShadow.update(groundX,groundY,sun,cam.eye[2]);
@@ -2982,6 +2988,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     }
     if(route){
       const tracks=vehicle.tracks,[tx,ty]=trackWindow.update(tracks,cam.eye[0],cam.eye[1]);
+      meshTracks.x=tx;meshTracks.y=ty;meshTracks.at=tracks?.tiles.size?trackOffset:-1;
       splats.uniform2f('trackWindow',tx,ty);splats.uniform1i('trackOffset',trackOffset);
       // The tracks from before the healing wave are read while it runs (heal.js).
       const old=(tracks?.old?.size??0)>0;
@@ -3063,7 +3070,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       farLand.advance(k,cam.eye[0],cam.eye[1],farUpload,farOn);
       l.batch.first=l.areas[l.shown]*512;
     });
-    const all=[...farGround,terrain,...groundTiles,...survey,...pavement,...details,...batches];
+    const soilBatches=mesh?[]:[terrain,...groundTiles];
+    const all=[...farGround,...soilBatches,...survey,...pavement,...details,...batches];
     farKinds.fill(0);
     for(const b of all)farKinds[b.kind+3]+=b.count;
     meta.kinds=farKinds;
@@ -3169,7 +3177,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // then the showers' rain shafts and rainbow (only while there are showers) and the far smoke
     // columns of fire and volcano beyond the reach of the world, which the clouds before them
     // hide (engine/pipeline.js, the layer's groups).
-    const dome={first:skyAt,count:domeCount,kind:0,length:1,firstTree:0};
+    const skyStart=drawSky&&lit.switches[0]>.5&&!assembly&&settings.sky!=='splats'?sky.background:0;
+    const dome={first:skyAt+skyStart,count:domeCount-skyStart,kind:0,length:1,firstTree:0};
     const cloudBatches=[];
     const clouds=(from,to)=>{
       if(to>from)cloudBatches.push({first:skyAt+from,count:to-from,kind:0,length:1,firstTree:0});
@@ -3179,7 +3188,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       clouds(domeCount,sky.clearStart??sky.count);
       if(sky.clearEnd!=null)clouds(sky.clearEnd,sky.count);
     }
-    meta.submitted-=sky.count-domeCount-cloudBatches.reduce((n,b)=>n+b.count,0);
+    meta.submitted-=skyStart+sky.count-domeCount-cloudBatches.reduce((n,b)=>n+b.count,0);
     const aloftBatches=[];
     if(showerPower){aloftBatches.push({first:showerSkyAt,count:showerSky.count,kind:0,length:1,firstTree:0});meta.submitted+=showerSky.count}
     if(firePool?.sky.count){aloftBatches.push({first:firePool.sky.first,count:firePool.sky.count,kind:0,length:1,firstTree:0});meta.submitted+=firePool.sky.count}
@@ -3193,8 +3202,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform4f('primitive',...shapes);
     let volume=batches;
     if(shaped){
-      const staged=[...(shapes[2]===1?[]:[terrain,...groundTiles]),...survey,...pavement];
-      for(const b of [terrain,...groundTiles,...survey,...pavement])b.phase=1;
+      const staged=[...(shapes[2]===1?[]:soilBatches),...survey,...pavement];
+      for(const b of [...soilBatches,...survey,...pavement])b.phase=1;
       volume=[...staged.map(b=>({...b,phase:2})),...details.map(b=>({...b,phase:3})),...batches];
       for(const b of details)b.phase=-1;
     }
@@ -3223,9 +3232,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         shadowLight:lit.switches[0]>0&&!night?{sky:lit.skyLight,sun:lit.sunLight}:null},
       sunMap:mapOn?sunMap:null,godrays:frame.rear?null:godrays,
       content:{
-        sky:[{pass:0,batches:[dome,...(layered?[]:[...cellSky,...cloudBatches,...aloftBatches])]}],
-        background:[{pass:0,batches:[...farGround,terrain,...groundTiles]}],
-        groundDepth:[{pass:4,batches:[terrain,...groundTiles]},{pass:1,batches:survey}],
+        sky:[{pass:0,batches:[...(skyStart?[{drawSurface:()=>drawSky(cam,hf,vf,lit)}]:[]),dome,...(layered?[]:[...cellSky,...cloudBatches,...aloftBatches])]}],
+        background:[{pass:0,batches:[...farGround,...soilBatches]}],
+        terrain:mesh?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift)}]}]:[],
+        groundDepth:[{pass:4,batches:soilBatches},{pass:1,batches:survey}],
         pavement:[{pass:0,batches:[...survey,...pavement]}],
         // Opaque asphalt also owns depth. A neighbouring rock seen through the
         // cut must remain behind the actual road, including its banked edge.

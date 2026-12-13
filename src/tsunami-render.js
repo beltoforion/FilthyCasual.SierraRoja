@@ -2,7 +2,8 @@
 import {tsunamiGrid} from './tsunami-flow.js';
 
 const {nx,ny,dx,x0,y0}=tsunamiGrid;
-const bedUnit=22,atlasWidth=1536,atlasHeight=1792;
+export const bedUnit=22;
+const atlasWidth=1536,atlasHeight=1792;
 const side=dx+1,columns=Math.floor(atlasWidth/side);
 export const bedDeclarations=`
 uniform highp sampler2D bedChange;
@@ -10,6 +11,13 @@ uniform bool bedMoved;
 uniform float waterPhase;
 // Red holds sediment. Green/blue are consecutive marine levels, alpha
 // is the liquid water in the local air column.
+vec4 bedPatch(vec2 uv){return texelFetch(bedChange,ivec2(uv)+ivec2(${nx},0),0);}
+float bedOffset(vec2 uv,vec4 patchInfo){
+  vec2 atlas=vec2(${atlasWidth}.,${atlasHeight}.);
+  float dz=textureLod(bedChange,(uv+.5)/atlas,0.).r;
+  if(patchInfo.y>0.)dz+=textureLod(bedChange,(patchInfo.xy+fract(uv)*${dx}.+.5)/atlas,0.).r;
+  return dz;
+}
 vec4 waterField(vec2 p){
   if(!bedMoved)return vec4(0.);
   vec2 uv=(p-vec2(${x0}.,${y0}.))/${dx}.;
@@ -26,10 +34,7 @@ export const moveBed=`
     bool rooted=batchKind==3||batchKind==5||batchKind==8;
     vec2 uv=((rooted?origin.xy:p.xy)-vec2(${x0}.,${y0}.))/${dx}.;
     if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(${nx-1}.,${ny-1}.)))){
-      vec2 atlas=vec2(${atlasWidth}.,${atlasHeight}.);
-      float dz=textureLod(bedChange,(uv+.5)/atlas,0.).r;
-      vec4 patchInfo=texelFetch(bedChange,ivec2(uv)+ivec2(${nx},0),0);
-      if(patchInfo.y>0.)dz+=textureLod(bedChange,(patchInfo.xy+fract(uv)*${dx}.+.5)/atlas,0.).r;
+      vec4 patchInfo=bedPatch(uv);float dz=bedOffset(uv,patchInfo);
       if(batchKind==4&&surface.a==float(M_grass)&&p.z+dz<patchInfo.w)
         p.w*=1.-smoothstep(45.,280.,patchInfo.z);
       if(rooted)origin.z+=dz;

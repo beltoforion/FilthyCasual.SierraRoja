@@ -718,7 +718,7 @@ export function makeMeteors(route,dust,map=route.impacts){
 
 // GLSL: reading the impact map. impactAt() decodes the cell under a place and
 // adds the impacts still in their shock on top of it.
-export const impactShader=`
+export const impactFieldShader=`
 uniform vec4 impactBox;
 uniform int impactOffset, impactRows;
 uniform vec4 impactRecent[${recentLimit}];
@@ -849,7 +849,8 @@ bool impactAt(vec2 xy,float lag){
     if(structure?(flags&(8<<i))!=0:e.y>=.5)impactFall=max(impactFall,smoothstep(0.,1.7,r.w-.12*d));
   }
   return found;
-}
+}`;
+export const impactShader=impactFieldShader+`
 // Shared by compact and full passes. Use the original splats as the
 // building rises, with a band of unfinished masonry at the working height.
 void buildSite(inout vec4 p,inout vec3 color,float z){

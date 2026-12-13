@@ -301,6 +301,7 @@ export function makeSky() {
       sky.add(1200*w*Math.sin(b),1200*w*Math.cos(b),1200*h,42,42,42,c,0,.96,0);
     }
   }
+  sky.background=sky.count;
   // The disc is built at the north pole. Its splats rotate into the current solar direction.
   sky.add(0,0,850,66,66,50,sun,0,.18,1,0,0,34);
   for(let j=-10;j<=10;j++)for(let k=-10;k<=10;k++){
