@@ -27,23 +27,22 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
           name: windows
-      - name: Check Windows startup and render the first frame
+      - name: Check Windows OpenGL selection and shader compilation
         shell: pwsh
         run: |
           Expand-Archive -Path (Get-Item *.zip).FullName -DestinationPath game
           $exe = (Get-ChildItem game -Recurse -Filter 'Sierra Roja.exe').FullName
-          function Test-SierraRoja($mode, $flags) {
-            $process = Start-Process $exe -ArgumentList $flags -Wait -PassThru -RedirectStandardOutput "$mode.out" -RedirectStandardError "$mode.err"
-            Get-Content "$mode.out","$mode.err" | Out-Host
-            return $process.ExitCode
-          }
-          $code = Test-SierraRoja hardware @('--sierra-smoke-test')
-          if (!(Select-String 'Requested ANGLE backend: gl$' hardware.out)) { throw 'Windows did not request OpenGL' }
-          if ($code -ne 0) {
-            # Hosted runners lack a hardware GPU. Use a software backend just for this test.
-            $code = Test-SierraRoja software @('--sierra-smoke-test','--sierra-default-gpu','--use-angle=swiftshader')
-            if ($code -ne 0) { throw "Windows game failed to start, exit code $code" }
+          $process = Start-Process $exe -ArgumentList '--sierra-smoke-test' -Wait -PassThru -RedirectStandardOutput game.out -RedirectStandardError game.err
+          Get-Content game.out,game.err
+          if (!(Select-String 'Requested ANGLE backend: gl$' game.out)) { throw 'Windows did not request OpenGL' }
+          if ($process.ExitCode -ne 0) {
+            if (!(Select-String 'WebGL 2|hardware acceleration unavailable' game.err)) { throw 'Windows game failed to start' }
+            node desktop/check-software.mjs $exe
           }
