@@ -7,7 +7,7 @@
 //   floors:[{h, bays:[kind | {kind,span,...}], balcony:{...}}], left/right:{open} or {eaves}}
 // Bay kinds on the ground floor: door, gate, shop, shopdoor, window, arch, passage, blind;
 // above: window, tall, french, small, loggia, blind.
-// env: {height(x,y), obstacle(x,y,r), shelters (route.rainShelters), lamps (lit windows
+// env: {height(x,y), obstacle(x,y,r,top,bottom), shelters (route.rainShelters), lamps (lit windows
 //   for the pavement light, window-light.js)}.
 // Returns a record of the house: its box on the land, levels, rooms and counts.
 import {rgb,shade,random} from '../cloud.js';
@@ -176,7 +176,7 @@ export function buildHouse(cloud,spec,env){
         doorUnit(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,head:o.top,wood:C.door,stone:S.doorStone===false?null:C.stone,frame:shade(C.door,.8),
           number:doorCount++===0?spec.number:null,ground:g===f?ground:0});
         if(o.top-o.z1>.2)shine(g,o,room,o.z1,o.top,.5);
-        env.obstacle?.(...g.P(o.uc,-.35,0).slice(0,2),.45);
+        env.obstacle?.(...g.P(o.uc,-.35,0).slice(0,2),.45,base+o.top,base+foot);
         break;
       case 'gate':gateUnit(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,wood:C.door,stone:C.stone,ground});break;
       case 'shop':
@@ -185,7 +185,7 @@ export function buildHouse(cloud,spec,env){
       case 'shopdoor':
         g.slab(o.a0-.02,o.a1+.02,-.05,.2,foot,-.05,rgb('8f887c'),FAR);
         shopDoor(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,paint:C.shop,ground:g===f?ground:0});shine(g,o,room,.6,o.z1,1);
-        env.obstacle?.(...g.P(o.uc,-.3,0).slice(0,2),.4);
+        env.obstacle?.(...g.P(o.uc,-.3,0).slice(0,2),.4,base+o.top,base+foot);
         break;
       case 'arch':case 'passage':
         archHead(g,rand,{uc:o.uc,hw:o.w/2,zs:o.z1,rise:o.rise,v1:g===f&&arcade?.5:T,wall:wallOf(0),stone:S.archStone===false?null:C.stone});
@@ -564,7 +564,7 @@ export function buildHouse(cloud,spec,env){
     }
     // A cup, a glass, an ashtray.
     f.slab(u-.2,u-.11,v-.05,v+.04,g0+.74,g0+.8,rgb('f1ede2'),CLOSE);f.slab(u+.1,u+.16,v+.06,v+.12,g0+.74,g0+.86,rgb('c9d9dc'),CLOSE);
-    env.obstacle?.(...f.P(u,v,0).slice(0,2),.5);
+    env.obstacle?.(...f.P(u,v,0).slice(0,2),.5,base+g0+.9,base+g0);
     if(t.pot)pot(f,rand,u+(t.pot>0?1.25:-1.25),-.4,g0,1.5,2);
   }
 
@@ -573,7 +573,7 @@ export function buildHouse(cloud,spec,env){
   Object.assign(record,{x0:Math.min(...xs),y0:Math.min(...ys),x1:Math.max(...xs),y1:Math.max(...ys),top:base+top,foot:base+foot});
   env.shelters?.push([record.x0-.4,record.y0-.4,record.x1+.4,record.y1+.4,base+top+1.4]);
   if(env.obstacle){
-    const hit=(u,v)=>env.obstacle(...f.P(u,v,0).slice(0,2),.27);
+    const hit=(u,v)=>env.obstacle(...f.P(u,v,0).slice(0,2),.27,base+top+1.4,base+foot);
     for(let u=0;u<=W+.01;u+=W/Math.ceil(W/.8)){
       if(!(passage&&u>passage.a0+.1&&u<passage.a1-.1)){hit(u,0);hit(u,D)}
     }

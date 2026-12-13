@@ -178,6 +178,8 @@ const specs=[
     }},
 ];
 export const trafficTypeNames=specs.map(s=>s.name);
+// Include the luggage and roof racks on the small car and the jeep.
+export const trafficHeights=specs.map(s=>s.name==='mini'?1.66:s.name==='jeep'?2.07:s.roofZ+s.crown);
 
 function build(spec,level){
   const d=spacing[level]*(spec.sampleScale??1),fine=level===0,far=level===2,sig=d*.60;

@@ -258,7 +258,10 @@ export function makeCastle(){
   const blockers=[];
   const gate=toWorld(gatehouse.u1+.6,0);
   const onBridge=(u,v)=>u>gatehouse.u0-1&&u<bridge.abutment+1.5&&Math.abs(v)<3.2;
-  function update(){for(const b of blockers)b.r=lift>.2?.95:-9}
+  function update(){
+    const top=bridge.top+bridge.length*Math.sin(ease(lift)*bridge.maxAngle);
+    for(const b of blockers){b.r=lift>.2?.95:-9;b.top=top}
+  }
   function decide(car){
     const d=Math.hypot(car.x-gate[0],car.y-gate[1]),[u,v]=toLocal(car.x,car.y);
     if(d<bridge.lower||onBridge(u,v))target=0;
@@ -569,10 +572,10 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     ashlar(0,z-.1-.07,w+.22,.06);
   }
   // Solid footprints for the car, as circles.
-  const block=(u,v,r)=>{const [x,y]=toWorld(u,v);obstacle(x,y,r)};
-  const blockLine=(u0,v0,u1,v1,r,step=1)=>{
+  const block=(u,v,r,top)=>{const [x,y]=toWorld(u,v);obstacle(x,y,r,top,Math.min(Z0-.3,route.surface(x,y)))};
+  const blockLine=(u0,v0,u1,v1,r,step,top)=>{
     const n=Math.max(1,Math.ceil(Math.hypot(u1-u0,v1-v0)/step));
-    for(let i=0;i<=n;i++)block(u0+(u1-u0)*i/n,v0+(v1-v0)*i/n,r);
+    for(let i=0;i<=n;i++)block(u0+(u1-u0)*i/n,v0+(v1-v0)*i/n,r,top);
   };
 
   // ---- Shadows of the buildings on the ground, for the baked light ----
@@ -730,7 +733,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     for(let s=0;s<edge.len;s+=1.1){if(due())yield;
       const [u,v]=edge.at(s);
       if(u>g.u1-1&&Math.abs(v)<g.passage+.4)continue;
-      block(u,v,.5);
+      block(u,v,.5,Z0+.3);
     }
   }
   function offsetLoop(o){
@@ -887,7 +890,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
         add(u-e.nu*(wall.half-o),v-e.nv*(wall.half-o),W+.02,.33,.33,.04,shade(tones[3],lit(0,0,1)*rand(.84,1.05)),Math.atan2(e.dv,e.du));
       }
       // The car meets the wall.
-      for(let s=0;s<=len;s+=1){const [u,v]=outer(s);block(u-e.nu*wall.half,v-e.nv*wall.half,wall.half+.05)}
+      for(let s=0;s<=len;s+=1){const [u,v]=outer(s);block(u-e.nu*wall.half,v-e.nv*wall.half,wall.half+.05,W+wall.merlon)}
     }
   }
   // Stone stairs up to the wall-walk on the inside of the back wall.
@@ -897,7 +900,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
       const s=start+k*.42,z=Z0+(k+1)*wall.walk/steps,u=e.a[0]+e.du*s-e.nu*(wall.half+.7),v=e.a[1]+e.dv*s-e.nv*(wall.half+.7);
       for(let zz=Z0+.15;zz<z;zz+=.36){if(due())yield;add(u-e.nu*.62,v-e.nv*.62,zz,.04,.22,.2,shade(tones[k%7],lit(-e.nu,-e.nv)*rand(.88,1.02)),Math.atan2(-e.nv,-e.nu));}
       slab(u,v,z,.22,.68,Math.atan2(e.dv,e.du),tones[(k+2)%7],.3,lit(0,0,1),.05);
-      if(k%3===0)block(u,v,.7);
+      if(k%3===0)block(u,v,.7,z);
     }
   }
 
@@ -935,7 +938,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
       // A conical slate roof over a short eave.
       cone(u,v,r+.55,zt,t.cone);
     }
-    block(u,v,r+.15);
+    block(u,v,r+.15,zt+(t.cone||2));
   }
   function cone(u,v,R,z0,h,c=slate){
     const rows=Math.ceil(Math.hypot(R,h)/.26);
@@ -980,8 +983,8 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
       window(u+nu*half,v+nv*half,nu,nv,zt-3.4,.42,1.3,(a+b+t.at)%3===0);
     }
     for(let i=-half+.4;i<half;i+=.6)for(let j=-half+.4;j<half;j+=.6)add(u+c*i-s*j,v+s*i+c*j,zt+.03,.34,.34,.04,shade(tones[3],.92*rand(.85,1.05)),turn);
-    block(u,v,half*1.05);
-    for(const [a,b] of [[1,1],[1,-1],[-1,1],[-1,-1]])block(u+(a*c-b*s)*half*.75,v+(a*s+b*c)*half*.75,half*.45);
+    block(u,v,half*1.05,zt+2);
+    for(const [a,b] of [[1,1],[1,-1],[-1,1],[-1,-1]])block(u+(a*c-b*s)*half*.75,v+(a*s+b*c)*half*.75,half*.45,zt+2);
   }
   // An arched window: a dark (or, at night, lit) opening with a stone frame.
   function window(u,v,nu,nv,z,half,h,lights=false){
@@ -1075,8 +1078,8 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     shield(0,Z0+bridge.length+1.1);
     // Solids: the gatehouse body and its flanking towers; the passage stays open.
     for(const side of [-1,1]){if(due())yield;
-      blockLine(u0,side*(passage+.8),u1,side*(passage+.8),.75,.8);
-      blockLine(u0,side*(half-.6),u1,side*(half-.6),.7,1.2);
+      blockLine(u0,side*(passage+.8),u1,side*(passage+.8),.75,.8,zt+2);
+      blockLine(u0,side*(half-.6),u1,side*(half-.6),.7,1.2,zt+2);
     }
     for(const side of [-1,1]){if(due())yield;
       const f={u:flank.u,v:side*flank.v,r:flank.r,top:flank.top};
@@ -1088,7 +1091,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
       for(let k=0;k<cr.n;k++){if(due())yield;for(let s=k*cr.step;s<k*cr.step+cr.merlon;s+=.45){const a=s/R;add(f.u+(R-.27)*Math.cos(a),f.v+(R-.27)*Math.sin(a),ct+wall.merlon+.04,.3,.25,.04,shade(tones[2],lit(0,0,1)),a)}}
       for(let rr=.4;rr<R-.4;rr+=.6){if(due())yield;for(let a=0;a<TAU;a+=.6/rr)add(f.u+rr*Math.cos(a),f.v+rr*Math.sin(a),ct+.03,.34,.34,.04,shade(tones[3],.92),a);}
       for(const a of [0,side*.9]){if(due())yield;for(const z of [Z0+3.4,Z0+7.6])slit(f.u+(f.r+.03)*Math.cos(a),f.v+(f.r+.03)*Math.sin(a),a,z,1.3,z>Z0+5||rand(0,1)<.3);}
-      block(f.u,f.v,f.r+.1);
+      block(f.u,f.v,f.r+.1,ct+2);
       // A banner of Aragon hangs from each flanking tower.
       banner(f.u+(f.r+.08),f.v,Z0+12.6,0,.7,3.6);
     }
@@ -1152,7 +1155,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     }
     // When the bridge is up it closes the gate; the castle switches these circles on.
     for(const v of [-1.6,0,1.6]){if(due())yield;
-      const [x,y]=toWorld(bridge.hinge-.3,v),o={x,y,r:.95};
+      const [x,y]=toWorld(bridge.hinge-.3,v),o={x,y,r:.95,bottom:top-.3,top:top+L};
       castle.blockers.push(o);
       const key=Math.floor(x/20)+','+Math.floor(y/20);
       if(!route.obstacles.has(key))route.obstacles.set(key,[]);
@@ -1211,7 +1214,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
           slab(du+.7,sv,z+.02,.72,.23,0,tones[k%7],.36,lit(0,0,1),.06);
         }
         slab(du+.7,dv,Z0+4.32,.72,1.2,0,tones[2],.4,lit(0,0,1),.06);
-        for(let q=foot+.5;q<dv+1.2;q+=.9){if(due())yield;block(du+.75,q,.72);}
+        for(let q=foot+.5;q<dv+1.2;q+=.9){if(due())yield;block(du+.75,q,.72,stepTop(q));}
         torch(du,dv-1.3,Z0+6.2,0);
       }
     }
@@ -1228,8 +1231,8 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     bar([u,v,mast-.5],[u,v,mast+5],.06,darkTimber,.06,.3);
     flag(u,v,mast+4.9,2.6,1.7);
     // Solid.
-    for(let s=-half;s<=half;s+=1){if(due())yield;for(const [a,b] of [[1,0],[0,1],[-1,0],[0,-1]]){if(due())yield;block(u+a*half-b*s,v+b*half+a*s,.6);}}
-    block(u,v,half);
+    for(let s=-half;s<=half;s+=1){if(due())yield;for(const [a,b] of [[1,0],[0,1],[-1,0],[0,-1]]){if(due())yield;block(u+a*half-b*s,v+b*half+a*s,.6,top+2);}}
+    block(u,v,half,top+2);
   }
   function biforate(u,v,nu,nv,z,half,h,lights){
     const tu=-nv,tv=nu,a=Math.atan2(nv,nu);
@@ -1332,9 +1335,9 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
           add(au+r*nu,av+r*nv,z,.14,.12,.035,shade(roof,lit(nu*sl,nv*sl,1)*(j%2?1.05:.82)),a,.995,8,-sl*nu,-sl*nv);
         }
       }
-      block(au,av,R);
+      block(au,av,R,eave+rise);
     }
-    for(let i=-b.len;i<=b.len;i+=1.2)for(const j of [-b.depth+.6,b.depth-.6]){const [pu,pv]=P(i,j);block(pu,pv,.85)}
+    for(let i=-b.len;i<=b.len;i+=1.2)for(const j of [-b.depth+.6,b.depth-.6]){const [pu,pv]=P(i,j);block(pu,pv,.85,eave+rise)}
   }
   building(hall,{chimney:true});
   building(chapel,{bell:true,apse:true});
@@ -1354,7 +1357,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     for(let i=-b.len;i<=b.len+.01;i+=2.66){if(due())yield;
       const [pu,pv]=P(i,b.depth);
       bar([pu,pv,Z0],[pu,pv,loZ],.1,darkTimber,.1,.3);
-      block(pu,pv,.2);
+      block(pu,pv,.2,hiZ);
     }
     bar([...P(-b.len,b.depth),loZ],[...P(b.len,b.depth),loZ],.1,timber,.12,.3);
     for(let i=-b.len-.3;i<=b.len+.3;i+=.32){if(due())yield;
@@ -1377,7 +1380,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
       const z=Z0+rand(0,h),b=rand(0,TAU);
       stroke([pu,pv,z],[pu+.22*Math.cos(b),pv+.22*Math.sin(b),z+rand(-.08,.12)],.02,shade(straw,rand(.7,1.12)*(z-Z0>.5?1:.85)),.97);
     }
-    block(u,v,r*.9);
+    block(u,v,r*.9,Z0+1.1*r);
   }
   function barrel(u,v){
     for(let z=Z0+.05;z<Z0+.95;z+=.11){
@@ -1385,7 +1388,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
       for(let k=0;k<14;k++){const a=TAU*k/14;add(u+r*Math.cos(a),v+r*Math.sin(a),z,.03,.08,.07,shade(Math.abs(z-Z0-.2)<.06||Math.abs(z-Z0-.75)<.06?iron:timber,lit(Math.cos(a),Math.sin(a))*rand(.85,1.05)),a)}
     }
     slab(u,v,Z0+.98,.3,.3,0,timber,.2,.9);
-    block(u,v,.4);
+    block(u,v,.4,Z0+.95);
   }
   function cart(u,v,turn,load){
     const c=Math.cos(turn),s=Math.sin(turn),P=(i,j,z)=>[u+c*i-s*j,v+s*i+c*j,z];
@@ -1398,7 +1401,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     }
     for(const j of [-.4,.4])stroke(P(1.2,j,Z0+.75),P(3,j*.7,Z0+.35),.04,timber);
     if(load)for(let k=0;k<260;k++){const i=rand(-1.1,1.1),j=rand(-.6,.6),z=Z0+.8+rand(0,.6)*(1-Math.abs(i)/1.3);const [pu,pv]=P(i,j,0);stroke([pu,pv,z],[pu+rand(-.2,.2),pv+rand(-.2,.2),z+rand(-.05,.1)],.02,shade(straw,rand(.75,1.1)),.97)}
-    block(...P(0,0,0).slice(0,2),1.3);block(...P(1.9,0,0).slice(0,2),.5);
+    block(...P(0,0,0).slice(0,2),1.3,Z0+1.4);block(...P(1.9,0,0).slice(0,2),.5,Z0+1.4);
   }
   cart(19,-18.5,.35,true);
   cart(3,21,-1.9,false);
@@ -1418,7 +1421,7 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
     for(let i=-.9;i<=.9;i+=.25){if(due())yield;for(const side of [-1,1]){if(due())yield;for(let j=0;j<.75;j+=.25)add(u+i,v+side*(.7-j),Z0+2.55+.62*j/.75,.15,.16,.025,shade(tile,lit(0,side*.8,1)*rand(.85,1.05)),0,.995,8,0,-side*.8);}}
     stroke([u,v,Z0+2.05],[u,v,Z0+1.2],.012,rgb('8a7a5a'));
     barrel(u+1.9,v+.6);
-    block(u,v,1.25);
+    block(u,v,1.25,Z0+3.1);
   }
   // Ivy climbing the walls in a few places.
   for(const [ei,s0,w,h] of [[1,8,3.5,6],[3,22,4.2,7.5],[4,6,3,5],[5,16,3.6,5.5],[2,4,2.6,4.5]]){

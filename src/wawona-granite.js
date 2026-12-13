@@ -82,7 +82,7 @@ export function addApproachConifers(land,first,route,height){
     patches.get(key).push(t);
     const collision=Math.floor(x/20)+','+Math.floor(y/20);
     if(!route.obstacles.has(collision))route.obstacles.set(collision,[]);
-    route.obstacles.get(collision).push({x,y,r:scale*.21});
+    route.obstacles.get(collision).push({x,y,r:scale*.21,bottom:z,top:z+10*scale});
     return true;
   }
   function canGrow(x,y){

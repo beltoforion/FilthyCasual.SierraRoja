@@ -237,7 +237,7 @@ export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
     const z=shore>0?pondAt(x,y).pond.level-.05:surface(x,y);
     const t={model,x,y,z,scale:h/10,c:Math.cos(turn),s:Math.sin(turn),tint:tone*(young?-1:1)};
     forest.trees.push(t);trees.push(t);mark(x,y,gap);
-    if(!young)obstacle(x,y,(kind==='spruce'?.17:kind==='alder'?.15:.14)*t.scale+.05);
+    if(!young)obstacle(x,y,(kind==='spruce'?.17:kind==='alder'?.15:.14)*t.scale+.05,z+h,z);
     if(!young&&shore< -1){
       const sx=x+h*.12,sy=y-h*.3,[gx,gy]=slopes(sx,sy);
       land.add(sx,sy,surface(sx,sy)+.026,h*.16,h*.26,.04,shadow,.31,.32,7,gx,gy);
@@ -252,8 +252,8 @@ export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
     const t={model,x,y,z:z??surface(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:tone*(plantKinds[name].yielding?-1:1),grade:z==null?grade(x,y):32896};
     if(noMirror.has(model))t.mirror=false;
     under.push(t);
-    if(name==='stone'&&scale>.8)obstacle(x,y,.45*scale);
-    if(name==='fallen')for(const s of [-1.6,0,1.6])obstacle(x+t.c*s*scale,y+t.s*scale*s,.18);
+    if(name==='stone'&&scale>.8)obstacle(x,y,.45*scale,t.z+.7*scale,t.z);
+    if(name==='fallen')for(const s of [-1.6,0,1.6])obstacle(x+t.c*s*scale,y+t.s*scale*s,.18,t.z+.4*scale,t.z);
   }
   const pickOf=(list,r)=>{let left=r;for(const [name,w] of list)if((left-=w)<0)return name;return list[0][0]};
   // The dry wood, the wet margin and the bog meadow have their own mixtures.

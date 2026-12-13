@@ -19,6 +19,7 @@ let big=0,small=0,empty=0,cells=0,circles=0;
 for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
   // Far to the south-west: open country, away from road, sea and the warm core.
   const c=wilds.cell(ix-80,iy-80);cells++;
+  for(const o of c.obstacles)assert.ok(Number.isFinite(o.top-o.bottom)&&o.top>o.bottom);
   assert.ok(c.big.length<=wildLimits.big&&c.small.length<=wildLimits.small);
   // Young junipers and young spruces give way to a car (negative tint); every other large element is solid.
   // A fallen spruce blocks along its whole trunk: six circles.

@@ -370,7 +370,7 @@ export function* addFarmlandSteps(land,route,height){
         forest.understory.push({model:first.bale+Math.floor(rand(0,2)),x,y,z:z-.03,scale:rand(.94,1.06),
           c:Math.cos(a),s:Math.sin(a),tint:rand(.92,1.06),grade:128+256*128});
         if(!route.obstacles.has(key))route.obstacles.set(key,[]);
-        route.obstacles.get(key).push({x,y,r:.78});
+        route.obstacles.get(key).push({x,y,r:.78,bottom:z-.03,top:z-.03+1.36*forest.understory.at(-1).scale});
         bare=true;
       }
       if(bare)continue;

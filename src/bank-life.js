@@ -344,7 +344,7 @@ export function* addBankLife(land,route,works){
     if(!ids?.length)return false;
     forest.trees.push({model:ids[Math.floor(rand(0,ids.length))],x,y,z:z-.05,scale:height/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.9,1.08)});
     const k=darts(x,y);if(!placed.has(k))placed.set(k,[]);placed.get(k).push([x,y,gap]);
-    solid(x,y,trunk*height/10*2.2+.06);
+    solid(x,y,trunk*height/10*2.2+.06,z-.05,z+height);
     works.shade(x,y,Math.max(1.2,crown*height),z+height*.93,1);
     stats.trees++;note(kind,x,y);return true;
   }
@@ -358,7 +358,7 @@ export function* addBankLife(land,route,works){
   function boulder(kind,x,y,scale,sink=.12){
     if(roadEdge(x,y)<1.2+.6*scale||built(x,y,1+scale))return;
     plant(kind,x,y,scale,elevation(x,y)-sink*scale);
-    if(scale>.75){solid(x,y,.5*scale);works.shade(x,y,.6*scale,elevation(x,y)+.6*scale,0)}
+    if(scale>.75){solid(x,y,.5*scale,elevation(x,y)-sink*scale,elevation(x,y)+.6*scale);works.shade(x,y,.6*scale,elevation(x,y)+.6*scale,0)}
     stats.boulders++;
   }
   const pebbles=colours(['9a958c','b3ada2','7f7b74','c4bcae','8e8478','a89c8a','6f6c68']),redPebbles=colours(['9a6a52','b08268','8a5a48']);
@@ -484,7 +484,7 @@ export function* addBankLife(land,route,works){
     // Outcrops flank the fall.
     for(const [along,across,scale] of [[-1.5,3.6,1.3],[-1.2,-3.8,1.4],[.8,4.4,1.1],[1,-4.5,1.2],[-3.4,2.9,1.1],[-3.2,-3.1,1.2]]){if(due())yield;
       const x=lip[0]+c.TX[lipAt]*along-c.TY[lipAt]*across,y=lip[1]+c.TY[lipAt]*along+c.TX[lipAt]*across;
-      plant('outcropGranite',x,y,scale,elevation(x,y)-.25*scale);solid(x,y,.9*scale);
+      plant('outcropGranite',x,y,scale,elevation(x,y)-.25*scale);solid(x,y,.9*scale,elevation(x,y)-.25*scale,elevation(x,y)+scale);
     }
   }
   stats.splats=land.count-before;

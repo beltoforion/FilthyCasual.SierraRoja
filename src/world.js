@@ -638,10 +638,10 @@ export function* landscapeSteps(route){
     }
   }
   const shadow=rgb('554936');
-  function obstacle(x,y,r){
+  function obstacle(x,y,r,top,bottom=route.surface(x,y)){
     const key=Math.floor(x/20)+','+Math.floor(y/20);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
-    route.obstacles.get(key).push({x,y,r});
+    route.obstacles.get(key).push({x,y,r,bottom,top});
   }
   // Roadside cacti are drawn from the desert templates of the open country
   // (ribbed saguaros, chollas, prickly pears), placed once those exist.
@@ -652,9 +652,10 @@ export function* landscapeSteps(route){
     const [type,scale]=pick<.55?['saguaro',cactusRandom(2.6,6.8)/10]:pick<.78?['cholla',cactusRandom(1.0,2.0)]:['pricklyPear',cactusRandom(.8,1.5)];
     const variant=cactusRandom(0,1);
     if(route.shrine.clear(x,y)||coolRoadside(x,y))return;
-    roadsideCacti.push({type,x,y,z:elevation(x,y),scale,c:Math.cos(a),s:Math.sin(a),pick:variant});
+    const z=elevation(x,y);
+    roadsideCacti.push({type,x,y,z,scale,c:Math.cos(a),s:Math.sin(a),pick:variant});
     // A saguaro stops the car; low chollas and prickly pears are driven over.
-    if(type==='saguaro')obstacle(x,y,Math.max(.25,5.2*scale*.1));
+    if(type==='saguaro')obstacle(x,y,Math.max(.25,5.2*scale*.1),z+10*scale,z);
     const r=h*.066;
     floor(x+.15*h,y-.26*h,-.07,r*1.4,h*.36,.02,shadow,.5,.56,3);
   }
@@ -667,7 +668,7 @@ export function* landscapeSteps(route){
     // Trees on the shrine's lane and forecourt are taken out once the
     // understory has grown around them, so every other tree keeps its draw.
     if(route.shrine.clear(x,y)){forest.trees.at(-1).cleared=true;return}
-    obstacle(x,y,h*(type.startsWith('palm')?.023:.034));
+    obstacle(x,y,h*(type.startsWith('palm')?.023:.034),base+h,base);
     const spread=type.startsWith('palm')?.15:type==='pine'?.19:.25;
     floor(x+h*.14,y-h*.36,.026,h*spread,h*.39,.046,shade(shadow,.72),.31,.68,7);
     for(let i=0;i<5;i++){

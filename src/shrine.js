@@ -453,23 +453,23 @@ export function* addShrine(land,route,{forest,models,obstacle,floor,slopes}){
   for(let y=torii.y+1.6;y<pagodaAt.y-6.2;y+=1.25){if(due())yield;slabs(pagodaAt.x,y,1.9,1.05);}
   const base=level;
   addPagoda(land,pagodaAt.x,pagodaAt.y,base);
-  obstacle(pagodaAt.x,pagodaAt.y,4.6);
-  for(const [sx,sy] of [[1,1],[1,-1],[-1,1],[-1,-1]]){if(due())yield;obstacle(pagodaAt.x+3.4*sx,pagodaAt.y+3.4*sy,1.4);}
+  obstacle(pagodaAt.x,pagodaAt.y,4.6,base+17,base);
+  for(const [sx,sy] of [[1,1],[1,-1],[-1,1],[-1,-1]]){if(due())yield;obstacle(pagodaAt.x+3.4*sx,pagodaAt.y+3.4*sy,1.4,base+17,base);}
   route.rainShelters?.push([pagodaAt.x-5.5,pagodaAt.y-5.5,pagodaAt.x+5.5,pagodaAt.y+5.5,base+17]);
   addHall(land,hallAt.x,hallAt.y,base);
-  for(const v of [-3.6,0,3.6]){if(due())yield;obstacle(hallAt.x,hallAt.y+v,3.9);}
-  obstacle(hallAt.x-6.6,hallAt.y,.9);
+  for(const v of [-3.6,0,3.6]){if(due())yield;obstacle(hallAt.x,hallAt.y+v,3.9,base+9,base);}
+  obstacle(hallAt.x-6.6,hallAt.y,.9,base+3,base);
   route.rainShelters?.push([hallAt.x-5.6,hallAt.y-7.2,hallAt.x+5.6,hallAt.y+7.2,base+9]);
   const span=addTorii(land,torii.x,torii.y,route.surface(torii.x,torii.y));
-  for(const side of [-1,1]){if(due())yield;obstacle(torii.x,torii.y+side*span,.4);}
+  for(const side of [-1,1]){if(due())yield;obstacle(torii.x,torii.y+side*span,.4,route.surface(torii.x,torii.y)+7.5);}
   // A smaller torii marks the turn-off from the coast road.
   const gate=road.at(16),gateSpan=addTorii(land,gate.x,gate.y,route.surface(gate.x,gate.y),1,Math.atan2(gate.nx,-gate.ny));
-  for(const side of [-1,1]){if(due())yield;obstacle(gate.x+gate.nx*side*gateSpan,gate.y+gate.ny*side*gateSpan,.36);}
+  for(const side of [-1,1]){if(due())yield;obstacle(gate.x+gate.nx*side*gateSpan,gate.y+gate.ny*side*gateSpan,.36,route.surface(gate.x,gate.y)+7.5);}
   // Pairs of stone lanterns line the path; two more flank the hall steps.
   const lanterns=[];
   for(const x of [torii.x+8,torii.x+18,torii.x+28,torii.x+38]){if(due())yield;for(const side of [-1,1]){if(due())yield;lanterns.push([x,torii.y+side*4.4]);}}
   lanterns.push([hallAt.x-7.2,hallAt.y-3.4],[hallAt.x-7.2,hallAt.y+3.4],[pagodaAt.x-3,pagodaAt.y-7.6],[pagodaAt.x+3,pagodaAt.y-7.6]);
-  lanterns.forEach(([lx,ly],i)=>{addLantern(land,lx,ly,route.surface(lx,ly),5600+i);obstacle(lx,ly,.45)});
+  lanterns.forEach(([lx,ly],i)=>{addLantern(land,lx,ly,route.surface(lx,ly),5600+i);obstacle(lx,ly,.45,route.surface(lx,ly)+2)});
 
   // Trees: wild templates, scaled from their 10 m model to the given height.
   const spacing=new Map(),cell=6,key=(x,y)=>Math.floor(x/cell)+','+Math.floor(y/cell);
@@ -484,7 +484,7 @@ export function* addShrine(land,route,{forest,models,obstacle,floor,slopes}){
   function tree(name,x,y,h,pick=rand(0,1)){
     const list=models[name],a=rand(0,TAU),z=route.surface(x,y);
     trees.push({model:list[Math.floor(pick*list.length)],x,y,z,scale:h/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.9,1.08)});
-    obstacle(x,y,Math.max(.2,h*(name==='sugi'?.024:.03)));
+    obstacle(x,y,Math.max(.2,h*(name==='sugi'?.024:.03)),z+h,z);
     note(x,y,name==='sugi'?4.4:3.6);
     const spread=name==='sugi'?.13:.25;
     floor(x+h*.14,y-h*.36,.026,h*spread,h*.39,.046,shade(shadow,.72),.31,.62,7);

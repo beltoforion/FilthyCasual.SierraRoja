@@ -201,7 +201,7 @@ export function furnishQuay(kit){
     // The walls stop a car; the meteor knows the shed as a building.
     const corner=[[-hu,-hv],[hu,-hv],[hu,hv],[-hu,hv]].map(([u,v])=>f.at(u,v));
     const lines={front:[0,1],right:[1,2],back:[2,3],left:[3,0]};
-    for(const key of walls){const [i,j]=lines[key];blockLine(corner[i][0],corner[i][1],corner[j][0],corner[j][1],.45,.7)}
+    for(const key of walls){const [i,j]=lines[key];blockLine(corner[i][0],corner[i][1],corner[j][0],corner[j][1],.45,.7,f.base+eave+rise+.12,f.base)}
     const xs=corner.map(p=>p[0]),ys=corner.map(p=>p[1]);
     route.rainShelters.push([Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys),f.base+eave+rise]);
     return sides;
@@ -230,7 +230,7 @@ export function furnishQuay(kit){
       tray(x+rand(-.02,.02),y+rand(-.02,.02),Q+k*.2,a+askew,rand(0,1)<.75?tone:pick(boxTones),k===n-1,k===n-1&&rand(0,1)<.4);
     }
     add(x,y,Q+n*.1,.3,.17,n*.08,shade(tone,.5),a,.995,8);
-    obstacle(x,y,.42);
+    obstacle(x,y,.42,Q+n*.2,Q);
   }
   // A barrel or an oil drum.
   function barrel(x,y,c,hoop,r=.27,h=.84){
@@ -242,7 +242,7 @@ export function furnishQuay(kit){
     disc(x,y,Q+h-.02,r*.96,shade(c,.85));
     disc(x+r*.5,y,Q+h-.015,.04,shade(iron,1.2));
     add(x,y,Q+h/2,r*.7,r*.7,h*.4,shade(c,.7),0,.995,8);
-    obstacle(x,y,.36);
+    obstacle(x,y,.36,Q+h,Q);
   }
   // A heap of net: a low mound of thin dark strands, with a few small dull floats.
   function netHeap(x,y,r,tone){
@@ -270,7 +270,7 @@ export function furnishQuay(kit){
       add(P[0],P[1],P[2]+.012,.05,.034,.03,shade(rgb(k%3?'b5793f':'d8cdb0'),rand(.9,1.05)),turn,.995,12);
       last=P;
     }
-    obstacle(x,y,r*.7);
+    obstacle(x,y,r*.7,Q+.3*r+.1,Q);
   }
   // A coil of rope: rings laid on one another.
   function coil(x,y,z,c,r=.3){
@@ -308,7 +308,7 @@ export function furnishQuay(kit){
       const level=k>=Math.ceil(n*.62)?1:0,i=level?k-Math.ceil(n*.62):k,u=i*.58+level*.29;
       pot(x+u*Math.cos(a)+rand(-.04,.04),y+u*Math.sin(a)+rand(-.04,.04),Q+level*.3,a+Math.PI/2+rand(-.1,.1));
     }
-    blockLine(x,y,x+(Math.ceil(n*.62)-1)*.58*Math.cos(a),y+(Math.ceil(n*.62)-1)*.58*Math.sin(a),.4,.5);
+    blockLine(x,y,x+(Math.ceil(n*.62)-1)*.58*Math.cos(a),y+(Math.ceil(n*.62)-1)*.58*Math.sin(a),.4,.5,Q+.9);
   }
   // A pallet, and a stack of them.
   function pallets(x,y,a,n){
@@ -319,7 +319,7 @@ export function furnishQuay(kit){
       for(const u of [-.5,-.25,0,.25,.5])flag(x+ct*u,y+st*u,z+.125,t+Math.PI/2,.4,.05,shade(wood,rand(.8,1.1)),.9);
     }
     add(x,y,Q+n*.07,.5,.34,n*.06,shade(wood,.55),a,.995,8);
-    obstacle(x,y,.6);
+    obstacle(x,y,.6,Q+n*.145,Q);
   }
   // A bench that looks along (dx,dy): timber slats on two square stone blocks.
   function bench(x,y,dx,dy,z=Q){
@@ -328,7 +328,7 @@ export function furnishQuay(kit){
     for(const k of [-1,0,1])flag(x+dx*k*.13,y+dy*k*.13,z+.43,a,1,.055,shade(wood,rand(.9,1.12)),.93);
     for(const zz of [.66,.84])panel(x-dx*.24,y-dy*.24,z+zz,dx,dy,1,.06,shade(wood,rand(.9,1.12)),.93);
     for(const side of [-.75,.75])stroke([x+tx*side-dx*.22,y+ty*side-dy*.22,z+.4],[x+tx*side-dx*.26,y+ty*side-dy*.26,z+.92],.025,iron,{layer:12});
-    blockLine(x-tx*.8,y-ty*.8,x+tx*.8,y+ty*.8,.42,.8);
+    blockLine(x-tx*.8,y-ty*.8,x+tx*.8,y+ty*.8,.42,.8,z+.94,z);
   }
   // An old anchor set up on a block of stone, with a heap of chain beside it.
   function anchor(x,y,a,z=Q){
@@ -349,7 +349,7 @@ export function furnishQuay(kit){
       const b0=rand(0,TAU),d=.5*Math.sqrt(rand(0,1)),p=P(-1.5+d*Math.cos(b0),.05+.22*(1-d/.5)+rand(0,.04),d*Math.sin(b0));
       add(...p,.06,.035,.03,shade(rusty,rand(.6,1.05)),rand(0,TAU),.97,12);
     }
-    obstacle(x,y,.75);obstacle(...P(-1.5,0).slice(0,2),.45);
+    obstacle(x,y,.75,z+1.3,z);obstacle(...P(-1.5,0).slice(0,2),.45,z+1.3,z);
   }
   // A rack of poles on two trestles, with nets hung out to dry.
   function rack(x,y,a,len=3.4){
@@ -358,7 +358,7 @@ export function furnishQuay(kit){
       bar(P(u,-.55,0),P(u,0,1.85),.035,wood,{step:.7});
       bar(P(u,.55,0),P(u,0,1.85),.035,wood,{step:.7});
       stroke(P(u,-.32,.8),P(u,.32,.8),.025,wood,{layer:12});
-      obstacle(...P(u,0,0).slice(0,2),.5);
+      obstacle(...P(u,0,0).slice(0,2),.5,Q+1.85,Q);
     }
     bar(P(-len/2-.2,0,1.86),P(len/2+.2,0,1.86),.03,wood,{step:.8});
     for(const [v,w] of [[-.3,1.02],[.3,1.02]])bar(P(-len/2,v,w),P(len/2,v,w),.022,wood,{step:.9,layer:12});
@@ -388,7 +388,7 @@ export function furnishQuay(kit){
     add(w[0],w[1],w[2],.11,.16,.11,shade(rusty,.9),f.along,.995,12);
     stroke(f.at(.2,.42,1.05),f.at(.2,.42,1.35),.016,iron,{layer:12});
     stroke(f.at(.2,.42,1.35),f.at(.36,.42,1.35),.016,iron,{layer:12});
-    obstacle(x,y,.62);
+    obstacle(x,y,.62,tip[2],Q);
   }
   // A boat trailer: a spine, an axle with two wheels, a winch post and pads.
   function trailer(f,len){
@@ -401,12 +401,12 @@ export function furnishQuay(kit){
       plate(w.map((v,j)=>v+n[j]*.012),n,[0,0,1],.15,.15,rgb('a9aeb0'),{corners:0});
       add(w[0],w[1],w[2],.12,.26,.26,rgb('1b1b1c'),f.along+Math.PI/2,.995,8);
       for(const u of [-len*.35,len*.15])stroke(P(u,side*.45,.44),P(u,side*.3,.62),.035,rgb('4f4a42'),{layer:12});
-      obstacle(w[0],w[1],.4);
+      obstacle(w[0],w[1],.4,Q+.9,Q);
     }
     stroke(P(len/2+.2,0,.42),P(len/2+.2,0,1.05),.035,c,{layer:12});
     add(...P(len/2+.2,0,1.05),.07,.09,.07,shade(rusty,1),f.along,.995,12);
     stroke(P(len/2+1,0,.42),P(len/2+1,0,.05),.03,c,{layer:12});
-    blockLine(...P(-len/2,0).slice(0,2),...P(len/2+1,0).slice(0,2),.5,.8);
+    blockLine(...P(-len/2,0).slice(0,2),...P(len/2+1,0).slice(0,2),.5,.8,Q+1.2);
   }
 
   // ---- The hut, the stores, the hall ----
@@ -455,7 +455,7 @@ export function furnishQuay(kit){
         const u=.18+i*.3,wave=.06*Math.sin(i*1.3);
         plate([x+f.tx*u+f.nx*wave,y+f.ty*u+f.ny*wave,Q+6.95-j*.27-.03*i],unit([f.nx+.3*Math.cos(i*1.3)*f.tx,f.ny+.3*Math.cos(i*1.3)*f.ty,0]),[0,0,1],.16,.14,shade(rgb(j===1?'e6e1d4':'27405f'),rand(.92,1.05)),{corners:.9});
       }
-      obstacle(x,y,.3);
+      obstacle(x,y,.3,Q+7.32,Q);
     }
     {const [mx,my]=f.at(0,0);mirror(mx,my,Q+1.3,2.6,1.8,1.2,whitewash,.6);mirror(mx,my,Q+3.1,2.8,2,.6,tile,.6)}
 
@@ -491,7 +491,7 @@ export function furnishQuay(kit){
       const [x,y]=g.at(u,-h.halfDepth+.15);
       land.box([x,y,Q+.15],[.2,.2,.15],g.along,shade(ashlar,own(1.06,1.14)),NEAR);
       land.box([x,y,Q+1.725],[.1,.1,1.425],g.along,shade(oldTimber,own(1.06,1.14)),FAR);
-      obstacle(x,y,.3);
+      obstacle(x,y,.3,Q+3.15,Q);
     }
     for(const e of [-1,1])land.boxBeam(g.at(e*h.halfLength,-h.halfDepth+.15,3.05),g.at(0,-h.halfDepth+.15,3.05),.14,.2,shade(oldTimber,1.05),FAR);
     // Inside: the floor in the shade, a dado of tiles along the back wall, the rail the hooks hang from.
@@ -506,8 +506,8 @@ export function furnishQuay(kit){
     const hall=houses.at(-1);
     skip(600);
     for(const [u,v,k] of [[-5.8,2.9,5],[-4.9,2.9,6],[-4,2.95,4],[-5.6,1.9,3],[1.2,3,5],[2.1,3,6],[3,2.95,5],[3.9,3,3],[5.6,1.2,4],[5.7,2.2,6]]){const [x,y]=g.at(u,v);trays(x,y,g.along+(Math.abs(u)>5?Math.PI/2:0),k)}
-    {const [x,y]=g.at(-1.6,2.9);block(x,y,Q,Q+.95,g.along,.9,.5,rgb('d5d9d8'),{top:rgb('c3c9c9')});obstacle(x,y,.9)}
-    {const [x,y]=g.at(-2.2,.6);block(x,y,Q,Q+.12,g.along,.45,.45,shade(iron,1.6));stroke([x,y,Q+.12],[x,y,Q+1.3],.035,shade(iron,1.4),{layer:12});disc(x,y,Q+1.32,.17,rgb('d9d5c8'));obstacle(x,y,.5)}
+    {const [x,y]=g.at(-1.6,2.9);block(x,y,Q,Q+.95,g.along,.9,.5,rgb('d5d9d8'),{top:rgb('c3c9c9')});obstacle(x,y,.9,Q+.95,Q)}
+    {const [x,y]=g.at(-2.2,.6);block(x,y,Q,Q+.12,g.along,.45,.45,shade(iron,1.6));stroke([x,y,Q+.12],[x,y,Q+1.3],.035,shade(iron,1.4),{layer:12});disc(x,y,Q+1.32,.17,rgb('d9d5c8'));obstacle(x,y,.5,Q+1.32,Q)}
     {const [x,y]=g.at(4.2,.4);pallets(x,y,g.along+.2,2);trays(x+.05,y,g.along+.2,2)}
     wallLight(wallLamps[3],[0,0,1]);wallLight(wallLamps[4],[0,0,1]);
     // A board on the gable with the hall's name in pale marks.
@@ -529,11 +529,11 @@ export function furnishQuay(kit){
       const w=hb.beam*.5*(u>1.5?.62:.92);
       bar(f.at(u,side*(w+.95),0),f.at(u,side*(w-.1),.95),.07,shade(timber,rand(.85,1.05)),{step:.6});
       const [x,y]=f.at(u,side*(w+.95));flag(x,y,Q+.03,f.along,.2,.14,shade(oldTimber,1));
-      obstacle(x,y,.3);
+      obstacle(x,y,.3,Q+.95,Q);
     }
     for(const e of [-.22,.22])bar(f.at(-1.2+e,-hb.beam*.5-1.1,0),f.at(-1.2+e,-hb.beam*.5-.05,2.3),.03,rgb('b9a77e'),{step:.8,layer:12});
     for(let k=1;k<8;k++)stroke(f.at(-1.42,-hb.beam*.5-1.1+k*.131,k*.2875),f.at(-.98,-hb.beam*.5-1.1+k*.131,k*.2875),.022,rgb('b9a77e'),{layer:12});
-    blockLine(...f.at(-hb.len/2,0).slice(0,2),...f.at(hb.len/2,0).slice(0,2),1.2,1);
+    blockLine(...f.at(-hb.len/2,0).slice(0,2),...f.at(hb.len/2,0).slice(0,2),1.2,1,Q+2.6);
     // A tin of antifouling and a brush on a trestle, the boat's own boxes beside her.
     {const [x,y]=f.at(2.6,-2.5);barrel(x,y,rgb('8a3a2c'),rgb('b9bcbf'),.16,.3)}
     {const [x,y]=f.at(-3.1,2.4);trays(x,y,f.along,3)}
@@ -551,7 +551,7 @@ export function furnishQuay(kit){
         flag(cx,cy,Q+.5,a+Math.PI/2,.72,.05,shade(timber,.9));
         for(const e of [-1,1])for(const d of [-.14,.14])stroke([cx-Math.sin(a)*e*.62+Math.cos(a)*d*2,cy+Math.cos(a)*e*.62+Math.sin(a)*d*2,Q],[cx-Math.sin(a)*e*.55,cy+Math.cos(a)*e*.55,Q+.48],.035,shade(timber,.85),{layer:12});
       }
-      blockLine(p.x-1.3*Math.cos(a),p.y-1.3*Math.sin(a),p.x+1.3*Math.cos(a),p.y+1.3*Math.sin(a),.7,.7);
+      blockLine(p.x-1.3*Math.cos(a),p.y-1.3*Math.sin(a),p.x+1.3*Math.cos(a),p.y+1.3*Math.sin(a),.7,.7,Q+1.4);
     }
     kit.count.ashore=land.count-from;
   }
@@ -598,11 +598,11 @@ export function furnishQuay(kit){
       wallBoard([x+p.nx*.21,y+p.ny*.21,Q+1.05],[p.nx,p.ny,0],.2,.16,rgb('d9d5c8'),{flat:true});
       wallBoard([x+p.nx*.22,y+p.ny*.22,Q+1.05],[p.nx,p.ny,0],.14,.07,rgb('20262a'),{flat:true});
       for(let k=0;k<6;k++){const a0=Math.PI*k/6,a1=Math.PI*(k+1)/6;stroke([x+p.tx*(.32+.14*Math.sin(a0)),y+p.ty*(.32+.14*Math.sin(a0)),Q+.95-.5*Math.sin(a0)*.9+.25*Math.cos(a0)],[x+p.tx*(.32+.14*Math.sin(a1)),y+p.ty*(.32+.14*Math.sin(a1)),Q+.95-.5*Math.sin(a1)*.9+.25*Math.cos(a1)],.03,rgb('1d1d1e'),{layer:12})}
-      obstacle(x,y,.7);
+      obstacle(x,y,.7,Q+1.35,Q);
       const q=frame(63.5,15.4),[tx,ty]=q.at(0,0);
       stroke([tx,ty,Q],[tx,ty,Q+.9],.04,shade(iron,1.5),{layer:8});add(tx+q.nx*.08,ty+q.ny*.08,Q+.86,.06,.03,.03,rgb('a8873f'),q.along,.995,12);
       for(let t=0;t<2;t++)for(let k=0;k<10;k++){const a0=TAU*k/10,a1=TAU*(k+1.2)/10,r=.3-.08*t;stroke([tx+.5*q.nx+r*Math.cos(a0),ty+.5*q.ny+r*Math.sin(a0),Q+.03+.03*t],[tx+.5*q.nx+r*Math.cos(a1),ty+.5*q.ny+r*Math.sin(a1),Q+.03+.03*t],.03,shade(rgb('3f6a4a'),rand(.85,1.1)),{layer:12})}
-      obstacle(tx,ty,.25);
+      obstacle(tx,ty,.25,Q+.92,Q);
     }
     {
       // The corner by the way in, between the road and the mole's root: granite bollards with a
@@ -614,7 +614,7 @@ export function furnishQuay(kit){
         if(partAt(x,y)!=='apron'){last=null;continue}
         block(x,y,z,z+.56,.2,.13,.13,shade(granite,rand(.95,1.05)),{layer:8,corners:.94,vary:.05});
         block(x,y,z+.56,z+.62,.2,.1,.1,shade(granite,1.08),{layer:8,corners:.9});
-        obstacle(x,y,.2);
+        obstacle(x,y,.2,z+.62,z);
         const eye=[x,y,z+.5];
         if(last){
           // The chain sags between two of them.
@@ -623,7 +623,7 @@ export function furnishQuay(kit){
             const t0=j/8,t1=(j+1)/8;
             post(from.map((v,i)=>v+(eye[i]-v)*t0+(i===2?sag(t0):0)),from.map((v,i)=>v+(eye[i]-v)*t1+(i===2?sag(t1):0)),.016,rgb('2e3133'),{layer:12,sides:2});
           }
-          blockLine(from[0],from[1],x,y,.12,.5);
+          blockLine(from[0],from[1],x,y,.12,.5,z+.51,z+.2);
         }
         last=eye;
       }
@@ -634,7 +634,7 @@ export function furnishQuay(kit){
           const u=(i+level*.5)*.54;
           pot(x0+u*Math.cos(a)+rand(-.03,.03),y0+u*Math.sin(a)+rand(-.03,.03),z+level*.29,a+Math.PI/2+rand(-.08,.08));
         }
-        blockLine(x0,y0,x0+1.62*Math.cos(a),y0+1.62*Math.sin(a),.42,.5);
+        blockLine(x0,y0,x0+1.62*Math.cos(a),y0+1.62*Math.sin(a),.42,.5,Q+1.1);
       }
       {
         const x=653.4,y=-36.9,a=.3,z=zAt(x,y);
@@ -644,7 +644,7 @@ export function furnishQuay(kit){
           flag(cx,cy,z+.5,a+Math.PI/2,.72,.05,shade(timber,.9));
           for(const e of [-1,1])for(const d of [-.14,.14])stroke([cx-Math.sin(a)*e*.62+Math.cos(a)*d*2,cy+Math.cos(a)*e*.62+Math.sin(a)*d*2,z],[cx-Math.sin(a)*e*.55,cy+Math.cos(a)*e*.55,z+.48],.035,shade(timber,.85),{layer:12});
         }
-        blockLine(x-1.3*Math.cos(a),y-1.3*Math.sin(a),x+1.3*Math.cos(a),y+1.3*Math.sin(a),.7,.7);
+        blockLine(x-1.3*Math.cos(a),y-1.3*Math.sin(a),x+1.3*Math.cos(a),y+1.3*Math.sin(a),.7,.7,Q+1.4);
       }
     }
     {
@@ -653,7 +653,7 @@ export function furnishQuay(kit){
       for(const e of [-.7,.7])post(p.at(0,e,0),p.at(0,e,1.9),.045,oldTimber,{layer:8});
       wallBoard(p.at(0,0,1.35),n.map(v=>-v),.72,.45,rgb('2f5a48'));
       for(const [v,z,w,hh] of [[-.4,1.5,.14,.2],[-.05,1.42,.17,.24],[.36,1.52,.13,.18],[.3,1.15,.2,.13],[-.35,1.14,.12,.1]])wallBoard(p.at(-.012,v,z),n.map(c=>-c),w,hh,shade(rgb('dcd8cc'),rand(.9,1.05)),{flat:true});
-      obstacle(p.x,p.y,.7);
+      obstacle(p.x,p.y,.7,Q+1.9,Q);
       // The name stands on the far side of the mole's root, on the beach beside the way
       // in: from the road one reads it, and it keeps out of the view over the basin.
       const m=molePath.at(4.5),off=mole.half+mole.parapet+1.1,mx=m.x+m.nx*off,my=m.y+m.ny*off,west=[-m.tx,-m.ty,0],T=[-m.nx,-m.ny,0];
@@ -662,7 +662,7 @@ export function furnishQuay(kit){
         const [qx,qy]=S(e*1.05,0,-.07),zq=ground(qx,qy);
         post([qx,qy,zq],[qx,qy,zc+.42],.055,rgb('d9d5c9'),{layer:8,vary:.02});
         block(qx,qy,zq-.1,zq+.16,m.x?Math.atan2(m.ty,m.tx):0,.16,.16,shade(tones.concrete,1.05),{layer:8});
-        obstacle(qx,qy,.3);
+        obstacle(qx,qy,.3,zc+.55,zq);
       }
       for(const side of [1,-1]){
         const nn=west.map(v=>v*side),B=(t,z,out)=>S(-t*side,z,side*out+(side<0?-.14:0));
@@ -690,7 +690,7 @@ export function furnishQuay(kit){
       block(x,y,Q,Q+.9,p.along,.14,.14,shade(iron,1.5));
       add(x-p.tx*.2,y-p.ty*.2,Q+.75,.12,.17,.12,shade(rusty,.95),p.along+Math.PI/2,.995,12);
       stroke([x,y,Q+.8],[x+p.tx*.05,y+p.ty*.05,Q+1.15],.016,iron,{layer:12});
-      obstacle(x,y,.35);
+      obstacle(x,y,.35,Q+1.15,Q);
       // The cradle stands on the ramp at its side, level on its four wheels: two bearers
       // across, two beams along, the taller legs downhill.
       const f=frame(slip.s,0),u0=2.35,v0=6.4,[bx,by]=f.at(u0,v0),top=slipHeight(-v0)+.34,wood=shade(oldTimber,1.05);
@@ -705,7 +705,7 @@ export function furnishQuay(kit){
       }
       for(const du of [-.36,.36])post(C(du,-1.25,top-.11),C(du,1.25,top-.11),.04,shade(wood,.9));
       buildBoat(kit,{kind:'row',x:bx,y:by,heading:Math.atan2(-f.ny,-f.nx),len:3.5,beam:1.42,hull:'d8d2c4',trim:'2f5a48',accent:'8a3a2c'},null,top+.3);
-      blockLine(...f.at(u0,v0-1.5).slice(0,2),...f.at(u0,v0+1.5).slice(0,2),.75,.75);
+      blockLine(...f.at(u0,v0-1.5).slice(0,2),...f.at(u0,v0+1.5).slice(0,2),.75,.75,top+1.1,top-.4);
       // The cable: from the winch's drum over the head of the ramp to the cradle.
       const drum=[x-p.tx*.2,y-p.ty*.2,Q+.72],turn=f.at(u0,slip.back+.1,.12),hook=C(0,1.3,top-.1);
       stroke(drum,turn,.012,shade(iron,1.7),{layer:12});stroke(turn,hook,.012,shade(iron,1.7),{layer:12});
@@ -750,7 +750,7 @@ export function furnishQuay(kit){
       plate(f.at(-2.335,0,.47),neg(T),[0,0,1],.88,.06,rgb('a9aeb0'),{corners:.8});
       plate(f.at(-2.318,0,.66),neg(T),[0,0,1],.2,.05,rgb('e6e1d4'),{corners:.9});
       add(...f.at(0,0,.2),2.6,1,.12,rgb('191a1b'),f.along,.995,8);
-      blockLine(...f.at(-1.75,0).slice(0,2),...f.at(1.75,0).slice(0,2),.9,.85);
+      blockLine(...f.at(-1.75,0).slice(0,2),...f.at(1.75,0).slice(0,2),.9,.85,Q+2.2);
       // A boat on its trailer in the last place.
       const g=frame(harbourStores.s[4]-.6,harbourStores.back-harbourStores.halfDepth-1.28);
       trailer(g,4.2);
@@ -768,7 +768,7 @@ export function furnishQuay(kit){
           flag(cx,cy,Q+.5,a+Math.PI/2,.72,.05,shade(timber,.9));
           for(const e of [-1,1])for(const d of [-.14,.14])stroke([cx-Math.sin(a)*e*.62+Math.cos(a)*d*2,cy+Math.cos(a)*e*.62+Math.sin(a)*d*2,Q],[cx-Math.sin(a)*e*.55,cy+Math.cos(a)*e*.55,Q+.48],.035,shade(timber,.85),{layer:12});
         }
-        blockLine(p.x-1.3*Math.cos(a),p.y-1.3*Math.sin(a),p.x+1.3*Math.cos(a),p.y+1.3*Math.sin(a),.7,.7);
+        blockLine(p.x-1.3*Math.cos(a),p.y-1.3*Math.sin(a),p.x+1.3*Math.cos(a),p.y+1.3*Math.sin(a),.7,.7,Q+1.4);
       }
       kit.count.parked=land.count-from;
     }
@@ -784,7 +784,7 @@ export function furnishQuay(kit){
       }
       disc(p.x,p.y,z+.34,.7,rgb('5b4c3a'),8);
       forest.plant?.(type,p.x,p.y,z+.3,hgt);
-      obstacle(p.x,p.y,.95);
+      obstacle(p.x,p.y,.95,z+.3+hgt,z);
     }
     kit.count.gear=land.count-from;
   }
@@ -796,7 +796,7 @@ export function furnishQuay(kit){
     const from=land.count,{x,y}=lighthouseAt,z=moleLevel,{face,sill,halfWidth:doorW,height:doorH,surround:ringW}=lighthouseDoor;
     skip(10083);
     const N=[Math.cos(face),Math.sin(face),0];
-    for(let r=2.8;r<4.4;r+=.5)obstacle(x+N[0]*r,y+N[1]*r,.6);
+    for(let r=2.8;r<4.4;r+=.5)obstacle(x+N[0]*r,y+N[1]*r,.6,z+sill+doorH,z);
     {const up=doorH+doorW+ringW+.42,r=lighthouseRadius(sill+up)+.34;wallLantern([x+r*N[0],y+r*N[1],z+sill+up],N,.34,.56,17)}
     // The keeper's store against the tower, on the side of the open sea: white, under tiles.
     {

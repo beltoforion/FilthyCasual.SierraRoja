@@ -1,3 +1,4 @@
+import {overlapsHeight} from './collision.js';
 import {clamp} from './cloud.js';
 import {shoreline} from './regions.js';
 import {volcanoBare} from './volcano.js';
@@ -47,12 +48,12 @@ export function resetBoat(v,route,spawn){
 function stepAfloat(v,input,road,dt){
   const oldX=v.x,oldY=v.y,oldZ=v.z;
   // The foot of a sea cliff is no beach: a car there would only be fetched back up.
-  // (Nor is a quay wall, a jetty or the rock of the mole: boat-physics.js, noLanding.)
-  const landed=stepBoat(v,input,road,dt,b=>!cliffRescue(b.x,b.y,b.z)&&!noLanding(road,b.x,b.y)
-    &&!noLanding(road,b.x+boatHull.bow*Math.sin(b.angle),b.y+boatHull.bow*Math.cos(b.angle)));
+  // Harbour walls block landing until floodwater has lifted the keel over them.
+  const landed=stepBoat(v,input,road,dt,b=>!cliffRescue(b.x,b.y,b.z)&&!noLanding(road,b.x,b.y,b.z+boatHull.keel)
+    &&!noLanding(road,b.x+boatHull.bow*Math.sin(b.angle),b.y+boatHull.bow*Math.cos(b.angle),b.z+boatHull.keel));
   const [windX,windY]=road.supercell?tornadoWind(v.x,v.y,road.stormFoot??undefined):[0,0];
   v.vx+=windX*dt;v.vy+=windY*dt;
-  collideWithTrunks(v,road);
+  collideWithScenery(v,road);
   v.surface='Water';v.dirt=0;v.wade=0;
   v.gear=1;v.rpm=900+4300*Math.abs(v.throttle);
   v.distance+=Math.hypot(v.x-oldX,v.y-oldY,v.z-oldZ);
@@ -64,45 +65,36 @@ function stepAfloat(v,input,road,dt){
     v.afloat=false;v.boatPause=.6;v.throttle=0;
   }
 }
-function collideWithTrunks(v,route){
+function collideWithScenery(v,route){
   // The sports car (sports-car.js) is longer and a little wider.
   const [reach,radius]=v.spec.footprint??[1.17,.81];
   const ix=Math.floor(v.x/20),iy=Math.floor(v.y/20);
   // What lava has buried (walls, rocks, the stumps of trees under a flow a metre deep and more)
   // stops nothing: the car drives over the flow's surface.
   const lava=route.lava?.map.active?route.lava:null,buried=o=>lava&&lava.height(o.x,o.y)>1;
-  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
-    const trees=route.obstacles.get((ix+dx)+','+(iy+dy));
-    if(!trees)continue;
-    for(const tree of trees){
-      if(route.impacts?.clears(tree.x,tree.y)||buried(tree))continue;
-      // Parts of a bridge stand only between two heights (riverscape.js): the car passes under or over.
-      if(tree.top!==undefined&&(v.z>tree.top||v.z+1.5<tree.bottom))continue;
-      // Three overlapping contact circles approximate the footprint of the car.
-      for(const longitudinal of [-reach,0,reach]){
-        const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
-        const d=Math.hypot(x,y),limit=tree.r+radius;
-        if(d>=limit||d<1e-6)continue;
-        const nx=x/d,ny=y/d;
-        v.x+=nx*(limit-d);v.y+=ny*(limit-d);
-        const inward=v.vx*nx+v.vy*ny;
-        if(inward<0){v.vx-=1.12*inward*nx;v.vy-=1.12*inward*ny}
-      }
-    }
-  }
-  // Rocks and trunks of the open country, where the car is away from the roads.
-  route.wilds?.obstaclesNear(v.x,v.y,3,tree=>{
-    if(route.impacts?.clears(tree.x,tree.y)||buried(tree))return;
-    for(const longitudinal of [-reach,0,reach]){
-      const x=v.x+Math.sin(v.angle)*longitudinal-tree.x,y=v.y+Math.cos(v.angle)*longitudinal-tree.y;
-      const d=Math.hypot(x,y),limit=tree.r+radius;
+  const low=v.afloat?v.z+boatHull.keel:carBottom(v);
+  const high=v.afloat?v.z+boatHull.height:low+v.spec.height;
+  const s=Math.sin(v.angle),c=Math.cos(v.angle);
+  // All three contact circles share the vehicle's height interval. Use the
+  // same test for authored objects and those grown on demand in open country.
+  function hit(o){
+    if(!overlapsHeight(o,low,high)||route.impacts?.clears(o.x,o.y)||buried(o))return;
+    const limit=o.r+radius;
+    for(let i=-1;i<=1;i++){
+      const x=v.x+s*i*reach-o.x,y=v.y+c*i*reach-o.y;
+      const d=Math.hypot(x,y);
       if(d>=limit||d<1e-6)continue;
       const nx=x/d,ny=y/d;
       v.x+=nx*(limit-d);v.y+=ny*(limit-d);
       const inward=v.vx*nx+v.vy*ny;
       if(inward<0){v.vx-=1.12*inward*nx;v.vy-=1.12*inward*ny}
     }
-  });
+  }
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+    const list=route.obstacles.get((ix+dx)+','+(iy+dy));
+    if(list)for(const o of list)hit(o);
+  }
+  route.wilds?.obstaclesNear(v.x,v.y,3,hit);
 }
 
 // Molten lava (eruption.js, lava.js) is no ground to drive on, and the car does not go
@@ -250,10 +242,12 @@ export function stepVehicle(v,input,road,dt){
   // the foot moves with the storm (road.stormFoot, storm-track.js).
   const [windX,windY]=road.supercell?tornadoWind(v.x,v.y,road.stormFoot??undefined):[0,0];
   v.vx+=windX*dt;v.vy+=windY*dt;
-  collideWithTrunks(v,road);
+  collideWithScenery(v,road);
   const forwardX=Math.sin(v.angle),forwardY=Math.cos(v.angle);
   for(const other of road.traffic||[]){
     if(Math.abs(v.x-other.x)>5||Math.abs(v.y-other.y)>5)continue;
+    const bottom=carBottom(v);
+    if(bottom>=other.z+other.height||bottom+v.spec.height<=other.z)continue;
     for(const front of [-1.12,1.12])for(const rear of [-1.10,1.10]){
       const dx=v.x+forwardX*front-other.x-other.sin*rear,dy=v.y+forwardY*front-other.y-other.cos*rear;
       const d=Math.hypot(dx,dy);

@@ -293,7 +293,8 @@ function plantEdifice(route,{height,obstacle,forest}){
     // Up at the edge of the bare cone fewer and smaller trees, and junipers among them.
     const high=1-smooth((w-.2)/.6),type=high>.5&&rand(0,1)<.4?'juniper':rand(0,1)<.2?'umbrella':'pine';
     const tall=(type==='juniper'?rand(3,6):9+11*h)*(1-.45*high);
-    forest.trees.push({model:idx[type][variant],x,y,z:height(x,y),scale:tall/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.08)});
-    if(type!=='juniper')obstacle(x,y,.034*tall);
+    const z=height(x,y);
+    forest.trees.push({model:idx[type][variant],x,y,z,scale:tall/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.08)});
+    if(type!=='juniper')obstacle(x,y,.034*tall,z+tall,z);
   }
 }

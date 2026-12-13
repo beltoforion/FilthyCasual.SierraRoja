@@ -1131,7 +1131,7 @@ function specAt(t){
   return {...defaultCar,
     wheels:defaultCar.wheels.map((w,i)=>({...w,x:mix(w.x,sportsWheelLayout[i].pivot[0],t),y:mix(w.y,sportsWheelLayout[i].pivot[1],t)})),
     wheelbase:mix(wheelbase,sportsWheelbase,t),cgHeight:mix(defaultCar.cgHeight,.40,t),
-    footprint:[mix(1.17,1.22,t),mix(.81,.86,t)]};
+    height:mix(defaultCar.height,1.12,t),footprint:[mix(1.17,1.22,t),mix(.81,.86,t)]};
 }
 export function morphSpec(t){
   return t<=0?defaultCar:t>=1?sportsSpec:specAt(t);

@@ -15,6 +15,7 @@
 // The plane's form is drawn in the car's frame as it stands on its three wheels
 // (plane-form.js): the model's own frame is the datum (thrust line level), and the car's
 // frame follows from it by the ground angle planeLines.rest.
+import {overlapsHeight} from './collision.js';
 import {planeLines} from './plane-form.js';
 import {bodyAxes,defaultCar} from './vehicle-model.js';
 import {wheelRadius} from './wheels.js';
@@ -582,7 +583,6 @@ export function bridgeHit(route,x,y,z){
 }
 // Whether the plane hits something: the ground with its nose, a wing tip or its tail;
 // a building; a trunk or a rock near the ground.
-const reach=o=>o.r<1.5?9:5+7*o.r;
 const probes=[[0,2.3,1.2],[-5,.3,2.],[5,.3,2.],[0,-4.4,1.4]];
 function strikes(v,route,ground){
   const f=v.frame;
@@ -597,17 +597,18 @@ function strikes(v,route,ground){
       if(x>box[0]&&x<box[2]&&y>box[1]&&y<box[3]&&z<box[4]&&!route.impacts?.collapsed?.(x,y))return true;
     }
   }
-  if(v.agl>50||!route.obstacles)return false;
-  // Trunks and rocks: only what stands in the way of the fuselage and the inner wings. The world
-  // knows them as circles on the ground: a thin one is a trunk (its crown gives way above 9 m),
-  // a broad one a rock, tower or butte, taken to stand the higher the broader it is.
+  if(!route.obstacles)return false;
+  // Fuselage and inner wings use the same world heights as the ground vehicles.
+  const low=v.cgz-cgUp,high=v.cgz+1;
   const ix=Math.floor(v.cgx/20),iy=Math.floor(v.cgy/20),speed=Math.hypot(v.vx,v.vy);
   if(speed<6)return false;
   for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
     const list=route.obstacles.get((ix+dx)+','+(iy+dy));
     if(!list)continue;
     for(const o of list){
-      if(v.agl>reach(o)||route.impacts?.clears(o.x,o.y))continue;
+      // Standalone courses may still supply footprint-only circles.
+      if(o.top==null?v.agl>(o.r<1.5?9:5+7*o.r):!overlapsHeight(o,low,high))continue;
+      if(route.impacts?.clears(o.x,o.y))continue;
       const rx=o.x-v.cgx,ry=o.y-v.cgy,side=rx*f[0]+ry*f[1],ahead=rx*f[3]+ry*f[4];
       if(Math.abs(side)<2.6+o.r&&ahead>-1.5&&ahead<2.6+o.r)return true;
     }

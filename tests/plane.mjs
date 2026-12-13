@@ -481,10 +481,10 @@ const route=makeCourse();
   assert.ok(Math.abs(away.angle)>Math.PI/2-1e-9&&away.agl>=travelFlight.agl,'vor einer Wand: abgedreht');
 }
 
-// Trunks stop the plane below their crowns only; a broad rock or butte stands the higher the broader it is.
+// Explicit heights override the radius estimate used by footprint-only courses.
 {
-  const withObstacle=(r,agl)=>{
-    const world={surface:()=>0,obstacles:new Map([['0,2',[{x:0,y:50,r}]],['0,1',[]],['0,3',[]]])};
+  const withObstacle=(r,agl,bottom,top)=>{
+    const world={surface:()=>0,obstacles:new Map([['0,2',[{x:0,y:50,r,bottom,top}]],['0,1',[]],['0,3',[]]])};
     const v=fresh(world);placePlane(v,world,{x:0,y:0,agl,speed:40,throttle:.6});
     run(v,{},2.2,null,world);
     return v.crash>0;
@@ -493,6 +493,9 @@ const route=makeCourse();
   assert.ok(!withObstacle(.4,15),'über der Krone frei');
   assert.ok(withObstacle(5,30),'ein Fels von 5 m Halbmesser reicht bis 40 m');
   assert.ok(!withObstacle(5,48),'darüber frei');
+  assert.ok(withObstacle(.4,15,0,22),'a narrow tower reaches the aircraft');
+  assert.ok(!withObstacle(5,15,0,2),'a wide low rock is clear');
+  assert.ok(!withObstacle(5,15,25,40),'the aircraft passes underneath');
 }
 
 // ---- the camera ---------------------------------------------------------------------------

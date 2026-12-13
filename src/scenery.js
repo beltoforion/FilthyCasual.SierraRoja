@@ -28,11 +28,11 @@ export function* populateZones(cloud,route,height,plant){
   // The houses built here, each with what it is made of (tests/town-houses.mjs).
   const flowerTones=['566c43','b95d55'].map(rgb);
   route.townGrid=[];
-  function obstacle(x,y,r){
+  function obstacle(x,y,r,top,bottom=height(x,y)){
     if(muted)return;
     const key=Math.floor(x/20)+','+Math.floor(y/20);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
-    route.obstacles.get(key).push({x,y,r});
+    route.obstacles.get(key).push({x,y,r,bottom,top});
   }
   function line(a,b,r,c,spacing=1.35){
     const d=b.map((v,i)=>v-a[i]),n=Math.max(1,Math.ceil(Math.hypot(...d)/(spacing*r)));
@@ -142,7 +142,7 @@ export function* populateZones(cloud,route,height,plant){
         }
       }
       // Contact points follow the visible wall perimeter.
-      for(let u=-width/2;u<=width/2;u+=.8)obstacle(cx+tx*u+nx*depth/2,cy+ty*u+ny*depth/2,.27);
+      for(let u=-width/2;u<=width/2;u+=.8)obstacle(cx+tx*u+nx*depth/2,cy+ty*u+ny*depth/2,.27,top+1.4);
     }
     // The flat roof over the walls (under the pitched roof its ceiling).
     const flat=makeFrame(cloud,[cx-w/2,cy-d/2],0,ground);

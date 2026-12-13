@@ -9,7 +9,7 @@
 //   route.seaClock     shader time of the frame (seconds), set by the game every frame
 //   route.seaRough     0 calm, 1 thunderstorm
 //   route.inlandFlow   (x,y,out) => whether there is water; out = its current [m/s, m/s]
-//   route.waterSolids  what stands in the inland waters: circles {x,y,r} and {x,y,r,bottom,top}
+//   route.waterSolids  what stands in the inland waters: circles {x,y,r,bottom,top}
 //
 // The boat is a rigid hull on that surface: it heaves, pitches and rolls after the water
 // under bow, stern and both sides, with the lag of a spring; out of the water it falls. It
@@ -18,6 +18,7 @@
 // the plane and leans into a turn. Where the water is shallower than its draught the keel
 // drags on the ground; it never climbs dry land. A current carries it: thrust, drag and
 // rudder act on its way through the water, not over the ground.
+import {overlapsHeight} from './collision.js';
 import {seaHeight} from './sea.js';
 import {reefLee} from './promenade-plan.js';
 import {shoreline} from './regions.js';
@@ -169,21 +170,23 @@ const stone=kind=>kind!=null&&kind!=='slip'&&kind!=='hull'&&kind!=='buoy'&&kind!
 export function collideHarbour(v,route,dt){
   const harbour=route.harbour;
   if(!harbour||v.x<leeBox[0]-4||v.x>leeBox[2]+4||v.y<leeBox[1]-4||v.y>leeBox[3]+4)return;
-  const hazards=harbour.hazards;
+  const hazards=harbour.hazards,keel=v.z+boatHull.keel;
   for(let pass=0;pass<2;pass++)for(let k=0;k<hullCircles.length;k++){
     const s=Math.sin(v.angle),c=Math.cos(v.angle),o=hullCircles[k][0],r=hullCircles[k][1],cx=v.x+s*o,cy=v.y+c*o;
     let nx=0,ny=0,deep=0,slim=false;
     for(let i=0;i<hazards.length;i++){
-      const h=hazards[i],ex=h.x1-h.x0,ey=h.y1-h.y0,l=ex*ex+ey*ey,t=l?clamp(((cx-h.x0)*ex+(cy-h.y0)*ey)/l,0,1):0;
+      const h=hazards[i];
+      if(!overlapsHeight(h,keel,v.z+boatHull.height))continue;
+      const ex=h.x1-h.x0,ey=h.y1-h.y0,l=ex*ex+ey*ey,t=l?clamp(((cx-h.x0)*ex+(cy-h.y0)*ey)/l,0,1):0;
       const dx=cx-h.x0-ex*t,dy=cy-h.y0-ey*t,d=Math.hypot(dx,dy),over=h.r+r-d;
       if(over>deep){deep=over;slim=h.kind!=='hull';if(d>1e-6){nx=dx/d;ny=dy/d}else{nx=-s;ny=-c}}
     }
     if(deep>0&&slim){normal[0]=nx;normal[1]=ny;glance(normal,s,c);nx=normal[0];ny=normal[1]}
-    if(deep<=0&&stone(harbour.solid(cx,cy,r))){
+    if(deep<=0&&stone(harbour.solid(cx,cy,r,keel))){
       // Stone, timber or rock: away from where it stands round the circle.
       let bx=0,by=0;
-      for(let a=0;a<8;a++)if(stone(harbour.solid(cx+r*ring[a][0],cy+r*ring[a][1],0))){bx+=ring[a][0];by+=ring[a][1]}
-      if(stone(harbour.solid(cx,cy,0))){bx-=s*Math.sign(o||1);by-=c*Math.sign(o||1)}
+      for(let a=0;a<8;a++)if(stone(harbour.solid(cx+r*ring[a][0],cy+r*ring[a][1],0,keel))){bx+=ring[a][0];by+=ring[a][1]}
+      if(stone(harbour.solid(cx,cy,0,keel))){bx-=s*Math.sign(o||1);by-=c*Math.sign(o||1)}
       const l=Math.hypot(bx,by),speed=Math.hypot(v.vx,v.vy);
       if(l>1e-6){nx=-bx/l;ny=-by/l}else if(speed>1e-6){nx=-v.vx/speed;ny=-v.vy/speed}else{nx=-s*Math.sign(o||1);ny=-c*Math.sign(o||1)}
       deep=.07;
@@ -215,7 +218,7 @@ const normal=[0,0];
 
 // What stands in the inland waters (route.waterSolids, riverscape.js): the piers of the
 // bridges, the piles and decks of the landings, boulders, moored skiffs, trunks on the
-// banks. Circles, some only between two heights (the boat passes under a bridge's railing,
+// banks. Circles between two heights (the boat passes under a bridge's railing,
 // not through its pier). They are sorted once into a grid, each into every cell its circle
 // can reach a hull circle from, so that a step looks into one cell per hull circle.
 const solidCell=6,solidReach=1.5;
@@ -247,7 +250,7 @@ export function collideSolids(v,route){
     let deep=0,slim=false;
     for(let i=0;i<near.length;i++){
       const t=near[i];
-      if(t.top!==undefined&&(low>t.top||high<t.bottom))continue;
+      if(!overlapsHeight(t,low,high))continue;
       const dx=cx-t.x,dy=cy-t.y,d=Math.hypot(dx,dy),over=t.r+r-d;
       if(over>deep&&!route.impacts?.clears(t.x,t.y)){
         deep=over;slim=t.r<.45;
@@ -260,21 +263,24 @@ export function collideSolids(v,route){
   }
 }
 
-// No car stands up out of the boat on a quay, a mole, a jetty or the rock: only the
-// slipway and the beaches are ways ashore.
-export function noLanding(route,x,y){
+// The hull cannot climb a quay from below, but it can settle on a flooded deck.
+export function noLanding(route,x,y,keel=-Infinity){
   if(!inHarbourBox(route,x,y))return false;
-  const part=partAt(x,y);
-  return (part!=null&&part!=='slip')||stone(route.harbour.solid(x,y,0));
+  return stone(route.harbour.solid(x,y,0,keel));
 }
 
 // Advances the boat by dt seconds. Returns 'land' when the keel has run onto a beach with
 // way on (or the helmsman keeps the throttle open aground): the caller lets the car drive on.
 export function stepBoat(v,input,route,dt,canLand=()=>true){
   const H=boatHull,B=boatSpec,open=groundOf(route);
-  // In the harbour the stone and the timber are walls (collideHarbour), no ground to run up
-  // on: under them the keel finds the dredged bed. The slipway is ground like a beach.
-  const ground=inHarbourBox(route,v.x,v.y)?(x,y)=>{const part=partAt(x,y);return part&&part!=='slip'?-2.2:open(x,y)}:open;
+  // At sea level a quay is a wall above the dredged bed. A flood can lift
+  // the hull over it, in which case the deck supports it as the water recedes.
+  const ground=inHarbourBox(route,v.x,v.y)?(x,y)=>{
+    const part=partAt(x,y);
+    if(!part||part==='slip')return open(x,y);
+    const deck=route.harbour.deck(x,y);
+    return v.z+H.keel>=deck?deck:-2.2;
+  }:open;
   const s=Math.sin(v.angle),c=Math.cos(v.angle);
   // In a storm the hull is thrown about by the short steep seas too, which a calm day does not have.
   const wide=2.25-1.2*clamp(route.seaRough??0,0,1);
@@ -346,6 +352,9 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   v.rollRate+=(hold*B.roll*(rollGoal-v.roll)-B.rollDamp*v.rollRate)*dt;
   v.pitch+=v.pitchRate*dt;v.roll+=v.rollRate*dt;
   v.x+=v.vx*dt;v.y+=v.vy*dt;v.angle+=v.yawRate*dt;
+  // Resolve support first so the falling hull cannot dip into a deck and
+  // get pushed sideways by its walls on every step of the backwash.
+  if(aground>0&&v.z<support){v.z=support;if(v.vz<0)v.vz=0}
   collideHarbour(v,route,dt);
   collideSolids(v,route);
   // How deep the bow digs into the water ahead: spray in waves.
@@ -355,7 +364,6 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
   // higher the hull is carried.
   let landed=false;
   if(aground>0){
-    if(v.z<support){v.z=support;if(v.vz<0)v.vz=0}
     const gx=(ground(v.x+.6,v.y)-ground(v.x-.6,v.y))/1.2,gy=(ground(v.x,v.y+.6)-ground(v.x,v.y-.6))/1.2,slope=Math.hypot(gx,gy);
     const speed=Math.hypot(v.vx,v.vy);
     if(speed>0){

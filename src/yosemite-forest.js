@@ -108,7 +108,7 @@ export function* addValleyForest(land,route,height){
       tint:rand(.84,1.13)*(.88+.12*cover)});
     const key=Math.floor(x/20)+','+Math.floor(y/20);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
-    route.obstacles.get(key).push({x,y,r:Math.max(.09,.021*h)});
+    route.obstacles.get(key).push({x,y,r:Math.max(.09,.021*h),bottom:z,top:z+h});
   }
   addApproachConifers(land,first,route,height);
   addDeadwood(land,route,height,[-1325,-1018]);

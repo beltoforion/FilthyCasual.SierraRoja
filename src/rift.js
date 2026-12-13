@@ -80,7 +80,7 @@ export function* addRift(land,route,obstacle){
       const z=route.ground(x,y),h=high*smooth((length/2-Math.abs(d))/14)*rock(.82,1.11);
       const yaw=rock(-.16,.5),w=rock(.65,1.14),r=rock(1.38,2.38);
       const tone=shade(rgb('555458'),rock(.75,1.3));
-      if(h>.65)obstacle(x,y,w);
+      if(h>.65)obstacle(x,y,w,z+h,z-2);
       land.boxUpright(x,y,z-2,z+h,yaw,w,r,tone,{material:M.solidRock});
       land.add(x,y,z+h,w*1.3,r*1.2,.36,shade(rgb('82804f'),rock(.8,1.2)),yaw,.98,8,0,0,M.solidRock);
       for(let j=0;j<3;j++){

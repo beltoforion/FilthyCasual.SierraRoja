@@ -3,7 +3,7 @@
 // Coordinates are world metres. Each group has its own seed, so editing one
 // stand can't re-roll the rest of the landscape.
 import {random,TAU} from './cloud.js';
-import {wildInstance,wildRadius} from './wilds.js';
+import {wildHeight,wildInstance,wildRadius} from './wilds.js';
 import {visitorClearing} from './buildings/visitor-centre.js';
 import {watersWet} from './waters.js';
 import {inFarmland} from './farmland.js';
@@ -135,7 +135,7 @@ export function* addRoadsideLandscape(forest,route,{slopes,obstacle}){
     if(z<1.6)return;
     const t=wildInstance(models[name],name,x,y,z,size,small,rand,slopes);
     if(!small&&!rock&&name!=='garrigue'&&mesaView(x,y))return;
-    if(t.tint>0)obstacle(x,y,radius);
+    if(t.tint>0)obstacle(x,y,radius,z+wildHeight(name,size),z);
     (small?forest.understory:forest.trees).push(t);
   }
 

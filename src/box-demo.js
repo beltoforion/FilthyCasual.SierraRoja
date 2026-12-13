@@ -48,7 +48,7 @@ export function addBoxDemo(land,{trays,pallets,bench,rand,pick,obstacle,tones,gr
       const askew=rand(0,1)<.3?rand(-.2,.2):rand(-.03,.03);
       tray(x+rand(-.02,.02),y+rand(-.02,.02),Q+k*.2,a+askew,rand(0,1)<.75?tone:pick(tones),k===n-1,k===n-1);
     }
-    obstacle(x,y,.42);
+    obstacle(x,y,.42,Q+n*.2,Q);
   }
   // A pallet: three bearers and five boards, a box each (seventeen plates today).
   function palletStack(x,y,a,n){
@@ -58,7 +58,7 @@ export function addBoxDemo(land,{trays,pallets,bench,rand,pick,obstacle,tones,gr
       for(const v of [-.34,0,.34])land.box([x-st*v,y+ct*v,z+.05],[.6,.05,.05],t,shade(wood,rand(.75,1)),near);
       for(const u of [-.5,-.25,0,.25,.5])land.box([x+ct*u,y+st*u,z+.1125],[.05,.4,.0125],t,shade(wood,rand(.8,1.1)),near);
     }
-    obstacle(x,y,.6);
+    obstacle(x,y,.6,Q+n*.145,Q);
   }
   // A bench: two blocks of stone (a box each instead of five plates), slats and a back.
   function benchOf(x,y,dx,dy){
@@ -88,7 +88,7 @@ export function addBoxDemo(land,{trays,pallets,bench,rand,pick,obstacle,tones,gr
     land.boxUpright(x,y,low,level,heading,3.3,2.6,shade(rgb('7d7a72'),.9));
     tally('fieldHouse',()=>addBoxHouse(land,[x,y],heading,rand,level));
   }
-  {const [x,y]=at(...boxDemoPlace.house);for(const [u,v] of [[-3,-2.3],[3,-2.3],[-3,2.3],[3,2.3],[0,-2.3],[0,2.3]])obstacle(x+U[0]*u+V[0]*v,y+U[1]*u+V[1]*v,1.6)}
+  {const [x,y]=at(...boxDemoPlace.house);for(const [u,v] of [[-3,-2.3],[3,-2.3],[-3,2.3],[3,2.3],[0,-2.3],[0,2.3]])obstacle(x+U[0]*u+V[0]*v,y+U[1]*u+V[1]*v,1.6,Q+4.2,Q)}
 }
 
 // A small plastered house, 6 by 4.6 m, entirely of boxes: a stone plinth (it stays when

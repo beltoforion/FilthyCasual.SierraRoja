@@ -91,7 +91,7 @@ const C={
 };
 
 // Builds the farm on the land. route: rainShelters, obstacles; height(x,y): the world's ground;
-// obstacle(x,y,r); forest {trees,understory,index,fell}. Returns its record.
+// obstacle(x,y,r,top,bottom); forest {trees,understory,index,fell}. Returns its record.
 export function* addCortijo(land,route,{height,obstacle,forest}){
   const rand=random(0xc0471),first=land.count,z0=levelOf(height);
   // Nothing of the forest stands on the farm; the crops in its fields stay.
@@ -126,7 +126,7 @@ export function* addCortijo(land,route,{height,obstacle,forest}){
   for(const [u,k] of [[6.6,2],[7.1,0],[10.0,1],[10.6,2],[13.4,0]])pot(front,rand,u,-.45,-.1,1.2+rand(0,.4),k);
   front.slab(1.6,3.6,-.62,-.22,.38,.45,C.wood,NEAR);
   for(const u of [1.75,3.45])front.slab(u-.05,u+.05,-.6,-.24,-.12,.38,C.wood,CLOSE);
-  obstacle(...front.P(2.6,-.45,0).slice(0,2),.5);
+  obstacle(...front.P(2.6,-.45,0).slice(0,2),.5,house.base+1.4,house.base);
 
   // ---- The yard: bales of straw by the barn, a cart ---------------------------------------
   const yardFrame=makeFrame(land,[0,0],0,z0);
@@ -134,7 +134,7 @@ export function* addCortijo(land,route,{height,obstacle,forest}){
     const row=k<4?0:1,u=-1903.2+(row?(k-4)*1.25+.6:k*1.25),v=-975.5+(row?.05:0),z=row*.48;
     yardFrame.box([u,v,z+.24],[.58,.4,.24],shade(C.straw,rand(.85,1.05)),FAR,rand(-.05,.05));
   }
-  obstacle(-1901,-975.5,1.6);obstacle(-1898.5,-975.5,1.2);
+  obstacle(-1901,-975.5,1.6,z0+.96,z0);obstacle(-1898.5,-975.5,1.2,z0+.96,z0);
   // A two-wheeled cart, its shafts on the ground.
   {
     const g=makeFrame(land,[-1895,-994],.35,z0),w=C.wood;
@@ -147,7 +147,7 @@ export function* addCortijo(land,route,{height,obstacle,forest}){
       g.slab(-.55,.55,v-.025,v+.025,.53,.59,shade(w,.75),NEAR);g.slab(-.03,.03,v-.025,v+.025,.02,1.1,shade(w,.75),NEAR);
     }
     for(const v of [-.45,.45])g.free([-2,v,.3],[.95,.04,.04],[1,0,.3],[0,1,0],w,NEAR);
-    obstacle(...g.P(0,0,0).slice(0,2),1.2);
+    obstacle(...g.P(0,0,0).slice(0,2),1.2,z0+1.05,z0);
   }
   if(due())yield;
 
@@ -186,7 +186,7 @@ export function* addCortijo(land,route,{height,obstacle,forest}){
     g.slab(-.12,.12,-.05,.05,1.95,2.25,C.iron,CLOSE);
     g.slab(-.012,.012,-.012,.012,1.2,1.95,C.rope,CLOSE);
     g.slab(-.14,.14,-.14,.14,.95,1.2,shade(C.wood,.85),NEAR);
-    obstacle(well.x,well.y,1.25);
+    obstacle(well.x,well.y,1.25,zw+2.42,zw);
   }
 
   // ---- Dry-stone walls round the fields and the grove --------------------------------------
@@ -205,7 +205,7 @@ export function* addCortijo(land,route,{height,obstacle,forest}){
           const cx=x+ux*c,cy=y+uy*c;
           land.box([cx,cy,zt+.1],[rand(.1,.16),rand(.27,.32),.12],angle+rand(-.12,.12),shade(C.cap,rand(.8,1.02)),{layer:12,material:STONE.material});
         }
-        for(let c=-l/2;c<=l/2;c+=.9)obstacle(x+ux*c,y+uy*c,.45);
+        for(let c=-l/2;c<=l/2;c+=.9)obstacle(x+ux*c,y+uy*c,.45,zt);
       }
       s+=l;
     }
@@ -230,7 +230,7 @@ export function* addCortijo(land,route,{height,obstacle,forest}){
     const px=x+rand(-.5,.5),py=y+rand(-.5,.5),tall=rand(4.2,5.8),a=rand(0,TAU);
     const t={model:olives[Math.floor(rand(0,olives.length-.01))],x:px,y:py,z:height(px,py),scale:tall/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.9,1.06)};
     forest.trees.push(t);trees.push(t);
-    obstacle(px,py,.034*tall*1.4);
+    obstacle(px,py,.034*tall*1.4,t.z+tall,t.z);
   }
   if(due())yield;
 

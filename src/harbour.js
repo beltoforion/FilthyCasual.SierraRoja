@@ -12,6 +12,7 @@
 //
 // World coordinates in metres: x east, y north, the sea at height 0. Stations
 // run along a line; an offset to its right is positive.
+import {overlapsHeight} from './collision.js';
 import {clamp} from './cloud.js';
 import {shoreline,smooth,roundCorners} from './regions.js';
 
@@ -199,13 +200,17 @@ const cutAngle=(end,R,off)=>{const back=Math.sqrt(R*R-off*off);return Math.atan2
 const headOutA=cutAngle(molePath.at(molePath.len),mole.head,mole.half+mole.parapet);
 const pierOutA=cutAngle(pierPath.at(pierPath.len),pier.head,-(pier.half+pier.parapet));
 const turn=a=>((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
-export function harbourArmour(x,y){
+// Use the local deck as a conservative crest for the rock apron. The raised
+// parapets have their own, taller obstacles in harbour-build.js.
+export function harbourArmour(x,y,keel=-Infinity){
   if(!within(x,y))return false;
+  if(keel>=moleLevel)return false;
   const reach=.6,deg=Math.PI/180;
   if(Math.hypot(x-lighthouseAt.x,y-lighthouseAt.y)<mole.head+mole.armour+reach&&
     turn(Math.atan2(y-lighthouseAt.y,x-lighthouseAt.x)-headOutA)<110*deg-headOutA)return true;
   const m=molePath.locate(x,y);
-  if(!m.end&&m.s>=9&&m.off>mole.half&&m.off<mole.half+mole.parapet+mole.armour+reach)return true;
+  if(!m.end&&m.s>=9&&m.off>mole.half&&m.off<mole.half+mole.parapet+mole.armour+reach)return keel<moleHeight(m.s);
+  if(keel>=quayLevel)return false;
   if(Math.hypot(x-pierHead.x,y-pierHead.y)<pier.head+pier.armour+reach&&
     turn(pierOutA-Math.atan2(y-pierHead.y,x-pierHead.x))<105*deg)return true;
   const p=pierPath.locate(x,y);
@@ -254,19 +259,24 @@ export function makeHarbour(){
       if(floor>-.3)return null;
       return {level:0,depth:-floor,basin:basinInside(x,y)>0,shelter:harbourShelter(x,y)};
     },
-    // solid(x,y,r): what a hull of radius r touches at a place, or null in open water:
+    // solid(x,y,r,keel): what a hull of radius r touches, or null in open water.
+    // Omit keel for a plan view, irrespective of height.
     // 'wall' (quay, mole, pier and their heads), 'slip' (the slipway above the water),
     // 'jetty', 'rock' (the armour), 'hull' (a moored boat), 'buoy', 'pile' (a jetty's pile).
-    solid(x,y,r=0){
+    solid(x,y,r=0,keel=-Infinity){
       const here=(px,py)=>{
         const part=partAt(px,py);
-        if(part&&deckAt(px,py)>-.3)return part==='jetty'||part==='slip'?part:'wall';
-        return harbourArmour(px,py)?'rock':null;
+        if(part){
+          const deck=deckAt(px,py);
+          if(deck>-.3&&keel<deck)return part==='jetty'||part==='slip'?part:'wall';
+        }
+        return harbourArmour(px,py,keel)?'rock':null;
       };
       let hit=here(x,y);
       for(let k=0;!hit&&r>0&&k<8;k++)hit=here(x+r*Math.cos(k*Math.PI/4),y+r*Math.sin(k*Math.PI/4));
       if(hit)return hit;
       for(const h of harbourHazards){
+        if(!overlapsHeight(h,keel,Infinity))continue;
         const ex=h.x1-h.x0,ey=h.y1-h.y0,l=ex*ex+ey*ey,t=l?clamp(((x-h.x0)*ex+(y-h.y0)*ey)/l,0,1):0;
         if(Math.hypot(x-h.x0-ex*t,y-h.y0-ey*t)<h.r+r)return h.kind;
       }
@@ -383,16 +393,18 @@ export const harbourBuoys=[
 // What stands in the water, for whatever else floats there (makeHarbour().solid): each
 // moored hull as a capsule along its keel, the buoys, and the piles of the jetties.
 export const harbourHazards=[
+  // The main hull and cabin form one capsule. Exclude thin masts and aerials.
   ...harbourBoats.map(b=>{
     const h=Math.max(0,b.len/2-b.beam/2),c=Math.cos(b.heading),s=Math.sin(b.heading);
-    return {kind:'hull',x0:b.x-c*h,y0:b.y-s*h,x1:b.x+c*h,y1:b.y+s*h,r:b.beam/2};
+    const [draft,top]={trawler:[1.25,4.2],fisher:[.95,3.1],sail:[1.05,1.65],open:[.4,.85],row:[.25,.65]}[b.kind];
+    return {kind:'hull',bottom:-draft,top,x0:b.x-c*h,y0:b.y-s*h,x1:b.x+c*h,y1:b.y+s*h,r:b.beam/2};
   }),
-  ...harbourBuoys.map(b=>({kind:'buoy',x0:b.x,y0:b.y,x1:b.x,y1:b.y,r:b.kind==='mooring'?.35:.6})),
+  ...harbourBuoys.map(b=>({kind:'buoy',bottom:-.5,top:b.kind==='mooring'?.5:2.6,x0:b.x,y0:b.y,x1:b.x,y1:b.y,r:b.kind==='mooring'?.35:.6})),
   ...jetties.flatMap(j=>{
     const p=facePath.at(j.s),piles=[];
     for(let u=1.6;u<j.len+.5;u+=3.3)for(const side of [-1,1]){
       const e=Math.min(u,j.len-.15),o=side*(j.half+.16),x=p.x+p.nx*e+p.tx*o,y=p.y+p.ny*e+p.ty*o;
-      piles.push({kind:'pile',x0:x,y0:y,x1:x,y1:y,r:.16});
+      piles.push({kind:'pile',x0:x,y0:y,x1:x,y1:y,r:.16,bottom:-2.2,top:quayLevel+.42});
     }
     return piles;
   }),

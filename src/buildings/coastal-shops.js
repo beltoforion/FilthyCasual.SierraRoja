@@ -40,7 +40,7 @@ function terrace(g,rand,{start,door,end,z,foot},half,block){
     g.beam([u,front,-.18],[u,front-reach,foot-z-.18],width,.36,tone,FLAGS);
   }
   for(const side of [-1,1]){
-    for(let u=2.14;u<half;u+=.62)block(u*side,front,.14);
+    for(let u=2.14;u<half;u+=.62)block(u*side,front,.14,1.1);
     g.slab(Math.min(side*1.91,side*half),Math.max(side*1.91,side*half),front-.02,front+.22,0,.13,stone,STONE);
     const n=Math.ceil(reach/.89);
     for(let j=0;j<n;j++){
@@ -223,17 +223,17 @@ function surf({g,s,rand,b,paint,block}){
   const rack=3.03;
   for(const u of [rack-.97,rack+.97]){
     g.box([u,-2.16,.67],[.056,.058,.67],oak,FAR);
-    block(u,-2.16,.12);
+    block(u,-2.16,.12,2.7);
   }
   for(const z of [.09,1.12])g.box([rack,-2.17,z],[1.04,.11,.08],oak,FAR);
   for(const [i,tone] of ['e48b39','73c8bc','e36850'].entries()){
     const u=rack+(i-1)*.63;
     board(g,u,-2.36,[2.06,2.41,1.88][i],rgb(tone));
-    block(u,-2.36,.18);
+    block(u,-2.36,.18,1.2);
   }
   for(const u of [-3.26,-2.16]){
     g.box([u,-.59,.23],[.086,.25,.23],oak,FAR);
-    block(u,-.59,.24);
+    block(u,-.59,.24,1.2);
   }
   for(let i=0;i<4;i++)g.box([-2.71,-.37-i*.14,.47],[.72,.061,.043],cream,FAR);
   return peak+.13;
@@ -243,15 +243,15 @@ const designs={cafe,helados,surf};
 export function coastalShop(land,route,s,{elevation,obstacle,dining,bench}){
   const access=shopAccess(s,elevation),{door,z}=access,{x,y,w,d,h,kind}=s,b=d/2;
   const rand=random(0xced12+y),g=makeFrame(land,[door,y],turn,z),paint=rgb(s.paint);
-  const block=(u,v,r)=>obstacle(door-v,y+u,r);
+  const block=(u,v,r,high=h)=>obstacle(door-v,y+u,r,z+high,z-.83);
   terrace(g,rand,access,b+1,block);
   g.slab(-b-.08,b+.08,0,w+.08,-.83,.012,stone,STONE);
   g.slab(-b,b,0,w,h-.12,h,cream,PLASTER);
   const wood=kind==='surf',wall=wood?paint:kind==='cafe'?cream:white;
   for(const f of [g.face(-b,w,-turn),g.face(b,0,turn)])windows(f,rand,w,h,2,wall,paint,wood);
   windows(g.face(b,w,Math.PI),rand,d,h,Math.floor(d/3),wall,paint,wood);
-  for(let u=-b;u<=b;u+=.6)for(const v of [0,w])block(u,v,.32);
-  for(let v=0;v<=w;v+=.6)for(const u of [-b,b])block(u,v,.32);
   const top=designs[kind]({g,s,rand,b,paint,block,obstacle,dining,bench,z,door});
+  for(let u=-b;u<=b;u+=.6)for(const v of [0,w])block(u,v,.32,top);
+  for(let v=0;v<=w;v+=.6)for(const u of [-b,b])block(u,v,.32,top);
   route.rainShelters.push([x-w/2,y-b,door+s.porch,y+b,z+top]);
 }

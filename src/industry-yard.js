@@ -305,11 +305,11 @@ export function* addIndustryYard({cloud,route,height,facades,obstacle,record,doc
     },{slopes,even:true});
     // The car collides with its sides, wheels and legs; rain stops under it.
     const p=(s,v)=>[x+cu*s-su*v,y+su*s+cu*v];
-    for(let s=.2;s<=T.length;s+=.8)for(const v of [-1.1,1.1])obstacle(...p(s,v),.3);
-    for(const v of [-.55,0,.55]){obstacle(...p(.1,v),.3);obstacle(...p(T.length-.1,v),.3)}
+    const roof=height(...p(T.length/2,0))+T.top+.3;
+    for(let s=.2;s<=T.length;s+=.8)for(const v of [-1.1,1.1])obstacle(...p(s,v),.3,roof);
+    for(const v of [-.55,0,.55]){obstacle(...p(.1,v),.3,roof);obstacle(...p(T.length-.1,v),.3,roof)}
     const corners=[p(0,-T.half),p(0,T.half),p(T.length,-T.half),p(T.length,T.half)];
     const xs=corners.map(c=>c[0]),ys=corners.map(c=>c[1]);
-    const roof=height(...p(T.length/2,0))+T.top+.3;
     route.rainShelters.push([Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys),roof]);
     record.vehicles.push({kind:'trailer',x:Math.min(...xs),y:Math.min(...ys),x1:Math.max(...xs),y1:Math.max(...ys),top:roof});
     return built;
@@ -364,13 +364,13 @@ export function* addIndustryYard({cloud,route,height,facades,obstacle,record,doc
         low=Math.min(low,data.data[k+2]);high=Math.max(high,data.data[k+2]);
         reach=Math.max(reach,Math.hypot(data.data[k],data.data[k+1])+.4);
       }
-      m={model:register({cloud:data,coarse:coarse<0?data.count:coarse}),centre:(low+high)/2,reach:Math.max(reach,(high-low)/2+.4)};
+      m={high,model:register({cloud:data,coarse:coarse<0?data.count:coarse}),centre:(low+high)/2,reach:Math.max(reach,(high-low)/2+.4)};
       shared.set(key,m);
     }
     const z=height(x,y);
     inst.push({x,y,z,c:1,s:0,scale:1,width:1,tint:rand(.96,1.03),model:m.model,centre:m.centre,reach:m.reach,unlit:true});
     contacts.push({kind:'foot',x,y,z});
-    if(radius)obstacle(x,y,radius);
+    if(radius)obstacle(x,y,radius,z+m.high,z);
   }
   // A EUR pallet, 1.2 by 0.8 m, whose underside is at w=z: boards with gaps on
   // blocks, the bottom boards; top: also the deck from above.
@@ -622,11 +622,11 @@ export function* addIndustryYard({cloud,route,height,facades,obstacle,record,doc
       // The panel is level: it stands on the higher of the ground at its two posts.
       const z=Math.max(height(x,y),height(x1,y1));
       inst.push({x,y,z,c:cx,s:sy,scale:1,width:len/n/3,tint:1,model:fencePanel,centre:1.1,reach:3.4,unlit:true});
-      obstacle(x,y,.2);
-      for(const o of [.25,.5,.75])obstacle(x+(x1-x)*o,y+(y1-y)*o,.2);
+      obstacle(x,y,.2,z+2.6);
+      for(const o of [.25,.5,.75])obstacle(x+(x1-x)*o,y+(y1-y)*o,.2,z+2.6);
     }
     inst.push({x:b[0],y:b[1],z:height(b[0],b[1]),c:cx,s:sy,scale:1,width:1,tint:1,model:fencePost,centre:1.1,reach:1.4,unlit:true});
-    obstacle(b[0],b[1],.2);
+    obstacle(b[0],b[1],.2,height(...b)+2.6);
   }
   const G=yardGate;
   for(const [a,b] of [[[372.5,-146],[348,-146]],[[348,-146],[348,-199]],[[348,-199],[408,-199]],[[408,-199],[G.x,G.y0]],
@@ -675,9 +675,9 @@ export function* addIndustryYard({cloud,route,height,facades,obstacle,record,doc
     box(frame,[bu-.09,bv-.26,g+.81],[bu+.09,bv-.14,g+.99],rgb('2b2c2d'));
     box(frame,[bu+.42,bv-.28,g+4.23],[bu+.48,bv-.245,g+4.29],rgb('c2332b'));
   },{lean:false});
-  for(const y of [G.y0,G.y1]){if(due())yield;obstacle(G.x,y,.3);}
-  for(let y=G.y1+.6;y<G.y1+12;y+=.8){if(due())yield;obstacle(G.x-.36,y,.2);}
-  obstacle(G.x+1.6,G.y0+1.2,.4);
+  for(const y of [G.y0,G.y1]){if(due())yield;obstacle(G.x,y,.3,height(G.x,y)+3);}
+  for(let y=G.y1+.6;y<G.y1+12;y+=.8){if(due())yield;obstacle(G.x-.36,y,.2,height(G.x-.36,y)+2.6);}
+  obstacle(G.x+1.6,G.y0+1.2,.4,height(G.x+1.6,G.y0+1.2)+4.3);
 
   // ---- the ground ------------------------------------------------------------
   // Concrete slabs of 5 m, each of its own tone, three splats to a slab's side; the

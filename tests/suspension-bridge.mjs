@@ -192,7 +192,7 @@ for(const t of plan.towers){
 // ---- 6. Obstacles ----
 const near=(o,u,v,r)=>{const [a,b]=G.local(o.x,o.y);return Math.hypot(a-u,b-v)<r};
 for(const t of plan.towers){
-  for(const side of [-1,1])if(solids.filter(o=>near(o,t,side*plan.cableV,1.5)&&o.top===undefined).length<2)fail('Turmbein ohne Hindernis',t,side);
+  for(const side of [-1,1])if(solids.filter(o=>near(o,t,side*plan.cableV,1.5)&&o.bottom<=plan.pierTop&&o.top>=plan.towerTop).length<2)fail('Turmbein ohne Hindernis',t,side);
   const ring=solids.filter(o=>near(o,t,0,plan.pier.straightV+plan.pier.radius+1)&&o.bottom<=-2&&o.top>=plan.pierTop);
   if(ring.length<24)fail('Pfeiler ohne Hindernisring',t,ring.length);
   // The ring is closed: the boat cannot slip between two of its circles.
@@ -202,11 +202,11 @@ for(const t of plan.towers){
   }
 }
 for(const end of [0,L]){
-  const house=solids.filter(o=>near(o,end,0,22)&&o.top===undefined&&Math.abs(G.local(o.x,o.y)[1])>G.road+1);
+  const house=solids.filter(o=>near(o,end,0,22)&&o.top>=plan.house.rearTop&&o.bottom<o.top&&Math.abs(G.local(o.x,o.y)[1])>G.road+1);
   if(house.length<16)fail('Verankerung ohne Hindernisse',end,house.length);
 }
 // Railings: a row of posts on both sides over the whole length, as high as a railing, on the deck only.
-const rails=solids.filter(o=>o.bottom!==undefined&&o.top!==undefined&&o.top-o.bottom<3);
+const rails=solids.filter(o=>Math.abs(Math.abs(G.local(o.x,o.y)[1])-plan.railV)<.2&&o.top-o.bottom<3);
 for(const side of [-1,1]){
   const row=rails.filter(o=>G.local(o.x,o.y)[1]*side>0).map(o=>({u:G.local(o.x,o.y)[0],v:Math.abs(G.local(o.x,o.y)[1]),o})).sort((a,b)=>a.u-b.u);
   if(row.length<400){fail('Geländer ohne Hindernisse',side,row.length);continue}

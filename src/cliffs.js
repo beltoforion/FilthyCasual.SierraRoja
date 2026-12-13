@@ -707,7 +707,7 @@ export function* addCliffLife(land,route,{forest,models,obstacle,floor,slopes,to
     // The wind comes from the north-north-west: crowns stream south-south-east.
     const a=Math.atan2(-.92,.38)+rand(-.3,.3),model=bent[Math.floor(rand(0,bent.length))];
     forest.trees.push({model,x,y,z:surface(x,y),scale:h/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.88,1.06)});
-    obstacle(x,y,h*.03);
+    obstacle(x,y,h*.03,surface(x,y)+h);
     floor(x+h*.3,y-h*.55,.026,h*.3,h*.42,.046,shade(shadow,.72),.31,.62,7);
   }
   // Between the road and the rim: cushions of scrub, grass and the odd bent pine.
@@ -775,7 +775,7 @@ export function* addCliffLife(land,route,{forest,models,obstacle,floor,slopes,to
         land.add(x+p.nx*side*.12,y+p.ny*side*.12,z+.33,.06,.06,.36,post,along,.99,8);
         if(Math.round(s*2)%16===0)land.add(x-p.nx*side*.05,y-p.ny*side*.05,z+.66,.04,.02,.04,reflector,along,.99,8);
       }
-      if(Math.round(s*2)%2===0)obstacle(x,y,.28);
+      if(Math.round(s*2)%2===0)obstacle(x,y,.28,z+.7,z);
     }
   }
   route.cliffRails=rails;
@@ -794,7 +794,7 @@ export function* addCliffLife(land,route,{forest,models,obstacle,floor,slopes,to
     for(let s=1.5;s<=lane.length-1.5;s+=.42){if(due())yield;
       const c=place(s,0,.36);
       land.add(c.x,c.y,c.z,.26,.17,.30,shade(stone[3],.55),c.along,.99,8);
-      if(Math.round(s/.42)%2===0)obstacle(c.x,c.y,.3);
+      if(Math.round(s/.42)%2===0)obstacle(c.x,c.y,.3,c.z+.36,c.z-.36);
     }
     let level=.06;
     for(let course=0;course<4;course++){if(due())yield;

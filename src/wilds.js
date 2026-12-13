@@ -55,6 +55,8 @@ const foot={saguaro:.055,cholla:.22,ocotillo:.02,termite:.2,menhir:.12,outcropRe
 // The same templates occur in the open country and in authored roadside stands.
 // Keep model units, yielding plants, ground alignment and solid feet consistent.
 export const wildRadius=(name,size)=>size*(foot[name]??.03);
+// Tree size is its height. Rock size scales the entire outcrop or boulder.
+export const wildHeight=(name,size)=>size*(name.startsWith('boulder')?.7:name.startsWith('outcrop')?1.1:1);
 export function wildInstance(made,name,x,y,z,size,isSmall,rand,slopes){
   let a=rand(0,TAU);
   const scale=tall.has(name)?size/10:size,log=name==='fallenSpruce';
@@ -203,8 +205,8 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       const t=wildInstance(made,name,x,y,surface(x,y),size,isSmall,rand,slopes);
       if(name==='fallenSpruce'){
         // Solid along its whole length: the root plate and the trunk (modelled 10 m, lying along its own x).
-        for(const d of [.03,.2,.34,.48,.62,.76])obstacles.push({x:x+t.c*d*size,y:y+t.s*d*size,r:(d<.1?.55:.3)*t.scale});
-      }else if(t.tint>0)obstacles.push({x,y,r:wildRadius(name,size),name,size});
+        for(const d of [.03,.2,.34,.48,.62,.76])obstacles.push({x:x+t.c*d*size,y:y+t.s*d*size,r:(d<.1?.55:.3)*t.scale,bottom:t.z,top:t.z+(d<.1?1.5:.6)*t.scale});
+      }else if(t.tint>0)obstacles.push({x,y,r:wildRadius(name,size),name,size,bottom:t.z,top:t.z+wildHeight(name,size)});
       list.push(t);
     }
     // A rare landmark: a ring of standing stones around a clearing.

@@ -22,7 +22,7 @@ export const defaultCar={
   wheels:wheelLayout.map(({pivot:[x,y],steers})=>({x,y,steers})),
   wheelRadius,wheelbase,
   // Suspension, per wheel: the body rests `ride` above the contact points.
-  ride:.015,spring:30000,damper:2900,bump:.085,bumpSpring:160000,droop:.11,antiRoll:60000,
+  height:1.5,ride:.015,spring:30000,damper:2900,bump:.085,bumpSpring:160000,droop:.11,antiRoll:60000,
   // In the air the body turns back towards the ground below (per s² and per s),
   // and it never leans further from the ground than this (radians).
   airRight:16,airDamp:5.5,rollReach:.28,pitchReach:.33,airGravity:1.9,

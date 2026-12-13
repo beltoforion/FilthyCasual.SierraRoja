@@ -1,6 +1,7 @@
 // Everything the inland waters put into the world while it is built: the drawn surface,
 // the colour of beds and banks, the life of the banks, the bridges and landings, and what
 // the game asks about them (route.waters, route.inlandWater, route.wading, route.waterSolids).
+import {overlapsHeight} from './collision.js';
 import {addPromenade} from './promenade.js';
 import {noise} from './biomes.js';
 import {clamp} from './cloud.js';
@@ -87,17 +88,16 @@ export function* addInlandWaters(land,route,tools){
     route.wilds.bare=(x,y)=>waterBare(x,y,bare(x,y));
   }
   // Solid things in and over the water: bridge piers, piles, boulders, railings. Circles
-  // {x, y, r}, with {bottom, top} where a thing stands only between two heights (a railing on
-  // a deck). The car meets them through route.obstacles, the boat through route.waterSolids.
+  // {x,y,r,bottom,top} are shared between the road and hull collision grids.
   route.waterSolids=[];
   const solid=(x,y,r,bottom,top)=>{
-    const thing=bottom===undefined?{x,y,r}:{x,y,r,bottom,top},key=Math.floor(x/20)+','+Math.floor(y/20);
+    const thing={x,y,r,bottom,top},key=Math.floor(x/20)+','+Math.floor(y/20);
     route.waterSolids.push(thing);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
     route.obstacles.get(key).push(thing);
   };
   // Whether something solid stands at (x, y) within r, at height z if given.
-  route.waterSolid=(x,y,r=0,z)=>route.waterSolids.some(o=>(o.x-x)**2+(o.y-y)**2<(o.r+r)**2&&(z===undefined||o.top===undefined||(z<=o.top&&z+1.5>=o.bottom)));
+  route.waterSolid=(x,y,r=0,z)=>route.waterSolids.some(o=>(o.x-x)**2+(o.y-y)**2<(o.r+r)**2&&(z===undefined||overlapsHeight(o,z,z+1.5)));
   // Lamps the water mirrors at night: [x, y, z, strength] (negative: red).
   route.waterLamps=[];
   // What stands by the water, for the mirror: trees and structures as discs with a height.
@@ -124,7 +124,7 @@ export function* addInlandWaters(land,route,tools){
   let wakes=0;
   for(const o of route.waterSolids){
     if(due())yield;
-    if(o.bottom!==undefined&&o.top!==undefined&&o.bottom>(inlandLevel(o.x,o.y)??1e9)+.3)continue;
+    if(o.bottom>(inlandLevel(o.x,o.y)??1e9)+.3)continue;
     const w=inlandWater(o.x,o.y);
     if(!w)continue;
     const speed=Math.hypot(w.flow[0],w.flow[1]);

@@ -18,7 +18,7 @@ function pierRestaurant(land,route,z,rand,block){
   const {x,y,w,d,h,sign}=restaurant,paint=rgb(restaurant.paint);
   // Face the approaching pier.
   const g=makeFrame(land,[x-w/2,y],-turn,z);
-  const a=-d/2,b=d/2,foot=-.04;
+  const a=-d/2,b=d/2,foot=-.04,rise=1.58;
   g.slab(a-.12,b+.12,-.12,w+.12,foot,.02,stone,STONE);
   const lit={layer:8,material:roomCode({lit:true,open:true})};
   function wall(f,left,right,entrance=false){
@@ -43,14 +43,13 @@ function pierRestaurant(land,route,z,rand,block){
       for(const side of [-1,1])wallLamp(f,{u:side*(d/2-.22),z:2.15});
     }
     for(let u=left;u<=right;u+=.65){
-      const p=f.P(u,0,0);block(p[0],p[1],.32);
+      const p=f.P(u,0,0);block(p[0],p[1],.32,z+h+rise);
     }
   }
   wall(g,a,b,true);
   wall(g.face(b,w,Math.PI),0,d);
   wall(g.face(a,w,-turn),0,w);
   wall(g.face(b,0,turn),0,w);
-  const rise=1.58;
   g.slab(a,b,0,w,h-.15,h,cream,FAR);
   for(const ve of [-.54,w+.54])roofPlane(g,rand,{u0:a-.5,u1:b+.5,ve,ze:h,vr:w/2,zr:h+rise,tile});
   for(const u of [a,b-.17])gable(g,{u0:u,u1:u+.17,v0:0,v1:w,ze:h-.04,vr:w/2,zr:h+rise,colour:cream});
@@ -67,7 +66,7 @@ export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp})
   forest.fell(route.obstacles,t=>t.y>138&&t.y<312&&t.x>638&&
     (paseoPaving(t.x,t.y)||Math.abs(t.x-coastRoad(t.y)-9)<5||shops.some(s=>Math.abs(s.x-t.x)<s.w/2+4&&Math.abs(s.y-t.y)<s.d/2+4)),
     {under:t=>t.y>138&&t.y<312&&t.x>638&&(paseoPaving(t.x,t.y)||t.x-coastRoad(t.y)>6&&t.x-coastRoad(t.y)<13)});
-  const deckBlock=(x,y,r)=>solid(x,y,r,pierHeight(x)-.1,pierHeight(x)+1.4);
+  const deckBlock=(x,y,r,top=pierHeight(x)+1.19,bottom=pierHeight(x)-.1)=>solid(x,y,r,bottom,top);
   const lampBox={layer:8,material:M.streetlampBulb};
   function light(x,y,z,overWater=false){
     const h=overWater?3.15:4.15;
@@ -79,14 +78,14 @@ export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp})
     land.add(x,y,z+h,.53,.53,.62,rgb('ffcc7b'),0,.27,10,0,0,M.streetlampGlow);
     land.add(x,y,z+.04,1.58,1.58,.038,rgb('ffcc7b'),0,.16,10,0,0,M.streetlampGlow);
     lamp(x,y,z+h,.85);
-    (overWater?deckBlock:obstacle)(x,y,.15);
+    (overWater?deckBlock:obstacle)(x,y,.15,z+h+.29,z);
   }
   function bench(x,y,z,angle,block){
     const f=makeFrame(land,[x,y],angle,z);
     for(const u of [-.76,.76]){
       f.slab(u-.07,u+.07,-.24,.23,-.12,.41,iron,FAR);
       f.beam([u,.23,.33],[u,.32,.94],.06,.06,iron,FAR);
-      const p=f.P(u,0,0);block(p[0],p[1],.34);
+      const p=f.P(u,0,0);block(p[0],p[1],.34,z+.94,z-.12);
     }
     for(let i=0;i<4;i++)f.slab(-1.06,1.06,-.29+i*.14,-.17+i*.14,.4,.46,cedar,FAR);
     for(let i=0;i<3;i++)f.slab(-1.06,1.06,.188+i*.022,.25+i*.022,.55+i*.134,.66+i*.134,cedar,FAR);
@@ -97,7 +96,7 @@ export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp})
       for(const a of [-u,u]){
         f.box([a,b,1.42],[.095,.095,1.55],cream);
         f.box([a,b,.22],[.17,.17,.27],stone);
-        const p=f.P(a,b,0);block(p[0],p[1],.19);
+        const p=f.P(a,b,0);block(p[0],p[1],.19,z+3.15,z-.13);
       }
       f.slab(-u-.42,u+.42,b-.1,b+.1,2.77,3.02,teal,FAR);
     }
@@ -114,7 +113,7 @@ export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp})
       c.slab(-.24,.24,1.06,1.12,.66,.9,paint,NEAR);
       for(const u of [-.19,.19])for(const v of [.68,1.06])c.slab(u-.027,u+.027,v-.027,v+.027,0,v>1?.85:.43,oak,NEAR);
     }
-    block(x,y,1);
+    block(x,y,1,z+(shadeRoof?3.06:1.01),z);
     f.box([.29,.19,.91],[.065,.065,.1],cream,lampBox);
     land.add(x+.29,y+.19,z+.92,.32,.32,.32,cream,0,.32,10,0,0,M.streetlampGlow);
     land.add(x,y,z+.04,1.23,1.23,.035,cream,0,.12,10,0,0,M.streetlampGlow);
@@ -157,7 +156,7 @@ export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp})
   for(const y of [149,164,173,190,205,232,247,259,271,286,306]){
     const x=coastRoad(y)+5.59,h=rand(7.5,9.5);
     forest.plant('palm',x,y,at(x,y),h);
-    obstacle(x,y,.23);
+    obstacle(x,y,.23,at(x,y)+h);
     world.box([x,y,at(x,y)+.07],[.52,.68,.14],stone);
   }
   // A short zebra crossing between the café ramp and the widened landing.
@@ -181,7 +180,7 @@ export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp})
     world.slab(x-.31,x+.31,y-.31,y+.31,-4.4,h-.25,oak,FAR);
     world.slab(x-.33,x+.33,y-.33,y+.33,-.94,.56,rgb('474838'),FAR);
     for(const z of [.63,h-.88])world.box([x,y,z],[.34,.34,.066],iron);
-    solid(x,y,.41,-5,h-.26);
+    solid(x,y,.41,-4.4,h-.25);
   }
   function rail(ax,ay,bx,by){
     const n=Math.ceil(Math.hypot(ax-bx,ay-by)/2.25);

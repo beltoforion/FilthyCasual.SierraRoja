@@ -328,7 +328,7 @@ export function* addSandstone(land,route,{height,detail}){
   }
   const tints={fin:[1,1,1],ledge:[1.04,1.01,.97],butte:[.97,.94,.92],spire:[.97,.94,.92],beehive:[1,1,1],pedestal:[1.02,1,.98],stub:[1,1,1],hoodoo:[1.03,.99,.95]};
   const obstacles=[];
-  const obstacle=(x,y,r)=>obstacles.push({x,y,r});
+  const obstacle=(x,y,r,top)=>obstacles.push({x,y,r,bottom:ground(x,y),top});
 
   function* buildFin(b){
     const {path}=b,L=path.L,f={tint:tints[b.kind],seed:b.seed,varnish:b.flat?.35:.85,cap:b.flat?.45:b.seed%2?1.1:0,capMix:.45,rand:random(7700+b.seed)};
@@ -437,7 +437,7 @@ export function* addSandstone(land,route,{height,detail}){
     // Contact: the car meets the foot of the wall.
     for(let u=0;u<=L;u+=1.5){if(due())yield;
       const p=path.at(u),w=b.halfAt(u,0);
-      if(w>.3)obstacle(p.x,p.y,Math.min(w+.15,6));
+      if(w>.3)obstacle(p.x,p.y,Math.min(w+.15,6),top(u));
     }
     // Shadow volumes: a thin ellipsoid per stretch of the fin.
     if(!b.flat){
@@ -539,9 +539,9 @@ export function* addSandstone(land,route,{height,detail}){
     for(let i=0;i<24;i++){if(due())yield;
       const a=TAU*i/24,r=b.radius(a),[k]=shape(a,0);
       const rr=Math.min(2.4,Math.min(b.rx,b.ry)*.55);
-      obstacle(b.x+(b.rx*r*k-rr*.8)*Math.cos(a),b.y+(b.ry*r*k-rr*.8)*Math.sin(a),rr);
+      obstacle(b.x+(b.rx*r*k-rr*.8)*Math.cos(a),b.y+(b.ry*r*k-rr*.8)*Math.sin(a),rr,zc+H);
     }
-    if(Math.min(b.rx,b.ry)>4)obstacle(b.x,b.y,Math.min(b.rx,b.ry)*.75);
+    if(Math.min(b.rx,b.ry)>4)obstacle(b.x,b.y,Math.min(b.rx,b.ry)*.75,zc+H);
     if(kind!=='butte'&&kind!=='spire'&&H>4)route.archShadows.push({x:b.x,y:b.y,z:zc,rx:b.rx*.8,ry:b.ry*.8,h:H*(kind==='beehive'?1.1:.95)});
   }
   // Surface samples by kind of rock, for the record.
@@ -631,11 +631,12 @@ export function* addSandstone(land,route,{height,detail}){
         quad(A,B,C,D,normal,(cc,nn)=>redRock(...cc,nn,{along:i+5*j,below:Math.max(0,zc+hz-zm),above:zm-ground(cc[0],cc[1])+.3},f),i%2===0&&j%2===0);
       }
     }
+    return zc+Math.abs(hx*sp)+cp*(Math.abs(hy*sr)+hz*cr);
   }
   for(const b of slabs){
     if(due())yield;
-    block(b.x,b.y,b.hx,b.hy,b.hz,b.yaw,b.pitch,b.roll,{tint:[1.03,1,.97],seed:b.x,varnish:.4,cap:.25,capTone:paleRim,capMix:.35,rand:rub});
-    for(const side of [-1,0,1]){if(due())yield;obstacle(b.x+side*.6*b.hx*Math.cos(b.yaw),b.y+side*.6*b.hx*Math.sin(b.yaw),Math.max(.5,b.hy*.9));}
+    const crest=block(b.x,b.y,b.hx,b.hy,b.hz,b.yaw,b.pitch,b.roll,{tint:[1.03,1,.97],seed:b.x,varnish:.4,cap:.25,capTone:paleRim,capMix:.35,rand:rub});
+    for(const side of [-1,0,1]){if(due())yield;obstacle(b.x+side*.6*b.hx*Math.cos(b.yaw),b.y+side*.6*b.hx*Math.sin(b.yaw),Math.max(.5,b.hy*.9),crest);}
   }
   // Small broken blocks close under the walls.
   for(let n=0,tries=0;n<150&&tries<6000;tries++){
@@ -645,8 +646,8 @@ export function* addSandstone(land,route,{height,detail}){
     const s=rub(.4,1.15);
     if(blocks.some(o=>Math.hypot(o.x-x,o.y-y)<o.s+s+.4))continue;
     blocks.push({x,y,s});n++;
-    block(x,y,s,s*rub(.5,.9),s*rub(.4,.75),rub(0,TAU),rub(-.4,.4),rub(-.4,.4),{tint:[1,1,1],seed:y,varnish:.4,cap:0,rand:rub});
-    if(s>.7)obstacle(x,y,s*.6);
+    const crest=block(x,y,s,s*rub(.5,.9),s*rub(.4,.75),rub(0,TAU),rub(-.4,.4),rub(-.4,.4),{tint:[1,1,1],seed:y,varnish:.4,cap:0,rand:rub});
+    if(s>.7)obstacle(x,y,s*.6,crest);
   }
   for(let n=0,tries=0;n<46&&tries<4000;tries++){
     if(due())yield;
@@ -656,9 +657,9 @@ export function* addSandstone(land,route,{height,detail}){
     if(blocks.some(o=>Math.hypot(o.x-x,o.y-y)<o.s+s+1))continue;
     blocks.push({x,y,s});n++;
     const hx=s,hy=s*rub(.45,.9),hz=s*rub(.35,.7),yaw=rub(0,TAU);
-    block(x,y,hx,hy,hz,yaw,rub(-.35,.35),rub(-.25,.25),{tint:[1,1,1],seed:x,varnish:.6,cap:0,rand:rub});
-    obstacle(x,y,hy*.95);
-    if(hx>1.4*hy)for(const side of [-1,1]){if(due())yield;obstacle(x+side*.55*hx*Math.cos(yaw),y+side*.55*hx*Math.sin(yaw),hy*.8);}
+    const crest=block(x,y,hx,hy,hz,yaw,rub(-.35,.35),rub(-.25,.25),{tint:[1,1,1],seed:x,varnish:.6,cap:0,rand:rub});
+    obstacle(x,y,hy*.95,crest);
+    if(hx>1.4*hy)for(const side of [-1,1]){if(due())yield;obstacle(x+side*.55*hx*Math.cos(yaw),y+side*.55*hx*Math.sin(yaw),hy*.8,crest);}
   }
   count('blocks',from);from=patches;
   // Rubble: smaller and sandier with the distance from the wall.
@@ -712,7 +713,7 @@ export function* addSandstone(land,route,{height,detail}){
   for(const u of archUs){
     if(due())yield;
     const roof=u< -14.6?18.6-(-u-14.6)*4.3:u>15?18.6-(u-15)*.71:18.6;
-    if(roof>1.5)obstacle(arch.x+u,arch.y+archSkew(u),Math.min(4.6,archDepth(u)*.78));
+    if(roof>1.5)obstacle(arch.x+u,arch.y+archSkew(u),Math.min(4.6,archDepth(u)*.78),ground(arch.x+u,arch.y+archSkew(u))+roof);
   }
   for(const o of obstacles){
     if(due())yield;
@@ -752,7 +753,7 @@ export function* addSandstone(land,route,{height,detail}){
         const t={model,x,y,z,scale:tall?size/10:size,c:Math.cos(a),s:Math.sin(a),tint:flora(.86,1.08)*(name==='cholla'?-1:1)};
         forest.trees.push(t);sandstone.flora.add(t);
         const foot={saguaro:.055,ocotillo:.02,juniper:.03,deadTree:.03}[name];
-        if(foot){const key=Math.floor(x/20)+','+Math.floor(y/20);if(!route.obstacles.has(key))route.obstacles.set(key,[]);route.obstacles.get(key).push({x,y,r:Math.max(.2,size*foot)})}
+        if(foot){const key=Math.floor(x/20)+','+Math.floor(y/20);if(!route.obstacles.has(key))route.obstacles.set(key,[]);route.obstacles.get(key).push({x,y,r:Math.max(.2,size*foot),bottom:z,top:z+size})}
       }else{
         const grade=Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
         const t={model,x,y,z:z-.02,scale:size,c:Math.cos(a),s:Math.sin(a),tint:-flora(.86,1.1),grade};

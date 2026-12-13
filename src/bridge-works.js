@@ -318,10 +318,10 @@ function buildOldBridge(land,route,works,kit,rand){
     }
     // Solid for car and boat up to under the deck; the car on the deck passes over.
     const top=zd(uc)-.8;
-    for(const v of [-2,-.7,.7,2])works.solid(...at3(f,uc,v,0).slice(0,2),1.25,-50,top);
+    for(const v of [-2,-.7,.7,2])works.solid(...at3(f,uc,v,0).slice(0,2),1.25,foot,top);
     for(const side of [-1,1]){
-      works.solid(...at3(f,uc,side*3.35,0).slice(0,2),.8,-50,top);
-      works.solid(...at3(f,uc,side*(side===against?4.3:3.9),0).slice(0,2),.35,-50,capFrom+.5);
+      works.solid(...at3(f,uc,side*3.35,0).slice(0,2),.8,foot,top);
+      works.solid(...at3(f,uc,side*(side===against?4.3:3.9),0).slice(0,2),.35,foot,capFrom+.5);
     }
   }
   // The abutments' faces in the banks and the splayed wing walls that hold the fill beside them.
@@ -435,7 +435,7 @@ function buildPier(land,works,kit,rand,f,L,half,zd,level,{bent=3,posts=[],postSi
         for(let k=0;k<10;k++){const a=k*TAU/10;land.add(...at3(f,u+Math.cos(a)*.11,v+Math.sin(a)*.11,zd+.42+.012*k),.05,.028,.022,shade(rope,rand(.85,1.05)),a+Math.atan2(f.uy,f.ux)+TAU/4,.97,12)}
         works.solid(...at3(f,u,v,0).slice(0,2),.14,zd-.1,head+.3);
       }
-      works.solid(...at3(f,u,v,0).slice(0,2),.16,-50,zd-.2);
+      works.solid(...at3(f,u,v,0).slice(0,2),.16,bed-.6,zd-.06);
     }
     if(!standing)continue;
     bar(at3(f,u,-half-.1,zd-.24),at3(f,u,half+.1,zd-.24),.06,shade(planks[5],.78),.09,.5);
@@ -444,7 +444,7 @@ function buildPier(land,works,kit,rand,f,L,half,zd,level,{bent=3,posts=[],postSi
       bar(at3(f,u+.05*side,-side*(half-.1),level+.22),at3(f,u+.05*side,side*(half-.1),zd-.34),.04,t=>pileColour(level+.22+t*(zd-.56-level),level),.03,.4);
   }
   // A boat does not pass under the planks, a car in the water does not drive through them.
-  if(blockBoat)for(let u=half;u<L;u+=half*1.2)if(ground(u,0)<zd-.5)works.solid(...at3(f,u,0,0).slice(0,2),half,-50,zd-.25);
+  if(blockBoat)for(let u=half;u<L;u+=half*1.2)if(ground(u,0)<zd-.5)works.solid(...at3(f,u,0,0).slice(0,2),half,ground(u,0)-.5,zd-.25);
   for(let u=1;u<L;u+=2.5)works.shade(...at3(f,u,0,0).slice(0,2),half+.3,zd,0);
 }
 
@@ -462,7 +462,7 @@ function lampPost(land,works,kit,rand,f,u,v,z0,height){
   land.add(p[0],p[1],p[2]+.08,.055,.055,.075,rgb('fff0cf'),0,.98,8,0,0,M.streetlampBulb);
   land.add(p[0],p[1],p[2]+.05,1.5,1.5,.9,rgb('ffdeb3'),0,.16,8,0,0,M.streetlampGlow);
   works.lamp(p[0],p[1],p[2]+.08,1);
-  works.solid(...at3(f,u,v,0).slice(0,2),.1);
+  works.solid(...at3(f,u,v,0).slice(0,2),.1,z0-.6,p[2]+.29);
 }
 
 // A tyre hung on a pile as a fender: a ring in the plane along the pier.
@@ -521,7 +521,7 @@ function skiff(land,works,kit,rand,x,y,hx,hy,level,{length=3.8,beam=.68,paint=rg
     land.stroke(a,b,.018,shade(wood,1.15),.985);
     land.stroke(b,at3(f,.4*length,side*.22,level+.31),.05,shade(wood,1.2),.985,0,.012);
   }
-  if(solid)for(const t of [-.3,0,.3])works.solid(...at3(f,t*length,0,0).slice(0,2),.6,-50,level+.7);
+  if(solid)for(const t of [-.3,0,.3])works.solid(...at3(f,t*length,0,0).slice(0,2),.6,level-.45,level+.7);
 }
 
 // A worn stone of flat faces at (x,y) from z0 up to its flat top z1: eight sides round a
@@ -686,7 +686,7 @@ function buildLakeLanding(land,route,works,kit,rand){
   const walk=frameAt(...at3(f,u0+walkAt,v1,0).slice(0,2),f.vx,f.vy);
   buildPier(land,works,kit,rand,walk,-d.half-v1,.55,zf,level,{bent:1.9,rail:false,blockBoat:false});
   // Walls stop car and boat; the water mirrors the house; rain stays out.
-  const wall=(ua,va,ub,vb)=>{const n=Math.ceil(Math.hypot(ub-ua,vb-va)/.8);for(let i=0;i<=n;i++)works.solid(...at3(f,ua+(ub-ua)*i/n,va+(vb-va)*i/n,0).slice(0,2),.45)};
+  const wall=(ua,va,ub,vb)=>{const n=Math.ceil(Math.hypot(ub-ua,vb-va)/.8);for(let i=0;i<=n;i++)works.solid(...at3(f,ua+(ub-ua)*i/n,va+(vb-va)*i/n,0).slice(0,2),.45,level-5,ridge)};
   wall(u0,v0,u1,v0);wall(u0,v1,u1,v1);wall(u0,v0,u0,v1);wall(u1,v0,u1,vc-door-.3);wall(u1,vc+door+.3,u1,v1);
   for(const [u,v] of [[u0+2,vc],[u0+4.7,vc],[u0+7.4,vc]])works.shade(...at3(f,u,v,0).slice(0,2),3.5,ridge-.5,0);
   route.rainShelters?.push(boxOf([at3(f,u0,v0,0),at3(f,u0,v1,0),at3(f,u1,v0,0),at3(f,u1,v1,0)],ridge));
@@ -746,7 +746,7 @@ function buildSlip(land,works,kit,rand,x,y,tx,ty,half,{deep=.7,back=2.4,reach=30
     const u=edge-.8,v=side*(half+.75),z=ground(u,v);
     bar(at3(f,u,v,z-.5),at3(f,u,v,z+.95),.085,t=>pileColour(z-.5+t*1.45,level),.085,.28);
     land.add(...at3(f,u,v,z+.98),.1,.1,.025,shade(iron,1.4),0,.98);
-    works.solid(...at3(f,u,v,0).slice(0,2),.16);
+    works.solid(...at3(f,u,v,0).slice(0,2),.16,z-.5,z+1);
   }
   return {f,end,edge,level,depth:level-ground(end,0),length:end+back};
 }
@@ -780,13 +780,13 @@ function buildFord(land,route,works,kit,rand,x0,y0){
     const p=lane.at(s),o=down*(3.1+rand(-.12,.12)),x=p.x+p.nx*o,y=p.y+p.ny*o,bed=works.elevation(x,y),w=inlandWater(x,y,bed);
     const level=w?w.level:bed-.02,r=rand(.27,.42);
     stoneBlock(land,kit,rand,x,y,bed-.25,level+.12+rand(-.03,.04),r,r*rand(.62,.92),rand(0,TAU),granite,level);
-    works.solid(x,y,r*.8,-50,level+.2);
+    works.solid(x,y,r*.8,bed-.25,level+.2);
   }
   // Posts at both banks mark the way through: tarred, with a white head and a red band.
   for(const s of [first-1.8,last+1.8])for(const side of [-1,1]){
     const p=lane.at(s),x=p.x+p.nx*side*2.25,y=p.y+p.ny*side*2.25,z=works.elevation(x,y);
     bar([x,y,z-.4],[x,y,z+1.25],.055,t=>t>.86?rgb('d9d4c6'):t>.78?rgb('a3352b'):rgb('3b3128'),.055,.2);
-    works.solid(x,y,.12);
+    works.solid(x,y,.12,z-.4,z+1.25);
   }
 }
 
@@ -816,7 +816,7 @@ function buildTarnPier(land,route,works,kit,rand){
     const a=rand(0,TAU),q=rand(.85,1.2),x=c[0]+Math.cos(a)*q,y=c[1]+Math.sin(a)*q,g=works.elevation(x,y);
     stoneBlock(land,kit,rand,x,y,g-.1,g+rand(.07,.14),rand(.12,.2),rand(.1,.16),rand(0,TAU),granite);
   }
-  works.solid(c[0],c[1],.65);
+  works.solid(c[0],c[1],.65,g0-.08,g0+1);
 }
 
 // Builds all the works; returns what was laid.
@@ -841,8 +841,8 @@ export function* addBridges(land,route,works){
     const stage=frameAt(...at3(slip.f,slip.edge-2.2,side*3.4,0).slice(0,2),t[0],t[1]),zd=slip.level+.6,length=slip.end-slip.edge+4.4;
     buildPier(land,works,kit,rand,stage,length,.8,zd,slip.level,{bent:2.2,posts:[length-2.2,length],postSide:side,rail:false});
     // The stage carries no car: posts close its landward end, piles line its sides.
-    for(const v of [-.7,0,.7])works.solid(...at3(stage,-.15,v,0).slice(0,2),.3);
-    for(let u=.6;u<length;u+=.9)for(const v of [-.8,.8])works.solid(...at3(stage,u,v,0).slice(0,2),.3);
+    for(const v of [-.7,0,.7])works.solid(...at3(stage,-.15,v,0).slice(0,2),.3,slip.level-5,zd+.5);
+    for(let u=.6;u<length;u+=.9)for(const v of [-.8,.8])works.solid(...at3(stage,u,v,0).slice(0,2),.3,slip.level-5,zd+.5);
     for(const v of [-.7,.7]){const p=at3(stage,-.1,v,works.elevation(...at3(stage,-.1,v,0)));kit.bar([p[0],p[1],p[2]-.4],[p[0],p[1],zd+.75],.085,c=>pileColour(p[2]+c,slip.level),.085,.28)}
   });
   part('muelleLaguna',()=>buildTarnPier(land,route,works,kit,rand));

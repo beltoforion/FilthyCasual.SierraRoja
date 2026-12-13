@@ -221,7 +221,7 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
   function solid(cx,cy,w,d,top,kind){
     for(const [nx,ny,len,depth] of [[0,-1,w,d],[0,1,w,d],[-1,0,d,w],[1,0,d,w]]){
       const tx=-ny,ty=nx;
-      for(let u=-len/2;u<=len/2;u+=.8)obstacle(cx+tx*u+nx*depth/2,cy+ty*u+ny*depth/2,.27);
+      for(let u=-len/2;u<=len/2;u+=.8)obstacle(cx+tx*u+nx*depth/2,cy+ty*u+ny*depth/2,.27,top);
     }
     route.rainShelters.push([cx-w/2-.4,cy-d/2-.4,cx+w/2+.4,cy+d/2+.4,top+1.4]);
     record.buildings.push({x0:cx-w/2,y0:cy-d/2,x1:cx+w/2,y1:cy+d/2,top,kind});
@@ -313,7 +313,7 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
       block(x-r,y,z0+z-.015,z0+z+.015,0,.015,.22,steel);
     }
     for(const s of [-1,1]){if(due())yield;rod([x-radius(1.4)-.15,y+s*.24,z0+1.2],[x-radius(h)-.15,y+s*.24,z0+h],.05,steel);}
-    obstacle(x,y,2.1);
+    obstacle(x,y,2.1,z0+h,z0-.5);
     route.rainShelters.push([x-1.8,y-1.8,x+1.8,y+1.8,z0+h]);
     record.buildings.push({x0:x-1.8,y0:y-1.8,x1:x+1.8,y1:y+1.8,top:z0+h,kind:'chimney'});
   }
@@ -381,7 +381,7 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
     let z=Infinity;
     for(let a=0;a<TAU;a+=TAU/12){if(due())yield;z=Math.min(z,height(x+3.1*Math.cos(a),y+3.1*Math.sin(a))-.04);}
     inst.push({x,y,z,c:1,s:0,scale:1,width:1,tint:rand(.95,1.03),model:kit.silo,centre:8.8,reach:11,unlit:true});
-    for(let a=0;a<TAU;a+=.25){if(due())yield;obstacle(x+3.2*Math.cos(a),y+3.2*Math.sin(a),.3);}
+    for(let a=0;a<TAU;a+=.25){if(due())yield;obstacle(x+3.2*Math.cos(a),y+3.2*Math.sin(a),.3,z+17.4,z);}
     route.rainShelters.push([x-3.3,y-3.3,x+3.3,y+3.3,z+17.4]);
     record.buildings.push({x0:x-3.2,y0:y-3.2,x1:x+3.2,y1:y+3.2,top:z+17.4,kind:'silo'});
   }
@@ -411,15 +411,15 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
       stack.forEach((col,level)=>inst.push({x,y,z:z+level*2.6,c:along?1:0,s:along?0:1,scale:1,width:1,
         tint:rand(.9,1.04),model:kit.container[col],centre:1.3,reach:4.2,unlit:true}));
       record.stacks.push({x,y,z,along:!!along});
-      for(let u=-lx;u<=lx;u+=.8){if(due())yield;obstacle(x+u,y-ly,.25);obstacle(x+u,y+ly,.25)}
-      for(let v=-ly;v<=ly;v+=.8){if(due())yield;obstacle(x-lx,y+v,.25);obstacle(x+lx,y+v,.25)}
+      for(let u=-lx;u<=lx;u+=.8){if(due())yield;obstacle(x+u,y-ly,.25,z+2.6*stack.length,z);obstacle(x+u,y+ly,.25,z+2.6*stack.length,z)}
+      for(let v=-ly;v<=ly;v+=.8){if(due())yield;obstacle(x-lx,y+v,.25,z+2.6*stack.length,z);obstacle(x+lx,y+v,.25,z+2.6*stack.length,z)}
       route.rainShelters.push([x-lx,y-ly,x+lx,y+ly,z+2.6*stack.length]);
     }
     yield* addIndustryYard({cloud,route,height,facades,obstacle,record,docks});
     floodlight(358,-152,height(358,-152),9);
     floodlight(404,-197,height(404,-197),9);
     floodlight(370,-176,height(370,-176),9);
-    obstacle(370,-176,.25);
+    obstacle(370,-176,.25,height(370,-176)+9);
   }
 
   // ---- water tower ----------------------------------------------------
@@ -434,7 +434,7 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
       for(let k=0;k<3;k++){if(due())yield;cloud.boxBeam(legAt(i,rings[k]),legAt(i,rings[k+1]),.4,.4,rgb('a9aea5'));}
       const [fx,fy]=legAt(i,0);
       block(fx,fy,z0-.3,z0+.65,TAU*(i+.5)/legs,.55,.55,concrete);
-      obstacle(fx,fy,.5);
+      obstacle(fx,fy,.5,z0+legTop,z0-.3);
     }
     // Ring girders and crossed tension rods between the legs.
     for(const z of rings.slice(1)){if(due())yield;for(let i=0;i<legs;i++){if(due())yield;cloud.boxBeam(legAt(i,z),legAt(i+1,z),.2,.2,rgb('9ea39b'));}}

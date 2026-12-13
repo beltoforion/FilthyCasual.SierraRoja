@@ -1,5 +1,5 @@
 import {clamp} from './cloud.js';
-import {makeTrafficModel,trafficTypeNames} from './traffic-cars.js';
+import {makeTrafficModel,trafficTypeNames,trafficHeights} from './traffic-cars.js';
 import {coastRoad,makePath,desertToTown,townRoadPoints} from './regions.js';
 import {bridgeDeck} from './bridges.js';
 
@@ -99,6 +99,7 @@ export function createTraffic(route){
       const dir=i%2&&!forwards?-1:1;
       // Five is coprime to the number of types, so neighbours differ and every type drives somewhere.
       const car={path,dir,s:(i+.32)*path.length/count,cruise:cruise+i%3,speed:cruise,braking:false,rolled:0,steer:0,type:cars.length*5%trafficTypeNames.length};
+      car.height=trafficHeights[car.type];
       cars.push(car);
     }
   }

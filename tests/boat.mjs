@@ -615,6 +615,9 @@ for(const land of [0,sportsForm]){
 // in them (piers, piles, jetties, boulders, skiffs).
 {
   const land=makeCourse();makeLandscape(land);
+  for(const list of [...land.obstacles.values(),land.waterSolids,land.harbour.hazards]){
+    for(const o of list)assert.ok(Number.isFinite(o.top-o.bottom)&&o.top>o.bottom,`invalid obstacle at ${o.x??o.x0}, ${o.y??o.y0}`);
+  }
   land.seaClock=12;land.seaRough=0;
   const H=boatHull,river=waterPlan.river,last=river.X.length-1;
   const go=(b,seconds,input,each=null)=>{
@@ -630,6 +633,31 @@ for(const land of [0,sportsForm]){
     const s=Math.sin(b.angle),c=Math.cos(b.angle);
     return (waterLevel(land,b.x+s*H.bow,b.y+c*H.bow)+waterLevel(land,b.x+s*H.stern,b.y+c*H.stern)+2*waterLevel(land,b.x,b.y))/4-H.waterline;
   };
+  // Costa Clara, v627: the return current pinned the hull against the submerged
+  // rock apron. Exercise both the harbour geometry and the scenery obstacles.
+  {
+    const spawn={x:655.1,y:-51.6,angle:-27.4*Math.PI/180},b={};
+    let level=2.29,drift=10.87;
+    land.tsunami={levelAt:()=>level,current:(x,y,out)=>{out[0]=drift;out[1]=0;return true}};
+    resetBoat(b,land,spawn);
+    go(b,2,{});
+    assert.ok(b.afloat&&b.x>spawn.x+10,'backwash carries the boat across submerged rocks');
+    drift=0;
+    const p=molePath.at(15),toward={x:p.x+p.nx*8,y:p.y+p.ny*8,angle:Math.atan2(-p.nx,-p.ny)};
+    resetBoat(b,land,toward);
+    go(b,2,{gas:true});
+    assert.ok(molePath.locate(b.x,b.y).off>4,'the parapet still stands above the keel');
+    level=4;
+    resetBoat(b,land,toward);
+    go(b,2.4,{gas:true});
+    assert.ok(molePath.locate(b.x,b.y).off<2,'higher water lifts the hull over the parapet');
+    resetBoat(b,land,{x:p.x,y:p.y,angle:Math.atan2(p.tx,p.ty)});
+    go(b,3,{},(_,t)=>{level=Math.max(0,4-1.2*t)});
+    assert.ok(b.afloat&&b.aground>.9&&Math.hypot(b.x-p.x,b.y-p.y)<.1,'the boat settles on the deck without sliding');
+    go(b,1,{gas:true});
+    assert.ok(!b.afloat,'the car can drive away after the flood');
+    delete land.tsunami;
+  }
   // Still water: a level, no swell, whatever the weather at sea; the sea has none.
   const lake=[-600,-1200];
   assert.ok(Math.abs(stillWater(land,...lake)-5)<.05&&waterDepth(land,...lake)>2,'Lago Espejo steht auf 5 m');
@@ -752,7 +780,7 @@ for(const land of [0,sportsForm]){
     let slowest=99;
     go(b,6,{gas:true},b=>{
       if(Math.abs(b.x-qx)<6)slowest=Math.min(slowest,b.speed);
-      assert.ok(!land.waterSolids.some(o=>o.top===undefined&&Math.hypot(o.x-b.x,o.y-b.y)<o.r-.05),'der Rumpf dringt in kein Hindernis');
+      assert.ok(!land.waterSolids.some(o=>o.top>b.z+H.keel&&o.bottom<b.z+H.height&&Math.hypot(o.x-b.x,o.y-b.y)<o.r-.05),'der Rumpf dringt in kein Hindernis');
     });
     assert.ok(b.afloat&&slowest<.6*least,`am Pfeiler verliert das Boot Fahrt (${slowest} gegen ${least})`);
     const [gx,gy]=greatBridge.world(greatBridge.length/2);

@@ -32,7 +32,7 @@ import {isBox} from '../engine/splat-format.js';
 import {M} from '../materials.js';
 import {makeFrame,lettering,textWidth,FAR,NEAR,CLOSE,STONE,PLANKS,FLAGS,PLASTER} from './kit.js';
 import {roomCode} from './house-shader.js';
-import {makeTrafficModel} from '../traffic-cars.js';
+import {makeTrafficModel,trafficHeights,trafficTypeNames} from '../traffic-cars.js';
 import {due} from '../engine/steps.js';
 
 // The middle of the building, and the crater it looks at (volcano.js volcanoSite).
@@ -130,13 +130,13 @@ const C={
 const hall={u0:-6,u1:6,v0:-7.5,v1:7.5,top:7.3},wing={v0:-6.5,v1:6.5,top:4.2},west=-19,east=17,floor=.15,T=.4;
 
 // Builds the centre on the land (cloud). route: rainShelters, obstacles, roads (the access
-// road for the sign at its end); height(x,y): the world's ground; obstacle(x,y,r); forest
+// road for the sign at its end); height(x,y): the world's ground; obstacle(x,y,r,top,bottom); forest
 // {trees,understory,index}; detail: the rock of the near ground (clast). Returns its record.
 export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
   const first=land.count,rand=random(52417);
   const {lot,upper}=visitorLevels()??{lot:height(...siteAt(-15,-27)),upper:height(...siteAt(-10,-10))};
   const g=makeFrame(land,siteAt(0,0),angle,upper),c=makeFrame(land,siteAt(0,0),angle,lot);
-  const at=(u,v)=>siteAt(u,v),pin=(u,v,r)=>obstacle(...at(u,v),r);
+  const at=(u,v)=>siteAt(u,v),pin=(u,v,r,top)=>obstacle(...at(u,v),r,top);
   const lamps=[],code=(o={})=>roomCode(o),lampCode=(tone=1)=>roomCode({tone,lit:true,lamp:true});
 
   // Nothing of the forest stands on the site or in the view, nor its undergrowth on the site.
@@ -175,8 +175,9 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
   const cars=[[-17.5,1,1],[-10,1,-1],[-7.5,1,1],[5,1,1],[-20,-1,-1],[7.5,-1,1]],carsFrom=land.count;
   cars.forEach(([u0,row,face],k)=>{
     const u=u0+1.25,v=row>0?(north[0]+north[1])/2+.15:(south[0]+south[1])/2-.15;
-    parkedCar(land,at(u,v),lot,face*row,kinds[k%kinds.length],paints[k%paints.length]);
-    for(const dv of [-1.35,0,1.35])pin(u,v+dv,1);
+    const type=kinds[k%kinds.length];
+    parkedCar(land,at(u,v),lot,face*row,type,paints[k%paints.length]);
+    for(const dv of [-1.35,0,1.35])pin(u,v+dv,1,lot+trafficHeights[trafficTypeNames.indexOf(type)]);
   });
   const carSplats=land.count-carsFrom;
   // The verge south of the car park: lava rock and low plants between the bays and the fan.
@@ -217,10 +218,10 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     c.beam([u0,v0+.06,step+.06],[u1,v0+.06,.2],.12,.12,C.concrete,NEAR);
     for(let u=u0+.3;u<u1;u+=1.6){if(due())yield;const z=step-(step-.14)*(u-u0)/(u1-u0);c.slab(u-.025,u+.025,v0+.04,v0+.09,z,z+.92,C.steel,NEAR)}
     c.beam([u0+.3,v0+.065,step+.92],[u1-.3,v0+.065,.14+.92+(step-.14)*.3/(u1-u0)],.05,.04,C.timber,NEAR);
-    for(let u=u0;u<=u1;u+=.8){if(due())yield;pin(u,v0-.2,.35);}
+    for(let u=u0;u<=u1;u+=.8){if(due())yield;pin(u,v0-.2,.35,upper+.15);}
   }
-  for(let u=pad.u0;u<=pad.u1+.01;u+=.75){if(due())yield;if(!(u>-2.8&&u<2.8)&&!(u>4&&u<17.6))pin(u,wallV[0]-.3,.35);}
-  for(let u=-2.6;u<=2.61;u+=.65){if(due())yield;pin(u,wallV[1]-2.25,.35);}
+  for(let u=pad.u0;u<=pad.u1+.01;u+=.75){if(due())yield;if(!(u>-2.8&&u<2.8)&&!(u>4&&u<17.6))pin(u,wallV[0]-.3,.35,upper+.15);}
+  for(let u=-2.6;u<=2.61;u+=.65){if(due())yield;pin(u,wallV[1]-2.25,.35,upper+.15);}
 
   // ---- Forecourt (upper level) ----
   const pave=(u0,u1,v0,v1)=>g.slab(u0,u1,v0,v1,-.3,.03,shade(C.paving,rand(.97,1.03)),{layer:8,material:FLAGS.material});
@@ -317,7 +318,7 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     const v0=hall.v0-4.6,z0=3.45;
     g.slab(-5.2,5.2,v0,hall.v0,z0,z0+.28,C.steel,FAR);
     g.slab(-5.1,5.1,v0+.05,hall.v0-.02,z0-.03,z0,shade(C.timber,1.05),NEAR);
-    for(const u of [-4.4,4.4]){if(due())yield;g.slab(u-.09,u+.09,v0+.5,v0+.68,0,z0-.03,C.steel,NEAR);pin(u,v0+.6,.3)}
+    for(const u of [-4.4,4.4]){if(due())yield;g.slab(u-.09,u+.09,v0+.5,v0+.68,0,z0-.03,C.steel,NEAR);pin(u,v0+.6,.3,upper+z0)}
     for(const u of [-3,-1,1,3]){if(due())yield;g.slab(u-.16,u+.16,v0+1.6,v0+1.92,z0-.06,z0-.03,rgb('efe6cf'),{layer:12,material:lampCode(1)})}
     lamps.push({at:at(0,v0+2),z:upper+z0});
   }
@@ -422,7 +423,7 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     for(let k=0;k<=n;k++){const u=a[0]+(b[0]-a[0])*k/n,v=a[1]+(b[1]-a[1])*k/n;g.slab(u-.035,u+.035,v-.035,v+.035,deckTop,deckTop+1.06,C.steel,NEAR)}
     g.beam([a[0],a[1],deckTop+1.1],[b[0],b[1],deckTop+1.1],.12,.05,C.timber,NEAR);
     for(const z of [.25,.47,.69,.91])g.beam([a[0],a[1],deckTop+z],[b[0],b[1],deckTop+z],.012,.012,rgb('8d9295'),CLOSE);
-    for(let t=0;t<=len;t+=.8)pin(a[0]+(b[0]-a[0])*t/len,a[1]+(b[1]-a[1])*t/len,.3);
+    for(let t=0;t<=len;t+=.8)pin(a[0]+(b[0]-a[0])*t/len,a[1]+(b[1]-a[1])*t/len,.3,upper+1.25);
   };
   rail([-21.4,tv0+.1],[-21.4,tv1-.1]);rail([-21.4,tv1-.1],[prow.u0,tv1-.1]);rail([prow.u0+.1,tv1-.1],[prow.u0+.1,prow.v1-.1]);
   rail([prow.u0+.1,prow.v1-.1],[prow.u1-.1,prow.v1-.1]);rail([prow.u1-.1,prow.v1-.1],[prow.u1-.1,tv1-.1]);
@@ -475,7 +476,7 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     g.slab(u-.05,u+.05,v-.05,v+.05,0,8.6,rgb('d6d6d2'),NEAR);g.slab(u-.08,u+.08,v-.08,v+.08,8.6,8.72,rgb('c9a24a'),CLOSE);
     g.slab(u-.2,u+.2,v-.2,v+.2,-.05,.12,C.concrete,NEAR);
     flag(g,u,v,8.45,kind,k);
-    pin(u,v,.25);
+    pin(u,v,.25,upper+8.72);
   }
   // A bench of basalt and timber each side, the map of the trails and a lectern by the steps.
   for(const u of [-14.5,-9]){if(due())yield;bench(g,u,-13.6,.03,1,rand);}
@@ -490,7 +491,7 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     g.free([u+.1,v-.072,1.42],[.6,.004,.012],[1,0,.6],[0,-1,0],rgb('b8432a'),CLOSE);
     g.free([u-.2,v-.072,1.3],[.7,.004,.012],[1,0,-.3],[0,-1,0],rgb('2f6a8c'),CLOSE);
     g.slab(u-1.25,u+1.25,v-.25,v+.25,2.2,2.28,C.steel,NEAR);
-    pin(u-1,v,.3);pin(u+1,v,.3);
+    pin(u-1,v,.3,upper+.9);pin(u+1,v,.3,upper+.9);
   }
   {
     const u=6.2,v=-14.7;
@@ -511,7 +512,7 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     for(let k=0;k<14;k++){if(due())yield;shrub(g,rand,rand(u0+.5,u1-.5),rand(v0+.5,v1-.5),.12,rand(.4,.8),k%3);}
     for(const [u,v] of [[u0+2,v0+2.2],[u1-2.4,v1-1.8]]){if(due())yield;
       forest.trees.push({model:forest.index.palm[Math.floor(rand(0,2.99))],x:at(u,v)[0],y:at(u,v)[1],z:upper+.1,scale:rand(.75,.95),c:1,s:0,tint:rand(.92,1.05)});
-      pin(u,v,.4);
+      pin(u,v,.4,upper+.1+10*forest.trees.at(-1).scale);
     }
   }
   // Bollards that light the paths, and the lamps of the car park on their posts.
@@ -519,14 +520,14 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     g.slab(u-.09,u+.09,v-.09,v+.09,0,.72,C.steel,NEAR);
     g.slab(u-.08,u+.08,v-.08,v+.08,.72,.86,rgb('efe6cf'),{layer:12,material:lampCode(1)});
     g.slab(u-.1,u+.1,v-.1,v+.1,.86,.92,C.steel,NEAR);
-    pin(u,v,.2);lamps.push({at:at(u,v),z:upper+.8,small:true});
+    pin(u,v,.2,upper+.9);lamps.push({at:at(u,v),z:upper+.8,small:true});
   }
   for(const [u,v] of [[-20,foot[0]+.7],[-6,foot[0]+.7],[10,foot[0]+.7],[-17,south[0]-1.2],[9,south[0]-1.2]]){if(due())yield;
     c.slab(u-.07,u+.07,v-.07,v+.07,.14,6.4,C.steel,NEAR);
     const d=v>aisle[0]?-1:1;
     c.slab(u-.28,u+.28,v+d*.05-.14,v+d*.05+.14,6.3,6.42,C.steel,NEAR);
     c.slab(u-.24,u+.24,v+d*.05-.1,v+d*.05+.1,6.26,6.3,rgb('f5ecd2'),{layer:12,material:lampCode(1)});
-    pin(u,v,.25);lamps.push({at:at(u,v),z:lot+6.25});
+    pin(u,v,.25,lot+6.45);lamps.push({at:at(u,v),z:lot+6.25});
   }
   // Their light on the ground at night: a faint warm pool under each lamp (shown only at night).
   for(const l of lamps){if(due())yield;
@@ -537,7 +538,7 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
   for(const [u,v] of [[-24,south[0]-1.4,lot],[-23.8,3,upper],[21.5,-9,upper],[21,9,upper],[18.5,south[0]-1.6,lot]]){if(due())yield;
     const [x,y]=at(u,v),a=rand(0,TAU),tall=rand(9,13);
     forest.trees.push({model:forest.index.pine[Math.floor(rand(0,2.99))],x,y,z:height(x,y),scale:tall/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.92,1.06)});
-    obstacle(x,y,.034*tall);
+    obstacle(x,y,.034*tall,height(x,y)+tall);
   }
 
   // ---- The signs on the roads ----
@@ -549,7 +550,7 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     c.slab(u-1.6,u+1.6,v-.33,v-.3,1.0,1.26,shade(C.timber,1.05),NEAR);
     sign(c,'VOLCAN TIZON',u-textWidth('VOLCAN TIZON',.26)/2,v-.34,.56,.26,shade(C.corten,1.1),{accents:[4,10],stroke:.04});
     sign(c,'CENTRO DE VISITANTES',u-textWidth('CENTRO DE VISITANTES',.13)/2,v-.34,1.07,.13,rgb('2b2723'),{stroke:.022});
-    for(let k=-1;k<=1;k++){if(due())yield;pin(u+k*1.2,v,.5);}
+    for(let k=-1;k<=1;k++){if(due())yield;pin(u+k*1.2,v,.5,lot+1.5);}
   }
   const lane=route.roads?.find(r=>r.lane?.name===visitorLane);
   if(lane){
@@ -565,11 +566,11 @@ export function* addVisitorCentre(land,route,{height,obstacle,forest,detail}){
     // The arrow, pointing up the access road.
     s.slab(.78,.84,-.095,-.09,1.75,2.1,rgb('f2ede2'),CLOSE);
     s.free([.72,-.094,2.06],[.12,.004,.024],[1,0,1],[0,-1,0],rgb('f2ede2'),CLOSE);s.free([.9,-.094,2.06],[.12,.004,.024],[-1,0,1],[0,-1,0],rgb('f2ede2'),CLOSE);
-    obstacle(...s.P(-.85,0,0).slice(0,2),.25);obstacle(...s.P(.85,0,0).slice(0,2),.25);
+    obstacle(...s.P(-.85,0,0).slice(0,2),.25,s.P(0,0,2.45)[2]);obstacle(...s.P(.85,0,0).slice(0,2),.25,s.P(0,0,2.45)[2]);
   }
 
   // ---- What the car meets, and the structure for rain, lava, meteor and storm ----
-  const wallPins=(u0,v0,u1,v1)=>{const len=Math.hypot(u1-u0,v1-v0),n=Math.ceil(len/.8);for(let k=0;k<=n;k++)pin(u0+(u1-u0)*k/n,v0+(v1-v0)*k/n,.45)};
+  const wallPins=(u0,v0,u1,v1)=>{const len=Math.hypot(u1-u0,v1-v0),n=Math.ceil(len/.8);for(let k=0;k<=n;k++)pin(u0+(u1-u0)*k/n,v0+(v1-v0)*k/n,.45,upper+(u0>=hall.u0&&u1<=hall.u1?hall.top+.45:wing.top+.5))};
   wallPins(west+.3,wing.v0+.3,hall.u0,wing.v0+.3);wallPins(hall.u0,hall.v0+.3,hall.u1,hall.v0+.3);wallPins(hall.u1,wing.v0+.3,east-.3,wing.v0+.3);
   wallPins(west+.3,wing.v0+.3,west+.3,wing.v1-.3);wallPins(east-.3,wing.v0+.3,east-.3,wing.v1-.3);
   wallPins(west+.3,wing.v1-.3,hall.u0,wing.v1-.3);wallPins(hall.u0,hall.v1-.3,hall.u1,hall.v1-.3);wallPins(hall.u1,wing.v1-.3,east-.3,wing.v1-.3);

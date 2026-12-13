@@ -565,7 +565,7 @@ export function* addIndianSummer(land,route,slopes,obstacle){
     const k=key(Math.floor(x/cell),Math.floor(y/cell));
     if(!placed.has(k))placed.set(k,[]);
     placed.get(k).push({x,y,gap});
-    if(!young)obstacle(x,y,(kind==='oak'?.36:kind==='birch'?.2:.3)*t.scale+.05);
+    if(!young)obstacle(x,y,(kind==='oak'?.36:kind==='birch'?.2:.3)*t.scale+.05,t.z+h,t.z);
     // A soft shadow falls away from the sun.
     if(!young){
       const sx=x+h*.12,sy=y-h*.3,[gx,gy]=slopes(sx,sy);

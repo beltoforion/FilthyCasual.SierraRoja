@@ -271,7 +271,7 @@ export function* addSuspensionBridgeSteps(land,route,works){
       const lv=v-side*(1.0+.09);
       for(const du of [-.24,.24])line(at(uT+du,lv,zd+.3),at(uT+du,lv,legTop),.022,darkSteel,{layer:12,step:1.2});
       for(let z=zd+.5;z<legTop;z+=.32)line(at(uT-.24,lv,z),at(uT+.24,lv,z),.014,darkSteel,{layer:12,step:.5});
-      for(const du of [-.9,.9])works.solid(...at(uT+du,v,0).slice(0,2),1.25);
+      for(const du of [-.9,.9])works.solid(...at(uT+du,v,0).slice(0,2),1.25,pierTop-.1,towerTop);
       works.shade?.(...at(uT,v,0).slice(0,2),2.4,legTop+1.5,0);
     }
     // The cross girders above the road, each with stepped haunches at its ends.
@@ -326,7 +326,7 @@ export function* addSuspensionBridgeSteps(land,route,works){
       const parts=Math.ceil(Math.hypot(B[0]-A[0],B[1]-A[1])/1.5);
       for(let k=0;k<parts;k++){
         const t=(k+.5)/parts;
-        works.solid(A[0]+(B[0]-A[0])*t-out[0]*.4,A[1]+(B[1]-A[1])*t-out[1]*.4,1.0,-20,pierTop+.4);
+        works.solid(A[0]+(B[0]-A[0])*t-out[0]*.4,A[1]+(B[1]-A[1])*t-out[1]*.4,1.0,bottom,pierTop+.4);
       }
     }
     // The top, and the dark inside.
@@ -509,8 +509,8 @@ export function* addSuspensionBridgeSteps(land,route,works){
       for(const s of [-1,1])plate(at(U_(front)+dir*.06,side*cableV+s*.7,zc),U.map(c=>c*dir),Z,.09,.9,concreteAt(mouth,frontTop,1.12));
       plate(at(U_(front)+dir*.06,side*cableV,zc+.86),U.map(c=>c*dir),Z,.8,.09,concreteAt(mouth,frontTop,1.12));
       // Contact: the walls of the house.
-      for(let u=rear;u<=front;u+=1.6)for(const v of [v0+side*.45,v1-side*.45])works.solid(...at(U_(u),v,0).slice(0,2),.8);
-      for(let v=lo+.6;v<hi;v+=1.4)for(const u of [rear+.5,front-.5])works.solid(...at(U_(u),v,0).slice(0,2),.8);
+      for(let u=rear;u<=front;u+=1.6)for(const v of [v0+side*.45,v1-side*.45])works.solid(...at(U_(u),v,0).slice(0,2),.8,foot,u<step?rearTop:frontTop);
+      for(let v=lo+.6;v<hi;v+=1.4)for(const u of [rear+.5,front-.5])works.solid(...at(U_(u),v,0).slice(0,2),.8,foot,u<step?rearTop:frontTop);
       works.shade?.(...at(U_((rear+front)/2),(v0+v1)/2,0).slice(0,2),5,rearTop,0);
     }
     // Wing walls: they hold the fill of the approach where it ends beside the houses and beyond
@@ -525,7 +525,7 @@ export function* addSuspensionBridgeSteps(land,route,works){
         // The face looks towards the span, where the ground lies low.
         const pa=at(U_(ua),side*wa,0),pb=at(U_(ub),side*wb,0),towards=(pb[1]-pa[1])*U[0]*dir-(pb[0]-pa[0])*U[1]*dir>0;
         face(towards?pa:pb,towards?pb:pa,foot,top,1.5,.75,tone(top),{shift:1});
-        for(let t=.15;t<1;t+=.35)works.solid(pa[0]+(pb[0]-pa[0])*t,pa[1]+(pb[1]-pa[1])*t,.8);
+        for(let t=.15;t<1;t+=.35)works.solid(pa[0]+(pb[0]-pa[0])*t,pa[1]+(pb[1]-pa[1])*t,.8,foot,top);
       }
     }
     // The abutment under the road between the houses, with the shelf the truss rests on.
@@ -535,7 +535,7 @@ export function* addSuspensionBridgeSteps(land,route,works){
     face(end?Q:P,end?P:Q,ground,deckZ(anchorU)-.25,1.7,1.1,tone(deckZ(anchorU)),{shift:1});
     box(Math.min(uf,uf+dir*1.3),Math.max(uf,uf+dir*1.3),-inner,inner,zs-.9,zs,1.7,.9,p=>concreteAt(p,zs,1.04),{top:true,faces:end?'u':'U'});
     for(const v of [-cableV,cableV])box(U_(front+.35)-.4,U_(front+.35)+.4,v-.45,v+.45,zs,zs+.3,.8,.3,p=>steel(p,.6),{filled:false});
-    for(let v=-inner+.6;v<inner;v+=1.2)works.solid(...at(uf,v,0).slice(0,2),.75,-20,deckZ(anchorU)-1.2);
+    for(let v=-inner+.6;v<inner;v+=1.2)works.solid(...at(uf,v,0).slice(0,2),.75,Math.min(ground,zs-.9),deckZ(anchorU)-1.2);
     for(let v=-inner+1;v<inner;v+=2.2)for(let z=ground+1;z<deckZ(anchorU)-1;z+=2)core(at(uf-dir*.9,v,z),.5,1.3,1.2,shade(stain,.5));
   }
 

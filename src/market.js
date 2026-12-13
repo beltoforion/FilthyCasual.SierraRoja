@@ -37,7 +37,7 @@ export function addMarket(cloud,route,height,obstacle){
         const u=(hx-.14)*end,v=(hy-.13)*side;
         line(u,v,foot(u,v),u,v,eave+.025,.051,index%3===0?pine:steel);
         line(u,v,eave-.43,u-end*.48,v,eave,.030,steel);
-        const [x,y]=pt(u,v,0);obstacle(x,y,.10);
+        const [x,y]=pt(u,v,0);obstacle(x,y,.10,pt(u,v,eave)[2]);
       }
       line(-hx,hy*side,eave,hx,hy*side,eave,.044,wood);
       line(side*hx,-hy,eave,side*hx,0,eave+ridge,.04,pine);

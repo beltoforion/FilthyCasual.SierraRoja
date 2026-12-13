@@ -102,7 +102,7 @@ export function* addPinarSlope(land,route,slopes,obstacle){
       // The autumn wood takes over where both meet (the random sequence stays as it was).
       if(autumnCover(x,y)>.3)continue;
       forest.trees.push({model:first+2*kind+Number(rand(0,1)>.5),x,y,z,scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.84,1.12)});
-      if(kind!==2)obstacle(x,y,(kind===0?.23:.33)*scale);
+      if(kind!==2)obstacle(x,y,(kind===0?.23:.33)*scale,z+10*scale,z);
     }
   }
   // Fissured, low ledges cross dry spurs. Each exposed boulder has a darker
