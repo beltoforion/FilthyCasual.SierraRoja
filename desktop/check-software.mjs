@@ -21,6 +21,7 @@ const game = spawn(process.argv[2], [
   '--disable-backgrounding-occluded-windows', '--remote-debugging-port=0'
 ], {stdio:['ignore', 'inherit', 'pipe']});
 const exited = once(game, 'exit');
+const timeout = setTimeout(() => game.kill(), 150000);
 try {
   const endpoint = await Promise.race([
     new Promise(resolve => game.stderr.on('data', chunk => {
@@ -42,9 +43,10 @@ try {
   console.log('Compact shaders selected on', await ready.jsonValue());
   // Keep the game from advancing to the full landscape draw during this CPU-only test.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  for (const worker of page.workers()) await worker.evaluate(() => self.close());
+  const contextHandle = await page.evaluateHandle(() => document.createElement('canvas').getContext('webgl2'));
   for (const [i, pair] of pairs.entries()) {
-    await page.evaluate(sources => {
-      const gl = document.createElement('canvas').getContext('webgl2');
+    await contextHandle.evaluate((gl, sources) => {
       const program = gl.createProgram();
       const shaders = sources.map((source, i) => {
         const shader = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
@@ -57,11 +59,13 @@ try {
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
         throw Error([...shaders.map(s => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(program)].join('\n'));
       }
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      gl.deleteProgram(program);
+      for (const shader of shaders) gl.deleteShader(shader);
     }, pair);
     console.log('Linked compact splat program', i + 1);
   }
   await browser.close();
 } finally {
+  clearTimeout(timeout);
   game.kill();
 }
