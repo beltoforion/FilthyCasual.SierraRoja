@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {paintFlood} from '../src/flood-map.js';
+import {tsunamiGrid} from '../src/tsunami-flow.js';
+
+const {nx,ny}=tsunamiGrid;
+const water=new Float32Array(nx*ny*4),rgba=new Uint8ClampedArray(water.length);
+const set=(i,j,z,h)=>water.set([z,h,0,0],(i+j*nx)*4);
+const pixel=(i,j)=>rgba.slice((i+(ny-j-1)*nx)*4,(i+(ny-j-1)*nx)*4+4);
+set(200,100,35,12);
+set(200,101,21,.3);
+set(200,102,7,.01);
+set(200,103,0,3);
+set(nx-1,100,40,85);
+set(nx-1,101,.15,45);
+paintFlood(water,rgba);
+assert.ok(pixel(200,100)[3]>pixel(200,101)[3]&&pixel(200,101)[3]>0);
+assert.equal(pixel(200,102)[3],0,'dry shoreline');
+assert.equal(pixel(200,103)[3],0,'normal water level');
+assert.deepEqual(pixel(nx-1,100),pixel(200,100),'same flood colour to the open edge');
+assert.ok(pixel(nx-1,101)[3]<pixel(200,101)[3],'tint fades with the wave above deep water');
+assert.equal(pixel(200,ny-1-100)[3],0,'north is up');
+water.fill(0);
+paintFlood(water,rgba);
+assert.equal(pixel(200,100)[3],0,'water has drained');
+console.log('Map projection, depth tint, open boundary and drainage passed');

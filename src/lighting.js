@@ -118,6 +118,11 @@ export function makeLighting(){
     }
     const quiet=night||storm||snowing;
     const low=1-smoothstep(4,30,elevation);
+    const fair=settings.weather==='clear'&&!quiet?1-low:0;
+    if(fair){
+      sky.zenith=mixed(sky.zenith,[.245,.53,.80],fair);
+      sky.horizon=mixed(sky.horizon,[.73,.845,.92],fair);
+    }
     const sunDisplay=sunColour(elevation).map(v=>Math.pow(Math.max(v,0),1/2.2));
     const zenith=sky.zenith,horizon=sky.horizon,glow=quiet?[0,0,0,0]:sky.glow,anti=quiet?[0,0,0,0]:sky.anti,
       halo=quiet?[0,0,0,0]:[...sunDisplay,sky.halo];
@@ -125,7 +130,7 @@ export function makeLighting(){
     // per-channel extinction per metre at the floor of the air (blue first) and the height over
     // which it thins; the floor is the land smoothed over some 800 m (cloud-floor.js), so a
     // plateau has the same haze over its fields as the coast has.
-    const haze=[...[.00060,.00075,.00090].map(k=>k*(1+.35*low)*(storm?1.3:snowing?1.15:1)),hazeHeight];
+    const haze=[...[.00060,.00075,.00090].map(k=>k*(1+.35*low-.34*fair)*(storm?1.3:snowing?1.15:1)),hazeHeight];
     // Falling rain and snow add a grey murk that fills the lowest air under the deck:
     // extinction per metre at the floor and the height over which it thins.
     const murk=storm?[.014,45]:snowing?[.0105,45]:[0,45];

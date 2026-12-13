@@ -86,14 +86,14 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     const scale=Math.min(globalThis.devicePixelRatio??1,1.5),focal=height=>height/(2*Math.tan(camera.fov/2));
     const width=frame.width??Math.max(1,Math.round(canvas.clientWidth*scale));
     const height=frame.height??Math.max(1,Math.round(canvas.clientHeight*scale));
-    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
+    if(!frame.rear&&(canvas.width!==width||canvas.height!==height)){canvas.width=width;canvas.height=height}
     gl.activeTexture(gl.TEXTURE0);store.bind();
     shader.uniform3fv('eye',camera.eye);shader.uniform3fv('forwardDir',camera.forward);
     shader.uniform3fv('rightDir',camera.right);shader.uniform3fv('upDir',camera.up);
     shader.uniform2f('viewport',width,height);shader.uniform1f('focal',height/(2*Math.tan(camera.fov/2)));
     shader.uniform1i('cloudRows',store.height);shader.uniform1i('nearestSurface',3);shader.uniform1i('layerDepth',layerDepthUnit);
     shader.uniform2f('splatStyle',style.opacity,style.size);
-    pipeline.render({width,height,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
+    pipeline.render({width,height,rear:frame.rear,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
       now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw,sunMap:frame.sunMap??null,census:frame.census??null,
       post:frame.post&&{...frame.post,camera,focal:focal(height)},godrays:frame.godrays&&{...frame.godrays,camera,focal:focal(height)}});
   }

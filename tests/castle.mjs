@@ -46,10 +46,10 @@ for(const v of [-15,15]){
 }
 assert.equal(zoneAt(castleCentre.x,castleCentre.y,route.wilds)?.key,'castle','Zone Castillo');
 assert.ok(inCastleGrounds(castleCentre.x,castleCentre.y)&&!inCastleGrounds(castleCentre.x+200,castleCentre.y),'Burggelände');
-// No trees, understory or wild flora on the castle, in the moat or on the glacis.
+// Only the living bank vegetation belongs in the moat.
 const inside=(x,y)=>{const [u,v]=toLocal(x,y);return wallDistance(u,v)<moat.top};
 assert.ok(land.forest.trees.every(t=>!inside(t.x,t.y)),'Baum auf dem Burggelände');
-assert.ok((land.forest.understory??[]).every(t=>!inside(t.x,t.y)),'Unterholz auf dem Burggelände');
+assert.ok((land.forest.understory??[]).every(t=>!inside(t.x,t.y)||t.bank&&route.castle.moatLevel(t.x,t.y)!=null),'Unterholz auf dem Burggelände');
 let wild=0,around=0;
 for(let iy=Math.floor((castleCentre.y-140)/wildCell);iy<=Math.floor((castleCentre.y+140)/wildCell);iy++)
   for(let ix=Math.floor((castleCentre.x-140)/wildCell);ix<=Math.floor((castleCentre.x+140)/wildCell);ix++){
@@ -145,11 +145,15 @@ assert.ok(castle.lift>0&&castle.ground(hx,hy,courtLevel-4,courtLevel)<courtLevel
   assert.equal(low,0,`Der Weg um den Graben liegt nicht auf dem Gelände (${low} Stellen)`);
   assert.equal(dry,0,`Der Graben ist nicht überall voll Wasser (${dry} Stellen)`);
   assert.ok(waterLevel<courtLevel-1.2&&waterLevel>courtLevel-1.8,'Der Wasserspiegel liegt 1,2 bis 1,8 m unter dem Rand');
-  // A car in the water is pulled out onto the lane before the bridge.
+  // The moat supplies normal flotation. Recovery still works when the hull cannot deploy.
   let mu=20;while(wallDistance(mu,-20)<(moat.foot+moat.outer)/2)mu+=.05;
   const [x,y]=toWorld(mu,-20),car={};
   resetVehicle(car,route,{x,y,angle:0});
   car.z=waterLevel-1;
+  stepVehicle(car,{gas:false,brake:false,hand:false,steer:0},route,1/120);
+  assert.ok(car.afloat,'Tragfähiges Wasser im Burggraben');
+  resetVehicle(car,route,{x,y,angle:0});
+  car.z=waterLevel-1;car.boatPause=.6;
   for(let t=0;t<1;t+=1/120)stepVehicle(car,{gas:false,brake:false,hand:false,steer:0},route,1/120);
   const [cu,cv]=toLocal(car.x,car.y);
   assert.ok(cu>bridge.abutment&&Math.abs(cv)<2&&car.z>courtLevel-1,`Aus dem Graben zurück auf die Zufahrt (u ${cu.toFixed(1)}, z ${(car.z-courtLevel).toFixed(2)})`);

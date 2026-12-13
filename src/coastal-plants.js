@@ -98,24 +98,24 @@ function dunePlant(kind,seed){
 export function* addCoastalPlants(forest,route,slopes,plant){
   const rand=random(940217),first=forest.models.length;
   for(let i=0;i<8;i++){if(due())yield;forest.models.push(dunePlant(i>>1,9300+i*573));}
-  function available(x,y,margin){
-    if(shoreline(y)-x<4.2+margin||route.nearest(x,y).d<5.1+margin)return false;
-    return !(y>168&&y<278&&Math.abs(shoreline(y)-13-x)<8)&&Math.hypot(x-(shoreline(-29)-12),y+29)>9;
+  function available(x,y){
+    if(!route.plantable(x,y)||route.ground(x,y)<=0)return false;
+    return true;
   }
   function patch(cx,cy,count,kind){
     for(let j=0;j<count;j++){
       const angle=rand(0,TAU),r=Math.sqrt(rand(0,1))*rand(2,7);
       const x=cx+Math.cos(angle)*r,y=cy+Math.sin(angle)*r*1.5,scale=rand(.57,1.55);
-      if(!available(x,y,scale))continue;
+      if(!available(x,y))continue;
       const turn=rand(0,TAU),[gx,gy]=slopes(x,y);
       const grade=Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
       const species=rand(0,1)<.70?kind:Math.floor(rand(0,4));
-      forest.understory.push({model:first+2*species+Math.floor(rand(0,2)),x,y,z:route.surface(x,y),scale,
+      forest.understory.push({model:first+2*species+Math.floor(rand(0,2)),x,y,z:route.surface(x,y),scale,bankKind:'duneGrass',
         c:Math.cos(turn),s:Math.sin(turn),tint:-rand(.87,1.11),grade});
     }
   }
   function palms(cx,cy,species,height){
-    if(available(cx,cy,height*.18))plant(species,cx,cy,height);
+    if(available(cx,cy))plant(species,cx,cy,height);
   }
   // Plants follow separate patches along the dune ridge and inland verge.
   for(let y=-939;y<814;y+=rand(10,21)){
@@ -123,10 +123,10 @@ export function* addCoastalPlants(forest,route,slopes,plant){
     const coast=shoreline(y),waterward=coast-rand(6,18),inland=coastRoad(y)-rand(8,38);
     patch(waterward,y,Math.floor(rand(7,19)),Math.floor(rand(0,4)));
     patch(inland,y+rand(-9,9),Math.floor(rand(8,23)),Math.floor(rand(0,4)));
-    if(rand(0,1)<.41){
+    if(rand(0,1)<.68){
       const x=rand(0,1)<.58?waterward:inland,species=['palm','palmFan','palmClump'][Math.floor(rand(0,3))];
       palms(x,y,species,rand(6.6,13.3));
-      if(rand(0,1)<.50)palms(x+rand(-5.4,5.4),y+rand(4,9),'palmClump',rand(5.0,8.5));
+      if(rand(0,1)<.65)palms(x+rand(-5.4,5.4),y+rand(4,9),'palmClump',rand(5.0,8.5));
     }
   }
   for(const [y,off,type,h] of [[-640,11,'palmClump',8.4],[-627,-14,'palmFan',11.7],[-608,13,'palm',13.5],[-585,10,'palmFan',8.7]]){

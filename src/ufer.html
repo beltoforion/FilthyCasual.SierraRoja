@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ufer im Wandel · Sierra Roja</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="ufer.css">
+</head>
+<body>
+<main>
+<header>
+  <div><div class="eyebrow"><svg viewBox="0 0 30 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M1 17Q5 13 10 16T20 16T29 15M2 12Q7 9 11 12T21 11T29 11M14 11Q12 4 8 3M17 11Q18 3 23 1M15 10V0"/></svg>SIERRA ROJA <span> / </span> RÍO BERMEJO</div>
+  <h1>Ufer im Wandel</h1></div>
+  <button id="info"><span>i</span> Zum Modell</button>
+</header>
+<div class="layout">
+  <section class="view">
+    <canvas id="scene" width="1000" height="1000" aria-label="100 mal 100 Meter am Río Bermejo als 3D-Szene"></canvas>
+    <div id="loading">Flussbett wird vermessen …</div>
+    <div class="layers"><button data-camera="0" aria-pressed="true">Rohrkolben</button><button data-camera="1" aria-pressed="false">Schilf</button><button data-camera="2" aria-pressed="false">Übersicht</button></div>
+    <div class="area">100 × 100 m</div>
+    <button id="before" disabled>Für Vorher gedrückt halten</button>
+    <div id="bar"><button id="run">Start</button><input id="position" type="range" min="0" max="1200" aria-label="Zeit im Vollbild"><output id="stamp"></output></div>
+    <button id="enlarge" title="Vollbild" aria-label="Vollbild"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button>
+  </section>
+  <section class="data">
+    <div class="time"><span class="label">SIMULATIONSZEIT</span><strong id="clock">00:00</strong><small> / 20:00 min</small></div>
+    <input id="seek" type="range" min="0" max="1200" value="0" step="1" aria-label="Simulationszeit in Sekunden">
+    <nav><button id="play" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path id="symbol" d="M5 2L18 10L5 18Z"/></svg><span>Start</span></button>
+    <button id="reset" title="Zurück zum Anfang" aria-label="Zurück zum Anfang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10A8.3 8.3 0 1 1 5 17M4 4V10H10"/></svg></button>
+    <div class="speed" role="group" aria-label="Geschwindigkeit"><button data-rate="1">1×</button><button data-rate="5">5×</button><button data-rate="15" aria-pressed="true">15×</button><button data-rate="30">30×</button></div></nav>
+    <div class="intro">
+      <h2 id="phase">Vor der Flut</h2>
+      <p id="description">Schilf, Seggen und Weiden säumen die flachen Ufer. Ihre Wurzeln erreichen feuchten Boden.</p>
+    </div>
+    <div class="stats">
+      <div>Pegeländerung<strong id="level">0,00 m</strong></div>
+      <div>Wasserfläche<strong id="area">–</strong></div>
+    </div>
+    <div class="chartHead"><h3>Pflanzenbestand</h3><span id="sites"></span></div>
+    <canvas id="chart" width="850" height="180" aria-label="Pflanzenzustand im Zeitverlauf"></canvas>
+    <div class="ticks"><span>0</span><span>5</span><span>10</span><span>15</span><span>20 min</span></div>
+    <div class="counts">
+      <div>Uferpflanzen<b>–</b></div><div>Welkend<b>–</b></div>
+      <div>Abgestorben<b>–</b></div><div>Trockenpflanzen<b>–</b></div>
+    </div>
+    <label class="switch"><input type="checkbox" id="refill"><span></span>Pegel ab Minute 9:30 wieder anheben</label>
+  </section>
+</div>
+<footer>Wechsle die Kamera oder wähle einen Zeitpunkt im Diagramm. <span>Leertaste für Start und Pause</span></footer>
+</main>
+<dialog id="about">
+<button id="close" aria-label="Schließen">×</button>
+<div class="eyebrow">SIERRA ROJA</div><h2>Das Experiment</h2>
+<p>Der Ausschnitt liegt am Río Bermejo, von X 40 bis 140 und Y −1194 bis −1094 m. Das Flussbett stammt aus der Spielwelt. Die drei Kameras zeigen die Splat-Modelle der Spielwelt auf demselben Hektar.</p>
+<p>Eine vorgegebene Flutwelle steigt lokal um 3,60 m. Beim Abfließen sinkt der Pegel 1,05 m unter den Ausgangswert. Mit dem Schalter kannst du ihn wieder anheben.</p>
+<p>Jeder Standort prüft in Fünf-Sekunden-Schritten Wassertiefe, Wurzelreichweite und Bodenfeuchte. Verliert eine Pflanze den Wasseranschluss, welkt sie. Nach ihrem Absterben können trockenheitsverträgliche Gräser oder Sträucher nachwachsen. Kehrt das Wasser zurück, wird der Standort erneut besiedelt.</p>
+<p>Die Zeit ist für das Spiel stark verkürzt. Die Kurve zählt die beobachteten Standorte, einschließlich der vorübergehend kahlen Stellen. Die App verändert keinen Spielstand.</p>
+</dialog>
+<script type="module" src="ufer.js"></script>
+</body></html>

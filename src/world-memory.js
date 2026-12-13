@@ -1,6 +1,6 @@
 // Remembers how the player has changed the world (tyre tracks, flattened plants,
 // meteor craters, the tornado's trail) in the browser's IndexedDB, so the next
-// visit finds it as it was left. Nothing is ever forgotten: every changed tile is
+// visit finds it as it was left. Every changed tile is
 // stored, however much is driven. Only the tiles near the car are kept in memory;
 // page(x,y) loads the stored tiles that come near and lets the far ones go, so
 // memory and the cost per frame stay the same however large the changed world
@@ -11,7 +11,7 @@
 // are loaded: the map has a fixed size), with the storm's clock, so the tornado
 // goes on from where it was (storm-track.js).
 //
-// "Reset Environment" is the only thing that forgets. It heals the world with a
+// "Reset Environment" clears the recovery clock too. It heals the world with a
 // wave (heal.js), and the store is emptied the moment the button is pressed
 // (empty()): a reload during the wave finds a healed world. The maps keep the old
 // damage for the wave but no longer hand it out for storing; what is damaged
@@ -25,9 +25,15 @@ import {tileSpan} from './tracks.js';
 // with the eruption's state; all are loaded, a flow or an eruption that was running runs on,
 // and the buildings the lava has reached are down again.
 export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null,tsunami=null}={}){
-  const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear();lava?.clear()};
-  const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){},stormTime:0};
+  const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear();lava?.clear();tsunami?.beginHeal?.()};
+  const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){memory.worldTime=0},stormTime:0,worldTime:0};
   if(!globalThis.indexedDB)return memory;
+  // A large water snapshot can still be queued when the tab unloads.
+  // Keep the small clock checkpoint independently of that transaction.
+  const clockKey=name+'-age';
+  function checkpoint(){
+    try{localStorage.setItem(clockKey,String(memory.worldTime))}catch{}
+  }
   const opened=new Promise((resolve,reject)=>{
     const request=indexedDB.open(name,5);
     request.onupgradeneeded=()=>{
@@ -49,14 +55,28 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
     keys.onsuccess=()=>{for(const k of keys.result)stored.add(k);resolve(stored.size)};
     keys.onerror=()=>resolve(0);
   }).then(async n=>{
+    // Restore progress before replaying old impacts: a completed repair
+    // must not be undone by the crater that originally caused it.
+    const damage=impacts&&storm?await all(db,'storm'):[];
+    const recovery=damage.find(r=>r.key==='recovery');
+    memory.worldTime=damage.find(r=>r.key==='time')?.worldTime??recovery?.time??0;
+    if(impacts&&storm){
+      try{
+        const age=Number(localStorage.getItem(clockKey));
+        if(Number.isFinite(age))memory.worldTime=Math.max(memory.worldTime,age);
+      }catch{}
+    }
+    if(recovery){impacts.rebuilding?.restore(recovery);tracks.recover?.(recovery.time)}
     if(impacts){
       const list=await all(db,'impacts');
       for(const r of list.sort((a,b)=>a.key-b.key))impacts.stamp(r.x,r.y,r.r,-1e9,false);
       n+=list.length;
     }
     if(impacts&&storm){
-      for(const r of await all(db,'storm')){
+      for(const r of damage){
+        if(r.key==='recovery')continue;
         if(r.key==='time')memory.stormTime=r.t;
+        else if(r.key==='water')tsunami?.restoreWater?.(r);
         else if(r.key==='seabed')tsunami?.restoreBed(r.change);
         else impacts.restoreStorm(r);
       }
@@ -99,10 +119,13 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
       if(impacts&&storm){
         const blocks=impacts.takeStorm(),t=storm.time,change=tsunami?.takeBed();
         if(change)blocks.push({key:'seabed',change});
-        if(blocks.length||t!==memory.stormTime){
+        const water=tsunami?.takeWater?.();
+        if(water)blocks.push({key:'water',...water});
+        if(impacts.rebuilding?.time)blocks.push({key:'recovery',...impacts.rebuilding.save()});
+        if(blocks.length||t!==memory.stormTime||memory.worldTime){
           const store=db.transaction('storm','readwrite').objectStore('storm');
           for(const r of blocks)store.put(r);
-          store.put({key:'time',t});memory.stormTime=t;
+          store.put({key:'time',t,worldTime:memory.worldTime});memory.stormTime=t;
         }
       }
       if(fire){
@@ -143,12 +166,12 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
     }).catch(()=>{});
   }
   setInterval(save,every);
-  addEventListener('pagehide',save);
+  addEventListener('pagehide',()=>{if(impacts&&storm)checkpoint();save()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')save()});
   // Empties the store and leaves the maps alone: for the healing wave, once it has
   // started. Whatever changes from now on is stored as new.
   function empty(){
-    epoch++;stored.clear();loading.clear();memory.stormTime=0;
+    epoch++;stored.clear();loading.clear();memory.stormTime=0;memory.worldTime=0;checkpoint();
     saving=saving.then(()=>ready).then(()=>opened).then(db=>{
       db.transaction('tracks','readwrite').objectStore('tracks').clear();
       if(impacts)db.transaction('impacts','readwrite').objectStore('impacts').clear();
@@ -159,7 +182,7 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
     return saving;
   }
   function clear(){
-    forget();epoch++;
+    forget();epoch++;memory.worldTime=0;checkpoint();
     saving=saving.then(()=>opened).then(db=>{
       tracks.takeChanges();impacts?.takeNew();impacts?.takeStorm();fire?.takeChanges();lava?.takeChanges();
       if(fire)db.transaction('fire','readwrite').objectStore('fire').clear();

@@ -77,7 +77,7 @@ export function addCornfield(land,route,height){
     const y=south+(j+.53)*rows*rowSpace;
     for(let x=west+.81;x<east-.78;x+=cols*spacing){
       const drift=.17*Math.sin(x*.038+j*.081),yy=y+drift;
-      const near=route.nearest(x,yy);if(near.d<7.20)continue;
+      if(route.pavementDistance(x,yy)<=0)continue;
       const z=height(x,yy),gx=(height(x+.5,yy)-height(x-.5,yy)),gy=height(x,yy+.5)-height(x,yy-.5);
       const grade=128+Math.round(clamp(gx,-1.27,1.27)*100)+256*(128+Math.round(clamp(gy,-1.27,1.27)*100));
       const track=j%21===6||j%21===8;

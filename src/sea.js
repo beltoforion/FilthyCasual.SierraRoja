@@ -1,7 +1,6 @@
 // The sea: a swell that comes in from the open water, shoals, steepens and breaks
 // on the beach, with a short wind sea on top; bigger and rougher in a thunderstorm.
-// The shader moves and tints the existing sea splats from their place and the time,
-// so the sea is animated without adding a splat or any per-frame work on the CPU.
+// This is the incident wave forcing for the shared water surface and buoyancy.
 //
 // Distances are measured seaward of the shoreline (regions.js), so the swell's crests
 // follow the coast as refraction turns them in reality. Over a sea floor that falls at
@@ -18,7 +17,6 @@ export const sea={
   period:[8.5,10.5],        // swell period, calm and in a thunderstorm (s)
   swell:[.40,1.2],          // swell amplitude far out (m)
   reach:[4,8],              // how far the biggest swash runs up the beach (m)
-  surfRest:24,              // the surf splats rest this far seaward of the shoreline
 };
 const mix=(a,b,t)=>a+(b-a)*t;
 const step01=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
@@ -49,16 +47,8 @@ export function swash(y,t,rough){
   const front=s<.24?1-(1-s/.24)**2:Math.max(0,1-((s-.24)/.4)**2);
   return {front:reach*front,reach,cycle:s};
 }
-// How far a surf splat may move from its resting place: out to the third crest in a
-// storm, or up to the top of the swash.
-const stormCrest=sea.gravity*sea.floorSlope*(3*Math.PI/swellOmega(1))**2;
-export const surfTravel=Math.ceil(Math.max(stormCrest-sea.surfRest,sea.surfRest+sea.reach[1]))+2;
-
-// The sea's surface on the CPU, for what floats on it: the height of the water at the
-// world place (x, y) at shader time t, as the shader draws it with splats of standard
-// deviation sigma (seaSurface below; a parcel is first followed back to where it rests).
-// 0 inland of the shoreline. With `out` ([height, slope x, slope y]) the slope is given too.
-// lee (0..1) is the shelter of a harbour mole at the place (harbourShelter), as in the shader.
+// Displacement and slopes for floating objects. Sigma filters waves below
+// the size of the object, and lee describes shelter from the incoming swell.
 const windSea=[[-.958,.287,21,.070],[-.912,-.410,12.5,.045],[-.622,.783,7.3,.025]];
 const parcel=[0,0,0,0,0];
 function seaParcel(x,y,t,rough,sigma,lee){
@@ -88,9 +78,9 @@ export function seaHeight(x,y,t,rough=0,sigma=2.25,out=null,lee=0){
   return p[0];
 }
 
-// Shared by the vertex and fragment stages; needs the uniforms seconds and storm and
-// coastDistance(). Sizes are standard deviations.
-export const seaSurfaceShader=`
+// Incoming wave field for the surface grid, floating objects and spray.
+export const waveForcingShader=`
+float coastDistance(vec2 xy){return 682.+26.*sin(xy.y/129.)+10.*sin(xy.y/52.)-xy.x;}
 ${reefShader}
 const float seaGravity=${sea.gravity},floorSlope=${sea.floorSlope};
 float seaRough(){return clamp(storm.x,0.,1.);}
@@ -110,11 +100,9 @@ vec2 swellAmplitude(float offshore,float group){
 // sigma: waves shorter than the splat are filtered out. Returns height, slope (x, y)
 // and the foam of breaking waves; shift is the parcel's horizontal move towards the
 // crests (Gerstner waves: sharp crests, broad troughs), whitecap the wind sea's steepness.
-// seaStormCap is set as well: how much the foam at this place is that of a thunderstorm's
-// wind sea (0 in calm weather and where the swell breaks), which is grey and lies in streaks.
-float seaStormCap=0.;
-vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
+vec4 waveParcel(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   float offshore=-coastDistance(xy),rough=seaRough(),w=swellOmega();
+  if(offshore<=0.){shift=vec2(0.);whitecap=0.;return vec4(0.);}
   float psi=swellPhase(offshore,xy.y),group=swellGroup(psi,xy.y);
   vec2 swell=swellAmplitude(offshore,group);
   // Behind the mole the harbour lies calm: a little of the swell gets in, and none of it breaks (harbour.js).
@@ -151,7 +139,6 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   }
   float steep=whitecap;
   whitecap=smoothstep(.035,.15,steep);
-  seaStormCap=0.;
   if(rough>0.){
     // In a thunderstorm a steep place is no sheet of foam: the crest that breaks there is
     // a narrow line, sharp at its front (lean > 0 is the face ahead of the crest), broken
@@ -166,65 +153,21 @@ vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float whitecap){
     streak*=streak;
     float broken=max(1.25*line*smoothstep(.1,.5,gaps),tail*streak*streak);
     whitecap=mix(whitecap,smoothstep(0.,.13,steep)*mix(.16,broken,exp(-.35*sigma*sigma)),rough);
-    seaStormCap=rough*(1.-swell.y);
   }
-  return vec4(height,slope,clamp(foam,0.,1.));
+  return vec4(height,slope,clamp(foam,0.,1.)*smoothstep(0.,2.,offshore));
 }`;
 
-// Vertex stage only: shading of the water, the swash on the beach and the surf lines.
+// Spray, moored boats and hulls sample the same incoming wave train.
+export const seaSurfaceShader=waveForcingShader+`
+vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float cap){
+  vec4 waves=waveParcel(xy,sigma,shift,cap);
+  float level=seaStage(xy);
+  return vec4(level,0,0,0)+waves*(1.-smoothstep(.035,.65,abs(level)));
+}`;
+
+// Only beach run-up and detached spray. All water, including the dusk
+// reflection in the harbour, is shaded by water-surface.js.
 export const seaLightShader=`
-// Foam. Under the dark sky of a thunderstorm it must still stand out from the water.
-#define seaWhite (vec3(.90,.94,.93)*(1.+.9*storm.x)*(1.-.42*seaStormCap))
-// How much the still water of the harbour basin mirrors the glow of the evening sky here (set by seaBody).
-float seaDusk=0.;
-// The colour of the water itself: turquoise over the sand, deep blue further out.
-vec3 seaBody(vec2 xy){
-  float depth=max(0.,-coastDistance(xy));
-  vec3 shallows=mix(vec3(.38,.66,.63),vec3(.105,.47,.51),smoothstep(0.,25.,depth));
-  vec3 body=mix(shallows,vec3(.074,.332,.419),smoothstep(20.,125.,depth));
-  // The dredged basin of the harbour is deep, still and dark; at dusk it mirrors the glow of the sky.
-  float lee=harbourShelter(xy),glow=smoothstep(.34,.1,normalize(sunDirection).z)*float(!night)*(1.-storm.x);
-  seaDusk=glow*lee;
-  return mix(body,mix(vec3(.040,.150,.172),vec3(.075,.235,.30),.75*glow),.82*lee);
-}
-// The face of a steepening swell wave, between the trough and its crest: it mirrors
-// little sky and shows the dark body of the water, and the light shining through its
-// thin top turns green. x: the dark face, y: the bright band under the crest.
-vec2 swellFace(vec2 xy){
-  float offshore=-coastDistance(xy),psi=swellPhase(offshore,xy.y),u=fract(psi/6.2831853);
-  float group=swellGroup(psi,xy.y);
-  float shoal=mix(${sea.swell[0].toFixed(2)},${sea.swell[1].toFixed(2)},seaRough())*group*pow(200./max(offshore,12.),.25);
-  float steep=smoothstep(.45,1.,shoal/max(.39*floorSlope*offshore,.0001))*smoothstep(1.,6.,offshore)*(1.-max(harbourShelter(xy),reefLee(xy)));
-  float face=smoothstep(.62,.90,u)*(1.-smoothstep(.95,.99,u));
-  float top=smoothstep(.86,.94,u)*(1.-smoothstep(.96,.995,u));
-  return steep*vec2(face,top);
-}
-// Open water seen from the eye: the body colour, the sky mirrored more strongly at a
-// grazing angle, light through the thin top of a wave, its dark face (swellFace), the
-// sun's glint and foam.
-vec3 seaShade(vec3 at,vec3 normal,vec3 body,float crest,float sharpness,float foam,vec2 face){
-  vec3 view=normalize(eye-at),sun=normalize(sunDirection);
-  float facing=clamp(dot(normal,view),0.,1.),lit=clamp(dot(normal,sun),0.,1.);
-  float fresnel=.02+.98*pow(1.-facing,5.);
-  vec3 mirror=reflect(-view,normal);
-  vec3 skyTone=mix(vec3(.70,.79,.86),vec3(.36,.55,.79),smoothstep(0.,.55,mirror.z));
-  if(seaDusk>0.){
-    // The still basin at dusk: dark blue-green where one looks down into it, pale silver and
-    // lilac where the sightline grazes it, and towards the sun the warm sky in broken streaks.
-    vec3 silver=mix(vec3(.80,.78,.87),vec3(.50,.54,.70),smoothstep(0.,.5,mirror.z));
-    vec2 v2=normalize(at.xy-eye.xy);
-    float a=dot(at.xy,v2),b=dot(at.xy,vec2(-v2.y,v2.x));
-    float ripple=.5+.5*sin(a*2.6+1.9*sin(b*.37+.4*seconds)+.7*seconds);
-    float streak=smoothstep(.62,.9,ripple*(.75+.25*sin(a*.83-b*.21)))*smoothstep(-.2,.7,dot(v2,normalize(sun.xy)));
-    skyTone=mix(skyTone,mix(silver,vec3(1.02,.86,.72),.7*streak),seaDusk);
-  }
-  vec3 water=body*(.66+.38*lit)+vec3(.06,.26,.19)*crest;
-  water=mix(water,body*.48,.7*face.x)+vec3(.09,.30,.21)*face.y;
-  vec3 colour=mix(water,skyTone,.72*fresnel*(1.-.75*face.x));
-  float clear=(1.-storm.x)*(1.-snow.y)*float(!night);
-  colour+=vec3(1.,.95,.84)*pow(max(dot(mirror,sun),0.),sharpness)*.8*clear;
-  return mix(colour,seaWhite*(.82+.18*lit),foam);
-}
 // The latest bore runs up the beach and drains back again. x: how far inland of the
 // shoreline the water reaches now, y: the most this wave reaches, z: the time within
 // the wave's cycle (0 when the bore arrives).
@@ -234,48 +177,11 @@ vec3 swash(float y){
   float front=s<.24?1.-(1.-s/.24)*(1.-s/.24):max(0.,1.-(s-.24)*(s-.24)/.16);
   return vec3(reach*front,reach,s);
 }
-// The beach rises from the shoreline (world.js, naturalElevation).
-float beachHeight(float inland,float y){
-  return .085*inland+.23*sin(y*.048+inland*.11)*smoothstep(0.,1.,inland/15.);
-}
-// Sand a distance inland of the shoreline: dark where the swash runs or this wave has
-// reached, under a thin sheet of water where it is now, white along its front.
+// Run-up leaves damp sand. Reflection and white water belong to the
+// common surface material, including along the advancing front.
 vec3 beachTint(vec3 sand,float inland,vec3 wash){
   float top=mix(${sea.reach[0].toFixed(1)},${sea.reach[1].toFixed(1)},seaRough());
   float wet=max(1.-smoothstep(.62*top,1.12*top,inland),1.-smoothstep(wash.y-.4,wash.y+.7,inland));
   vec3 soaked=mix(sand,vec3(dot(sand,vec3(.3,.59,.11))),.35)*vec3(.60,.61,.64);
-  vec3 colour=mix(sand,soaked,wet);
-  // The thin sheet of water mirrors the sky.
-  float under=1.-smoothstep(-.5,.5,inland-wash.x);
-  float edge=under*(1.-smoothstep(0.,1.8,wash.x-inland))*smoothstep(.2,1.,wash.x);
-  colour=mix(colour,vec3(.47,.68,.67),.6*under);
-  return mix(colour,vec3(.90,.94,.92),.75*edge*(wash.z<.24?1.:.55));
-}
-// A surf splat (material surfFoam; its fraction holds row and seed). Row 0 is the
-// swash front and row 1 the foam lace it leaves at its top; rows 2 to 4 are the white
-// bores of the three crests nearest the beach, shown once they have broken.
-void placeSurf(inout vec4 p,inout vec4 s,float code){
-  float row=floor(code*5.),seed=fract(code*5.)/.9,y=p.y,coast=coastDistance(vec2(0.,y));
-  if(row<2.){
-    vec3 wash=swash(y);
-    float inland=row<1.?wash.x+.25*(seed-.5):wash.y*(.78+.2*seed);
-    p.xyz=vec3(coast-inland,y,beachHeight(max(inland,0.),y)+.035);
-    if(row<1.){p.w*=smoothstep(.15,.8,wash.x)*(wash.z<.24?1.:.7);s.x*=1.25;}
-    else{
-      // The lace stays where the wave turned and soaks away before the next one comes.
-      p.w*=.75*smoothstep(.22,.34,wash.z)*(1.-smoothstep(.45,.95,wash.z))*smoothstep(.2,.5,seed);
-      s.xy*=vec2(.5,.75);
-    }
-  }else{
-    float w=swellOmega(),K=6.2831853*(row-1.-fract(swellPhase(0.,y)/6.2831853));
-    float offshore=seaGravity*floorSlope*K*K/(4.*w*w);
-    vec2 shift,xy=vec2(coast+offshore,y);float whitecap;
-    vec4 surf=seaSurface(xy,.4,shift,whitecap);
-    float breaking=swellAmplitude(offshore,swellGroup(swellPhase(offshore,y),y)).y;
-    // The white water rides on the front face of the crest and widens as it runs in.
-    p.xyz=vec3(xy+shift-vec2(.3,0.),max(surf.x,0.)+.07);
-    p.w*=breaking*(.72+.28*seed)*(1.-max(harbourShelter(xy),reefLee(xy)));
-    s.y*=1.+.5*seaRough();
-    s.x*=1.2+1.6*breaking*smoothstep(4.,25.,offshore);
-  }
+  return mix(sand,soaked,wet);
 }`;

@@ -15,7 +15,7 @@ set(0,'plain',               // no material; becomes `ground` on the ground laye
   'carPaint','screenGlass','sideGlass',     // tested as one range
   'leafSpray','coniferMass','ground');
 set(18,'wheelDust');         // dust, smoke, clods and snow thrown up by the wheels
-set(19,'inlandWater');       // carriers of the inland waters' surface; the fraction names the region (water-surface.js)
+set(19,'inlandWater');       // retired surface ID, kept for existing material tables
 set(20,'landmarkFar');       // coarse far copy of a landmark, faded in from 430 m and drawn up to 1600 m (suspension-bridge.js)
 set(21,'looseLeaf','loosePetal','looseStraw','looseStone');
 set(25,'riftWall');
@@ -28,8 +28,8 @@ set(40,'waterfallRivulet','waterfallSpray','waterfallSheet',   // one range; the
   'mesaFar','sandstoneDetail');
 set(48,'graniteDetail','valleyTerrain');
 set(52,'harbour');            // moved by the shader (harbour.js); the fraction holds a kind (afloat, mirror image, surf) and its payload
-set(58,'seaWater',            // the sea surface
-  'surfFoam','seaFoam',       // both carry a fraction: surf lines (row and seed) and foam patches (seed)
+set(58,'seaWater',            // retired surface and foam IDs (58–60)
+  'surfFoam','seaFoam',
   'cliffSurf',                // surf against the sea cliffs; its fraction holds kind and seed (cliffs.js)
   'pondWater','pondRipple');  // still pools (pond-water.js); fractions: the pool's number / 16, a ripple's seed
 set(64,'drawbridge',          // turned about its hinge by the shader (castle.js)
@@ -40,6 +40,7 @@ set(67,'mountainRoadPaint',
   'masonryStone');            // a castle stone, a rounded rectangle; the fraction sets its corners
 set(70,'pineCrown','pineTuft','oliveLeaf','oliveCrown');       // one range; olive from oliveLeaf upwards
 // Weather in the sky: stormCloud to the last bolt form one range.
+set(74,'roadSpan');
 set(80,'stormCloud','rainShaft','lightningBolt','lightningBolt1','lightningBolt2','rainDrop','star',
   'streetlampBulb','windowGlassFar','windowGlass','streetlampGlow',
   'officeGlassFar','officeGlass');   // reflective curtain walls; the fraction picks the tint
@@ -56,7 +57,7 @@ const groups=`
 // the falls) and what only flies (wheel dust and smoke, mist banks, rain). What changes the
 // ground (meteor craters, lava, fire: meteor.js, lava-shader.js, fire-shader.js) leaves it.
 bool noGround(int m){
-  return m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_cliffSurf||m==M_pondWater||m==M_pondRipple
+  return m==M_roadSpan||m==M_seaWater||m==M_seaFoam||m==M_surfFoam||m==M_cliffSurf||m==M_pondWater||m==M_pondRipple
     ||m==M_moatWater||m==M_inlandWater||(m>=M_waterfallRivulet&&m<=M_waterfallSheet)
     ||m==M_wheelDust||m==M_mistBank||m==M_rainDrop;
 }

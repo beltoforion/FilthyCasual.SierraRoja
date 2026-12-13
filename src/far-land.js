@@ -63,11 +63,9 @@ function sample(data,at,x,y,step,route,crowns){
   const height=(px,py)=>elevation(px,py)+(route.talus?.rise(px,py)??0);
   let c,z=0,land=0,gx=0,gy=0,weights=null,trees=0,scrub=0;
   const water=sea?null:route.inlandWater?.(x,y);
-  if(sea)c=[.085,.35,.43];
-  else if(water&&water.depth>.08){
-    // A lake or a river: level, and the colour of deep or shallow water under the sky.
-    const deep=Math.min(1,water.depth/1.6);
-    z=land=water.level-.05;c=[.27-.17*deep,.40-.12*deep,.41-.07*deep];
+  if(sea||water){
+    z=land=height(x,y)-.03*step;
+    c=[.39,.33,.23];
   }else{
     // The disc lies in the slope of the land over its own breadth (its sigma either side): on a
     // volcano's flank it follows the flank and does not stick out over its outline as a shelf, and
@@ -101,7 +99,7 @@ function sample(data,at,x,y,step,route,crowns){
     c=c.map((v,k)=>(v+(tone[k]-v)*share)*(1-.35*share)*waves);
   }
   const sigma=.80*step;
-  data.set([x,y,z,sigma,sigma,.02*step,c[0],c[1],c[2],0,.99,2,gx,gy,sea?M.seaWater:duneField(x,y)>.01?M.duneSand:M.ground],at);
+  data.set([x,y,z,sigma,sigma,.02*step,c[0],c[1],c[2],0,.99,2,gx,gy,duneField(x,y)>.01?M.duneSand:M.ground],at);
   // The crowns: each slot holds a tree by the chance its biome gives it, at a place, of a
   // size and in a colour that hang on the sample's place alone.
   const each=step*step/10000/crowns;

@@ -27,6 +27,25 @@ const band=(from,to)=>{
 const coast=band(250,900),hills=band(1500,2600),highland=band(4500,7000);
 assert.ok(coast<16&&hills>coast+8&&highland>hills+25,`Küste ${coast.toFixed(0)} m, Hügel ${hills.toFixed(0)} m, Hochland ${highland.toFixed(0)} m`);
 
+// On the flood map the old hills produced nearly identical east-west
+// bands every 2π × 145 m. Count low ground along each transect, allowing
+// for the inland rise of the plains, and check for a repeating pattern.
+const low=[];
+for(let y=-1800;y<=2400;y+=24){
+  let cells=0;
+  for(let x=-3200;x<480;x+=24)if(elevation(x,y)<4.8+.0055*(shoreline(y)-x))cells++;
+  low.push(cells);
+}
+const mean=low.reduce((a,b)=>a+b,0)/low.length;
+for(let lag=30;lag<=46;lag++){
+  let aa=0,bb=0,ab=0;
+  for(let i=lag;i<low.length;i++){
+    const a=low[i]-mean,b=low[i-lag]-mean;
+    aa+=a*a;bb+=b*b;ab+=a*b;
+  }
+  assert.ok(ab<.65*Math.sqrt(aa*bb),`Tiefland wiederholt sich alle ${lag*24} m`);
+}
+
 // Valleys drain to the sea: the lowest ground at each distance from the coast keeps rising inland.
 // This holds from the coast to the foothills; among the mountains the valleys wind around the massifs.
 let before=-Infinity;

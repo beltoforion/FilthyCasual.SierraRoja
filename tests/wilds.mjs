@@ -41,10 +41,10 @@ assert.ok(circles>=1,'Steinkreise kommen vor');
 for(const name of ['saguaro','outcropRed','acacia','termite','cypress','lavender','pine','fern','cherry','birchGold','birchFlame','mushrooms','spruce','fir','spruceOld','spruceYoung','outcropSnow','goldGrass','boulderRed'])
   assert.ok(used.has(name),name+' kommt nirgends vor');
 
-// Roads and their verges stay as authored, and so do the authored regions.
+// Only the road footprint is unavailable to roots.
 for(let ix=-2;ix<18;ix++)for(const iy of [-2,-1,0,1]){
   for(const t of [...wilds.cell(ix,iy).big,...wilds.cell(ix,iy).small])
-    assert.ok(wilds.roadDistance(t.x,t.y)>97,`Element ${wilds.roadDistance(t.x,t.y).toFixed(0)} m neben der Straße`);
+    assert.ok(wilds.roadDistance(t.x,t.y)>4.42,`Element ${wilds.roadDistance(t.x,t.y).toFixed(0)} m neben der Straße`);
 }
 assert.equal(wilds.wildness(500,30),0);
 assert.equal(wilds.wildness(500,-400),1);

@@ -26,7 +26,7 @@ try{
     canvas.width=800;canvas.height=400;
     document.querySelector('#loading').hidden=true;
     document.querySelector('#more-panel').hidden=false;
-    window.shots=setupScreenshots(canvas,()=>{});
+    window.shots=setupScreenshots(canvas);
     shots.ready();
     window.writes=[];
     Object.defineProperty(navigator,'clipboard',{value:{
@@ -36,11 +36,15 @@ try{
       }
     }});
   });
-  await page.click('#screenshot-copy');
-  assert.equal(await page.evaluate(()=>writes.length),1,'request clipboard access during the click');
+  assert.equal(await page.locator('#screenshot-copy').count(),0);
+  await page.click('#screenshot');
   await page.evaluate(()=>shots.capture(['Test']));
   await page.waitForSelector('#download-shot:visible');
-  assert.equal(posts,0,'direct copy is independent of the archive');
+  assert.equal(posts,1);
+  assert.equal(await page.evaluate(()=>writes.length),0);
+  await page.click('#copy-image');
+  await page.waitForSelector('#copy-image:enabled');
+  assert.match(await page.textContent('#shot-message'),/Could not copy/);
   assert.equal(await page.isVisible('#shot-path'),false);
   const [download]=await Promise.all([page.waitForEvent('download'),page.click('#download-shot')]);
   const png=await readFile(await download.path());
@@ -57,7 +61,7 @@ try{
   await page.click('#screenshot');
   await page.evaluate(()=>shots.capture(['Offline']));
   await page.waitForSelector('#copy-image:visible');
-  assert.equal(posts,1);
+  assert.equal(posts,2);
   await page.click('#copy-image');
   assert.equal(await page.evaluate(()=>writes.length),3);
   assert.deepEqual(errors,[]);

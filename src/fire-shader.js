@@ -10,7 +10,7 @@
 //     blackens the trunk as high as its flames reach, a crown fire takes every
 //     leaf and needle and leaves a black skeleton, whose embers glow on
 //   - the ground chars as the front passes, ash shows as it cools
-// and all of it stays, because the record stays. Broad ground splats, walls and
+// Recovery follows the same clock. Broad ground splats, walls and
 // the light of the fire on everything around it come from a second, coarse map
 // (16 m cells, bilinear): light, burnt share and smoke near the ground.
 //
@@ -84,6 +84,18 @@ bool fireRead(vec2 xy,out float since,out float burn,out int sev,out bool renewe
   float along=clamp(dot(fract(g)-.5,d)/(abs(d.x)+abs(d.y))+.5,0.,1.);
   since=ticks*${fireTick}-cross*along;
   return true;
+}
+// Ground cover greens first. A scorched crown can refoliate, while a
+// severe fire leaves a snag which decays before a young tree takes over.
+float fireRecovery(float age,int severity,inout vec4 p,inout vec4 s){
+  if(age<600.)return 1.;
+  if(batchKind==3&&severity>=2){
+    float young=smoothstep(2700.,severity==3?8900.:7200.,age);
+    float size=1.-.91*smoothstep(1800.,2700.,age)*(1.-young);
+    p.xyz*=size;s.xyz*=size;
+    return 1.-smoothstep(2700.,3700.,age);
+  }
+  return 1.-smoothstep(600.,batchKind==3?5400.:batchKind==8?3600.:2700.,age);
 }
 // The coarse map at a place: r light of the fire, g burnt share, b smoke near the ground.
 vec4 fireGlowAt(vec2 xy){
@@ -176,6 +188,7 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
       +.8*vec2(sin(world.y*1.7+1.3*sin(world.x*.9)),sin(world.x*1.9+1.7*sin(world.y*1.1)));
     float since,burn;int sev;bool renewed;
     bool here=fireRead(warp,since,burn,sev,renewed)&&since>0.;
+    if(here)keep*=1.-smoothstep(900.,3600.,since);
     float own=here?smoothstep(0.,4.,since):0.;
     // (A broad splat reads the coarse map some metres beside itself: the edge of a burn seen from far is ragged too.)
     float burntShare=keep*mix(own,smoothstep(.36,.60,fireGlowAt(world.xy+4.*(warp-world.xy)).g+.22*(h1-.5)),smoothstep(6.,16.,max(s.x,s.y)));
@@ -208,7 +221,7 @@ void fireSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
   // A fire that has only just started is small: its flames grow with the fire around them.
   float surge=fireSurge(at);surge=(.25+2.2*surge*surge)*(.3+.7*smoothstep(0.,.22,fireGlowAt(at).r));
   float delay=batchKind==3||batchKind==8?${healTimes.delay.toFixed(2)}*fireHash(vec3(floor(at*4.),.5)):0.;
-  float keep=fireHealed(at,renewed,delay,.5);
+  float keep=fireHealed(at,renewed,delay,.5)*fireRecovery(since,sev,p,s);
   if(keep<=0.)return;
   float wet=1.-.85*rain;
   if(batchKind==3){

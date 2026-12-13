@@ -350,7 +350,7 @@ export function* addFarmlandSteps(land,route,height){
       const u=(i+.5)*along,v=(j+.5)*across,x=cx+u*c-v*s,y=cy+u*s+v*c;
       const edge=Math.min(x-field.x0,field.x1-x,y-field.y0,field.y1-y);
       // Fields end where roads, the town, the red desert valley, groves and dunes begin.
-      if(edge<1.3||inTown(x,y)||route.nearest(x,y).d<7.4)continue;
+      if(edge<1.3||inTown(x,y)||route.pavementDistance(x,y)<=0)continue;
       if(mesaValley(x,y)>.08||groveDensity(x,y)>.15||duneField(x,y)>.05||(route.talus?.rise(x,y)??0)>.3)continue;
       const z=height(x,y),gx=height(x+.5,y)-height(x-.5,y),gy=height(x,y+.5)-height(x,y-.5);
       if(Math.hypot(gx,gy)>.34||shaded(x,y))continue;

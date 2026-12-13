@@ -131,6 +131,7 @@ export function makePondMirror(ponds,{instances,modelCount,extentOf,spanOf}){
       copies.push({t,kind,k,e,level:p.level});
     }
   });
+  const sources=new Map(copies.map(c=>[c.t,-1]));
   const records=new Float32Array(Math.max(1,copies.length)*instanceFloats);
   copies.forEach((c,i)=>packInstance(records,i*instanceFloats,{...c.t,z:c.t.z+10000*(c.k+1)},c.t.grade??c.t.width??1));
   const rows=Math.max(1,Math.ceil(2*copies.length/2048));
@@ -139,13 +140,14 @@ export function makePondMirror(ponds,{instances,modelCount,extentOf,spanOf}){
   const active=new Uint8Array(pondLimit);
   let near=0,first=0;
   return {
+    bindPlant(t,offset){if(sources.has(t))sources.set(t,offset)},
     rows,copies:copies.length,ponds:Math.min(ponds.length,pondLimit),
     // offset: the first texel of the block, poseOffset: that of the instance records.
     place(offset,poseOffset){first=(offset-poseOffset)/2;this.offset=offset},
     uniforms(shader){shader.uniform4fv('pondShape[0]',shape)},
     // Chooses the copies in view, uploads them and returns their batches.
     // car: the player's car {x,y}, carBatch: its batch, to mirror it in a pool nearby.
-    frame(shader,store,cam,hf,vf,car,carBatch){
+    frame(shader,store,cam,hf,vf,car,carBatch,plants){
       const [ex,ey]=cam.eye,batches=[];
       let count=0;
       ponds.slice(0,pondLimit).forEach((p,k)=>{
@@ -167,6 +169,13 @@ export function makePondMirror(ponds,{instances,modelCount,extentOf,spanOf}){
           ?sphereVisible(cam,hf,vf,t.x,t.y,2*c.level-t.z,e.fromOrigin*2.1*t.scale+1)
           :sphereVisible(cam,hf,vf,t.x,t.y,2*c.level-t.z-e.centre*t.scale,e.fromCentre*t.scale+1);
         if(!visible)continue;
+        const src=sources.get(t);
+        if(src>=0){
+          const dst=i*instanceFloats;
+          records[dst+3]=plants[src+3];
+          records[dst+6]=plants[src+6];
+          records[dst+7]=plants[src+7];
+        }
         selector.keep(((c.kind===3?0:1)*modelCount+t.model)*3+level,i);
       }
       const kept=selector.finish(records,out);

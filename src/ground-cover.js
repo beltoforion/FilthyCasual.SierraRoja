@@ -33,7 +33,11 @@ export function makeCoverTile(tx,ty,level,route){
     // A cell reaching into the castle moat or standing in a river or lake (riverscape.js) grows nothing, as open water in the bog (4);
     // nor does the swept paving of the industrial quarter, which carries no gravel either.
     // The bare scoria of the volcano's upper cone (volcano.js) grows no grass.
-    const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y),birch=route.castle?.moatCell(x,y,step)||route.waterCell?.(x,y,step)||sweptPaving(x,y)||paseoPaving(x,y)?4:birchFloor(x,y);
+    const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y);
+    // Keep fine sediment on gently sloping beds. As water retreats these
+    // grains give the new root positions a visible contact surface.
+    const sealed=route.castle?.moatCell(x,y,step)||sweptPaving(x,y)||paseoPaving(x,y);
+    const birch=sealed?4:route.waterCell?.(x,y,step)?(gx*gx+gy*gy<.25&&near.d>6?5:4):birchFloor(x,y);
     data.set([x,y,ground(x,y,near),step,
       gx,gy,cliffShore(x,y,shoreline(y)-x),birch??(autumn>.02?2+Math.min(autumn,.999):Math.max(woods(x,y),pinarCover(x,y))),
       near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d+pad),near.pastEnd?4.42+near.pastEnd:near.offset+Math.sign(near.offset)*pad,

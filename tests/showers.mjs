@@ -125,7 +125,8 @@ const map=makeShowerMap();
 { // The shaders: one map for rain, wetness and deck; the near rain is gated per drop; the wet
   // ground, the haze and the light shafts read the showers.
   assert.match(showerShader,/vec4 showerAt\(vec2 xy\)/);
-  assert.match(rainShader,/if\(shower\)opacity\*=showers\.w\*showerAt\(at\.xy\)\.r;/);
+  // Incoming shower fronts and condensate from the local water cycle.
+  assert.match(rainShader,/if\(shower\)opacity\*=max\(showers\.w\*showerAt\(at\.xy\)\.r,.*waterField\(at\.xy\)\.a/);
   assert.ok(near(showerRainWind[0]*cumulusWind[1]-showerRainWind[1]*cumulusWind[0],0,.01),'der Schauerregen fällt mit dem Wolkenwind');
   assert.match(lightingShader,/float groundWet=0\.;/);
   assert.match(lightingShader,/float wet=groundWet\*paved;/);

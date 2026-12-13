@@ -1,7 +1,12 @@
-// One inundation field serves the water mesh, the hull and the bed. The expensive
-// arrays and the terrain survey are needed only when a wave is called.
-import {makeTsunamiFlow,tsunamiGrid,settleTsunami} from './tsunami-flow.js';
+// Shared water field for weather, sea, channels, flooded terrain and biota.
+// A tsunami changes the open boundary. It never replaces existing storage.
+import {incident,makeTsunamiFlow,tsunamiGrid} from './tsunami-flow.js';
 import {shoreline,smooth} from './regions.js';
+import {boundaryField,connectedWater,suppliedDepth} from './water-boundary.js';
+import {makeRiverBed} from './river-bed.js';
+import {streamCells} from './streams.js';
+import {makeWaterCycle} from './water-cycle.js';
+import {makeEarthworks} from './road-works.js';
 import {surveyRock} from './geology.js';
 
 const {nx,ny,x0,y0,dx}=tsunamiGrid,count=nx*ny;
@@ -16,18 +21,21 @@ function sample(values,x,y){
 // Mobile load is a volume of sediment per unit bed area. Exchange with the
 // bed and conservative upwind transport are separate from water mass. The
 // erodible thickness and rate are game parameters, not a local soil survey.
-export function moveSediment(flow,soil,dt){
+export function moveSediment(flow,soil,dt,runoff=false){
+  const minimum=runoff ? .065 : .08;
   const {bed,depth,vx,vy}=flow,{load,next,change,limit}=soil;
   next.fill(0);
   for(let k=0;k<count;k++){
     const h=depth[k],u=vx[k],v=vy[k];
-    if(!load[k]&&(!limit[k]||h<.08))continue;
+    if(!load[k]&&(!limit[k]||h<minimum))continue;
     const speed2=u*u+v*v;
     const shear=6.13125*speed2/Math.cbrt(Math.max(.12,h));
-    const transport=h<.08?0:Math.min(.035*h,.00012*Math.max(0,shear-7));
+    // Even shallow concentrated runoff entrains fine sediment. Thin
+    // sheet flow does not cut channels across the whole hillside.
+    const transport=h<minimum?0:Math.min(.035*h,(runoff ? .000035 : .00012)*Math.max(0,shear-(runoff?9:7)));
     let mass=load[k];
     // Faster exchange in shallow, slack water. A drying cell strands its load.
-    const delta=mass>transport?Math.min(.95-change[k],(mass-transport)*(h<.08?1:dt/(1+.24*h))):
+    const delta=mass>transport?Math.min(.95-change[k],(mass-transport)*(h<minimum?1:dt/(1+.24*h))):
       -Math.min(Math.max(0,limit[k]+change[k]),(transport-mass)*dt*.45);
     change[k]+=delta;bed[k]+=delta;mass-=delta;
     if(mass<=0)continue;
@@ -44,7 +52,7 @@ export function moveSediment(flow,soil,dt){
 // Extend the free surface into the first dry cell, cutting the edge where it
 // meets the rising bed. Interpolating bed+depth across a dry mountain instead
 // would draw a steep sheet of water climbing the mountain.
-function surface(flow,level,wet){
+function surface(flow,level,wet,cliff){
   const {depth,bed}=flow;
   for(let k=0;k<count;k++){
     const h=depth[k];
@@ -60,7 +68,11 @@ function surface(flow,level,wet){
     if(i&&depth[k+nx-1]>.025)z=Math.min(z,bed[k+nx-1]+depth[k+nx-1]);
     if(i<nx-1&&depth[k-nx+1]>.025)z=Math.min(z,bed[k-nx+1]+depth[k-nx+1]);
     level[k]=Math.min(z,bed[k]);
-    wet[k]=z===Infinity?-dx:Math.min(0,z-bed[k]);
+    // A cliff top blocks flow, but a vertical face does not form a ramp
+    // across the 16 m cell. Clip at the rock's foot. Zero still excludes
+    // dry triangles and the hull on the summit, and the rock occludes
+    // the water where the face projects beyond the sample.
+    wet[k]=z===Infinity?-dx:Math.min(0,z-bed[k]+cliff[k]);
   }
   // Blend the remote fringe back into the procedural world. Keep the
   // solver's outflow independent of the mesh and hull interpolation.
@@ -76,12 +88,38 @@ function surface(flow,level,wet){
   }
 }
 
-export function makeTsunami(route){
-  let flow=null,soil,level,wet,force,previous,settled,preparing=null,elapsed=0,frame=0,dirty=false;
-  const wave={active:false,time:0,version:0,mix:1,change:null,water:null,last:null,
-    start,step,levelAt,current,height:(x,y)=>wave.change&&inside(x,y)?sample(wave.change,x,y):0,
+export function makeWaterSystem(route){
+  let flow=null,soil,level,wet,force,previous,cycle,preparing=null,elapsed=0,frame=0,dirty=false;
+  let pending=null,waterDirty=false,weatherTime=0;
+  let bankTime=0,terrain=null,nextImpact=0,lavaRow=0,lavaRows=0;
+  const earth=makeEarthworks(reshape);
+  const wave={earth,wetAt,markWaterDirty(){waterDirty=true},grade(cuts){
+    for(const cut of cuts)earth.write(...cut);
+    waterDirty=true;
+  },crest:40,banks:null,active:false,visible:false,cycle:null,marine:null,reserve:null,time:0,version:0,airVersion:0,mix:1,change:null,water:null,last:null,cliff:null,
+    start,step,levelAt,current,seaOffset,stressAt,baseLevel,waterAt,bedAt,displacement,
+    snowAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,sample(cycle.snow,x,y)/.081):0,
+    cloudAt:(x,y)=>cycle&&inside(x,y)?cycle.air.cover(cell(x,y)):0,
+    rainAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,cycle.air.rain[cycle.air.tiles[cell(x,y)]]/.00072):0,
+    dampAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,cycle.soil[cell(x,y)]/.045):0,
+    restoreWater(data){
+      if(!flow&&data?.depth?.length===count)pending=data;
+    },
+    takeWater(){
+      if(!flow||!waterDirty)return null;
+      waterDirty=false;
+      // IndexedDB clones these typed arrays synchronously on put.
+      return {depth:flow.depth,load:soil.load,vx:wave.active?flow.vx:null,vy:wave.active?flow.vy:null,
+        earth:earth.tiles,bridges:route.crossings?.save(),active:wave.active,crest:wave.crest,frame,bankTime,bankAges:route.bankHabitat?.save(),marshAge:cycle.marshAge,marshStage:cycle.marshStage,
+        snow:cycle.snow,vapour:cycle.air.vapour,cloud:cycle.air.cloud,soil:cycle.soil,wetTime:cycle.wetTime,quietTime:cycle.quietTime};
+    },
+    height:(x,y)=>wave.change&&inside(x,y)?sample(wave.change,x,y)+earth.sample(x,y):0,
     beginHeal(){
-      preparing=settled=flow=soil=level=wet=force=previous=null;
+      preparing=flow=soil=level=wet=wave.cliff=force=previous=null;
+      cycle=wave.cycle=wave.marine=wave.reserve=pending=terrain=null;
+      earth.restore();route.crossings?.restore();wave.banks=null;bankTime=0;route.bankHabitat?.restore();
+      nextImpact=lavaRow=lavaRows=0;
+      wave.visible=waterDirty=false;weatherTime=elapsed=frame=0;wave.mix=1;
       wave.active=false;wave.water=wave.last=wave.change=null;wave.version++;dirty=false;wave.time=0;
     },
     endHeal(){},
@@ -97,13 +135,30 @@ export function makeTsunami(route){
       if(bed.length===count){wave.change=bed;wave.version++}
     }
   };
-  function start(){
-    if(wave.active||route.heal?.active)return false;
-    wave.active=true;wave.time=elapsed=frame=0;
-    settled=null;preparing=survey();
+  function start(crest=40){
+    if(wave.active||pending?.active||route.heal?.active)return false;
+    if(![5,15,30,40].includes(crest))return false;
+    wave.crest=crest;wave.active=true;wave.time=elapsed=frame=0;
+    if(flow){
+      weatherTime=0;
+      flow.time=0;flow.syncDepth();previous.fill(0);force.fill(0);
+      for(const house of soil.buildings)house.stress=0;
+    }else preparing??=survey();
     return true;
   }
+  function baseLevel(x,y){
+    if(route.waters)for(const body of route.waters){
+      const z=body(x,y);
+      if(z!=null)return z;
+    }
+    return null;
+  }
   function* survey(){
+    const reserve=field(),channel=field(),permeability=field();
+    terrain=field();earth.restore(pending?.earth);route.crossings?.restore(pending?.bridges);
+    const impacts=route.impacts?.impacts??[];
+    while(nextImpact<impacts.length&&impacts[nextImpact].settled)nextImpact++;
+    const stages=new Map();
     const ground=field(),roughness=field().fill(.025),limit=field(),exposed=new Uint8Array(count);
     const density=new Uint16Array(count);
     const buildings=[];
@@ -132,8 +187,16 @@ export function makeTsunami(route){
         const x=x0+i*dx,k=j*nx+i,near=route.nearest(x,y);
         const floor=route.ground(x,y,near);
         const solid=near.d>near.half+2&&rock[k]>floor+.5;
-        const z=(solid?rock[k]:floor)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+        terrain[k]=earth.sample(x,y)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+        const z=(solid?rock[k]:floor)+terrain[k];
         ground[k]=z+change[k];
+        const native=baseLevel(x,y);
+        if(native!=null&&native>0&&native>z-terrain[k]){
+          stages.set(k,native);channel[k]=Math.max(0,native-ground[k]);
+        }
+        permeability[k]=roughness[k]>.05||near.d<=near.half ? .04 : solid ? .12 : density[k] ? .95 : .64;
+        // Reuse the survey scratch buffer for the gap above the local terrain.
+        rock[k]=solid?rock[k]-floor:0;
         // The pier restaurant stands on piles over the sea.
         // Count exposed structures even where the bed itself is submerged.
         if(roughness[k]>.05||z>=0&&x<=coast)exposed[k]=1;
@@ -144,22 +207,62 @@ export function makeTsunami(route){
       }
       if(j%4===3)yield;
     }
-    const initialDepth=flow?.depth;
-    flow=makeTsunamiFlow({ground,shoreline,roughness,initialDepth});
+    const marine=connectedWater(ground,nx,ny,channel);
+    if(route.streams){
+      for(const [k,{level,depth}] of streamCells(route.streams,tsunamiGrid,ground)){
+        if(marine[k])continue;
+        // Allow later rockfall, craters, lava and sediment to change the bed.
+        ground[k]=level-depth+terrain[k]+change[k];
+        stages.set(k,level);channel[k]=Math.max(0,level-ground[k]);
+      }
+    }
+    flow=makeTsunamiFlow({ground,shoreline,roughness,channel,wave:t=>incident(t,wave.crest)});
+    for(let k=0;k<count;k++){
+      reserve[k]=marine[k]?Math.max(0,-flow.bed[k]):channel[k];
+      flow.depth[k]=Math.max(channel[k],pending?.depth[k]??reserve[k]);
+    }
+    wave.marine=marine;wave.reserve=reserve;
+    cycle=wave.cycle=makeWaterCycle(flow,{reserve,marine,permeability});
+    const load=pending?.load??field();
+    if(pending){
+      for(const key of ['soil','wetTime','quietTime','snow'])cycle[key].set(pending[key]);
+      route.bankHabitat?.restore(pending.bankAges);
+      bankTime=pending.bankTime??0;
+      if(pending.marshAge)cycle.marshAge.set(pending.marshAge);
+      if(pending.marshStage)cycle.marshStage.set(pending.marshStage);
+      cycle.air.vapour.set(pending.vapour);cycle.air.cloud.set(pending.cloud);
+      if(pending.active){
+        wave.crest=pending.crest??40;wave.active=true;frame=pending.frame;
+        flow.time=wave.time=frame<=3000?frame*.1:300+(frame-3000)*.2;
+        flow.vx.set(pending.vx);flow.vy.set(pending.vy);
+      }
+      pending=null;
+    }
+    flow.syncDepth();
     wave.change=change;
-    soil={limit,exposed,buildings,change,load:field(),next:field()};
-    level=field();wet=field();force=field();previous=new Uint8Array(count);
+    soil={limit,exposed,buildings,change,load,next:field(),stages,channel};
+    if(route.waterRegions){
+      wave.banks=makeRiverBed([...route.waterRegions,boundaryField(route.ground)],tsunamiGrid);
+      wave.banks.update(change,terrain);
+    }
+    wave.airVersion++;wave.cliff=rock;level=field();wet=field();force=field();previous=new Uint8Array(count);
     wave.water=new Float32Array(count*4);wave.last=wave.water.slice();
     update();wave.last.set(wave.water);
+    route.bankHabitat?.step(wave,0);
   }
   function update(){
-    surface(flow,level,wet);
+    surface(flow,level,wet,wave.cliff);
     const {vx,vy}=flow;
+    let show=wave.active;
     const data=wave.last;wave.last=wave.water;wave.water=data;
     for(let k=0;k<count;k++){
-      data[4*k]=level[k];data[4*k+1]=wet[k];data[4*k+2]=vx[k];data[4*k+3]=vy[k];
+      // The fine bed supplies channel depth. The mobile column carries its
+      // excess, including any water that spills beyond the initial banks.
+      const h=wave.marine[k]?wet[k]:wet[k]-wave.reserve[k];
+      data[4*k]=level[k];data[4*k+1]=h;data[4*k+2]=vx[k];data[4*k+3]=vy[k];
+      if(!show&&(wave.marine[k]?Math.abs(level[k])>.035&&wet[k]>0:h>.035))show=true;
     }
-    wave.version++;
+    wave.visible=show;wave.version++;
   }
   function damage(dt){
     if(!route.impacts)return;
@@ -195,39 +298,137 @@ export function makeTsunami(route){
     }
     if(changed)route.impacts.finishSurge();
   }
-  function step(dt){
-    if(!wave.active)return;
+  // Rain can initialise the field long before a crater or lava dam forms.
+  // Change the bed under existing water, leaving the column volume alone.
+  function reshape(i,j){
+    const x=x0+i*dx,y=y0+j*dx,k=i+j*nx;
+    const dz=earth.sample(x,y)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+    flow.bed[k]+=dz-terrain[k];terrain[k]=dz;
+  }
+  function updateTerrain(){
+    const impacts=route.impacts?.impacts;
+    while(impacts&&nextImpact<impacts.length&&impacts[nextImpact].settled){
+      const {x,y,r}=impacts[nextImpact++],reach=3*r+dx;
+      const left=Math.max(0,Math.floor((x-reach-x0)/dx)),right=Math.min(nx-1,Math.ceil((x+reach-x0)/dx));
+      for(let j=Math.max(0,Math.floor((y-reach-y0)/dx));j<ny&&y0+j*dx<=y+reach;j++)
+        for(let i=left;i<=right;i++)reshape(i,j);
+    }
+    const lava=route.lava,box=lava?.map;
+    if(!box)return;
+    if(lava.erupting||box.flowing)lavaRows=ny;
+    // Spread the survey over eight ticks, then finish the last pass.
+    if(!lavaRows)return;
+    const left=Math.max(0,Math.floor((box.x0-x0)/dx)),right=Math.min(nx-1,Math.ceil((box.x0+box.n*box.cell-x0)/dx));
+    for(let j=lavaRow;j<ny;j+=8){
+      if(y0+j*dx<box.y0||y0+j*dx>box.y0+box.rows*box.cell)continue;
+      for(let i=left;i<=right;i++)reshape(i,j);
+    }
+    lavaRow=(lavaRow+1)%8;lavaRows=Math.max(0,lavaRows-Math.ceil(ny/8));
+  }
+  // The permanent spring supply follows the new bed. An aggraded
+  // reach can close completely. Keep flood storage separate from this
+  // exchange so reloading a changed bed does not create another surge.
+  function refreshBanks(){
+    for(const [k,stage] of soil.stages){
+      if(wave.marine[k])continue;
+      const base=Math.max(0,stage-flow.bed[k]),old=wave.reserve[k];
+      const added=Math.fround(base)-old;
+      if(!added)continue;
+      wave.reserve[k]=soil.channel[k]=base;
+      flow.depth[k]=Math.max(wave.reserve[k],flow.depth[k]+added);
+      cycle.budget.springs+=added;
+    }
+    bankTime++;
+    if(bankTime>=5){
+      bankTime=0;
+      wave.banks?.update(wave.change,terrain);
+    }
+  }
+  function step(dt,weather=null){
+    if(route.heal?.active)return;
+    const storm=weather?.storm===true,showers=weather?.showers;
+    if(!flow&&!preparing){
+      if(!pending&&!storm&&!showers&&!weather?.snow&&!route.bankHabitat)return;
+      preparing=survey();
+    }
     if(preparing){
-      const start=performance.now();
-      do{if(preparing.next().done){preparing=null;break}}while(performance.now()-start<5);
-      return;
+      const start=performance.now(),budget=wave.active||pending?5:1.5;
+      do{if(preparing.next().done){preparing=null;break}}while(performance.now()-start<budget);
+      if(preparing)return;
     }
     elapsed+=dt;
-    // Keep solving through the backwash and the reflected waves. Once the
-    // surge has spent 15 minutes draining, relax the residual flow toward
-    // the spill levels of the surviving pools over a further three minutes.
-    while(elapsed+1e-9>=(frame<3000?.1:.2)&&wave.active){
-      const tick=frame<3000?.1:.2;
-      elapsed-=tick;frame++;
-      wave.time=frame<=3000?frame*.1:300+(frame-3000)*.2;
-      if(wave.time<=900){
+    // High-energy flow needs a short CFL-limited step. Quiet drainage
+    // uses the same columns and bed with local, bounded face transfers.
+    while(true){
+      const fast=wave.active,tick=fast?(frame<3000?.1:.2):1;
+      if(elapsed+1e-9<tick)break;
+      elapsed-=tick;
+      if(fast){
+        frame++;wave.time=frame<=3000?frame*.1:300+(frame-3000)*.2;
         flow.step(tick);
         if(frame%2===0||tick===.2){moveSediment(flow,soil,.2);dirty=true}
         if(frame%5===0)damage(tick*5);
-      }else{
-        if(!settled)settled=settleTsunami({...flow,depth:flow.depth.slice(),vx:field(),vy:field()});
-        const fraction=1/(6901-frame);
-        for(let k=0;k<count;k++){
-          flow.depth[k]+=(settled.depth[k]-flow.depth[k])*fraction;
-          flow.vx[k]*=1-fraction;flow.vy[k]*=1-fraction;
-        }
-        if(frame===6900){wave.active=false;soil=previous=force=settled=null}
       }
-      update();
+      weatherTime+=tick;
+      let changed=fast;
+      if(weatherTime>=1-1e-8){
+        const span=weatherTime;weatherTime=0;
+        updateTerrain();
+        refreshBanks();
+        const wetLand=cycle.weather(span,weather??{});
+        wave.airVersion++;waterDirty=true;
+        if(fast)flow.syncDepth();
+        else{
+          changed=cycle.runoff()||wetLand||wave.visible;
+          if(changed){
+            moveSediment(flow,soil,span,true);
+            dirty=true;
+          }
+        }
+        cycle.exposure(span);
+      }
+      if(wave.active&&wave.time>=900)wave.active=false;
+      if(changed){update();waterDirty=true}
+      if(weatherTime===0)route.bankHabitat?.step(wave,5,bankTime,5);
     }
     wave.mix=wave.active?Math.max(0,elapsed/(frame<3000?.1:.2)):1;
   }
-  // Sample the same two triangles and the same two instants as the mesh.
+  function seaOffset(x,y){
+    if(!flow||!inside(x,y)||!wave.marine[cell(x,y)])return 0;
+    const h=sampleWater(x,y,1);
+    // A drawn-down shelf may emerge. Dry vertices in surface() carry
+    // shoreline extrapolation, so clamp them to the exposed bed.
+    return h>0?sampleWater(x,y,0):Math.min(0,sample(flow.bed,x,y));
+  }
+  function displacement(x,y){
+    return wave.height(x,y)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+  }
+  function bedAt(x,y){return route.ground(x,y)+displacement(x,y)}
+  // Mean surface at the root, without individual wind waves.
+  function waterAt(x,y){
+    const flood=levelAt(x,y),native=baseLevel(x,y);
+    if(native!=null)return flood==null?native:Math.max(native,flood);
+    if(flood!=null)return flood;
+    return suppliedDepth(route.ground,x,y,wave.banks)>0?seaOffset(x,y):null;
+  }
+  // The tool sees shallow films below the 4 cm draw threshold as well.
+  function wetAt(x,y,z){
+    if(!flow||!inside(x,y))return true;
+    const k=cell(x,y),tile=cycle.air.tiles[k];
+    if(cycle.air.external[tile]>0||cycle.air.rain[tile]>0||cycle.snow[k]>.001)return true;
+    const surface=z??((route.surface??route.ground)(x,y)+displacement(x,y));
+    const level=waterAt(x,y);
+    if(level!=null&&level>=surface)return true;
+    if(sampleWater(x,y,1)>0&&sampleWater(x,y,0)>=surface)return true;
+    return flow.depth[k]>.0001&&flow.depth[k]<.025&&flow.bed[k]+flow.depth[k]>=surface;
+  }
+  function stressAt(x,y,z){
+    if(!cycle||!inside(x,y))return 0;
+    const age=cycle.wetTime[cell(x,y)];
+    if(z==null||age<=0)return age;
+    const stage=waterAt(x,y);
+    return stage!=null&&stage>z+displacement(x,y)+.08?age:0;
+  }
   function sampleWater(x,y,channel){
     const u=(x-x0)/dx,v=(y-y0)/dx,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
     const k=4*(i+j*nx)+channel;
@@ -235,14 +436,40 @@ export function makeTsunami(route){
       data[k+4*(nx+1)]*(a+b-1)+data[k+4]*(1-b)+data[k+4*nx]*(1-a);
     return value(wave.last)*(1-wave.mix)+value(wave.water)*wave.mix;
   }
-  function levelAt(x,y){
-    if(!flow||!inside(x,y)||sampleWater(x,y,1)<.04)return null;
+  // Same wet support as waterStateShader. On a bank the coarse signed
+  // depth can be negative even though the finer channel bed is submerged.
+  // Keep the rise for the hull, vegetation and wheels as well as the mesh.
+  function bankLevel(x,y){
+    const ref=baseLevel(x,y);
+    if(!(ref>0))return null;
     const z=sampleWater(x,y,0);
-    return z>.035?z:null;
+    if(z<=ref+.035)return null;
+    const u=(x-x0)/dx,v=(y-y0)/dx,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+    const k=i+j*nx,t=1-a-b;
+    const read=n=>wave.last[n]*(1-wave.mix)+wave.water[n]*wave.mix;
+    const donor=n=>{
+      const h=read(4*n+1);
+      return h>.04&&Math.abs(read(4*n)-z)<.55+.025*h?1:0;
+    };
+    const share=t>=0?t*donor(k)+a*donor(k+1)+b*donor(k+nx)
+      :-t*donor(k+1+nx)+(1-b)*donor(k+1)+(1-a)*donor(k+nx);
+    const lift=(z-ref)*smooth(share/.04);
+    return lift>.035?ref+lift:null;
+  }
+  function levelAt(x,y){
+    if(!wave.visible||!flow||!inside(x,y))return null;
+    const h=sampleWater(x,y,1);
+    if(h<=.04)return h<=-dx?null:bankLevel(x,y);
+    const z=sampleWater(x,y,0);
+    return z>.035||!wave.marine[cell(x,y)]?z:null;
   }
   function current(x,y,out){
-    if(levelAt(x,y)==null)return false;
+    if(!flow||!inside(x,y)||sampleWater(x,y,1)<.04)return false;
+    if(!wave.active&&wave.marine[cell(x,y)]&&Math.abs(sampleWater(x,y,0))<.035)return false;
     out[0]=sampleWater(x,y,2);out[1]=sampleWater(x,y,3);return true;
   }
   return wave;
 }
+
+// Compatibility for benchmark and saved-world callers.
+export const makeTsunami=makeWaterSystem;

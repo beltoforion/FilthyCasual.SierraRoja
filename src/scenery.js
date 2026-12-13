@@ -260,27 +260,8 @@ export function* populateZones(cloud,route,height,plant){
   yield* addOldTownSteps(cloud,route,height,obstacle,facades,redesigned);
   yield* addTownscape(cloud,route,height,facades,obstacle);
 
-  // Beach and sea run along the eastern edge of the road network. Every 1.5 m of
-  // coast holds five surf splats and three foam patches; the shader moves them with
-  // the swell (see seaSurface in render.js). The surf rows are the swash front, the
-  // foam lace it leaves on the sand and the white bores of the last three broken
-  // waves; they rest in the middle of their run. The material's fraction carries the
-  // row and a seed. A generator of their own keeps the scenery after them unchanged.
-  const surfRand=random(5821),foam=rgb('e4f0ec');
-  for(let y=-980;y<=850;y+=1.5){
-    if(due())yield;
-    const coast=shoreline(y);
-    for(let row=0;row<5;row++){if(due())yield;
-      const tone=row<3?rand(.91,1.02):surfRand(.91,1.02);
-      cloud.add(coast+24,y,.05,surfRand(.30,.46),surfRand(1.0,1.45),.04,shade(foam,tone),surfRand(-.06,.06),.9,6,0,0,
-        M.surfFoam+(row+surfRand(0,.9))/5);
-    }
-    for(let j=0;j<3;j++){if(due())yield;
-      const x=coast+rand(8,390);
-      cloud.add(x,y,.07,rand(.16,.62),rand(1.2,4.6),.04,shade(rgb('84bebd'),rand(.84,1.09)),rand(-.33,.33),.6,5,0,0,
-        M.seaFoam+surfRand(0,.99));
-    }
-  }
+  // Preserve the scenery seed after retiring the old surf and foam rows.
+  for(let i=0;i<1221*18;i++)rand(0,1);
   plantMediterraneanGrove(route,plant);
   // Keep the desert's random stream independent of the old eight kiosks.
   for(let i=0;i<8*(2*(10+9)*10+16+15*9);i++)rand(0,1);
@@ -290,7 +271,7 @@ export function* populateZones(cloud,route,height,plant){
   for(let j=0;j<2500;j++){
     if(due())yield;
     const x=rand(55,585),y=rand(-885,-410);
-    if(route.nearest(x,y).d<8.5)continue;
+    if(route.pavementDistance(x,y)<=0)continue;
     const z=height(x,y),h=rand(.55,4.4);
     const bare=duneField(x,y)>.25&&duneCover(x,y)<.22;
     if(j%8===0){
@@ -326,11 +307,11 @@ export function* addMistAndFields(cloud,route,height){
   // Side roads and tracks (side-roads.js) keep the vegetation of their zone instead.
   for(const road of route.roads.filter(r=>!r.lane)){if(due())yield;for(let s=0;s<road.length;s+=.80){
     if(due())yield;
-    const p=road.at(s),off=rand(6.6,31)*(rand(0,1)<.5?-1:1);
+    const p=road.at(s),off=rand(road.halfWidth??4.42,31)*(rand(0,1)<.5?-1:1);
     const x=p.x+p.nx*off,y=p.y+p.ny*off;
-    if(inTown(x,y)||townscapeAt(x,y)||shoreline(y)-x<8||route.nearest(x,y,true).d<6.2||fieldAt(x,y))continue;
+    if(inTown(x,y)||townscapeAt(x,y)||shoreline(y)-x<8||route.pavementDistance(x,y)<=0||fieldAt(x,y))continue;
     // The shrine lane came later: its random draws stay, its tussocks do not.
-    const shrine=route.shrine,hidden=paseoPaving(x,y)||route.nearest(x,y).d<6.2||!!shrine&&(road===shrine.road?shrine.court(x,y)<3:shrine.clear(x,y));
+    const hidden=!route.plantable(x,y);
     const basin=mesaValley(x,y)>.08;
     const z=height(x,y),h=rand(.21,.76),dry=y< -400&&x>55||basin;
     const col=shade(dry?ochre:green,rand(.68,1.10));

@@ -33,7 +33,7 @@ export const rockLimit=14;
 
 // Optical depth of the clouds seen from above, as coverage 1-exp(-depth) in bytes.
 // Cumulus: r, g, b the three bands; storm: r. Both maps repeat like the cloud fields.
-export function bakeCloudShadows(sky){
+export function bakeCloudShadows(sky,clear=false){
   const cumulus=new Float32Array(cumulusSize*cumulusSize*3),storm=new Float32Array(stormSize*stormSize);
   const d=sky.data;
   const splat=(map,size,period,channels,channel,x,y,sx,sy,angle,depth)=>{
@@ -49,6 +49,7 @@ export function bakeCloudShadows(sky){
     }
   };
   for(let n=0;n<sky.count;n++){
+    if((n>=sky.clearStart&&n<sky.clearEnd)!==clear)continue;
     const k=n*15,material=d[k+14];
     if(material!==M.cumulus&&material!==M.stormCloud)continue;
     const [x,y,z,sx,sy,sz]=d.subarray(k,k+6),angle=d[k+9],alpha=Math.min(.98,d[k+10]);
@@ -194,7 +195,7 @@ function dustBlobs(dust,car,blobs,density){
 // One feed per renderer: the cloud maps (made on the first frame), the air of the
 // zone the camera is in (followed smoothly) and the frame's parameters.
 export function makeGodrayFeed(sky,route){
-  const maps=bakeCloudShadows(sky);
+  const maps=bakeCloudShadows(sky),fair=bakeCloudShadows(sky,true);
   let textures=null,uniforms=null,zoneKey='',zoneAir=air.open,last=null,lastTime=0;
   const smooth={density:1,height:130,tint:[1,1,1]};
   const blobs=new Float32Array(4*godrayBlobs),blobDensity=new Float32Array(4);
@@ -209,7 +210,7 @@ export function makeGodrayFeed(sky,route){
       gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
       return t;
     };
-    textures={cumulus:make(maps.cumulusSize,gl.RGBA8,gl.RGBA,maps.cumulus,gl.REPEAT),storm:make(maps.stormSize,gl.R8,gl.RED,maps.storm,gl.REPEAT)};
+    textures={fair:make(fair.cumulusSize,gl.RGBA8,gl.RGBA,fair.cumulus,gl.REPEAT),cumulus:make(maps.cumulusSize,gl.RGBA8,gl.RGBA,maps.cumulus,gl.REPEAT),storm:make(maps.stormSize,gl.R8,gl.RED,maps.storm,gl.REPEAT)};
   }
   // ({settings,cam,sun,seconds,vehicle,now,showers,cloudBase}) -> frame.godrays for the renderer, or null when off.
   // showers: {unit, place:[x,y,1/period,strength], deck} of the rain showers (showers.js), whose map
@@ -254,7 +255,7 @@ export function makeGodrayFeed(sky,route){
         if(!textures){gl.activeTexture(gl.TEXTURE0+unit);upload(gl)}
         if(!uniforms)uniforms=Object.fromEntries('godrayCumulus godrayStorm godrayDrift godrayClouds godrayShowerMap godrayShowers godrayShowerDeck godrayRockCount godrayRockBounds[0] godrayRockScale[0]'
           .split(' ').map(n=>[n,gl.getUniformLocation(program,n)]));
-        gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.cumulus);gl.uniform1i(uniforms.godrayCumulus,unit);
+        gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,settings.weather==='clear'?textures.fair:textures.cumulus);gl.uniform1i(uniforms.godrayCumulus,unit);
         gl.activeTexture(gl.TEXTURE0+unit+1);gl.bindTexture(gl.TEXTURE_2D,textures.storm);gl.uniform1i(uniforms.godrayStorm,unit+1);
         gl.uniform4f(uniforms.godrayDrift,cumulusWind[0]*seconds,cumulusWind[1]*seconds,stormWind[0]*seconds,stormWind[1]*seconds);
         gl.uniform4f(uniforms.godrayClouds,...clouds,settings.cloudHeight??1,cloudBase);

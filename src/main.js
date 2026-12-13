@@ -27,7 +27,7 @@ import {paceCompiles,linkBatches,linkPrograms,freshPrograms} from './engine/gl.j
 import {makeStartReport,watchObjects} from './start-report.js';
 import {makeTestDrive,driveSeconds,driveNext} from './test-drive.js';
 import {makeFastTravel,travelView,swarmName} from './fast-travel.js';
-import {resetVehicle,stepVehicle,lavaTyreSmoke,arriveFlying} from './physics.js';
+import {resetVehicle,stepVehicle,settleBoat,lavaTyreSmoke,arriveFlying} from './physics.js';
 import {attachCameraLook} from './camera-look.js';
 import {makeFreeCamera,worldFloor,attachFreeCamera} from './free-camera.js';
 import {makeImpactMap,makeMeteors} from './meteor.js';
@@ -35,7 +35,7 @@ import {makeStormTrack,makeStormDamage,stormView} from './storm-track.js';
 import {makeCompass,windAt,bearing} from './compass.js';
 import {makeHealWave} from './heal.js';
 import {makeWorldFire} from './fire-world.js';
-import {makeTsunami} from './tsunami.js';
+import {makeWaterSystem} from './tsunami.js';
 import {makeEruption} from './eruption.js';
 import {volcanoSite} from './volcano.js';
 import {makeIntro} from './intro.js';
@@ -45,7 +45,7 @@ import {setupPlayground,setupChoice,makeMeteorShower} from './playground.js';
 const el=id=>document.getElementById(id);
 for(const tag of document.querySelectorAll('[data-program-version]'))tag.textContent='v'+programVersion;
 const canvas=el('scene'), dialog=el('guide'), notice=el('notice');
-const shots=setupScreenshots(canvas,tell);
+const shots=setupScreenshots(canvas);
 const thunder=startThunder();
 const mouseLook=attachCameraLook(canvas);
 const pressed=new Set();
@@ -54,11 +54,13 @@ const route=makeCourse(),vehicle={headlights:true};
 const intro=makeIntro({stage:el('stage'),loading:el('loading'),ground:(x,y)=>route.surface(x,y)+route.impacts.height(x,y)});
 route.assemble=intro.wave;
 const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>route.fire?route.fire.ashTint(x,y,groundTint(x,y,route)):groundTint(x,y,route)),tracks=makeTracks();
-vehicle.tracks=tracks;
+vehicle.tracks=route.tracks=tracks;
 vehicle.loose=makeLooseGround();
 // Meteor craters: one impact map for the whole world, read by shader and physics.
 route.impacts=makeImpactMap(route);
-const tsunami=route.tsunami=makeTsunami(route);
+const tsunami=route.hydrology=route.tsunami=makeWaterSystem(route);
+const waterWeather={storm:false,snow:false,night:false,showers:null};
+const localRain=(x,y)=>fireGame.showers?.rain(x,y,fireGame.seconds)??0;
 const meteors=makeMeteors(route,wheelDust);
 // Wildfire: one fire map for the whole world, its spread, and its flames and smoke (fire.js).
 const fire=route.fire=makeWorldFire(route,{tracks});
@@ -93,10 +95,19 @@ function healWorld(){
   if(!stormReady)return;
   if(healWave.active){healAgain=true;tell('Another reset is queued');return}
   healWave.start(vehicle.x,vehicle.y);worldMemory.empty();vehicle.loose.clear();
+  if(settleBoat(vehicle,route,true)){boat.step(vehicle);showModel();wheelDust.clear()}
   stormTime=0;stormDamage.reset();route.storm.home();
   tell('Restoring the world');
 }
-document.getElementById('reset-environment')?.addEventListener('click',healWorld);
+for(const id of ['reset-environment','timer-reset'])el(id).addEventListener('click',healWorld);
+let displayedSecond=-1;
+function showWorldTime(){
+  const t=Math.floor(worldMemory.worldTime);
+  if(displayedSecond!==t){
+    displayedSecond=t;
+    el('world-time').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,'0')).join(':');
+  }
+}
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
 let spawn=photoLocations.get(window.location?.hash)??locations[0];
@@ -382,10 +393,11 @@ el('fissure').onclick=()=>{
   tell(result==='healing'?'World reset in progress':result==='erupting'?'La Grieta is already erupting':
     'Fissure eruption at La Grieta on the northern loop');
 };
-el('tsunami').onclick=()=>{
+for(const button of document.querySelectorAll('[data-wave]'))button.onclick=()=>{
+  const crest=Number(button.dataset.wave);
   if(healWave.active){tell('World reset in progress');return}
-  if(!tsunami.start()){tell('Tsunami already in progress');return}
-  tell('Tsunami from the east · Costa Clara in about 35 seconds');
+  if(!tsunami.start(crest)){tell('Tsunami already in progress');return}
+  tell(crest+' m tsunami · approaching Costa Clara from the east');
 };
 syncCamera();
 for(const button of cameraOptions)button.onclick=()=>{
@@ -535,6 +547,27 @@ function bindRenderControls(settings){
   };
   applySun();
 }
+const mirror=el('rearview'),mirrorButton=el('mirror-toggle');
+let mirrorOn=false,lastMirror=-Infinity;
+function setMirror(on){
+  mirrorOn=on;mirrorButton.setAttribute('aria-pressed',String(on));lastMirror=-Infinity;
+}
+try{setMirror(localStorage.getItem('sierra-rearview')==='1')}catch{}
+mirrorButton.onclick=()=>{
+  setMirror(!mirrorOn);
+  try{localStorage.setItem('sierra-rearview',mirrorOn?'1':'0')}catch{}
+};
+function rearView(now,renderer){
+  mirror.hidden=!mirrorOn||freeCam.active||travel.active||document.body.classList.contains('clean-view');
+  if(mirror.hidden||now-lastMirror<1000/15)return;
+  lastMirror=now;
+  const v=vehicle,f=v.frame;
+  const eye=[v.x,v.y,v.z].map((p,i)=>p-f[i+3]*1.4+f[i+6]*(v.flying?2.3:1.35));
+  const target=eye.map((p,i)=>p-f[i+3]-.08*f[i+6]);
+  const w=Math.min(mirror.width,canvas.width),h=Math.min(mirror.height,canvas.height);
+  renderer.draw(cameraFrame(eye,target,.49,false),v,false,{rear:true,w,h});
+  mirror.getContext('2d',{alpha:false}).drawImage(canvas,0,canvas.height-h,w,h,0,0,mirror.width,mirror.height);
+}
 function camera(now){
   if(freeCam.active){const v=freeCam.view();return lastView=cameraFrame(v.eye,v.target,.86,canvas.clientWidth<canvas.clientHeight)}
   let {eye,target,fov,roll,pivot}=cameraTarget({vehicle,mode,follow,radius,spawn,route});
@@ -636,18 +669,21 @@ function loadingShare(share){
 // pause in between, so that the bar and the page keep moving while it runs.
 function* startup(engine){
   const land=yield* landscapeSteps(route);
+  // Restore the water and its exposure history before packing living instances.
+  while(!tsunami.water){tsunami.step(0);yield}
+
   yield 'Sky, car and traffic';
   const sky=makeSky();yield;
   const car=yield* playerCarSteps();
   boat.attach(yield* boatFormSteps(car));
   plane.attach(yield* planeFormSteps(car));
   travel.swarm=car.morph.index(swarmName);
-  const fleet=makeTrafficFleet();
+  const fleet=makeTrafficFleet(true);
   yield 'Uploading the splats to the GPU';
   return yield* rendererSteps(canvas,sky,land,car,traffic,fleet,route,{engine});
 }
 async function start(){
-  await intro.begin();
+  await Promise.all([intro.begin(),worldMemory.ready]);
   await loadingStep('Laying out the roads');
   // The graphics first: the driver compiles the shader programs in the background
   // while the world is generated (render.js startRenderer), a few at a time, with or without
@@ -756,7 +792,13 @@ async function start(){
       else traffic.step(dt,travel.claims?vehicle:nobody);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
-      tsunami.step(dt);
+      waterWeather.storm=weatherMode==='storm';
+      waterWeather.snow=weatherMode==='snow';
+      waterWeather.night=timeMode==='night';
+      waterWeather.clear=weatherMode==='clear';
+      waterWeather.showers=renderer.settings.showers&&weatherMode==='day'?localRain:null;
+      if(stormReady){worldMemory.worldTime+=dt;route.hydrology.step(dt,waterWeather)}
+      snowCover=route.hydrology.snowAt(vehicle.x,vehicle.y);
       boat.sea(route,now*.001,weatherMode);
       const wasAfloat=vehicle.afloat;
       vehicle.spec=morphSpec(vehicle.morph);
@@ -766,6 +808,7 @@ async function start(){
       if(freeCam.active)freeCam.step(dt,{forward:Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown')),
         right:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),up:Number(down('KeyE','Space'))-Number(down('KeyQ')),boost:down('ShiftLeft','ShiftRight')});
       const driving=!travel.active&&!freeCam.active;
+      if(freeCam.active&&!travel.active&&settleBoat(vehicle,route)){boat.step(vehicle);showModel()}
       accumulator=driving?accumulator+dt:0;
       while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle returned to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
@@ -826,23 +869,27 @@ async function start(){
       lavaGame.seconds=now/1000;lavaGame.night=fireGame.night;lavaGame.eye=cam.eye;
       const w=fire.air.wind(volcanoSite.x,volcanoSite.y);lavaGame.wind[0]=w[0];lavaGame.wind[1]=w[1];
       eruption.frame(dt,lavaGame);
+      if(stormReady){
+        route.impacts.recover(dt,vehicle);
+        tracks.recover(route.impacts.rebuilding.time);
+      }
       lap('eruption');
     }
     renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;renderer.settings.stormTime=stormTime;
-    // Snow builds up over about two and a half minutes and thaws in one and a half once it stops.
-    snowCover=Math.min(1,Math.max(0,snowCover+dt*(weatherMode==='snow'?1/150:-1/90)));
-    renderer.settings.snowCover=snowCover;
+    renderer.settings.snowCover=route.hydrology.snowAt(cam.eye[0],cam.eye[1]);
     thunder(now*.001,cam.eye[0],cam.eye[1],weatherMode==='storm');
     lap('weather');
+    rearView(now,renderer);
     renderer.draw(cam,vehicle,!el('debug').hidden);frames++;drawn=true;
     lap('draw');
     compass.update(bearing(cam.forward[0],cam.forward[1]));
     if(now-uiTime>70||shots.pending){
+      showWorldTime();
       const [coords,look]=locationText(cam);
       el('coordinates').textContent=coords;el('view-angle').textContent=look;
       if(shots.pending)shots.capture([el('biome').textContent+'   '+(freeCam.active?'Free':modes[mode])+'   '+coords,
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
-        'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent]);
+        'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent+'   World age '+el('world-time').textContent]);
     }
     if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(freeCam.active?zoneText(freeCam.eye[0],freeCam.eye[1],route.wilds):zoneText(vehicle.x,vehicle.y,route.wilds)).split(' · ')[0];
       const burning=eruption.status()??fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}

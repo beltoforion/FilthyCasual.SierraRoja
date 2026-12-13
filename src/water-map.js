@@ -1,7 +1,9 @@
 // The inland waters (waters.js) on the maps and in the zone table: lakes, the Ría and the
 // river as blue shapes of their real outline and width, the stream as a line, bridges as
 // a bar across the water, fords as a dotted crossing, and the names of all of them.
-import {waterPlan,waterNames,waterSpots} from './waters.js';
+import {bankReach} from './river-bed.js';
+import {boundaryField} from './water-boundary.js';
+import {waterRegions,waterPlan,waterNames,waterSpots} from './waters.js';
 import {bridges} from './bridges.js';
 
 const {river,stream,granite,lake,bay,tarn}=waterPlan;
@@ -74,6 +76,7 @@ export function waterMapShapes(){
   return {
     areas:[ring(lake),ring(bay),ring(tarn),[...band,...back.reverse()]],
     tributaries:granite.map(c=>Array.from(c.X,(x,i)=>[x,c.Y[i]]).filter((_,i)=>i%3===0)),
+    streams:waterPlan.streams.map(c=>c.map(p=>[p.x,p.y])),
     islands,stream:line,streamWidth:7,
     bridges:bridges.map(b=>({name:b.name,a:b.a,b:b.b,half:b.half})),
     fords:waterSpots.filter(s=>s.kind==='ford'),
@@ -98,22 +101,9 @@ export function drawWaterMap(map,named=new Set(),doc=document){
     for(const [k,v] of Object.entries(attributes))node.setAttribute(k,v);
     return node;
   };
-  const xy=p=>map(...p).map(v=>v.toFixed(2)).join(' '),path=(p,closed)=>'M'+p.map(xy).join('L')+(closed?'Z':'');
-  const shapes=waterMapShapes(),s=map.scale;
+  const shapes=waterMapShapes();
   for(const type of ['map','atlas']){
-    // Lines of the small map are 2.4 times as heavy, like its roads.
-    const k=type==='map'?2.4:1,land=type==='map'?'#3b4038':'#454b3e';
-    const water=svg('g',{id:type+'-waters',opacity:type==='map'?.82:.94});
-    // The outline lies under the fill of all areas, so the river joins lake and Ría without a seam.
-    const areas=shapes.areas.map(a=>path(a,true)).join('');
-    water.append(svg('path',{d:areas,fill:'none',stroke:'#2c4650','stroke-width':.26*k,'stroke-linejoin':'round'}));
-    // One path each: where two areas overlap, their windings must not cancel.
-    for(const a of shapes.areas)water.append(svg('path',{d:path(a,true),fill:waterBlue,stroke:'none'}));
-    shapes.tributaries.forEach((line,i)=>water.append(svg('path',{d:path(line),fill:'none',stroke:waterBlue,
-      'stroke-width':Math.max((i?.3:.5)*k,(i?5:12)*s),'stroke-linejoin':'round','stroke-linecap':'round'})));
-    water.append(svg('path',{d:path(shapes.stream),fill:'none',stroke:waterBlue,'stroke-width':Math.max(.26*k,shapes.streamWidth*s),'stroke-linejoin':'round','stroke-linecap':'round'}));
-    if(shapes.islands.length)water.append(svg('path',{d:shapes.islands.map(a=>path(a,true)).join(''),fill:land,stroke:'none'}));
-    doc.getElementById(type+'-sea').after(water);
+    const k=type==='map'?2.4:1;
     // Bridges and fords lie over the roads and tracks.
     const over=svg('g',{id:type+'-bridges'});
     for(const b of shapes.bridges){
@@ -153,4 +143,48 @@ export function drawWaterMap(map,named=new Set(),doc=document){
     map.labels?.push([x0,y-size*.85,x0+w,y+size*.3]);
   }
   doc.getElementById('atlas-zone-labels').after(names);
+}
+
+// Paint connected runs from the same fields as the surface grid. Each map
+// has one layer, so overlaps and confluences have the same opacity as a lake.
+export function liveWaterMap(map,svg,ground){
+  const px=10,width=190*px,height=104*px;
+  let layers,regions,last,version;
+  function layer(type){
+    const node=svg('foreignObject',{id:type+'-waters',width,height,transform:`scale(${1/px})`,
+      opacity:type==='map'?.82:.94,'pointer-events':'none'});
+    const canvas=document.createElement('canvas');
+    canvas.width=width;canvas.height=height;canvas.style.display='block';
+    node.append(canvas);document.getElementById(type+'-road').before(node);
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle=waterBlue;
+    return {ctx,radius:type==='map'?2:1};
+  }
+  return banks=>{
+    if(layers&&last===banks&&version===banks?.version)return;
+    layers??=[layer('map'),layer('atlas')];
+    regions??=[...waterRegions(),boundaryField(ground)];
+    for(const {ctx} of layers)ctx.clearRect(0,0,width,height);
+    for(const initial of regions){
+      const f=banks?.fields.get(initial)??initial;
+      const [x,y]=map(f.x0-f.step/2,f.y0-f.step/2),step=f.step*map.scale*px;
+      for(let j=0;j<f.ny;j++){
+        const top=Math.floor(y*px-(j+1)*step),bottom=Math.ceil(y*px-j*step);
+        if(top>=height||bottom<=0)continue;
+        let start=-1;
+        for(let i=0;i<=f.nx;i++){
+          const k=j*f.nx+i;
+          if(i<f.nx&&f.shore[k]>=-bankReach&&f.target[k]<f.level[k]){
+            if(start<0)start=i;
+          }else if(start>=0){
+            const left=Math.floor(x*px+start*step);
+            const right=i===f.nx&&f.bounds?.[2]===Infinity?width:Math.ceil(x*px+i*step);
+            for(const {ctx,radius} of layers)ctx.fillRect(left-radius,top-radius,right-left+2*radius,bottom-top+2*radius);
+            start=-1;
+          }
+        }
+      }
+    }
+    last=banks;version=banks?.version;
+  };
 }

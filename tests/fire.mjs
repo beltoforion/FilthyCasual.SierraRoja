@@ -376,7 +376,7 @@ function extent(map,x,y){
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
   assert.doesNotMatch(html,/<button id="fire"/);
   assert.ok(main.includes("e.code==='KeyB')lightFire()"));
-  assert.match(html,/Lauffeuer<\/dt><dd><kbd>B<\/kbd>/);
+  assert.match(html,/Wildfire<\/dt><dd><kbd>B<\/kbd>/);
   assert.doesNotMatch(main,/KeyF'[^\n]*lightFire/);
 }
 console.log('fire ok');

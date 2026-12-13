@@ -104,7 +104,6 @@ function occupied(route,x,y,r){
   // The Acantilado side track briefly crosses into generated country. Avoid
   // both the existing scenery and the obstacles of those adjoining cells.
   if(route.wilds.wildness(x,y)>0){
-    if(x<460||y> -800)return true;
     let blocked=false;
     route.wilds.obstaclesNear(x,y,r+5,o=>{
       if((x-o.x)**2+(y-o.y)**2<(o.r+r)**2)blocked=true;
@@ -126,8 +125,8 @@ export function* addRoadsideLandscape(forest,route,{slopes,obstacle}){
   function put(rand,name,x,y,size,small=false){
     const rock=name.startsWith('outcrop')||name.startsWith('boulder');
     const radius=wildRadius(name,size);
-    const near=route.nearest(x,y),gap=near.d-near.half;
-    if(gap<(small?1.1:rock?2.2+1.35*radius:Math.max(3.6,size*.42)))return;
+    const near=route.nearest(x,y),gap=route.pavementDistance(x,y);
+    if(gap<=(small?0:radius))return;
     if(watersWet(x,y)||inFarmland(x,y)||duneField(x,y)>0||
       route.yosemitePaved(x,y)||visitorClearing(x,y)>0||route.sandstone.solidAt(x,y))return;
     if(occupied(route,x,y,small?.35:rock?radius:Math.max(1.7,size*.26)))return;

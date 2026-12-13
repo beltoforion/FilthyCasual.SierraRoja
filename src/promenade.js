@@ -267,7 +267,8 @@ export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp})
         solid(X,y,r*.86,-4,.59);
         land.box([X,y,-.35],[r,r*.83,r*.88],{x:[1,.5,rand(-.7,.7)],z:[-.28,.12,1]},rgb('585853'),{layer:8,material:M.solidRock});
       }
-      for(let j=0;j<3;j++)land.add(x+reach+rand(-.65,2.13),y+rand(-.65,.65),.04,.46,.74,.15,rgb('e3eeeb'),0,.8,8,0,0,M.seaFoam+rand(0,.26));
+      // Preserve breakwater geometry after retiring the foam patches.
+      for(let j=0;j<9;j++)rand(0,1);
     }
   }
 }

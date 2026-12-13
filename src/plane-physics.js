@@ -555,7 +555,7 @@ function terrainAhead(v,ground,route){
     // Roofs in the way (route.rainShelters), with a wing's width to spare.
     if(boxes)for(let k=0;k<boxes.length;k++){
       const box=boxes[k];
-      if(x>box[0]-6&&x<box[2]+6&&y>box[1]-6&&y<box[3]+6&&z<box[4]+4&&!route.impacts?.collapsed?.(x,y))return true;
+      if(x>box[0]-6&&x<box[2]+6&&y>box[1]-6&&y<box[3]+6&&z<box[4]+4&&!route.impacts?.collapsed?.(x,y,z))return true;
     }
   }
   return false;
@@ -568,7 +568,7 @@ export function bridgeHit(route,x,y,z){
   const G=greatBridge,B=bridgePlan;
   if(!route.decks||Math.abs(x-G.a[0])>40||y>G.a[1]+20||y<G.b[1]-20)return false;
   const at=G.local(x,y),u=at[0],side=Math.abs(at[1]);
-  if(u<-6||u>B.length+6||side>B.pier.straightV+B.pier.radius+1||route.impacts?.collapsed?.(x,y))return false;
+  if(u<-6||u>B.length+6||side>B.pier.straightV+B.pier.radius+1||route.impacts?.collapsed?.(x,y,z))return false;
   for(let i=0;i<2;i++){
     const d=Math.abs(u-B.towers[i]);
     // (Between the legs the road runs through the tower, under its first cross girder.)
@@ -594,7 +594,7 @@ function strikes(v,route,ground){
     const boxes=v.agl<90?route.rainShelters:null;
     if(boxes)for(let k=0;k<boxes.length;k++){
       const box=boxes[k];
-      if(x>box[0]&&x<box[2]&&y>box[1]&&y<box[3]&&z<box[4]&&!route.impacts?.collapsed?.(x,y))return true;
+      if(x>box[0]&&x<box[2]&&y>box[1]&&y<box[3]&&z<box[4]&&!route.impacts?.collapsed?.(x,y,z))return true;
     }
   }
   if(!route.obstacles)return false;
@@ -608,7 +608,7 @@ function strikes(v,route,ground){
     for(const o of list){
       // Standalone courses may still supply footprint-only circles.
       if(o.top==null?v.agl>(o.r<1.5?9:5+7*o.r):!overlapsHeight(o,low,high))continue;
-      if(route.impacts?.clears(o.x,o.y))continue;
+      if(route.impacts?.clears(o.x,o.y,undefined,low))continue;
       const rx=o.x-v.cgx,ry=o.y-v.cgy,side=rx*f[0]+ry*f[1],ahead=rx*f[3]+ry*f[4];
       if(Math.abs(side)<2.6+o.r&&ahead>-1.5&&ahead<2.6+o.r)return true;
     }

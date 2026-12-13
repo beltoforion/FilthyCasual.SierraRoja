@@ -21,7 +21,29 @@ export function makeTracks(){
   const tiles=new Map(),dirty=new Set(),changed=new Set();
   // The tiles from before the healing wave, while it runs (never changed, never stored).
   const old=new Map();
-  let healing=0;
+  let healing=0,time=0,sweepTiles=null;
+  // Only process one resident tile per frame. Unloaded tiles catch up on
+  // restore. The tyre ruts and snow layer are independent of bent plants.
+  function straighten(k,t){
+    if(t.bentAt==null)return;
+    const steps=Math.floor((time-t.bentAt)/30);
+    if(steps<=0)return;
+    let left=false;
+    for(let i=0;i<t.bend.length;i++)if(t.bend[i]){
+      t.bend[i]=Math.max(0,t.bend[i]-26*steps);
+      if(t.bend[i])left=true;else t.dir[i]=0;
+    }
+    t.bentAt=left?t.bentAt+30*steps:null;
+    dirty.add(k);changed.add(k);
+  }
+  function recover(now){
+    time=now;
+    if(!tiles.size)return;
+    sweepTiles??=tiles.entries();
+    const item=sweepTiles.next();
+    if(item.done)sweepTiles=null;
+    else straighten(item.value[0],item.value[1]);
+  }
   const touch=(k,t)=>{dirty.add(k);changed.add(k);t.touched=Date.now()};
   // Per vehicle and wheel: last contact point and the cells it pressed recently,
   // so one pass presses a cell once however slowly the wheel crosses it.
@@ -92,7 +114,7 @@ export function makeTracks(){
       const amount=out<=0?255:Math.round(255*(1-out/edge)*.6);
       const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),t=tile(tx,ty);
       const i=(iy-ty*trackTile)*trackTile+(ix-tx*trackTile);
-      if(amount>t.bend[i]){t.bend[i]=amount;t.dir[i]=dir;touch(key(tx,ty),t)}
+      if(amount>t.bend[i]){t.bend[i]=amount;t.dir[i]=dir;t.bentAt=time;touch(key(tx,ty),t)}
     }
   }
   // The player's car: tracks off the road, and on any ground once snow lies.
@@ -138,7 +160,7 @@ export function makeTracks(){
   function takeChanges(){
     const out=[...changed].map(k=>{
       const t=tiles.get(k);
-      return t?{key:k,tx:t.tx,ty:t.ty,data:t.data,bend:t.bend,dir:t.dir,snow:t.snow,touched:t.touched??0}:{key:k,gone:true};
+      return t?{key:k,tx:t.tx,ty:t.ty,data:t.data,bend:t.bend,bentAt:t.bentAt,dir:t.dir,snow:t.snow,touched:t.touched??0}:{key:k,gone:true};
     });
     changed.clear();
     return out;
@@ -152,6 +174,8 @@ export function makeTracks(){
       if(r.snow)t.snow[i]=Math.max(t.snow[i],r.snow[i]);
     }
     t.touched=Math.max(t.touched??0,r.touched??0);
+    if(r.bentAt!=null||r.bentAt===undefined&&r.bend.some(Boolean))t.bentAt=Math.max(t.bentAt??0,r.bentAt??time);
+    straighten(r.key,t);
     dirty.add(r.key);
   }
   // Drops stored, unchanged tiles that keep(tx,ty) no longer wants from memory.
@@ -176,15 +200,27 @@ export function makeTracks(){
       const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),t=tile(tx,ty);
       const i=(iy-ty*trackTile)*trackTile+(ix-tx*trackTile);
       let changed=false;
-      if(bend>t.bend[i]){t.bend[i]=bend;t.dir[i]=dir;changed=true}
+      if(bend>t.bend[i]){t.bend[i]=bend;t.dir[i]=dir;t.bentAt=time;changed=true}
       if(press>t.data[i]){t.data[i]=press;changed=true}
       if(changed){touch(key(tx,ty),t);cells++}
     }
     return cells;
   }
+  function sweepRoad(p,half){
+    const r=half+1;
+    for(let ix=Math.floor((p.x-r)/trackCell);ix*trackCell<p.x+r;ix++)
+      for(let iy=Math.floor((p.y-r)/trackCell);iy*trackCell<p.y+r;iy++){
+        const x=(ix+.5)*trackCell-p.x,y=(iy+.5)*trackCell-p.y;
+        if(Math.abs(x*p.nx+y*p.ny)>half||Math.abs(y*p.nx-x*p.ny)>.6)continue;
+        const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),k=key(tx,ty),t=tiles.get(k);
+        if(!t)continue;
+        const n=(iy-ty*trackTile)*trackTile+ix-tx*trackTile;
+        if(t.bend[n]||t.data[n]){t.bend[n]=t.dir[n]=t.data[n]=0;touch(k,t)}
+      }
+  }
   function clearAll(){
     for(const k of tiles.keys()){dirty.add(k);changed.add(k)}
-    tiles.clear();vehicles.clear();endHeal();
+    tiles.clear();time=0;sweepTiles=null;vehicles.clear();endHeal();
   }
   // The healing wave starts: everything pressed so far becomes the old tiles, which
   // only the shader still reads; the map itself is empty and takes what comes now.
@@ -192,11 +228,11 @@ export function makeTracks(){
   function beginHeal(){
     old.clear();
     for(const [k,t] of tiles){old.set(k,t);dirty.add(k);changed.add(k)}
-    tiles.clear();healing++;
+    tiles.clear();time=0;sweepTiles=null;healing++;
   }
   // The wave is over: the old tiles are gone.
   function endHeal(){old.clear()}
-  return {roll,rollTraffic,fill,melt,scour,tiles,dirty,takeChanges,restore,release,clearAll,beginHeal,endHeal,old,
+  return {sweepRoad,recover,roll,rollTraffic,fill,melt,scour,tiles,dirty,takeChanges,restore,release,clearAll,beginHeal,endHeal,old,
     // Counts the healing waves, so the GPU window knows which old tiles it holds.
     get healing(){return healing},
     tileAt:(tx,ty)=>tiles.get(key(tx,ty)),oldAt:(tx,ty)=>old.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};

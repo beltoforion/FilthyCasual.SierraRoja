@@ -170,16 +170,16 @@ export const laneEdges=lanes=>edgeDistance(lanes,lane=>lane.lane.half);
 // Takes the trees, plants, obstacles and loose objects of the finished world
 // off the lanes. Their shadows on the carriageway go with them.
 export function* clearSideRoads(land,route,lanes){
-  const edge=laneEdges(lanes),forest=land.forest;
-  // A young, yielding plant (negative tint) may reach the edge; a trunk keeps clear of it.
-  forest.fell(route.obstacles,t=>!(edge(t.x,t.y)>(t.tint<0?.35:1.6+.9*Math.min(t.scale,2))),
-    {under:t=>!(edge(t.x,t.y)>.3),solids:o=>!(edge(o.x,o.y)>o.r+.2)});
+  const edge=route.pavementDistance,forest=land.forest;
+  // Clear roots on the road and solids whose footprint overlaps it.
+  forest.fell(route.obstacles,t=>edge(t.x,t.y)<=0,
+    {under:t=>edge(t.x,t.y)<=0,solids:o=>edge(o.x,o.y)<=o.r});
   const d=land.data;
   let n=0;
   for(let i=0;i<land.count;i++){
     if(due())yield;
     const k=15*i,layer=d[k+11];
-    if(layer>=7&&layer<=8&&d[k+14]!==43&&edge(d[k],d[k+1])<.2)continue;
+    if(layer>=7&&layer<=8&&d[k+14]!==43&&edge(d[k],d[k+1])<=0)continue;
     if(n!==i)d.copyWithin(15*n,k,k+15);
     n++;
   }

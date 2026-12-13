@@ -134,14 +134,11 @@ export function* addUnderstory(forest,route,woods,slopes){
   const instances=forest.understory=[];
   for(const kind of kinds){if(due())yield;for(let i=0;i<2;i++){if(due())yield;forest.models.push(specimen(kind,719+forest.models.length*17));}}
   function plant(kind,x,y,scale){
-    // Roads added later (the shrine lane) leave the random stream as it was.
-    const reach=5.35+scale*(kind===3||kind===4?1.55:1.04);
-    if(route.nearest(x,y,true).d<reach)return;
+    if(!route.plantable(x,y))return;
     const a=rand(0,TAU),[gx,gy]=slopes(x,y);
     const grade=Math.round(clamp(gx,-1.27,1.27)*100)+128
       +256*(Math.round(clamp(gy,-1.27,1.27)*100)+128);
     const model=first+2*kind+Number(rand(0,1)>.5),tint=rand(.83,1.12)*(kind<=2?-1:1),near=route.nearest(x,y);
-    if(near.d<reach||route.shrine?.clear(x,y))return;
     // Young pines, shrubs and ferns can be driven over (negative tint); deadwood and stones cannot.
     instances.push({model,x,y,z:route.surface(x,y,near),scale,c:Math.cos(a),s:Math.sin(a),tint,grade});
   }

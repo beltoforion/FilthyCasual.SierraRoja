@@ -30,6 +30,7 @@
 <symbol id="i-supercell" viewBox="0 0 24 24"><path d="M3 8c0-2 5-4 10-4s9 1 9 4-6 5-11 5-7-1-7-3 5-3 9-3 6 .5 5 2-6 2-9 1M6 15q5 3 12 0m-9 4q2 2 6 0"/></symbol>
 <symbol id="i-forces" viewBox="0 0 24 24"><path d="M11 3a1.2 1.2 0 0 1 2 0l9 15.5a1 1 0 0 1-1 1.5H3a1 1 0 0 1-1-1.5ZM12 9v4m0 3v.4"/></symbol>
 <symbol id="i-fissure" viewBox="0 0 24 24"><path d="M2 14h8l-3 4 5 4-1-4 5-4h6M5 10 2 7m7 4L6 3m6 6 1-7m2 9 4-7m0 7 3-2"/></symbol>
+<symbol id="i-mirror" viewBox="0 0 24 24"><path d="M12 3v5M3 8h18l1 8-3 2H5l-3-2zM7 14l3-3"/></symbol>
 <symbol id="i-tsunami" viewBox="0 0 24 24"><path d="M2 17c5-1 5-13 13-13 4 0 7 3 7 7-2-3-7-3-7 1 0 3 3 5 7 5M2 20q3-2 5 0t5 0 5 0 5 0"/></symbol>
 <symbol id="i-tornado" viewBox="0 0 24 24"><path d="M2 5Q12 1 22 5M4 8q9 3 16 0M5 12q6 2 12 0m-9 4q4 1 6 0m-4 4 2 .3"/></symbol>
 <symbol id="i-meteor-shower" viewBox="0 0 24 24"><path d="M4 12l9-9m-3 11L21 3m-7 12 7-7m-12 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm6 2 4-4M3 7l3-3"/></symbol>
@@ -60,10 +61,11 @@
       </div>
     </div>
     <div class="picker">
-      <button id="weather-toggle" type="button" class="trigger" aria-label="Weather" title="Weather" aria-expanded="false" aria-controls="weather-panel"><svg aria-hidden="true"><use href="#i-day"/></svg><span>Clear</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button id="weather-toggle" type="button" class="trigger" aria-label="Weather" title="Weather" aria-expanded="false" aria-controls="weather-panel"><svg aria-hidden="true"><use href="#i-day"/></svg><span>Partly cloudy</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
       <div id="weather-panel" class="choices" role="group" aria-label="Weather" hidden>
         <strong>Weather</strong>
-        <button data-weather="day" aria-pressed="true"><svg aria-hidden="true"><use href="#i-day"/></svg>Clear</button>
+        <button data-weather="clear" aria-pressed="false"><svg aria-hidden="true"><use href="#i-noon"/></svg>Clear</button>
+        <button data-weather="day" aria-pressed="true"><svg aria-hidden="true"><use href="#i-day"/></svg>Partly cloudy</button>
         <button data-weather="storm" aria-pressed="false"><svg aria-hidden="true"><use href="#i-storm"/></svg>Thunderstorm</button>
         <button data-weather="snow" aria-pressed="false"><svg aria-hidden="true"><use href="#i-snow"/></svg>Snow</button>
         <button id="supercell" class="separate" aria-pressed="false" title="Toggle the supercell and its tornado independently of the weather"><svg aria-hidden="true"><use href="#i-supercell"/></svg>Supercell</button>
@@ -75,7 +77,12 @@
         <strong>Disasters</strong>
         <button id="meteor-shower" data-key="KeyV" title="Trigger six meteor strikes ahead of your vehicle"><svg aria-hidden="true"><use href="#i-meteor-shower"/></svg>Meteor shower</button>
         <button id="tornado-here" data-key="KeyN" title="Spawn a tornado 350 m ahead of your vehicle"><svg aria-hidden="true"><use href="#i-tornado"/></svg>Tornado</button>
-        <button id="tsunami" title="Send a tsunami from the east with a 40 m wave at Costa Clara"><svg aria-hidden="true"><use href="#i-tsunami"/></svg>Tsunami</button>
+        <div class="wave-options" role="group" aria-label="Launch tsunami at Costa Clara">
+          <div><svg aria-hidden="true"><use href="#i-tsunami"/></svg>Tsunami</div>
+          <button data-wave="5" aria-label="Launch 5 m tsunami">5 m</button>
+          <button data-wave="15" aria-label="Launch 15 m tsunami">15 m</button>
+          <button data-wave="30" aria-label="Launch 30 m tsunami">30 m</button>
+        </div>
         <button id="volcano" data-key="KeyK" title="Trigger an eruption at Volcán Tizón"><svg aria-hidden="true"><use href="#i-volcano"/></svg>Volcanic eruption</button>
         <button id="fissure" title="Open a 750 m fissure at La Grieta on the northern loop"><svg aria-hidden="true"><use href="#i-fissure"/></svg>Fissure eruption</button>
         <button id="reset-environment" class="separate undo" title="Repair damage and clear tracks across the world"><svg aria-hidden="true"><use href="#i-reset"/></svg>Reset world</button>
@@ -91,6 +98,7 @@
         <button data-camera="1" aria-pressed="false"><svg aria-hidden="true"><use href="#i-orbit"/></svg>Orbit</button>
         <button data-camera="2" aria-pressed="false"><svg aria-hidden="true"><use href="#i-car"/></svg>Hood</button>
         <button data-camera="free" aria-pressed="false" title="Free camera (G)"><svg aria-hidden="true"><use href="#i-free"/></svg>Free camera</button>
+        <button id="mirror-toggle" class="separate" aria-pressed="false"><svg aria-hidden="true"><use href="#i-mirror"/></svg>Rearview mirror</button>
       </div>
     </div>
     <button id="lights" aria-label="Headlights" aria-pressed="true" title="Headlights (L)"><svg aria-hidden="true"><use href="#i-light"/></svg></button>
@@ -98,7 +106,6 @@
       <button id="more-toggle" type="button" class="trigger" aria-label="Options" title="Options" aria-expanded="false" aria-controls="more-panel"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
       <div id="more-panel" class="choices" role="group" aria-label="Options" hidden>
         <strong>Options</strong>
-        <button id="screenshot-copy" title="Copy the current view to the clipboard as a PNG"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy screenshot</button>
         <button id="screenshot" title="Save a PNG and copy its file path"><svg aria-hidden="true"><use href="#i-shot"/></svg>Save screenshot</button>
         <button id="full"><svg aria-hidden="true"><use href="#i-size"/></svg>Fullscreen</button>
         <button id="hide-hud"><svg aria-hidden="true"><use href="#i-hud"/></svg>Hide HUD <kbd>U</kbd></button>
@@ -110,10 +117,15 @@
   </div>
   <button id="restore-hud" hidden title="Show HUD (U)" aria-label="Show HUD"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
   <div id="compass" class="compass" role="img" aria-label="Compass" hidden></div>
+    <div class="world-age" title="Simulation time since the last world reset">
+      <span>World age</span><strong id="world-time" role="timer" aria-label="Time since world reset">00:00:00</strong>
+      <button id="timer-reset" aria-label="Reset world" title="Reset world and clear all changes"><svg aria-hidden="true"><use href="#i-reset"/></svg></button>
+    </div>
+  <canvas id="rearview" width="320" height="100" aria-label="Rearview mirror" hidden></canvas>
   <section class="map-card"  aria-label="Navigation">
     <button id="open-atlas" title="World map and fast travel (M)" aria-label="World map and fast travel"><svg aria-hidden="true"><use href="#i-pin"/></svg><span id="biome">Sierra Roja</span><svg aria-hidden="true"><use href="#i-size"/></svg></button>
     <svg id="map" viewBox="0 0 190 104" aria-label="Position and direction of travel" aria-hidden="true">
-      <g id="map-zones"></g><path id="map-sea"/><path id="map-road"/><g id="map-player"/>
+      <g id="map-zones"></g><path id="map-road"/><g id="map-player"/>
     </svg>
     <div class="map-coordinates" role="group" aria-label="Vehicle position in meters" title="X and Y in meters · Z is elevation above sea level">
       <span><b>X</b> <span id="map-x">–</span></span>
@@ -121,6 +133,7 @@
       <span><b>Z</b> <span id="map-z">–</span> m</span>
     </div>
     <div class="map-bottom"><span>N ↑</span><b id="program-version" data-program-version>…</b><strong id="distance">0.00 km</strong></div>
+
   </section>
   <div class="instruments" >
     <section class="flight" id="flight" aria-label="Flight instruments" hidden></section>
@@ -169,7 +182,7 @@
     <button id="save-report" title="Saves how this start and the one before went on this machine, and the frame times since, as a file">Save load report</button>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
 <dialog id="world-atlas" ><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="close-atlas" aria-label="Close world map">×</button></div>
-<svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-sea"/><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>
+<svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>
 <ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Fast travel</h3><div id="destinations"></div></dialog>
 <dialog id="guide" ><div class="dialog-head"><h2>Controls</h2><span>Splatdrive <strong data-program-version>…</strong></span><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>

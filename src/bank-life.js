@@ -12,6 +12,8 @@ import {smooth} from './regions.js';
 import {valleyOpening} from './granite-valley.js';
 import {inlandWater,shoreAt,waterPlan,waterRegions} from './waters.js';
 import {bridgeDeck,decks} from './bridges.js';
+import {makeBankHabitat} from './bank-habitat.js';
+import {boundaryField} from './water-boundary.js';
 import {due} from './engine/steps.js';
 
 const H=10,leafy=15,mass=100;
@@ -137,6 +139,53 @@ function small(seed,far,near,solid=false){
   near(cloud,rand);
   return {cloud,coarse};
 }
+// Exposed sediment. Thin curved blades and branching stems keep the
+// change of species legible at the same distance as the cattails.
+function bankGrass(seed){
+  const straw=colours(['907342','b18b4b','938144','ba9d5a','877e42']);
+  return small(seed,cloud=>{
+    cloud.add(0,0,.2,.24,.21,.23,straw[0],0,.55);
+  },(cloud,rand)=>{
+    for(let i=0;i<58;i++){
+      const a=i*2.4+rand(-.25,.25),stem=i%5===0;
+      const foot=polar([0,0,-.045],a,rand(0,.14));
+      const h=stem?rand(.62,1.08):rand(.25,.68),r=stem?rand(.08,.22):rand(.13,.41);
+      const mid=polar(foot,a,r*.29,h*.63),tip=polar(foot,a,r,h-(stem?0:r*.56));
+      const c=straw[i%straw.length];
+      cloud.stroke(foot,mid,.012,shade(c,rand(.46,.78)),.98,leafy,.006);
+      cloud.stroke(mid,tip,.008,shade(c,rand(.75,1.05)),.95,leafy,.004);
+      if(stem){
+        const head=polar(tip,a,.045,.11);
+        cloud.stroke(tip,head,.009,shade(c,1.16),.9);
+        for(let j=0;j<4;j++){
+          const base=lerp(tip,head,j*.22);
+          cloud.stroke(base,polar(base,a+j*2.4,.022,.055),.005,shade(c,1.21),.89);
+        }
+      }
+    }
+  });
+}
+function bankShrub(seed){
+  const leaves=colours(['777935','83854d','999553','636931','a19b5e']),wood=rgb('705034');
+  return small(seed,cloud=>{
+    cloud.add(0,0,.33,.41,.42,.3,leaves[0],0,.58);
+  },(cloud,rand)=>{
+    for(let i=0;i<13;i++){
+      const a=i*2.4,base=polar([0,0,-.055],a,.06),joint=polar(base,a,rand(.09,.24),rand(.18,.36));
+      cloud.stroke(base,joint,.017,shade(wood,.76),.98);
+      for(let j=-1;j<=1;j++){
+        const tip=polar(joint,a+j*.76,rand(.08,.34),rand(.12,.41));
+        cloud.stroke(joint,tip,.009,wood,.96);
+        for(let k=0;k<6;k++){
+          const b=a+k*2.4,p=lerp(joint,tip,.36+k*.128);
+          cloud.stroke(p,polar(p,b,rand(.055,.105),rand(.01,.07)),.021,
+            shade(leaves[(i+k)%5],rand(.73,1.06)),.97,leafy,.008);
+        }
+      }
+    }
+  });
+}
+
 // Common reed in summer: green canes with long leaves and brown plumes, 2 to 3 m.
 function reedStand(seed){
   const stem=colours(['5f7a36','6f8a3e','86994a','a3a85a','8c8f4c']),plume=colours(['6a5440','7c644a','94785a']);
@@ -296,26 +345,16 @@ export function* addBankLife(land,route,works){
     driftwood:[0,1,2].map(i=>push(driftwood(4561+i))),stone:[0,1].map(i=>push(lichenStone(4571+i)))};
   for(const name of ['boulderRed','boulderGranite','boulderSnow','outcropRed','outcropGranite','outcropSnow','snag','fallenSpruce','spruce',
     'fir','spruceWorn','spruceYoung','dryShrub','goldGrass','duneGrass','fern','daisies','bluebells','lavender']){if(due())yield;if(wild[name])index[name]=wild[name];}
+  route.aquatics={reeds:index.reeds,cattail:index.cattail,lilies:index.lilies,sedge:index.sedge,
+    dryShrub:[0,1].map(i=>push(bankShrub(4631+i))),goldGrass:[0,1,2].map(i=>push(bankGrass(4641+i)))};
+  const habitat=route.bankHabitat=makeBankHabitat(),succession=random(0xbb17);
+  let region;
   index.palm=forest.index?.palmFan??[];
   const yielding=new Set(['reeds','cattail','sedge','cotton','thicket','goldGrass','duneGrass','fern','daisies','bluebells','lavender','dryShrub','spruceYoung']);
   const treeShape={cottonwood:[.42,.14],poplar:[.13,.1],willow:[.44,.16],alder:[.23,.1],spruce:[.22,.1],fir:[.2,.1],spruceWorn:[.2,.1],snag:[.1,.09],palm:[.2,.09]};
   const under=forest.understory??(forest.understory=[]);
   const grade=(x,y)=>{const [gx,gy]=slopes(x,y);return Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)};
-  // Distance to the nearest road or lane (sampled every 2 m into a grid of 8 m cells).
-  const lanes=new Map(),cellOf=(x,y)=>Math.floor(x/8)*65536+Math.floor(y/8);
-  for(const road of route.roads){if(due())yield;for(let s=0;s<=road.length;s+=2){if(due())yield;
-    const p=road.at(s);
-    if(!shoreAt(p.x,p.y))continue;
-    const k=cellOf(p.x,p.y),half=road.lane?.half??road.halfWidth??4.4;let list=lanes.get(k);if(!list)lanes.set(k,list=[]);list.push(p.x,p.y,half);
-  }}
-  const roadEdge=(x,y)=>{
-    let best=99;
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
-      const list=lanes.get(cellOf(x+8*i,y+8*j));
-      if(list)for(let k=0;k<list.length;k+=3)best=Math.min(best,Math.hypot(list[k]-x,list[k+1]-y)-list[k+2]);
-    }
-    return best;
-  };
+  const roadEdge=route.pavementDistance;
   // Built places keep clear: decks and landings with a margin, slips and fords, the fall.
   const built=(x,y,margin)=>{
     if(bridgeDeck(x,y,margin)!==null)return true;
@@ -330,19 +369,33 @@ export function* addBankLife(land,route,works){
   };
   // One of each kind near a fixed place, for the picture checks.
   const anchors={reeds:[-600,-1045],lilies:[-560,-1090],thicket:[-80,-1150],driftwood:[60,-1170],willow:[-40,-1180],cottonwood:[40,-1230]};
-  const stats={trees:0,plants:0,boulders:0,examples:{}},nearest={};
+  const stats={trees:0,plants:0,boulders:0,bankShrubs:0,bankStones:0,examples:{}},nearest={};
   const note=(kind,x,y)=>{
     const a=anchors[kind];if(!a)return;
     const d=Math.hypot(x-a[0],y-a[1]);
     if(!(d>=nearest[kind])){nearest[kind]=d;stats.examples[kind]=[+x.toFixed(1),+y.toFixed(1)]}
   };
+  // The replacement shares the root position but has its own geometry
+  // and a separate life cycle. Never put a dry plant at lily-pad height.
+  function register(t,kind){
+    const ground=route.ground(t.x,t.y),bank=habitat.register(t,kind,region,ground,succession(0,1));
+    if(!bank)return;
+    const woody=['willow','alder','cottonwood','poplar','thicket'].includes(kind);
+    const ids=succession(0,1)<(woody?.85:.22)?route.aquatics.dryShrub:route.aquatics.goldGrass;
+    if(!ids?.length)return;
+    const a=succession(0,TAU);
+    under.push({model:ids[Math.floor(succession(0,ids.length))],x:t.x,y:t.y,z:ground,
+      scale:succession(.73,1.22),c:Math.cos(a),s:Math.sin(a),tint:-succession(.88,1.08),
+      grade:grade(t.x,t.y),mirror:false,bank,successor:true,living:true});
+  }
   function tree(kind,x,y,height,z=elevation(x,y)){
     if(valleyOpening(x,y))return false;
     const [crown,trunk]=treeShape[kind],gap=Math.max(2.2,crown*height*1.5);
-    if(roadEdge(x,y)<1.6+crown*height*.55||built(x,y,3+crown*height*.5)||crowded(x,y,gap))return false;
+    if(!route.plantable(x,y)||crowded(x,y,gap))return false;
     const ids=index[kind],a=rand(0,TAU);
     if(!ids?.length)return false;
     forest.trees.push({model:ids[Math.floor(rand(0,ids.length))],x,y,z:z-.05,scale:height/10,c:Math.cos(a),s:Math.sin(a),tint:rand(.9,1.08)});
+    register(forest.trees.at(-1),kind);
     const k=darts(x,y);if(!placed.has(k))placed.set(k,[]);placed.get(k).push([x,y,gap]);
     solid(x,y,trunk*height/10*2.2+.06,z-.05,z+height);
     works.shade(x,y,Math.max(1.2,crown*height),z+height*.93,1);
@@ -350,9 +403,10 @@ export function* addBankLife(land,route,works){
   }
   function plant(kind,x,y,scale,z=null){
     const ids=index[kind];
-    if(!ids?.length||roadEdge(x,y)<.5||built(x,y,.8))return;
+    if(!ids?.length||!route.plantable(x,y))return;
     const a=rand(0,TAU);
-    under.push({model:ids[Math.floor(rand(0,ids.length))],x,y,z:z??elevation(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.1)*(yielding.has(kind)?-1:1),grade:z==null?grade(x,y):32896,mirror:false});
+    under.push({model:ids[Math.floor(rand(0,ids.length))],x,y,aquatic:kind==='lilies'||kind==='reeds'||kind==='cattail',living:kind==='lilies'||yielding.has(kind),z:z??route.ground(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:rand(.86,1.1)*(yielding.has(kind)?-1:1),grade:z==null?grade(x,y):32896,mirror:false});
+    register(under.at(-1),kind);
     stats.plants++;note(kind,x,y);
   }
   function boulder(kind,x,y,scale,sink=.12){
@@ -364,6 +418,7 @@ export function* addBankLife(land,route,works){
   const pebbles=colours(['9a958c','b3ada2','7f7b74','c4bcae','8e8478','a89c8a','6f6c68']),redPebbles=colours(['9a6a52','b08268','8a5a48']);
 
   for(const [regionIndex,r] of waterRegions().entries()){if(due())yield;
+    region=r;
     const tarn=regionIndex===1;
     for(let j=1;j<r.ny-1;j++){if(due())yield;for(let i=1;i<r.nx-1;i++){if(due())yield;
       const k=j*r.nx+i;
@@ -380,6 +435,19 @@ export function* addBankLife(land,route,works){
       }
       const depth=-s.above,far=-s.shore,mud=s.gravel<.45&&s.rock<.3&&s.sand<.5,upland=stream&&(x<-1236||y> -1210);
       const patch=noise(x/21,y/21,61),clump=noise(x/7,y/7,62),beach=waterPlan.spots.some(q=>q.kind==='beach'&&Math.hypot(x-q.x,y-q.y)<q.r);
+      if(r.sandbars&&depth<=0&&far<6&&s.above<1.6){
+        // Low willow scrub in patches on the damp bank. Keep fresh bars
+        // open and gather rounded stones along the gravel waterline.
+        if(s.sand>.48)continue;
+        if(far>.45&&s.above>.09&&dice<.5*smooth((clump-.25)/.55)){
+          plant('thicket',x,y,.24+.31*size);
+          stats.bankShrubs++;continue;
+        }
+        if(far<3.6&&pick<.16+.24*s.gravel){
+          plant('stone',x,y,.38+.86*size);
+          stats.bankStones++;continue;
+        }
+      }
       if(depth>.03){
         // In the water.
         if(depth<.6&&mud&&!beach&&(lake||river||tarn)&&patch>(lake?.4:.52)&&clump>.3&&dice<.62){
@@ -442,6 +510,7 @@ export function* addBankLife(land,route,works){
       }
     }}
   }
+  region=waterRegions()[0];
   // The islands: alders on the Isla de los Alisos, a willow on the river island, a snag for
   // the cormorants on their rock.
   for(const bar of waterPlan.bars){if(due())yield;
@@ -487,6 +556,30 @@ export function* addBankLife(land,route,works){
       plant('outcropGranite',x,y,scale,elevation(x,y)-.25*scale);solid(x,y,.9*scale,elevation(x,y)-.25*scale,elevation(x,y)+scale);
     }
   }
+  // Patches follow the shallow contour on the new streams and on
+  // undeveloped, sheltered margins. Keep open bars and roads clear.
+  for(const field of [...waterRegions(),boundaryField(route.ground)]){
+    region=field;
+    for(let j=1;j<field.ny-1;j++){
+      if(due())yield;
+      for(let i=1;i<field.nx-1;i++){
+        const k=j*field.nx+i,h=field.level[k]-field.target[k];
+        if(!field.weight[k]||h<(field.bounds?-1.25:-.48)||h>.28||field.shore[k]<-5||field.sand?.[k]>.48||field.rock?.[k]>.45)continue;
+        const x=field.x0+i*field.step,y=field.y0+j*field.step;
+        if(noise(x/14,y/14,95)<.55||succession(0,1)>.38||valleyOpening(x,y))continue;
+        if(Math.hypot(...slopes(x,y))>.48)continue;
+        const deep=field.level[k]-elevation(x,y);
+        if(deep<(field.bounds?-1.25:-.48)||deep>.32)continue;
+        const kind=field.bounds?'duneGrass':deep>.015?(succession(0,1)<.7?'reeds':'cattail'):'sedge';
+        for(let n=0;n<3;n++)plant(kind,x+succession(-.81,.81),y+succession(-.81,.81),succession(.61,1.12));
+      }
+    }
+  }
+  region=null;
+  for(const t of forest.trees)if(t.bankKind)register(t,t.bankKind);
+  for(const t of under)if(t.bankKind)register(t,t.bankKind);
+  for(const {kind,x,y,z} of route.castle?.bankSeeds??[])plant(kind,x,y,rand(.77,1.12),z);
+  stats.bankSites=habitat.sites.length;
   stats.splats=land.count-before;
   return stats;
 }

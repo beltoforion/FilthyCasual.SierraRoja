@@ -24,7 +24,7 @@ const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 export const freeSpec=Object.freeze({
   // Speeds (m/s): the least, the most, at the start; the factor of the boost; the time (s)
   // in which the eye takes up a new speed; one step of the wheel (100 pixels) is a factor.
-  slowest:2,fastest:400,speed:20,boost:4,ease:.22,wheelStep:1.2,
+  slowest:2,fastest:400,speed:60,boost:4,ease:.15,wheelStep:1.2,
   // Turning (rad per pixel of the drag) and the steepest view (rad, just short of straight
   // up or down, where the view has no direction on the map).
   turn:.004,pitch:1.53,

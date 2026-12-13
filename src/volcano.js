@@ -289,7 +289,7 @@ function plantEdifice(route,{height,obstacle,forest}){
     const x=gx+rand(-4,4),y=gy+rand(-4,4),w=volcanoWoods(x,y),pick=rand(0,1),h=rand(0,1),a=rand(0,TAU),variant=Math.floor(rand(0,3));
     // Clusters and glades: a slow pattern takes out a share of the places.
     const glade=.5+.3*Math.sin(x*.043+1.7*Math.sin(y*.031))*Math.sin(y*.051+1.3*Math.sin(x*.027));
-    if(pick>w*(.55+.6*glade)||route.nearest(x,y).d<9)continue;
+    if(pick>w*(.55+.6*glade)||route.pavementDistance(x,y)<=0)continue;
     // Up at the edge of the bare cone fewer and smaller trees, and junipers among them.
     const high=1-smooth((w-.2)/.6),type=high>.5&&rand(0,1)<.4?'juniper':rand(0,1)<.2?'umbrella':'pine';
     const tall=(type==='juniper'?rand(3,6):9+11*h)*(1-.45*high);

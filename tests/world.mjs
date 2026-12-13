@@ -131,7 +131,7 @@ assert.ok(surveySplats>150000,'Das Granittal muss im regulären Spiel vorhanden 
 const hillside=land.forest.trees.filter(t=>t.x>325&&t.x<512&&t.y>355&&t.y<655);
 assert.ok(hillside.length>240&&new Set(hillside.map(t=>t.model)).size>=4,
   'Am Gegenhang von Pinar Alto fehlen die gemischten Gehölzgruppen');
-assert.ok(hillside.every(t=>route.nearest(t.x,t.y).d>6&&Math.abs(t.z-route.surface(t.x,t.y))<.04),
+assert.ok(hillside.every(t=>route.pavementDistance(t.x,t.y)>0&&Math.abs(t.z-route.surface(t.x,t.y))<.04),
   'Die Gehölze am Gegenhang müssen auf dem Hang und außerhalb der Straße stehen');
 
 const floor=land.forest.understory,nearBend=floor.filter(t=>Math.hypot(t.x-154.9,t.y-541.6)<50);
@@ -139,9 +139,9 @@ const coastalPatch=floor.filter(t=>Math.hypot(t.x-682.6,t.y+647.4)<80);
 const nearbyPalms=land.forest.trees.filter(t=>Math.hypot(t.x-682.6,t.y+647.4)<100);
 assert.ok(coastalPatch.length>150&&new Set(coastalPatch.map(t=>t.model)).size>=8,'Die Küstendüne braucht mehrere Pflanzengesellschaften');
 assert.ok(nearbyPalms.length>=10&&new Set(nearbyPalms.map(t=>t.model)).size>=5,'Die Palmensilhouetten der Küste sind zu ähnlich');
-assert.ok([...coastalPatch,...nearbyPalms].every(t=>route.nearest(t.x,t.y).d>5.1&&shoreline(t.y)-t.x>4.2));
+assert.ok([...coastalPatch,...nearbyPalms].every(t=>route.pavementDistance(t.x,t.y)>0));
 assert.ok(new Set(nearBend.map(t=>t.model)).size>=8,'Der Unterwuchs der Waldkurve fehlt');
-assert.ok(nearBend.every(t=>route.nearest(t.x,t.y).d>5.3),'Unterwuchs auf der Fahrbahn');
+assert.ok(nearBend.every(t=>route.pavementDistance(t.x,t.y)>0),'Unterwuchs auf der Fahrbahn');
 // Desert plants between the sandstone of the Arco Rojo (sandstone.js) are no forest undergrowth.
 assert.ok(!floor.some(t=>!route.sandstone.flora.has(t)&&Math.hypot(t.x-310,t.y+660)<100),'Waldunterwuchs am Wüstenstandort');
 for(const t of nearBend){

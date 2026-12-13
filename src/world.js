@@ -1,8 +1,10 @@
+import {noise} from './biomes.js';
 import {ridge,riftTint,addRift} from './rift.js';
 import {duneField,duneRise,duneSoil} from './dunes.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
 import {addGraniteValley,valleyCoverage,valleyTerrain,westernTerrain} from './yosemite.js';
+import {makeCrossings} from './road-crossings.js';
 import {makeRoadGrade} from './road-grade.js';
 import {bedding,makeTalus,makeRockDetail} from './geology.js';
 import {circuitToWorld,connections,makePath,inTown,townGravel,shoreline,smooth} from './regions.js';
@@ -15,7 +17,7 @@ import {makeWilds} from './wilds.js';
 import {addRoadsideLandscape,coolRoadside} from './roadside-landscape.js';
 import {addHeathFloraSteps} from './heath-flora.js';
 import {addShrine,makeShrine,shrineTerrace} from './shrine.js';
-import {addCastle,castleMound,castleMoat,makeCastle} from './castle.js';
+import {addCastle,castleCentre,castleMound,castleMoat,makeCastle} from './castle.js';
 import {makeHarbour,harbourSeabed} from './harbour.js';
 import {addHarbour} from './harbour-build.js';
 import {inFarmland} from './farmland.js';
@@ -23,7 +25,7 @@ import {groveDensity} from './mediterranean-grove.js';
 import {addCoastalPlants} from './coastal-plants.js';
 import {addPinarSlope,pinarCover,pinarRelief} from './pinar-slope.js';
 import {addIndianSummer,autumnCover,litterTint} from './indian-summer.js';
-import {addBirchSwamp,birchCover,birchTint,swampRelief,swampNearby} from './birch-swamp.js';
+import {addBirchSwamp,birchCover,birchTint,swampRelief} from './birch-swamp.js';
 import {populateZones,addMistAndFields} from './scenery.js';
 import {townscapeAt,townscapePaving} from './townscape.js';
 import {makeSideRoads,clearSideRoads,paintSideRoads,edgeDistance} from './side-roads.js';
@@ -31,11 +33,11 @@ import {cliffTerrain,cliffKeep,cliffShore,cliffTint,cliffSand,cliffAuthored,addC
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
 import {addSandstone} from './sandstone.js';
 import {addNightStars,addWeatherSky} from './weather.js';
-import {watersRelief,watersNearby,watersCover,watersWet,watersDry,watersBank} from './waters.js';
+import {surveyStreams,streamRelief,watersRelief,watersCover,watersWet,watersDry,watersBank} from './waters.js';
 import {addInlandWaters} from './riverscape.js';
 import {paseoHeight,paseoPaving} from './promenade-plan.js';
 import {bridgeGrade,bridgeKeep,makeDecks} from './bridges.js';
-import {volcanoCone,volcanoNear,volcanoTint,volcanoAuthored,volcanoWoods,addVolcano} from './volcano.js';
+import {volcanoCone,volcanoTint,volcanoAuthored,volcanoWoods,addVolcano} from './volcano.js';
 import {visitorTerrace,visitorPaving} from './buildings/visitor-centre.js';
 import {cortijoTerrace,cortijoCover,cortijoPaving,addCortijo} from './buildings/cortijo.js';
 import {due} from './engine/steps.js';
@@ -63,21 +65,38 @@ function mountains(x,y){
   const massif=.5+.5*Math.sin(x/2900-y/3700+1.1);
   return far*(95*ridge*ridge*ridge*(.35+.65*massif)+40*massif+16*Math.sin(x/317+y/411)*Math.sin(y/283-x/523));
 }
-// The sea lies at height 0. The rolling ground is tilted so that it climbs inland, and its
-// hollows fill up to plains that still fall towards the coast: every valley drains to the sea
-// and no land lies below it.
+// The sea lies at height 0. The plains rise gently inland, while local
+// depressions between the hills can retain rain and floodwater.
 const plainSoftness=5;
 const inlandRise=h=>.012*h*h/(h+200),plainLevel=d=>1.8+.0055*Math.max(0,d);
 function reshape(raw,x,y){
   const d=shoreline(y)-x,plain=plainLevel(d),t=(raw+inlandRise(Math.max(0,d-150))-plain)/plainSoftness;
   return t>30?plain+t*plainSoftness:plain+plainSoftness*Math.log1p(Math.exp(t));
 }
-// Gradient of reshape() for ground whose raw height and gradient are known.
-function reshapeSlope(raw,gx,gy,x,y){
-  const d=shoreline(y)-x,h=Math.max(0,d-150),along=26/129*Math.cos(y/129)+10/52*Math.cos(y/52);
-  const rise=.012*(h*h+400*h)/((h+200)*(h+200)),plain=d>0?.0055:0;
-  const share=1/(1+Math.exp(-(raw+inlandRise(h)-plainLevel(d))/plainSoftness));
-  return [-plain+share*(gx-rise+plain),plain*along+share*(gy+(rise-plain)*along)];
+// Retain the original grades around the town, mesa and authored waterways.
+// Preserve the castle and shrine approaches, the bog banks and the
+// coastal slope that shapes the run-up at Costa Clara.
+function rollingHills(x,y){
+  const town=Math.hypot(Math.max(-250-x,0),Math.max(Math.abs(y)-300,0));
+  const river=Math.hypot(Math.max(-1480-x,x-760,0),Math.max(Math.abs(y+1183)-387,0));
+  const tarn=Math.hypot(x+2080,y-1350)-140;
+  const castle=Math.hypot(x-castleCentre.x,y-castleCentre.y)-150;
+  const bog=Math.hypot(x+215,y-605)-80;
+  const coast=Math.hypot(Math.max(455-x,0),Math.max(Math.abs(y)-515,0));
+  const approach=Math.hypot(x-260,y-930)-80;
+  const keep=1-smooth((Math.min(town,river,tarn,castle,bog,coast,approach)-35)/310);
+  const local=keep?19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101):0;
+  if(keep===1)return local;
+
+  // Bend the divides on a larger scale than the hills. Each band has its
+  // own orientation so that adjacent valleys do not share one direction.
+  const u=x+310*(noise((x+.41*y)/665,(y-.41*x)/665,228)-.5);
+  const v=y+355*(noise((x-.53*y)/580,(y+.53*x)/580,229)-.5);
+  const hills=64*(noise((.81*u+.59*v)/455,(.81*v-.59*u)/378,230)-.5)
+    +34*(noise((.95*u-.31*v)/217,(.95*v+.31*u)/183,231)-.5)
+    +12*(noise((.43*x+.90*y)/96,(.43*y-.90*x)/107,232)-.5)
+    +4*(noise((.76*x-.65*y)/49,(.76*y+.65*x)/49,233)-.5);
+  return local*keep+hills*(1-keep);
 }
 // The pools of the birch bog are dug into the open ground (birch-swamp.js).
 // The valleys of the inland waters are carved into it as well (waters.js).
@@ -85,7 +104,7 @@ function reshapeSlope(raw,gx,gy,x,y){
 // The yard of the Cortijo del Romero is levelled into the heath (buildings/cortijo.js).
 function naturalElevation(x,y){return cortijoTerrace(x,y,visitorTerrace(x,y,watersRelief(x,y,swampRelief(x,y,openElevation(x,y),openElevation)),openElevation),openElevation)}
 function openElevation(x,y) {
-  const rolling=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)
+  const rolling=rollingHills(x,y)
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The valley floor and the streams use absolute elevations in metres.
   // The cone of the Volcán Tizón rises from the forest inside the loop (volcano.js).
@@ -100,7 +119,7 @@ function openElevation(x,y) {
   return harbourSeabed(x,y,cliffTerrain(x,y,shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y))));
 }
 // The visitor centre's site stays level where its access road comes up to it.
-export function elevation(x,y){return visitorTerrace(x,y,gradedElevation(x,y),openElevation,22)}
+export function elevation(x,y){return streamRelief(x,y,visitorTerrace(x,y,gradedElevation(x,y),openElevation,22))}
 function gradedElevation(x,y){
   const ground=naturalElevation(x,y);
   let z=roadGrade.height(x,y,ground);
@@ -113,11 +132,7 @@ function gradedElevation(x,y){
   return castleMoat(x,y,watersBank(x,y,z+(sideGrade.height(x,y,z)-z)*smooth((builtEdge(x,y)-.6)/7)*cliffKeep(x,y)*bridgeKeep(x,y)*watersDry(x,y)));
 }
 export function slopes(x,y) {
-  if(ridge(x,y)>0||mesaValley(x,y)>0||volcanoNear(x,y)||roadGrade.nearby(x,y)||sideGrade.nearby(x,y)||swampNearby(x,y)||watersNearby(x,y)||(x< -660&&y< -490)||x>184||(y< -220&&y> -830&&x> -420)||backcountry(x,y)>0)return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
-  const peak=34*Math.exp(-((x+830)**2+(y-870)**2)/97000);
-  const a=-12*Math.sin(x/128+y/190),b=8*Math.cos(x/79-y/101);
-  const raw=19*Math.sin(y/145)+12*Math.cos(x/128+y/190)+8*Math.sin(x/79-y/101)+peak;
-  return reshapeSlope(raw,a/128+b/79-2*(x+830)*peak/97000,19/145*Math.cos(y/145)+a/190-b/101-2*(y-870)*peak/97000,x,y);
+  return [(elevation(x+.25,y)-elevation(x-.25,y))*2,(elevation(x,y+.25)-elevation(x,y-.25))*2];
 }
 const groves=[[18,284,174,180],[80,889,220,320],[-810,1480,370,240],[-1210,954,265,280],[-1450,190,228,270],[-770,-410,250,180]];
 export function woods(x,y) {
@@ -166,6 +181,9 @@ const gradedGround=(x,y)=>roadGrade.height(x,y,naturalElevation(x,y));
 const sideGrade=makeRoadGrade(side.lanes,gradedGround,
   {pinned:(x,y)=>side.pinned(x,y)||builtEdge(x,y)<7.6||(bridgeGrade(x,y,gradedGround(x,y))??watersWet(x,y))});
 
+const streams=surveyStreams(elevation,edgeDistance([loop,...connectingRoads,wawonaAccess,wawonaMain,shrineRoad,...side.lanes],
+  r=>r.lane?.half??r.halfWidth??4.42,16));
+
 export function makeCourse() {
   const {length,at}=loop;
   // The harbour's lane runs on stone over the water (side.decks): the maps and fast travel know
@@ -188,7 +206,7 @@ export function makeCourse() {
   // unbroken outer verge opposite a T-junction, including shallow-angle joins.
   function clearance(road,x,y,earlierOnly=false){
     const cell=cellAt(x,y);
-    if(!cell?.mixed)return Infinity;
+    if(!cell||road&&!cell.mixed)return Infinity;
     let best=Infinity;
     for(const p of cell.segments){
       const other=owners.get(p);
@@ -207,6 +225,14 @@ export function makeCourse() {
       best=Math.min(best,edge);
     }
     return best;
+  }
+  // Union of all carriageways, including narrow lanes during scenery generation.
+  // Signed metres from the edge. A plant can root immediately outside it.
+  const pavementDistance=(x,y)=>clearance(null,x,y);
+  function plantable(x,y){
+    return pavementDistance(x,y)>0&&harbour.deck(x,y)==null&&decks.height(x,y)==null&&
+      Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y),townscapePaving(x,y),
+        shrine.gravel(x,y),harbour.paving(x,y),castle.paving(x,y))<.5;
   }
   // While the world is built, the side roads are hidden from nearest(): the scenery
   // grows as before, and clearSideRoads() then takes it off the lanes.
@@ -244,16 +270,20 @@ export function makeCourse() {
   }
   // The quay, the mole and the jetties of the harbour carry a car: they are part of the
   // surface. `ground` is the land and the sea floor without them, for the ground cover.
-  const harbour=makeHarbour();
+  const harbour=makeHarbour(),castle=makeCastle();
   // Bridge decks and landings above the ground (bridges.js); the height a road user stands on.
   const decks=makeDecks();
   const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y)??paseoHeight(x,y,elevation);return deck!=null&&deck>z?deck:z};
   // yosemitePaved: paved ground off the roads, for the physics, the grass and the fire: the
   // car park and forecourt of the visitor centre, and the
   // yard and threshing floor of the Cortijo del Romero.
-  return {points,length,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y)),shrine,castle:makeCastle(),harbour,
+  const route={points,length,streams,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,pavementDistance,plantable,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y)),shrine,castle,harbour,
     decks,roadHeight:(x,y)=>decks.height(x,y)??decked(x,y),
     hideLanes:hidden=>{lanesHidden=hidden}};
+  route.crossings=makeCrossings(route);
+  const original=decks.height;
+  decks.height=(x,y)=>route.crossings.height(x,y)??original(x,y);
+  return route;
 
 }
 
@@ -324,8 +354,17 @@ export function makeSky() {
       }
     }
   }
+  // A separate fair-weather field. Reuse the lobes and lighting of the
+  // bigger cumulus clouds, without the low streets, cirrus or rain shafts.
+  const fair=random(7429),ordinary=banks.length;
+  for(let i=0;i<24;i++){
+    banks.push({x:fair(-1320,1320),y:fair(-1320,1320),z:fair(154,276),
+      wide:fair(40,84),deep:fair(19,38),tall:fair(19,42),angle:fair(-.5,.67),phase:fair(0,TAU),
+      gap:0,shallow:true,fair:true});
+  }
   const pearl=rgb('fff9ec');
   for(const bank of banks){
+    if(bank===banks[ordinary])sky.clearStart=sky.count;
     const {x,y,z,wide,deep,tall,angle,phase,gap}=bank,c=Math.cos(angle),s=Math.sin(angle);
     const lobes=[],lobeCount=bank.shallow?8:12,puffs=bank.shallow?13:25;
     for(let l=0;l<lobeCount;l++){
@@ -339,7 +378,7 @@ export function makeSky() {
     for(const l of lobes){
       if(!gap||Math.abs(l.u-.12*wide)>gap+l.rx*.58)
         sky.add(x+c*l.u-s*l.v,y+s*l.u+c*l.v,z+l.lift+1.6,l.rx*1.16,l.ry,Math.max(4,l.h*.23),
-          rgb('a2afbf'),angle,.53,1,0,0,36);
+          rgb(bank.fair?'c3d1dc':'a2afbf'),angle,.53,1,0,0,36);
     }
     for(const l of lobes){
       for(let j=0;j<puffs;j++){
@@ -370,6 +409,7 @@ export function makeSky() {
 
     }
   }
+  sky.clearEnd=sky.count;
   addWeatherSky(sky);
   return sky;
 }
@@ -629,7 +669,7 @@ export function* landscapeSteps(route){
     if(due())yield;
     const x=rubble(-465,249),y=rubble(-800,-140);
     const patch=sin(x*.058-y*.026)+.65*cos(y*.074+x*.018);
-    if(patch<.05||route.nearest(x,y).d<6.4)continue;
+    if(patch<.05||route.pavementDistance(x,y)<=0)continue;
     const z=route.surface(x,y),size=rubble(.28,1.08)*(1+.20*patch);
     for(let j=0;j<7;j++){
       const a=rubble(0,TAU),r=rubble(.08,.72)*size;
@@ -651,7 +691,7 @@ export function* landscapeSteps(route){
     const pick=cactusRandom(0,1),a=cactusRandom(0,TAU);
     const [type,scale]=pick<.55?['saguaro',cactusRandom(2.6,6.8)/10]:pick<.78?['cholla',cactusRandom(1.0,2.0)]:['pricklyPear',cactusRandom(.8,1.5)];
     const variant=cactusRandom(0,1);
-    if(route.shrine.clear(x,y)||coolRoadside(x,y))return;
+    if(!route.plantable(x,y)||coolRoadside(x,y))return;
     const z=elevation(x,y);
     roadsideCacti.push({type,x,y,z,scale,c:Math.cos(a),s:Math.sin(a),pick:variant});
     // A saguaro stops the car; low chollas and prickly pears are driven over.
@@ -667,7 +707,7 @@ export function* landscapeSteps(route){
     forest.plant(type,x,y,base,h);
     // Trees on the shrine's lane and forecourt are taken out once the
     // understory has grown around them, so every other tree keeps its draw.
-    if(route.shrine.clear(x,y)){forest.trees.at(-1).cleared=true;return}
+    if(!route.plantable(x,y)){forest.trees.at(-1).cleared=true;return}
     obstacle(x,y,h*(type.startsWith('palm')?.023:.034),base+h,base);
     const spread=type.startsWith('palm')?.15:type==='pine'?.19:.25;
     floor(x+h*.14,y-h*.36,.026,h*spread,h*.39,.046,shade(shadow,.72),.31,.68,7);
@@ -681,8 +721,8 @@ export function* landscapeSteps(route){
     if(due())yield;
     const p=route.at(s);
     for(const side of [-1,1]){
-      const off=side*rand(6.7,105),x=p.x+p.nx*off,y=p.y+p.ny*off,w=woods(x,y);
-      if(route.nearest(x,y,true).d<6.5)continue;
+      const off=side*rand(4.42,105),x=p.x+p.nx*off,y=p.y+p.ny*off,w=woods(x,y);
+      if(route.pavementDistance(x,y)<=0)continue;
       if(rand(0,1)<w*.87){
         plant(rand(0,1)<.27?'umbrella':'pine',x,y,rand(6,16));
         continue;
@@ -712,7 +752,7 @@ export function* landscapeSteps(route){
       const a=rand(0,TAU),r=Math.sqrt(rand(0,1));
       const x=cx+rx*r*cos(a),y=cy+ry*r*sin(a);
       const clearing=.55+.23*sin(x*.047+y*.032)+.19*cos(y*.074-x*.015);
-      if(rand(0,1)>clearing||route.nearest(x,y,true).d<7.8||inTown(x,y))continue;
+      if(rand(0,1)>clearing||route.pavementDistance(x,y)<=0||inTown(x,y))continue;
       plant(i%7===0?'olive':i%4===0?'umbrella':'pine',x,y,rand(3.2,15.4));
     }
   }
@@ -763,10 +803,8 @@ export function* landscapeSteps(route){
     for(const f of fans)if(((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<10.5)return 1;
     return Math.max(smooth(valleyCoverage(x,y)/.57),shrineWoods,volcanoAuthored(x,y),cliffAuthored(x,y),route.castle.cover(x,y),route.harbour.cover(x,y),sandstone.authored(x,y),watersCover(x,y),cortijoCover(x,y));
   };
-  // The open country keeps its distance from the original roads only: the
-  // shrine lane runs through the forest that replaces it there, and side lanes
-  // only keep their carriageway free.
-  route.wilds=makeWilds({models:wildModels,surface:(x,y)=>elevation(x,y)+route.talus.rise(x,y),slopes,authored,
+  // The original road bounds set the climate transition in the backcountry.
+  route.wilds=makeWilds({route,models:wildModels,surface:route.surface,slopes,authored,
     roads:route.roads.filter(r=>!r.lane&&r!==shrineRoad),lanes:side.lanes,
     habitat:(x,y)=>forestHabitat(x,y,woods(x,y))>.45?'pines':null});
   yield 'Pines and rails on the clifftop';
@@ -818,7 +856,7 @@ export function groundTint(x,y,route){
   c=riftTint(x,y,volcanoTint(x,y,c,light),light);
   const shore=shoreline(y)-x,sea=shore<0;
   if(shore<75){
-    const water=[.12,.42+.14*Math.exp(-Math.abs(shore)/42),.50+.1*Math.exp(-Math.abs(shore)/42)];
+    const water=[.45,.39,.28];
     const target=sea?water:[.85,.75,.56];
     const blend=(1-smooth((shore-40)/35))*(sea?1:cliffSand(y));
     c=c.map((v,k)=>v+(target[k]*light-v)*blend);
@@ -845,7 +883,7 @@ export function makeGround(cx,cy,route){
     }
     const x=cx+i*step,y=cy+j*step;
     let c=groundTint(x,y,route);
-    // Below the cliffs the ground under the wall is drawn as sea (cliffs.js).
+    // The ground lattice continues below the water down to the bed.
     const shore=cliffShore(x,y,shoreline(y)-x),sea=shore<0;
     const uplift=route?.talus.rise(x,y)??0;
     let z=elevation(x,y),g=sea?[0,0]:slopes(x,y);
@@ -866,7 +904,7 @@ export function makeGround(cx,cy,route){
       const k=Math.max(.6,(height(x+ux,y+uy)-height(x-ux,y-uy))/step)/steep;
       g=[g[0]*k,g[1]*k];long=sigma*Math.hypot(1,g[0],g[1]);turn=Math.atan2(g[1],g[0]);
     }
-    cloud.add(x,y,sea?0:z-.20,long,sigma,.105,c,turn,coarseOpacity,2,...g,duneField(x,y)>.01?104:shore>65?10:sea?58:17);
+    cloud.add(x,y,z-.20,long,sigma,.105,c,turn,coarseOpacity,2,...g,duneField(x,y)>.01?104:shore>65?10:17);
   }
   if(route)route.lastGround={cx,cy,data:cloud.data};
   return cloud;

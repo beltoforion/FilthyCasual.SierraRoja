@@ -16,8 +16,7 @@ float harbourInside(vec2 p){
 float harbourShelter(vec2 p){return smoothstep(-8.,1.,harbourInside(p));}
 `;
 
-// One wave evaluation per marine splat, including foam. The basin's mirror
-// copies and storm spray need the detailed harbour shader, so leave them out.
+// Scenery and detached spray remain in the splat pass.
 export const compactSea=`
   if(batchKind<=0){
     int mat=int(surface.a);
@@ -25,18 +24,7 @@ export const compactSea=`
     if(batchKind==0){
       if(mat==M_masonryBed&&fract(surface.a)>.25)p.w*=mix(.2,1.,smoothstep(18.,44.,distance(p.xyz,eye)));
     }
-    if(mat==M_seaWater||mat==M_seaFoam){
-      vec2 shift;float cap;
-      vec4 sea=seaSurface(p.xy,max(.5,s.y),shift,cap);
-      p.xyz=vec3(p.xy+shift,sea.x);
-      q=tilt(sea.yz,atan(sea.z,sea.y+.0000001));
-      if(mat==M_seaFoam){
-        p.z+=.05;p.w*=smoothstep(.15,.6,max(sea.w,cap));color=seaWhite;
-      }else{
-        s.x=s.y*sqrt(1.+dot(sea.yz,sea.yz));
-        color=seaShade(p.xyz,normalize(vec3(-sea.yz,1.)),seaBody(p.xy),0.,40.,sea.w,vec2(0));
-      }
-    }else if(mat==M_surfFoam||mat==M_cliffSurf)p.w=0.;
+    if(mat==M_cliffSurf)p.w=0.;
     else if(mat==M_pondWater)placePondWater(p,fract(surface.a),color);
     else if(mat==M_pondRipple)placePondRipple(p,s,fract(surface.a),color);
     else if(mat==M_moatWater)placeMoatWater(p,color,fract(surface.a),color);
@@ -58,6 +46,7 @@ export const compactEvents=`
       bool placed=batchKind==3||batchKind==5||batchKind==8;
       vec2 at=placed?origin.xy:p.xy;
       if(impactAt(at,.35)){
+        if(siteCode>0.&&(batchKind==0||batchKind==5))buildSite(p,color,batchKind==5?origin.z+(orientation*p.xyz).z:p.z);
         if(s.w==3.)impactPlane=vec3(impactHeight,impactSlope);
         float fall=max(impactFall,stormWind);
         if(placed){
@@ -89,7 +78,7 @@ export const compactEvents=`
       }
       float since,burn;int severity;bool renewed;
       if(fireNow.y>.5&&fireRead(at,since,burn,severity,renewed)){
-        float keep=fireHealed(at,renewed,0.,1.);
+        float keep=fireHealed(at,renewed,0.,1.)*fireRecovery(since,severity,p,s);
         vec4 state=fireCurve(since,burn)*keep;
         if(batchKind==3&&treeLeaf(mat,surface.rgb))p.w*=1.-keep*smoothstep(.35*burn,burn,since);
         color*=1.-.82*state.y;
@@ -149,7 +138,7 @@ export const compactLight=`
       }
       if(surfaceType==M_asphalt||pavedGrain)color*=1.-.35*litSwitch.z;
     }
-    if(snow.x>0.&&n.z>0.&&batchKind!=1&&batchKind!=2&&surfaceType!=M_seaWater)
+    if(snow.x>0.&&n.z>0.&&batchKind!=1&&batchKind!=2)
       color=mix(color,vec3(.89,.92,.96),.93*snow.x*n.z*(1.-trackPress));
     if(night)color*=nightLight(n)+.72*streetIllumination(world);
     else if(litSwitch.x>.5)color=litColour(color,n,0.,false,view,false);
@@ -160,7 +149,7 @@ export const compactLight=`
       float strength=night?.70:mix(.055,.36,storm.x);
       color+=vec3(1.,.94,.76)*strength*beam*exp(-max(0.,r.y)/48.-dot(r.xz,r.xz)/max(1.,.04*r.y*r.y));
     }
-    if(surfaceType==M_houseRoom)houseGlow(surfaceType,surface,color,0.,impactFall,true);
+    if(surfaceType==M_houseRoom)houseGlow(surfaceType,surface,color,0.,max(impactRuin,impactFall),true);
   }
   if(surfaceType==M_wheelDust)blendWeight=surface.r>1.01?-4.:10.;
   if(surfaceType==M_harbour)blendWeight=harbourWeight(surface.a);

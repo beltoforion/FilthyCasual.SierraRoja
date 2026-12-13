@@ -43,9 +43,34 @@ export function resetBoat(v,route,spawn){
   // Where it is brought back to if it is lost at sea: the shore abreast of the start.
   v.dryX=shoreline(spawn.y)-8;v.dryY=spawn.y;
 }
+// A reset removes the surge in one frame. Set the hull back on permanent
+// water or put all four wheels on the restored ground, even at zero throttle.
+export function settleBoat(v,route,reset=false){
+  if(!v.afloat)return false;
+  const {x,y,angle}=v,depth=waterDepth(route,x,y);
+  if(reset&&floatsAt(route,x,y,depth)){
+    placeBoat(v,route,{x,y,angle});
+    return false;
+  }
+  if(!reset){
+    // Keep ordinary beaching and backing off a bank possible. Only
+    // convert automatically once the entire keel has lost its water.
+    if(depth>.1)return false;
+    const s=Math.sin(angle),c=Math.cos(angle);
+    for(const d of [boatHull.bow,boatHull.stern]){
+      if(waterDepth(route,x+s*d,y+c*d)>.1)return false;
+    }
+  }
+  placeCar(v,{x,y,angle},terrainOf(route,0,v));
+  Object.assign(v,{afloat:false,placed:reset,throttle:0,aground:0,landHold:0,boatPause:.6,
+    wade:Math.max(0,depth),still:null,wet:false,slam:0,bowDip:0,plane:0,flowX:0,flowY:0,
+    dryX:x,dryY:y,contact:1,surface:'Gelände'});
+  return true;
+}
 // The boat's step of the game: the hull on the water (boat-physics.js), wind, obstacles,
 // the edge of the sea and the beach, where the car takes over again.
 function stepAfloat(v,input,road,dt){
+  if(road.hydrology&&settleBoat(v,road))return;
   const oldX=v.x,oldY=v.y,oldZ=v.z;
   // The foot of a sea cliff is no beach: a car there would only be fetched back up.
   // Harbour walls block landing until floodwater has lifted the keel over them.
@@ -78,7 +103,7 @@ function collideWithScenery(v,route){
   // All three contact circles share the vehicle's height interval. Use the
   // same test for authored objects and those grown on demand in open country.
   function hit(o){
-    if(!overlapsHeight(o,low,high)||route.impacts?.clears(o.x,o.y)||buried(o))return;
+    if(!overlapsHeight(o,low,high)||route.impacts?.clears(o.x,o.y,undefined,low)||buried(o))return;
     const limit=o.r+radius;
     for(let i=-1;i<=1;i++){
       const x=v.x+s*i*reach-o.x,y=v.y+c*i*reach-o.y;

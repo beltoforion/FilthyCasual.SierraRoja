@@ -9,7 +9,7 @@ import {makeLocations} from '../src/locations.js';
 import {quayLevel,moleLevel,mole,molePath,facePath,pierPath,lighthouseAt,pierHead,moleHeight,jetties,slip,deckAt,partAt,basinInside,
   harbourShelter,harbourBoats,harbourBuoys,harbourFloats,harbourCode,harbourKinds,quayPoint,basinRim,mouth,harbourShader,harbourBasinShader,harbourLamps,lampShape,hutLamp,wallLamps,harbourLighting,
   harbourBuildings,quayPlan,hauledBoat,harbourStores,harbourPlumes,harbourHazards,harbourArmour} from '../src/harbour.js';
-import {seaLightShader} from '../src/sea.js';
+import {waterFragmentShader} from '../src/water-surface.js';
 import {stoneEdge} from '../src/castle.js';
 
 // Puerto del Faro: a mole from the shore out into the sea with the lighthouse
@@ -168,7 +168,7 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
       else{surf++;if(payload>=48){plumes++;plumeSites[Math.floor(payload-48)]++}}
       if(kind===harbourKinds.surf||kind===harbourKinds.lamp)assert.ok(d[k+2]>-.6,'nichts Festes liegt tief unter Wasser');
     }
-    if(m===M.surfFoam&&d[k+14]-m<.4&&y>-30&&y<95)swash++;
+    if(m===M.surfFoam||m===M.seaFoam||m===M.seaWater||m===M.inlandWater)swash++;
     // Nothing solid of the harbour is built below the waterline (the sea would not hide it).
     if(d[k+11]>=8&&m!==M.harbour&&basinInside(x,y)>1&&deckAt(x,y)==null)assert.ok(d[k+2]>-.3,`unter Wasser gebaut bei ${x.toFixed(1)}/${y.toFixed(1)}/${d[k+2].toFixed(2)}`);
   }
@@ -219,7 +219,7 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
   }
   assert.equal(afloat.size,harbourFloats.length,'jedes Boot und jede Boje ist gebaut');
   assert.ok(mirrors>300&&surf>2000&&lamps>40,`Spiegelbilder (${mirrors}), Brandung an der Schüttung (${surf}) und Lampen (${lamps})`);
-  assert.equal(swash,0,'unter dem Kai läuft keine Brandung auf den Strand');
+  assert.equal(swash,0,'kein separates Wasser oder Schaumraster in der Landschaft');
 
   // ---- The lighthouse moved ----
   assert.equal(beacons.length,1,'ein Leuchtfeuer');
@@ -460,7 +460,7 @@ assert.ok(count.parked>600,'ein Pritschenwagen und ein Boot auf dem Hänger vor 
 }
 // The shaders: spray keeps out of the picture's surfaces, the basin mirrors the dusk.
 assert.ok(/if\(pass==1\)\{p\.w=0\.;return;\}/.test(harbourShader),'Gischt und Schaum sind keine Oberflächen');
-assert.ok(seaLightShader.includes('seaDusk'),'das stille Hafenwasser spiegelt den Abendhimmel');
+assert.ok(waterFragmentShader.includes('skyDome(R,sun,')&&waterFragmentShader.includes('mirror*fresnel'),'das stille Hafenwasser spiegelt den Abendhimmel');
 assert.ok(count.nearOnly>count.total*.55,'das meiste davon nur in der Nähe');
 console.log(`harbour ok: Mole ${molePath.len.toFixed(0)} m, Leuchtturm ${offshore.toFixed(0)} m vor dem Strand, ${harbourBoats.length} Boote, ${harbourBuoys.length} Bojen; `+
   `${count.total} Splats, davon ${count.nearOnly} nur in der Nähe (Schicht 12) und ${count.always} immer; ${count.cleared} alte entfernt`);

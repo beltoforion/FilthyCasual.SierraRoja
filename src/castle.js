@@ -301,11 +301,16 @@ export function makeCastle(){
       const [u,v]=toLocal(x,y),d=wallDistance(u,v);
       if(u>gatehouse.u0-3&&u<bridge.abutment+2.2&&Math.abs(v)<3.4)return 1;
       if(d<-wall.half)return .82;
-      return d>4.4&&d<moat.top+.6?1:0;
+      return d>4.4&&d<moat.top+.6&&(d<=moat.inner||d>=moat.top)?1:0;
     },
     // Whether a ground-cover cell of the given size reaches into the moat or onto
     // its revetments: its tufts would stand on a plane through the cell's centre,
     // in the air over the water or inside the walls, so it grows nothing.
+    moatLevel(x,y){
+      if(!near(x,y,90))return null;
+      const d=wallDistance(...toLocal(x,y));
+      return d>=moat.inner&&d<=moat.top&&moatProfile(d)<waterLevel?waterLevel:null;
+    },
     moatCell(x,y,size){
       if(!near(x,y,90))return false;
       const d=wallDistance(...toLocal(x,y)),reach=.5*size+.35;
@@ -678,28 +683,15 @@ export function* addCastle(land,route,{forest,obstacle,floor,slopes,elevation,ti
   }
   cobbles(g.u0-2.5,g.u1+.6,-g.passage-.1,g.passage+.1);
   cobbles(well.u-2.6,well.u+2.6,well.v-2.6,well.v+2.6,(u,v)=>Math.hypot(u-well.u,v-well.v)<2.5&&Math.hypot(u-well.u,v-well.v)>1.2);
-  // Reeds and bulrushes where the water meets the revetments, and rafts of water lilies.
-  const reedTone=rgb('7c8048'),rush=rgb('5b4a2e'),pad=rgb('4d6a35');
-  for(let i=0;i<70;i++){
-    if(due())yield;
-    const outer=rand(0,1)<.6,o=outer?moat.top-.45-rand(0,.5):moat.inner+.55+rand(0,.5),[cu,cv]=pointOnOffset(o,rand(0,1));
-    if(cu>34&&Math.abs(cv)<4)continue;
-    const n=Math.floor(rand(6,16));
-    for(let k=0;k<n;k++){if(due())yield;
-      const a=rand(0,TAU),h=rand(.7,1.6),bu=cu+rand(-.6,.6),bv=cv+rand(-.6,.6);
-      stroke([bu,bv,waterLevel-.1],[bu+Math.cos(a)*.18,bv+Math.sin(a)*.18,waterLevel+h],.022,shade(reedTone,rand(.75,1.15)),.95);
-      if(k%5===0)add(bu+Math.cos(a)*.15,bv+Math.sin(a)*.15,waterLevel+h-.12,.03,.03,.11,shade(rush,rand(.85,1.1)),a,.95);
-    }
-  }
-  for(let i=0;i<9;i++){
-    if(due())yield;
-    const [cu,cv]=pointOnOffset(rand(moat.foot+1,moat.outer-1),rand(0,1));
-    if(cu>34&&Math.abs(cv)<5)continue;
-    for(let k=0;k<Math.floor(rand(8,20));k++){if(due())yield;
-      const r=rand(.1,.2),pu=cu+rand(-1.3,1.3),pv=cv+rand(-1.3,1.3);
-      add(pu,pv,waterLevel+.015,r,r*.92,.008,shade(pad,rand(.8,1.15)*lit(0,0,1)),rand(0,TAU),.97,12);
-      if(rand(0,1)<.18)add(pu+.03,pv,waterLevel+.06,.045,.045,.035,rand(0,1)<.6?rgb('f2efe4'):rgb('e7a7bb'),0,.97,12);
-    }
+  // Seed the moat with living instances when the bank templates are ready.
+  const seeds=route.castle.bankSeeds=[];
+  for(let i=0;i<79;i++){
+    const floating=i>=70,outer=rand(0,1)<.6,depth=(moat.water+rand(.08,.38))/moat.depth;
+    const offset=floating?rand(moat.foot+1,moat.outer-1):
+      outer?moat.top-(moat.top-moat.outer)*depth:moat.inner+(moat.foot-moat.inner)*depth;
+    const [u,v]=pointOnOffset(offset,rand(0,1)),[x,y]=toWorld(u,v);
+    if(route.castle.moatLevel(x,y)==null)continue;
+    seeds.push({kind:floating?'lilies':rand(0,1)<.4?'cattail':'reeds',x,y,z:floating?waterLevel+.008:null});
   }
   function pointOnOffset(o,f){
     const total=edges.reduce((a,e)=>a+e.len,0);let s=f*total;

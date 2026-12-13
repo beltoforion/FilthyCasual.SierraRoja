@@ -1,11 +1,7 @@
 // The car afloat: where there is water, and how the boat moves on it.
 //
-// Water is asked of the sea itself (sea.js: the surface the shader draws, swell and wind sea
-// at the frame's clock) and of the ground under it; nothing here knows a region by its
-// coordinates. A further water body joins by pushing a function (x,y) => level or null onto
-// route.waters: so the inland waters do (riverscape.js: the river with its falling level, the
-// estuary, the lakes). Such a water lies calm; where it runs out into the sea its level
-// goes over into the sea's across the shoreline.
+// Water stage, incoming waves and bed clearance are sampled together.
+// The same waterline also clips the hull and drives the wake.
 //   route.seaClock     shader time of the frame (seconds), set by the game every frame
 //   route.seaRough     0 calm, 1 thunderstorm
 //   route.inlandFlow   (x,y,out) => whether there is water; out = its current [m/s, m/s]
@@ -19,6 +15,7 @@
 // drags on the ground; it never climbs dry land. A current carries it: thrust, drag and
 // rudder act on its way through the water, not over the ground.
 import {overlapsHeight} from './collision.js';
+import {suppliedDepth} from './water-boundary.js';
 import {seaHeight} from './sea.js';
 import {reefLee} from './promenade-plan.js';
 import {shoreline} from './regions.js';
@@ -39,7 +36,7 @@ export const boatHull=Object.freeze({waterline:.38,keel:.10,bowKeel:.20,sternKee
   height:1.73,
   // Deeper than this a car floats up and becomes the boat (about the height of its hubs).
   launchDepth:.38,
-  // An inland water must carry the hull all round: the mean depth on a ring of this radius.
+  // The water must carry the hull all round: the mean depth on a ring of this radius.
   room:3.6,
   // The open sea ends here: metres offshore and along the coast where a current sets in
   // that brings the boat back, and where it is fetched back at the latest.
@@ -80,60 +77,49 @@ export function waterLee(route,x,y){
 }
 // The level of a water body that is not the sea (a river, a lake), or null.
 function bodyLevel(route,x,y){
+  if(route.hydrology)return route.hydrology.baseLevel(x,y);
   if(route.waters)for(const body of route.waters){const level=body(x,y);if(level!=null)return level}
   return null;
 }
-// Where an inland water meets the sea (the mouth of the estuary), the sea is drawn from the
-// shoreline outward: over these metres about it the still level goes over into the sea's.
-const mouthBlend=[-3,5];
-const seaAt=(route,x,y,sigma)=>seaHeight(x,y,route.seaClock??0,route.seaRough??0,sigma,null,waterLee(route,x,y));
-// The height of the water's surface at a place, wherever that is (0 inland of the sea).
-// sigma: the width of what rides on it (short waves pass under a wide thing).
-export function waterLevel(route,x,y,sigma=2.25){
-  const still=bodyLevel(route,x,y),flood=route.tsunami?.levelAt(x,y);
-  if(flood!=null&&flood>(still??0))return flood;
-  if(still==null)return seaAt(route,x,y,sigma);
-  const out=x-shoreline(y);
-  if(out<=mouthBlend[0])return still;
-  return still+(seaAt(route,x,y,sigma)-still)*smoothstep(mouthBlend[0],mouthBlend[1],out);
-}
-// The level of the still inland water at a place, or null on land and in the sea: there the
-// water has no swell (the renderer cuts the hull by this plane instead of the sea's surface).
+// The reference level for saved vehicle state, before wind displacement.
 export function stillWater(route,x,y){
   const still=bodyLevel(route,x,y),flood=route.tsunami?.levelAt(x,y);
   if(flood!=null&&flood>(still??0))return flood;
-  return still!=null&&x-shoreline(y)<.5*(mouthBlend[0]+mouthBlend[1])?still:null;
+  return still;
+}
+// Sample the local stage plus the incident wave train. Sigma filters
+// short waves under a hull, as it does on the surface grid.
+export function waterLevel(route,x,y,sigma=2.25){
+  const stage=stillWater(route,x,y)||route.tsunami?.seaOffset?.(x,y)||0;
+  const detail=1-smoothstep(.035,.65,Math.abs(stage));
+  return stage+detail*seaHeight(x,y,route.seaClock??0,route.seaRough??0,sigma,null,waterLee(route,x,y));
 }
 // Metres of water over the ground at a place; 0 or less on dry land. With `bottom`, the
 // height of a thing's underside (the plane the car's wheels stand on), it is how deep that
 // thing is in the water: the water over the higher of the two, so 0 or less for a car up on
 // a bridge, a jetty or a quay, or still in the air over the water.
 export function waterDepth(route,x,y,bottom=-Infinity){
-  // The sea reaches as far as its shoreline; a hollow further inland is no water.
-  // (The harbour's basin is dredged into the old shore: there the ground lies under water.)
-  if(x<shoreline(y)-2&&route.tsunami?.levelAt(x,y)==null&&bodyLevel(route,x,y)==null&&!(inHarbourBox(route,x,y)&&route.surface(x,y)<-.3))return 0;
+  if(stillWater(route,x,y)==null){
+    const connected=route.ground?suppliedDepth(route.ground,x,y,route.hydrology?.banks)>0:x>=shoreline(y);
+    if(!connected)return 0;
+  }
   return waterLevel(route,x,y)-Math.max(groundOf(route)(x,y),bottom);
 }
 // The plane a car's wheels stand on: its underside for the water (waterDepth, route.wading).
 export const carBottom=v=>v.z-(v.spec?.ride??0);
-// Whether a car floats up at a place where the water is `depth` deep. In the sea it does in
-// any water deeper than its hubs. An inland water must also have room for the hull: the pool
-// of a brook, deep enough but two strides wide, is waded through.
+// Require both draught and room around the hull at every launch.
 export function floatsAt(route,x,y,depth=waterDepth(route,x,y)){
   const H=boatHull;
   if(!(depth>H.launchDepth))return false;
-  if(stillWater(route,x,y)==null)return true;
   let sum=0;
   for(let k=0;k<8;k++)sum+=Math.max(0,waterDepth(route,x+H.room*ring[k][0],y+H.room*ring[k][1]));
   return sum>8*H.launchDepth;
 }
-// The current at a place (route.inlandFlow), none in the sea: into `flow`, which is returned.
+// Prefer the moving water column, then the current in the surveyed bed.
 const flow=[0,0];
 function currentAt(route,x,y){
   if(route.tsunami?.current(x,y,flow))return flow;
   if(!route.inlandFlow||!route.inlandFlow(x,y,flow)){flow[0]=0;flow[1]=0;return flow}
-  const out=x-shoreline(y);
-  if(out>mouthBlend[0]){const k=1-smoothstep(mouthBlend[0],mouthBlend[1],out);flow[0]*=k;flow[1]*=k}
   return flow;
 }
 
@@ -252,7 +238,7 @@ export function collideSolids(v,route){
       const t=near[i];
       if(!overlapsHeight(t,low,high))continue;
       const dx=cx-t.x,dy=cy-t.y,d=Math.hypot(dx,dy),over=t.r+r-d;
-      if(over>deep&&!route.impacts?.clears(t.x,t.y)){
+      if(over>deep&&!route.impacts?.clears(t.x,t.y,undefined,low)){
         deep=over;slim=t.r<.45;
         if(d>1e-6){normal[0]=dx/d;normal[1]=dy/d}else{normal[0]=-s;normal[1]=-c}
       }

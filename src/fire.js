@@ -102,7 +102,7 @@ const wetness=(env,x,y,t)=>env.snow>=.25?1:env.moist(x,y,t);
 // The fire map over the rectangle box ({x0,y0,nx,ny} in cells of fireCell metres).
 // fuelOf(x,y) names the fuel of a cell (an index into fuels, 0: does not burn);
 // it is asked once per cell, when a fire first comes near, and remembered.
-export function makeFireMap(box,fuelOf=()=>2){
+export function makeFireMap(box,fuelOf=()=>2,{regrow=false}={}){
   const {x0,y0,nx,ny}=box,cells=nx*ny,cell=fireCell;
   // The records, as the GPU gets them: bytes 0,1 the time the fire entered the cell, in
   // ticks (low, high); byte 2 the burn time (bits 0..5, a step of burnOf; 0: never burnt)
@@ -360,17 +360,25 @@ export function makeFireMap(box,fuelOf=()=>2){
     }
     return handled;
   }
-  // Goes through `count` blocks and marks the cells that are cold for good, so that
+  // Retire old scars and let fuel grow back well before
   // the sixteen bits of their time may wrap (after four and a half hours of fire).
   function cool(count){
-    const now=Math.round(map.clock/fireTick),limit=coldAge/fireTick;
+    const now=Math.round(map.clock/fireTick),limit=(regrow?9000:coldAge)/fireTick;
     for(let k=0;k<count;k++){
       sweep=(sweep+1)%(bx*by);
       if(!used[sweep])continue;
       const i0=(sweep%bx)*fireBlock,j0=Math.floor(sweep/bx)*fireBlock;
       for(let j=j0;j<Math.min(ny,j0+fireBlock);j++)for(let c=j*nx+i0,e=j*nx+Math.min(nx,i0+fireBlock);c<e;c++){
         const r=rec[c];
-        if(r&0x3F0000&&!(r>>>24&COLD)&&ticksOf(r,now)>limit){rec[c]=(r|COLD<<24)>>>0;touch(c)}
+        if(!(r&0x3F0000)||ticksOf(r,now)<=limit)continue;
+        // A standalone spread simulation keeps its cumulative footprint.
+        if(!regrow){
+          if(!(r>>>24&COLD)){rec[c]=(r|COLD<<24)>>>0;touch(c)}
+          continue;
+        }
+        if(wave||fuel[c]&(QUEUED|LIT))continue;
+        rec[c]=0;fuel[c]=0;used[sweep]--;map.burntCells--;
+        const g=glowOf(c);burnt[g]--;listGlow(g);touch(c);
       }
     }
   }
@@ -428,8 +436,8 @@ export function makeFireMap(box,fuelOf=()=>2){
     const r=rec[c];
     if(!(r&0x3F0000))return 0;
     if(wave&&!(r>>>24&RENEWED)&&healKeep(wave.age(x,y),healTimes.ground)<=0)return 0;
-    if(r>>>24&COLD)return 1;
-    return map.clock-centreTime(r,Math.round(map.clock/fireTick))>1.2*fireRamp(burnAt(r))?1:0;
+    const age=map.clock-centreTime(r,Math.round(map.clock/fireTick));
+    return age>1.2*fireRamp(burnAt(r))&&(!regrow||age<2700)?1:0;
   }
   // For the pool of flames (fire-pool.js): what burns at the very place (x,y) now. Fills
   // out: flame 0..1, fuel, sev, since (seconds since the front reached the place), burn.

@@ -6,7 +6,6 @@ import {addPromenade} from './promenade.js';
 import {noise} from './biomes.js';
 import {clamp} from './cloud.js';
 import {smooth} from './regions.js';
-import {addWaterSurfaceSteps} from './water-surface.js';
 import {inlandLevel,inlandWater,inlandFlow,shoreAt,waterRegions,watersBuildTime} from './waters.js';
 import {addBridges} from './bridge-works.js';
 import {bridges} from './bridges.js';
@@ -58,14 +57,14 @@ function waterBare(x,y,wild){
 // tools: {forest, models, obstacle, floor, slopes, elevation, tint}
 export function* addInlandWaters(land,route,tools){
   const began=performance.now(),before=land.count;
-  const carriers=yield* addWaterSurfaceSteps(land);
-  yield;
   // The boat floats on every water registered here: (x, y) -> level or null.
-  (route.waters??=[]).push(inlandLevel);
+  route.waterRegions=waterRegions();
+  (route.waters??=[]).push((x,y)=>inlandLevel(x,y,route.hydrology?.banks));
+  if(route.castle?.moatLevel)route.waters.push(route.castle.moatLevel);
   // Water at a place for the physics: {level, depth, flow} or null; ground is the real ground there.
   route.inlandWater=inlandWater;
   // The current alone, written into out [vx, vy] (the boat is carried by it: boat-physics.js).
-  route.inlandFlow=inlandFlow;
+  route.inlandFlow=(x,y,out)=>inlandFlow(x,y,out,route.hydrology?.banks);
   // Ground cover: nothing grows in a cell that stands in water (its middle, or two of its
   // corners: a cell that only dips one corner in keeps its grains and tufts on the bank). Nor
   // on the face of a bridge's abutment, where the cell's slope would lift its tufts into the air.
@@ -159,7 +158,7 @@ export function* addInlandWaters(land,route,tools){
     v.wading=0;
     // The car's own depth: the water over its wheels (boat-physics.js, waterDepth), so up on
     // a bridge or a landing, or in the air over the water, it is dry.
-    const w=inlandWater(v.x,v.y,Math.max(route.surface(v.x,v.y)+(route.impacts?.height(v.x,v.y)??0),carBottom(v)));
+    const w=route.inlandWater(v.x,v.y,Math.max(route.surface(v.x,v.y)+(route.impacts?.height(v.x,v.y)??0),carBottom(v)));
     if(!w)return null;
     v.wading=w.depth;
     // With the boat (boat-physics.js: the car carries `afloat`) the car floats up in deep water
@@ -174,6 +173,6 @@ export function* addInlandWaters(land,route,tools){
     // A puddle's depth of water does not count as leaving dry land.
     return w.depth>.14?w:null;
   };
-  route.waterStats={carriers,bridgeSplats,great,cleared,wakes,...life,splats:land.count-before,fieldMs:watersBuildTime(),buildMs:performance.now()-began,
+  route.waterStats={bridgeSplats,great,cleared,wakes,...life,splats:land.count-before,fieldMs:watersBuildTime(),buildMs:performance.now()-began,
     cells:waterRegions().reduce((n,r)=>n+r.n,0),solids:route.waterSolids.length,lamps:route.waterLamps.length};
 }

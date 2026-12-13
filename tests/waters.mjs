@@ -11,7 +11,9 @@ import {waterMapShapes,waterFrame} from '../src/water-map.js';
 import {makeLocations} from '../src/locations.js';
 import {waterPlan,waterNames,waterSpots,inlandWater,inlandLevel,shoreAt,watersCover,watersNearby,waterRegions} from '../src/waters.js';
 import {bridges,decks,bridgeDeck,oldBridge,greatBridge} from '../src/bridges.js';
-import {addWaterSurface} from '../src/water-surface.js';
+import {waterGrid} from '../src/water-grid.js';
+import {boundaryField} from '../src/water-boundary.js';
+import {makeWaterMaps} from '../src/water-surface.js';
 
 const route=makeCourse();
 const {river,stream,lake,bay,tarn}=waterPlan;
@@ -375,10 +377,21 @@ for(const c of waterPlan.granite){
   assert.equal(built.wading({x:416,y:0,z:7,vx:1,vy:0},.05),null,'an Land geschieht nichts');
 }
 
-// ---- 11. Splat budget of the drawn surface ----
-let carriers=0;
-const drawn=addWaterSurface({add(){carriers++},get count(){return carriers}});
-assert.ok(carriers>2000&&carriers<16000,`Trägersplats der Wasserfläche: ${carriers}`);
+// ---- 11. One indexed surface, including the open boundary ----
+const mesh=waterGrid();
+assert.ok(mesh.side**2<=512**2);
+assert.equal(mesh.indices.length,6*(mesh.side-1)**2);
+assert.ok(mesh.indices.every(i=>i<mesh.side**2));
+assert.deepEqual([...mesh.indices.slice(0,6)],[0,1,mesh.side,mesh.side,1,mesh.side+1]);
+{
+  const ground=(x,y)=>x>760||Math.hypot(x-620,y)<12?-3:2;
+  const edge=boundaryField(ground),maps=makeWaterMaps(null,ground);
+  const at=(x,y)=>4*((maps.boxes.at(-1)+(y-edge.y0)/edge.step)*maps.width+maps.sizes.at(-1)+(x-edge.x0)/edge.step);
+  assert.equal(maps.a[at(850,0)+1],3,'am offenen Rand wird die gemessene Tiefe verwendet');
+  assert.ok(maps.a[at(620,0)+1]<0,'eine abgetrennte Senke bleibt trocken');
+  assert.equal(maps.a[at(850,0)],0,'Ruhepegel des offenen Randes');
+  assert.equal(maps.boxes.length,4*(waterRegions().length+1));
+}
 
 if(bad.length){
   console.error(`waters: ${bad.length} Befunde`);
@@ -396,5 +409,5 @@ console.log(`waters${bad.length?'':' ok'}: ${waterNames.river} ${profile.river.l
   +`Rinne ≥ ${f(least)} m tief und ≥ ${slimmest} m breit, Wasser ${narrow.toFixed(0)}–${widest.toFixed(0)} m breit, Ufer ≥ ${f(lowBank)} m über Wasser; `
   +`${waterNames.stream} ${profile.stream.length.toFixed(0)} m von ${f(profile.stream.from)} auf ${f(profile.stream.to)} m, Fall ${f(profile.fall.drop)} m (Land ${f(profile.fall.landDrop)} m); `
   +`${waterNames.lake} ${profile[waterNames.lake].across.toFixed(0)} m, bis ${f(profile[waterNames.lake].deepest)} m tief; `
-  +`${waterNames.tarn} bis ${f(profile[waterNames.tarn].deepest)} m; ${crossings} Wasserquerungen auf Brücken, ${fords} Furten; ${carriers} Trägersplats`);
+  +`${waterNames.tarn} bis ${f(profile[waterNames.tarn].deepest)} m; ${crossings} Wasserquerungen auf Brücken, ${fords} Furten; ${mesh.side**2} Wasserknoten`);
 assert.equal(bad.length,0,'Befunde an den Gewässern');

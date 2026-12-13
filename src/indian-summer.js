@@ -551,12 +551,11 @@ export function* addIndianSummer(land,route,slopes,obstacle){
     if(due())yield;
     const x=rand(470,690),y=rand(118,330),dice=rand(0,1),age=rand(0,1),pick=rand(0,1),turn=rand(0,TAU),tone=rand(.86,1.1),v=rand(0,1),grow=rand(0,1);
     const cover=autumnCover(x,y);
-    if(dice>cover*.95||route.nearest(x,y).d<9)continue;
+    if(dice>cover*.95||route.pavementDistance(x,y)<=0)continue;
     let h=age<.1?20+5*grow:age<.55?13+6*grow:age<.85?7+5*grow:4.5+2*grow;
     // Younger growth crowds the sunny edges.
     h=Math.max(4.5,h*(.62+.38*smooth(cover*1.5)));
     // Big trunks stand back from the tracks, clear of the chase camera.
-    if(trackDistance(x,y)<3.7+.12*h)continue;
     const gap=1.6+.24*h;
     if(crowded(x,y,gap))continue;
     const kind=speciesAt(x,y,pick),model=index[kind][species[kind].pick(v)];
@@ -578,7 +577,7 @@ export function* addIndianSummer(land,route,slopes,obstacle){
   const bulky=new Set(['youngScarlet','youngFlame','youngCrimson','sumac','log','stone']);
   function put(name,x,y,scale){
     const near=route.nearest(x,y);
-    if(near.d<6.5||bulky.has(name)&&trackDistance(x,y)<4.8)return;
+    if(route.pavementDistance(x,y)<=0)return;
     const a=rand(0,TAU),[gx,gy]=slopes(x,y),tone=rand(.85,1.1);
     under.push({model:index[name],x,y,z:route.surface(x,y,near),scale,c:Math.cos(a),s:Math.sin(a),
       tint:tone*(plants[name].yielding?-1:1),
@@ -593,7 +592,6 @@ export function* addIndianSummer(land,route,slopes,obstacle){
     const n=Math.floor(rand(0,3.2));
     for(let j=0;j<n;j++){if(due())yield;
       const a=rand(0,TAU),r=rand(.9,3.2)*Math.max(.6,t.scale),x=t.x+Math.cos(a)*r,y=t.y+Math.sin(a)*r,choice=rand(0,1),size=rand(.75,1.3);
-      if(trackDistance(x,y)<2.6)continue;
       put(pickOf(deep,choice),x,y,size);
     }
   }
@@ -601,7 +599,7 @@ export function* addIndianSummer(land,route,slopes,obstacle){
     if(due())yield;
     const x=rand(470,690),y=rand(118,330),dice=rand(0,1),choice=rand(0,1),size=rand(.7,1.35);
     const cover=autumnCover(x,y),track=trackDistance(x,y);
-    if(dice>cover*.8||track<2.4)continue;
+    if(dice>cover*.8)continue;
     // Sunlit margins: the outer rim of the wood and both sides of the track.
     const sunny=Math.max(1-smooth(cover*1.6),1-smooth((track-2.4)/4));
     put(pickOf(choice<sunny?edge:deep,rand(0,1)),x,y,size);
@@ -618,7 +616,8 @@ export function* addIndianSummer(land,route,slopes,obstacle){
     for(let k=0;k<8;k++){if(due())yield;wood=Math.max(wood,autumnCover(x+22*Math.cos(k*TAU/8),y+22*Math.sin(k*TAU/8)),autumnCover(x+11*Math.cos(k*TAU/8),y+11*Math.sin(k*TAU/8)));}
     if(wood<.08)continue;
     const s=near.segment,a=Math.atan2(s.dy,s.dx),[gx,gy]=slopes(x,y);
-    under.push({model:index.verge,x,y,z:route.surface(x,y,near),scale:size,c:Math.cos(a),s:Math.sin(a),tint:rand(.85,1.1),
+    if(edge<=0)(route.roadLitter??=[]).push({x,y});
+    under.push({model:index.verge,sweepable:true,x,y,z:route.surface(x,y,near),scale:size,c:Math.cos(a),s:Math.sin(a),tint:rand(.85,1.1),
       grade:Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)});
   }
   // The track: two bare ruts of packed earth, leaves between and beside them.

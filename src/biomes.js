@@ -39,11 +39,12 @@ export const biomes=[
 export const biomeIndex=Object.fromEntries(biomes.map((b,i)=>[b.key,i]));
 
 const size=2400;
+export const moistureAt=(x,y)=>climate(x+4100,y-2700,size*.87,29);
 // Weights of all biomes at a place (they sum to 1) and the strongest one.
 // Borders are a few dozen metres wide, so neighbouring biomes interleave.
 // warmer shifts the climate, for places that should stay free of snow.
 export function biomeAt(x,y,weights=new Float32Array(biomes.length),warmer=0){
-  const warm=clamp(climate(x,y,size,11)+warmer,0,1),wet=climate(x+4100,y-2700,size*.87,29);
+  const warm=clamp(climate(x,y,size,11)+warmer,0,1),wet=moistureAt(x,y);
   let sum=0,best=0;
   for(let i=0;i<biomes.length;i++){
     const b=biomes[i],d=(warm-b.warm)**2+(wet-b.wet)**2;

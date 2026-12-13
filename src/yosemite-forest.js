@@ -82,7 +82,7 @@ export function* addValleyForest(land,route,height){
     const z=height(x,y),gradient=Math.hypot(height(x+2,y)-height(x-2,y),height(x,y+2)-height(x,y-2))/4;
     if(valleyOpening(x,y))continue;
     if(z>115||Math.max(Math.abs(height(x+2,y)-z),Math.abs(height(x-2,y)-z),Math.abs(height(x,y+2)-z),Math.abs(height(x,y-2)-z))>1.8)continue;
-    if(gradient>.97||rand(0,1)<smooth((gradient-.56)/.47)||route.nearest(x,y).d<6.2)continue;
+    if(gradient>.97||rand(0,1)<smooth((gradient-.56)/.47)||route.pavementDistance(x,y)<=0)continue;
     const age=rand(0,1),h=age<.17?rand(2.0,6.1):age>.91?rand(15.6,22):rand(7.0,15.2);
     // A small opening past the actual end permits the first off-road turn.
     // The woodland beyond it and the understory keep their natural coverage.
@@ -104,7 +104,7 @@ export function* addValleyForest(land,route,height){
     const variant=pick<.035+.06*rim?8+Number(rand(0,1)>.5):rand(0,1)<rim*.79?4+Number(rand(0,1)>.55):
       pick>.80?6+Number(rand(0,1)>.5):Math.floor(rand(0,4));
     const a=rand(0,TAU),scale=h/10;
-    forest.trees.push({model:first+variant,x,y,z,scale,c:Math.cos(a),s:Math.sin(a),
+    forest.trees.push({model:first+variant,living:variant<8,x,y,z,scale,c:Math.cos(a),s:Math.sin(a),
       tint:rand(.84,1.13)*(.88+.12*cover)});
     const key=Math.floor(x/20)+','+Math.floor(y/20);
     if(!route.obstacles.has(key))route.obstacles.set(key,[]);
@@ -133,7 +133,7 @@ export function* addValleyForest(land,route,height){
 function addDeadwood(land,route,height,[cx,cy]){
   const rand=random(77031),grey=rgb('8a8378'),brownWood=rgb('6b5442'),moss=rgb('5d6b3a'),cut=rgb('b59a72');
   const slope=(x,y)=>Math.hypot(height(x+.7,y)-height(x-.7,y),height(x,y+.7)-height(x,y-.7))/1.4;
-  const free=(x,y)=>dry(x,y)&&route.nearest(x,y).d>7.5&&route.yosemitePaved(x,y)<.01&&valleyTreeCover(x,y)>.15;
+  const free=(x,y)=>dry(x,y)&&route.pavementDistance(x,y)>0&&route.yosemitePaved(x,y)<.01&&valleyTreeCover(x,y)>.15;
   for(let n=0,logs=0;n<900&&logs<60;n++){
     const x=cx+rand(-20,170),y=cy+rand(-120,120);
     if(!free(x,y)||slope(x,y)>.32)continue;

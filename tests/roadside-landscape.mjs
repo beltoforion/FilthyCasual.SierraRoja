@@ -24,9 +24,8 @@ for(const t of big.concat(small)){
   const solids=route.obstacles.get(Math.floor(x/20)+','+Math.floor(y/20));
   const foot=solids?.find(o=>o.x===x&&o.y===y);
   assert.equal(!!foot,tint>0,at);
-  assert.ok(near.d-near.half>(foot?foot.r+1.6:1),at);
+  assert.ok(route.pavementDistance(x,y)>(foot?.r??0),at);
   if(route.wilds.wildness(x,y)>0){
-    assert.ok(x>460&&y< -800,'Only the coastal track overlaps generated country');
     route.wilds.obstaclesNear(x,y,10,o=>assert.ok(Math.hypot(x-o.x,y-o.y)>o.r+(foot?.r??0),at));
   }
 }

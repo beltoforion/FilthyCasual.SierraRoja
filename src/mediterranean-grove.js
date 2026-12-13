@@ -42,7 +42,7 @@ export function plantMediterraneanGrove(route,plant){
   const rand=random(1962781),planted=new Map(),cell=5;
   for(let i=0;i<1740;i++){
     const x=rand(29,311),y=rand(63,262),cover=groveDensity(x,y);
-    if(rand(0,1)>cover*.67||route.nearest(x,y).d<8.3)continue;
+    if(rand(0,1)>cover*.67||route.pavementDistance(x,y)<=0)continue;
     const ix=Math.floor(x/cell),iy=Math.floor(y/cell),gap=rand(2.4,5.1);
     let crowded=false;
     for(let j=iy-1;j<=iy+1;j++)for(let k=ix-1;k<=ix+1;k++){

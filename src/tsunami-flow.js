@@ -5,31 +5,33 @@
 // Keep the incident boundary at x=1360 and the original cell alignment.
 export const tsunamiGrid=Object.freeze({x0:-4480,y0:-2912,dx:16,nx:366,ny:421});
 const g=9.81,dry=.015;
-const pulseHeight=31.37,peakTime=23,pulseEnd=70;
+const peakTime=23,pulseEnd=70;
 
-// One long surge arriving from the east. Its amplitude at the offshore
-// boundary gives a 40 m crest at Costa Clara (y=220 m). Other shores
-// can amplify or attenuate it as the wave crosses the shelf.
-function incident(t){
+// Calibrated against the Costa Clara gauge at y=220 on the unmodified bed.
+// The previous 40 m forcing is retained for resuming old saves.
+const offshore={5:2.142,15:9.21,30:21.65,40:31.37};
+export function incident(t,crest=40){
   if(t<=0||t>=pulseEnd)return 0;
   const phase=t<peakTime?t/peakTime:(pulseEnd-t)/(pulseEnd-peakTime);
   const a=Math.sin(phase*Math.PI*.5);
-  return pulseHeight*a*a;
+  return offshore[crest]*a*a;
 }
 
 // Rusanov fluxes with hydrostatic reconstruction (Audusse et al., 2004).
 // Normal and transverse axes swap on the north faces. Every internal flux
 // is applied to both cells. Remove each cell's constant pressure on BOTH
 // faces analytically, leaving only the pressure difference across the step.
-function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv){
+function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv,channel){
   const cols=stride===1?nx-1:nx,rows=stride===1?ny:ny-1;
   for(let j=0;j<rows;j++){
     const end=j*nx+cols;
     for(let i=j*nx;i<end;i++){
       const r=i+stride;
       if(h[i]+h[r]<=1e-6)continue;
-      const dz=bed[r]-bed[i];
-      const lH=dz>0?Math.max(0,h[i]-dz):h[i],rH=dz<0?Math.max(0,h[r]+dz):h[r];
+      // Spring-fed rivers and lakes retain a base column. Reconstruct
+      // over the shared sill so a sloping river at base flow stays put.
+      const sill=Math.max(bed[i]+channel[i],bed[r]+channel[r]);
+      const lH=Math.max(0,h[i]-(sill-bed[i])),rH=Math.max(0,h[r]-(sill-bed[r]));
       if(lH+rH===0)continue;
       const ul=u[i],ur=u[r],a=Math.max(Math.abs(ul)+c[i],Math.abs(ur)+c[r]);
       const l=.5*lH*(ul+a),rFlux=.5*rH*(ur-a);
@@ -42,12 +44,13 @@ function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv){
   }
 }
 
-export function makeTsunamiFlow({ground,shoreline,roughness,initialDepth,grid=tsunamiGrid,wave=incident}){
+export function makeTsunamiFlow({ground,shoreline,roughness,initialDepth,channel,grid=tsunamiGrid,wave=incident}){
   const {x0,y0,dx,nx,ny}=grid,N=nx*ny;
   const floats=()=>new Float32Array(N);
   const bed=floats(),depth=floats(),vx=floats(),vy=floats(),drag=floats(),c=floats();
   const dh=floats(),du=floats(),dv=floats();
   const from=(field,x,y,k)=>typeof field==='function'?field(x,y):field[k];
+  channel??=floats();
   let maxSpeed=24;
   for(let j=0;j<ny;j++){
     const y=y0+j*dx,coast=shoreline(y);
@@ -64,11 +67,19 @@ export function makeTsunamiFlow({ground,shoreline,roughness,initialDepth,grid=ts
     }
   }
 
-  const state={...grid,bed,depth,vx,vy,time:0,step};
+  const state={...grid,bed,depth,vx,vy,time:0,step,syncDepth};
+  // Resynchronise wave speed after precipitation or a quiet runoff step.
+  function syncDepth(){
+    maxSpeed=24;
+    for(let k=0;k<N;k++){
+      c[k]=Math.sqrt(g*depth[k]);
+      maxSpeed=Math.max(maxSpeed,Math.max(Math.abs(vx[k]),Math.abs(vy[k]))+c[k]);
+    }
+  }
   function advance(dt){
     dh.fill(0);du.fill(0);dv.fill(0);
-    faces(nx,ny,1,bed,depth,vx,vy,c,dh,du,dv);
-    faces(nx,ny,nx,bed,depth,vy,vx,c,dh,dv,du);
+    faces(nx,ny,1,bed,depth,vx,vy,c,dh,du,dv,channel);
+    faces(nx,ny,nx,bed,depth,vy,vx,c,dh,dv,du,channel);
     const pulse=wave(state.time+.5*dt);
     for(let k=nx-1;k<N;k+=nx){
       // Prescribe the incoming Riemann invariant only. The outgoing one

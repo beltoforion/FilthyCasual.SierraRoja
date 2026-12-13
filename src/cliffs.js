@@ -558,12 +558,6 @@ function addCliffSurf(land,rand){
     if(rand(0,1)<.7)spray(land,rand,coast+rand(-.6,.8),y+rand(-.25,.25));
     for(let k=0;k<2;k++)land.add(coast+rand(1,22),y+rand(-.25,.25),.05,rand(.2,.5),rand(.6,1.6),.04,shade(foam,rand(.9,1)),rand(-.4,.4),.75,6,0,0,surfCode(2,rand(0,1)));
   }
-  // North of the beaches the open sea needs its breakers and foam patches too (as in scenery.js).
-  for(let y=851.5;y<=1300;y+=1.5){
-    const coast=shoreline(y);
-    for(let row=2;row<5;row++)land.add(coast+24,y,.05,rand(.30,.46),rand(1.0,1.45),.04,shade(foam,rand(.91,1.02)),rand(-.06,.06),.9,6,0,0,M.surfFoam+(row+rand(0,.9))/5);
-    for(let j=0;j<3;j++)land.add(coast+rand(8,390),y,.07,rand(.16,.62),rand(1.2,4.6),.04,shade(rgb('84bebd'),rand(.84,1.09)),rand(-.33,.33),.6,5,0,0,M.seaFoam+rand(0,.99));
-  }
 }
 // Vertex stage, after seaLightShader (sea.js): moves a cliffSurf splat with the
 // waves. The bore of each swell wave reaches the cliff when the swash would run
@@ -674,21 +668,7 @@ export function* addCliffLife(land,route,{forest,models,obstacle,floor,slopes,to
   clearCliffStrip(land,route,false);
   const lanes=route.roads.filter(r=>r.lane&&(r.lane.name===cliffRoadName||laybyNames.includes(r.lane.name)));
   const road=lanes.find(r=>r.lane.name===cliffRoadName);
-  // Distance from a lane's edge, from samples every metre.
-  const cells=new Map(),key=(x,y)=>Math.floor(x/8)+','+Math.floor(y/8);
-  for(const lane of lanes){if(due())yield;for(let s=0;s<=lane.length;s+=1){
-    if(due())yield;
-    const p=lane.at(s),k=key(p.x,p.y);
-    if(!cells.has(k))cells.set(k,[]);
-    cells.get(k).push([p.x,p.y,lane.lane.half]);
-  }}
-  const fromLanes=(x,y)=>{
-    let best=99;const ix=Math.floor(x/8),iy=Math.floor(y/8);
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const [px,py,h] of cells.get((ix+i)+','+(iy+j))||[])best=Math.min(best,Math.hypot(px-x,py-y)-h);
-    // The main roads count as well: the coast road runs through the south end of the clifftop.
-    const near=route.nearest(x,y);
-    return Math.min(best,near.d-near.half);
-  };
+  const fromLanes=route.pavementDistance;
   const grade=(x,y)=>{const [gx,gy]=slopes(x,y);return Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)};
   // Templates: pines and stone pines bent by the tramontana, lentisk and broom.
   const bent=[];
@@ -717,9 +697,9 @@ export function* addCliffLife(land,route,{forest,models,obstacle,floor,slopes,to
     if(rand(0,1)>c)continue;
     const d=rand(edge+.9,inland+2),x=shoreline(y)-d;
     const gap=fromLanes(x,y);
-    if(gap<1.2)continue;
+    if(gap<=0)continue;
     shrub(x,y,rand(.6,1.5)*(d<edge+3?.75:1));
-    if(gap>6&&rand(0,1)<.05)pine(x,y,rand(4.5,8.5));
+    if(gap>0&&rand(0,1)<.05)pine(x,y,rand(4.5,8.5));
   }
   // Behind the road: groups of bent pines with scrub beneath, thinning inland.
   for(let y=505;y<=1290;y+=rand(6,14)){
@@ -729,11 +709,11 @@ export function* addCliffLife(land,route,{forest,models,obstacle,floor,slopes,to
     const cx=shoreline(y)-inland-rand(9,70),cy=y+rand(-4,4),n=Math.floor(rand(1,5));
     for(let i=0;i<n;i++){if(due())yield;
       const x=cx+rand(-7,7),yy=cy+rand(-7,7);
-      if(fromLanes(x,yy)<4.5)continue;
+      if(fromLanes(x,yy)<=0)continue;
       pine(x,yy,rand(5,12));
-      for(let j=0;j<3;j++){const sx=x+rand(-4,4),sy=yy+rand(-4,4);if(fromLanes(sx,sy)>1.2)shrub(sx,sy,rand(.7,1.6))}
+      for(let j=0;j<3;j++){const sx=x+rand(-4,4),sy=yy+rand(-4,4);if(fromLanes(sx,sy)>0)shrub(sx,sy,rand(.7,1.6))}
     }
-    for(let j=0;j<6;j++){if(due())yield;const x=cx+rand(-20,20),yy=cy+rand(-8,8);if(fromLanes(x,yy)>1.2)shrub(x,yy,rand(.6,1.4))}
+    for(let j=0;j<6;j++){if(due())yield;const x=cx+rand(-20,20),yy=cy+rand(-8,8);if(fromLanes(x,yy)>0)shrub(x,yy,rand(.6,1.4))}
   }
   // Grass and a cushion or two on the tops of the stacks.
   for(const t of tops){if(due())yield;for(let i=0;i<Math.round(t.rx*t.ry*.8);i++){

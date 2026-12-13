@@ -1,70 +1,34 @@
-// The drawn surface of the inland waters (waters.js).
-//
-// The surface is carried by flat splats on its own layer, laid once on a 6 m grid over
-// every water. Each carrier draws the water of its own square of that grid, so exactly one
-// of the overlapping carriers fills a pixel. They are drawn after the ground in a stage of
-// their own that tests and writes depth: the bed shows through and whatever stands in the
-// water is cut at the water line. What a pixel shows is
-// worked out per pixel from the same fields that carve the valleys and float the boat,
-// read as a texture (level, depth, current; sky line, white water, kind of water):
-//   - the sight line meets the water level of that place; no water where the bed is dry
-//   - depth colour: the bed through clear shallows, the body of the water in the deep
-//   - ripples that run with the wind and its gusts; streaks, eddies and foam that drift
-//     with the current; standing white water where the map says the river falls
-//   - the sky mirrored by Fresnel, with the banks, trees and bridges standing dark in it
-//     (the sky line around the water is baked into the texture), the sun's glitter path,
-//     the moon and the lamps of the bridges at night, rain rings, ice along the shores
-//     when snow lies
-// Nothing is added over time; the cost of a frame is the pixels the water covers.
+// Surface data and one material shared by all water. The terrain and
+// hydrology supply height, depth and current. No colour is assigned by
+// location, water body or distance from a coastline.
+import {tsunamiGrid} from './tsunami-flow.js';
+import {bankReach} from './river-bed.js';
+import {boundaryField} from './water-boundary.js';
 import {waterRegions} from './waters.js';
-import {M} from './materials.js';
 import {skyDomeShader} from './lighting.js';
-import {finishSteps} from './engine/steps.js';
 
-export const waterLayer=13,waterUnit=12,waterLampLimit=12;
-// (The pitch is a whole number of cells of the fields, which are 2 m.)
-const pitch=6,skylineLevels=4;
+const skylineLevels=4;
+export const waterUnit=12,waterLampLimit=12;
 
-// The carriers. Returns how many were laid.
-export function addWaterSurface(...args){return finishSteps(addWaterSurfaceSteps(...args))}
-export function* addWaterSurfaceSteps(land){
-  let count=0;
-  waterRegions().forEach((r,index)=>{
-    const cells=Math.max(1,Math.round(pitch/r.step)),reach=Math.ceil(cells*.75);
-    for(let j=0;j<r.ny;j+=cells)for(let i=0;i<r.nx;i+=cells){
-      let wet=false,lo=Infinity,hi=-Infinity;
-      for(let b=Math.max(0,j-reach);b<=Math.min(r.ny-1,j+reach);b++)for(let a=Math.max(0,i-reach);a<=Math.min(r.nx-1,i+reach);a++){
-        const k=b*r.nx+a;
-        if(r.level[k]>r.target[k]){wet=true;lo=Math.min(lo,r.level[k]);hi=Math.max(hi,r.level[k])}
-      }
-      if(!wet)continue;
-      // Where the surface falls (a weir, the waterfall) the carrier is as thick as the fall.
-      land.add(r.x0+i*r.step,r.y0+j*r.step,(lo+hi)*.5,pitch*.68,pitch*.68,Math.max(hi-lo>.02?.3:.06,(hi-lo)*.7),[.2,.3,.3],0,.98,waterLayer,0,0,
-        M.inlandWater+(index+.5)/8);
-      count++;
-    }
-  });
-  return count;
-}
-
-// The fields as two float textures, one region under the other: A = level, depth, current
-// x, y; B = sky line [absolute height of ground, trees and structures], white water,
-// kind of water (0 lake .. 1 tarn), share of green in the sky line.
-// skyline(x, y) -> [height, green] is sampled on every second cell around the water.
-export function makeWaterMaps(skyline=null){
-  const regions=waterRegions(),width=Math.max(...regions.map(r=>r.nx)),gap=2;
-  let rows=0;const first=regions.map(r=>{const at=rows;rows+=r.ny+gap;return at});
+// Each field occupies a rectangle in the same pair of textures.
+// A = level, signed depth, current. B = skyline, foam, spare, foliage.
+// Pack the tall, narrow edge alongside the more horizontal valleys.
+export function makeWaterMaps(skyline=null,ground=null){
+  const regions=[...waterRegions()],gap=2;
+  let width=Math.max(...regions.map(r=>r.nx)),rows=0;
+  const origins=regions.map(r=>{const at=rows;rows+=r.ny+gap;return [0,at]});
+  if(ground){
+    const edge=boundaryField(ground);
+    regions.push(edge);origins.push([width+gap,0]);
+    width+=gap+edge.nx;rows=Math.max(rows,edge.ny);
+  }
   const a=new Float32Array(width*rows*4),b=new Float32Array(width*rows*4);
   regions.forEach((r,index)=>{
-    const tone=index?1:null;
+    const [left,top]=origins[index];
     for(let j=0;j<r.ny;j++)for(let i=0;i<r.nx;i++){
-      const k=j*r.nx+i,o=4*((first[index]+j)*width+i);
-      a[o]=r.level[k];a[o+1]=r.level[k]-r.target[k];a[o+2]=r.flowX[k];a[o+3]=r.flowY[k];
-      b[o]=r.target[k];b[o+1]=r.foam[k];b[o+2]=tone??r.tone[k];b[o+3]=0;
-    }
-    // The texture repeats its last column and row into the gap, so the filter finds no hole.
-    for(let j=0;j<r.ny;j++)for(let i=r.nx;i<Math.min(width,r.nx+2);i++)for(let c=0;c<4;c++){
-      const o=4*((first[index]+j)*width+i);a[o+c]=a[o-4+c];b[o+c]=b[o-4+c];
+      const k=j*r.nx+i,o=4*((top+j)*width+left+i);
+      a[o]=r.level[k];a[o+1]=r.shore[k]<-bankReach?-16:r.level[k]-r.target[k];a[o+2]=r.flowX[k];a[o+3]=r.flowY[k];
+      b[o]=r.target[k];b[o+1]=r.foam[k];
     }
     if(skyline)for(let j=0;j<r.ny;j+=2)for(let i=0;i<r.nx;i+=2){
       // Only where the water can mirror it: within 70 m of a shore.
@@ -72,7 +36,7 @@ export function makeWaterMaps(skyline=null){
       if(r.shore[k]<-70||r.shore[k]>90)continue;
       const [height,green]=skyline(r.x0+i*r.step,r.y0+j*r.step);
       for(let dj=0;dj<2&&j+dj<r.ny;dj++)for(let di=0;di<2&&i+di<r.nx;di++){
-        const o=4*((first[index]+j+dj)*width+i+di);b[o]=Math.max(b[o],height);b[o+3]=green;
+        const o=4*((top+j+dj)*width+left+i+di);b[o]=Math.max(b[o],height);b[o+3]=green;
       }
     }
   });
@@ -91,15 +55,39 @@ export function makeWaterMaps(skyline=null){
     }
     levels.push(dst);
   }
-  return {width,rows,a,b,levels,boxes:regions.flatMap((r,i)=>[r.x0,r.y0,1/r.step,first[i]]),sizes:regions.flatMap(r=>[r.nx,r.ny])};
+  return {width,rows,a,b,levels,origins:new Map(regions.map((r,i)=>[r,origins[i]])),
+    boxes:regions.flatMap((r,i)=>[r.x0,r.y0,1/r.step,origins[i][1]]),
+    sizes:regions.flatMap((r,i)=>[r.nx,r.ny,origins[i][0]]),
+    bounds:regions.flatMap(r=>r.bounds??[r.x0,r.y0,r.x1,r.y1])};
 }
 // Binds the maps to their units; made at the first use.
-export function makeWaterFeed(skyline=null){
-  let textures=null,maps=null;
-  const data=()=>maps??=makeWaterMaps(skyline);
+export function makeWaterFeed(skyline=null,ground=null){
+  let textures=null,maps=null,last=null,version=0;
+  // Upload the changed bed and current in small river tiles. Replaying
+  // the source tiles on a world reset also removes exposed side arms.
+  const tile=new Float32Array(32*32*4);
+  function refresh(gl,banks){
+    const active=banks?.version?banks:null;
+    if(active===last&&version===(active?.version??0))return;
+    gl.activeTexture(gl.TEXTURE0+waterUnit);
+    for(const [initial,live] of (active??last).fields){
+      const f=active?live:initial,[left,top]=maps.origins.get(initial);
+      for(const {x,y,w,h} of live.blocks){
+        let at=0;
+        for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++){
+          const k=j*f.nx+i;
+          tile[at++]=f.level[k];tile[at++]=initial.shore[k]<-bankReach?-16:f.level[k]-f.target[k];
+          tile[at++]=f.flowX[k];tile[at++]=f.flowY[k];
+        }
+        gl.texSubImage2D(gl.TEXTURE_2D,0,left+x,top+y,w,h,gl.RGBA,gl.FLOAT,tile);
+      }
+    }
+    last=active;version=active?.version??0;
+  }
+  const data=()=>maps??=makeWaterMaps(skyline,ground);
   return {
-    get boxes(){return data().boxes},get sizes(){return data().sizes},get texel(){return [1/data().width,1/data().rows]},
-    bind(gl){
+    get bounds(){return data().bounds},get boxes(){return data().boxes},get sizes(){return data().sizes},get texel(){return [1/data().width,1/data().rows]},
+    bind(gl,banks){
       if(!textures){
         const m=data();
         const whole=!!gl.getExtension?.('OES_texture_float_linear');
@@ -117,6 +105,7 @@ export function makeWaterFeed(skyline=null){
         });
         maps.a=maps.b=maps.levels=null;
       }else textures.forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+waterUnit+i);gl.bindTexture(gl.TEXTURE_2D,t)});
+      refresh(gl,banks);
       gl.activeTexture(gl.TEXTURE0);
     }};
 }
@@ -139,28 +128,75 @@ export function nearestLamps(lamps,eye,out){
   return n;
 }
 
-// Vertex stage: marks the carriers (their material's fraction names the region).
-export const waterVertexDeclarations=`
-flat out int waterKind;
-flat out vec2 waterNode;`;
-export const waterVertexSource=`
-  waterKind=int(surface.a)==M_inlandWater?1+int(fract(surface.a)*8.):0;
-  waterNode=p.xy;`;
-
-// Fragment stage. Needs eye, forwardDir, rightDir, upDir, viewport, focal, seconds, storm.
-export const waterFragmentShader=`
-flat in int waterKind;
-flat in vec2 waterNode;
-uniform highp sampler2D waterMap,waterMapB;
-// Per region: x0, y0, 1/step, first row of the region in the maps; its width and height in cells.
-uniform vec4 waterBox[2];
-uniform vec2 waterSize[2];
+// The same footprint and texel centres for geometry and reflections.
+export const waterAtlasShader=`
+uniform vec4 waterBox[4],waterBounds[4];
+uniform vec3 waterSize[4];
 uniform vec2 waterTexel;
+uniform highp int waterFields;
+bool covers(int i,vec2 p){
+  return all(greaterThanEqual(p,waterBounds[i].xy))&&all(lessThanEqual(p,waterBounds[i].zw));
+}
+vec2 waterUV(int i,vec2 p){
+  vec4 box=waterBox[i];
+  vec2 cell=clamp((p-box.xy)*box.z,vec2(0),waterSize[i].xy-1.);
+  return (cell+vec2(waterSize[i].z,box.w)+.5)*waterTexel;
+}`;
+
+const {nx,ny,dx,x0,y0}=tsunamiGrid;
+export const waterStateShader=`
+uniform highp sampler2D previousState,nextState;
+uniform highp float phase;
+uniform bool evolving;
+vec4 readState(ivec2 cell){
+  return mix(texelFetch(previousState,cell,0),texelFetch(nextState,cell,0),phase);
+}
+// Match the two triangles used by the CPU surface and buoyancy queries.
+// Do not let a high, dry corner cancel the rise in an adjacent
+// channel. A submerged floodplain can also supply the same surface.
+float bankDonor(vec4 v,float z){
+  return float(v.y>.04&&abs(v.x-z)<.55+.025*v.y);
+}
+vec4 sampleState(vec2 p,float ref,out float lift){
+  lift=0.;
+  vec2 grid=(p-vec2(${x0}.,${y0}.))/${dx}.;
+  if(!evolving||any(lessThan(grid,vec2(0)))||any(greaterThanEqual(grid,vec2(${nx-1}.,${ny-1}.))))return vec4(0,-16,0,0);
+  ivec2 i=ivec2(grid);vec2 f=fract(grid);
+  vec4 a=readState(i+ivec2(1,0)),b=readState(i+ivec2(0,1));
+  float t=1.-f.x-f.y;
+  vec4 c=readState(t>=0.?i:i+ivec2(1));
+  vec3 w=t>=0.?vec3(f, t):vec3(1.-f.y,1.-f.x,-t);
+  vec4 state=c*w.z+a*w.x+b*w.y;
+  if(ref>0.&&state.y<.1&&state.x>ref+.035){
+    float share=dot(w,vec3(bankDonor(a,state.x),bankDonor(b,state.x),bankDonor(c,state.x)));
+    lift=(state.x-ref)*smoothstep(0.,.04,share);
+  }
+  return state;
+}
+vec4 sampleState(vec2 p){
+  float unused;
+  return sampleState(p,0.,unused);
+}
+`;
+
+export const waterFragmentShader=`#version 300 es
+precision highp float;
+in vec3 where;
+in float mobileShare;
+${waterStateShader}
+in vec4 water;
+in vec3 details;
+uniform vec3 eye,forwardDir,storm,litSun;
+uniform float seconds,focal;
+uniform bool night,aerial,fair;
+uniform highp sampler2D waterMapB;
+layout(location=0) out vec4 pixel;
+layout(location=1) out vec4 thickness;
+${waterAtlasShader}
 uniform vec4 waterLamps[${waterLampLimit}];
 uniform int waterLampCount;
 uniform vec3 sunDirection;
 uniform vec2 snow;
-// (night, litSun, litSky and litSwitch are declared before this by primitive.js.)
 uniform vec4 litLevel;
 ${skyDomeShader}
 float waterHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -169,67 +205,29 @@ float waterNoise(vec2 p){
   vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
   return mix(mix(waterHash(i),waterHash(i+vec2(1,0)),f.x),mix(waterHash(i+vec2(0,1)),waterHash(i+vec2(1,1)),f.x),f.y);
 }
-vec2 waterUV(int region,vec2 xy){
-  vec4 box=waterBox[region];
-  vec2 cell=clamp((xy-box.xy)*box.z,vec2(0),waterSize[region]-1.);
-  return (cell+vec2(.5,.5+box.w))*waterTexel;
-}
-// The colour of the water's body and how fast it hides the bed [1/m], by its kind:
-// 0 the lake, .15 the stream, .33 the river, .66 the estuary, 1 the tarn.
-vec3 waterBody(float tone,out float murk){
-  vec3 c=mix(vec3(.052,.172,.200),vec3(.135,.200,.140),smoothstep(0.,.33,tone));
-  c=mix(c,vec3(.105,.400,.430),smoothstep(.33,.66,tone));
-  c=mix(c,vec3(.040,.165,.205),smoothstep(.66,1.,tone));
-  murk=mix(mix(mix(.50,.85,smoothstep(0.,.33,tone)),.75,smoothstep(.33,.66,tone)),.42,smoothstep(.66,1.,tone));
-  return c;
-}
-// The wet bed under the water by its kind: mud in the lake, gravel in the stream, silt in the
-// river, sand in the estuary, rock in the tarn. Deeper than a hand it stands for the ground
-// behind, which the country far from the car draws too coarsely to show through.
-vec3 waterBed(float tone){
-  vec3 c=mix(vec3(.20,.18,.13),vec3(.34,.31,.26),smoothstep(0.,.15,tone));
-  c=mix(c,vec3(.25,.22,.16),smoothstep(.15,.33,tone));
-  c=mix(c,vec3(.60,.53,.38),smoothstep(.33,.66,tone));
-  return mix(c,vec3(.33,.33,.32),smoothstep(.66,1.,tone))*.7;
-}
-// Fills pixel, thickness and depth with the water seen through this pixel, or discards it.
-void waterPixel(float start){
-  vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
-  int region=waterKind-1;
-  if(abs(ray.z)<.00002)discard;
-  // The sight line meets the surface where its height equals the level of the place it has
-  // reached. The level falls along a stream, steeply in a cascade: the meeting point is found
-  // by the secant of the line's height above the water, and a line that finds none shows none.
-  float t=start;vec4 w=textureLod(waterMap,waterUV(region,eye.xy+t*ray.xy),0.);
-  float before=t,gap=eye.z+t*ray.z-w.x;
-  t=(w.x-eye.z)/ray.z;
-  if(t<=0.)discard;
-  for(int i=0;i<6;i++){
-    w=textureLod(waterMap,waterUV(region,eye.xy+t*ray.xy),0.);
-    float now=eye.z+t*ray.z-w.x;
-    if(abs(now)<.00002||abs(t-before)<.00002||abs(now-gap)<.000001)break;
-    float next=t-now*(t-before)/(now-gap);
-    before=t;gap=now;t=next;
-    if(t<=0.)discard;
+void main(){
+  vec3 P=where,ray=P-eye;
+  float t=dot(ray,forwardDir),range=length(ray),depth=water.x;
+  vec3 surface=normalize(cross(dFdx(P),dFdy(P)));
+  if(surface.z<0.)surface=-surface;
+  if(depth<=.001||details.z>1.5||t<.06)discard;
+  // Distant triangles may span several drainage cells. Clip interpolated
+  // geometry against the actual wet footprint and local water level.
+  if(mobileShare>.001&&range>105.){
+    vec4 local=sampleState(P.xy);
+    if(local.y<.04||abs(P.z-local.x)>.55+.025*local.y)discard;
+    depth=local.y;
   }
-  vec3 P=eye+t*ray;
-  // Every carrier that covers this pixel finds the same place; the one whose square of the
-  // grid it lies in draws it. (The depth test alone would let two of them through wherever
-  // their distances differ in the last digit, and the water would be laid on twice.)
-  vec2 own=abs(P.xy-waterNode);
-  if(max(own.x,own.y)>${(pitch/2+.001).toFixed(3)})discard;
-  w=textureLod(waterMap,waterUV(region,P.xy),0.);
-  vec4 box=waterBox[region];
-  vec2 cell=(P.xy-box.xy)*box.z;
-  // (Nor is a surface seen from below its own level: the ground is in the way.)
-  if(abs(P.z-w.x)>.05+.004*t||eye.z<w.x||w.y<=0.||cell.x<0.||cell.y<0.||cell.x>waterSize[region].x-1.||cell.y>waterSize[region].y-1.)discard;
-  float depth=w.y,range=t*length(ray),flat_=length(P.xy-eye.xy);
-  vec4 around=textureLod(waterMapB,waterUV(region,P.xy),0.);
-  // Where the water drops over a ledge the fall's own splats show it (bank-life.js).
-  if(around.g>1.5)discard;
-  vec3 V=ray/length(ray);
-  vec2 flow=w.zw;float speed=length(flow);
+  bool below=dot(ray,surface)>0.;
+  // The resolved wave slopes smooth out facets on the expanding grid.
+  surface=normalize(mix(surface,normalize(vec3(-details.xy,1.)),smoothstep(.0001,.01,length(details.xy))));
+  vec3 V=ray/range;
+  vec2 flow=water.yz;
+  float speed=length(flow);
   bool raining=storm.x>.5,overcast=raining||snow.y>.5;
+  float exposure=smoothstep(.15,3.5,depth);
+  float shear=speed/sqrt(9.81*max(.35,depth));
+  float breaking=clamp(smoothstep(.012,.22,1.-surface.z)+smoothstep(.72,1.8,shear),0.,1.);
 
   // Ripples of the wind: five trains of short waves around the wind's direction, stronger
   // inside the gusts that wander over the water, fading with distance (the far water shows
@@ -237,7 +235,7 @@ void waterPixel(float start){
   vec2 wind=raining?vec2(.942,-.336):vec2(.955,.295);
   float gust=smoothstep(.28,.74,.7*waterNoise(P.xy*.031-wind*seconds*.045)+.3*waterNoise(P.xy*.097-wind*seconds*.11+7.3));
   float still=1.-smoothstep(.05,.5,speed);
-  float breeze=(raining?1.25:.42+.3*around.b*around.b)*(.22+.78*gust)*smoothstep(.02,.4,depth);
+  float breeze=(raining?1.25:.42+.3*exposure)*(.22+.78*gust)*smoothstep(.02,.4,depth);
   vec2 slope=vec2(0);
   // A wave is drawn only where a pixel resolves it: seen flat, a pixel covers metres of water
   // along the sight line, and a train of waves across it would only flicker.
@@ -290,8 +288,10 @@ void waterPixel(float start){
     float dr=length(rel)-.33*age,band=exp(-dr*dr*900.)*(1.-age)*clamp(1.-range/70.,0.,1.);
     slope+=normalize(rel+.0001)*band*.9*sign(dr);ring=band;
   }
-  vec3 N=normalize(vec3(-slope,1.));
-  float cosine=max(dot(-V,N),0.);
+  // The mesh supplies long waves and the slope of the local bed.
+  vec3 N=normalize(surface+vec3(-slope,0.));
+  if(below)N=-N;
+  float cosine=clamp(dot(-V,N),0.,1.);
   vec3 R=reflect(V,N);R.z=abs(R.z)+.015;R=normalize(R);
   // Far away the ripples blur into a rough sheen: the mirror is weaker and brighter there.
   float rough=clamp(unresolved*.2,0.,1.)*breeze;
@@ -302,7 +302,7 @@ void waterPixel(float start){
   vec3 sun=normalize(sunDirection);
   float day=night?.075:clamp(litLevel.x,.2,1.15);
   vec3 sky=night?mix(vec3(.105,.130,.185),vec3(.030,.045,.085),smoothstep(.02,.7,R.z)):skyDome(R,sun,.4);
-  if(!night&&!overcast){
+  if(!night&&!overcast&&!fair){
     vec2 over=R.xy/max(R.z,.09)*140.+vec2(2.85,.88)*seconds;
     float bank=smoothstep(.5,.78,.62*waterNoise(over*.0042)+.38*waterNoise(over*.0113+4.));
     sky=mix(sky,vec3(.93,.93,.90)*min(1.,.55+.5*litLevel.x),.6*bank*smoothstep(.05,.3,R.z));
@@ -310,7 +310,11 @@ void waterPixel(float start){
   vec2 out2=normalize(R.xy+vec2(.00001,0));float climb=R.z/max(length(R.xy),.0001),hidden=0.,green=0.;
   const float stride[9]=float[9](2.5,6.,11.,19.,31.,50.,80.,130.,220.),coarse[9]=float[9](0.,.4,1.,1.7,2.3,3.,3.6,4.,4.);
   for(int i=0;i<9;i++){
-    vec4 m=textureLod(waterMapB,waterUV(region,P.xy+out2*stride[i]),coarse[i]);
+    vec2 sampleAt=P.xy+out2*stride[i];
+    int region=-1;
+    for(int j=0;j<waterFields;j++)if(covers(j,sampleAt)){region=j;break;}
+    if(region<0)continue;
+    vec4 m=textureLod(waterMapB,waterUV(region,sampleAt),coarse[i]);
     float above=smoothstep(-.25,.9+.05*stride[i],m.r-(P.z+climb*stride[i]))*(i>6?.8:1.);
     if(above>hidden){hidden=above;green=m.a;}
   }
@@ -320,7 +324,11 @@ void waterPixel(float start){
   vec3 mirror=mix(sky,land,.93*hidden);
 
   // The body of the water and the bed through it.
-  float murk;vec3 body=waterBody(around.b,murk)*day*mix(vec3(1),sky/max(.5,max(sky.r,max(sky.g,sky.b))),.25);
+  float suspended=smoothstep(.35,4.,speed)*(.25+.75*breaking);
+  float murk=.52+1.15*suspended;
+  vec3 body=mix(vec3(.055,.285,.32),vec3(.033,.15,.205),smoothstep(.7,7.,depth));
+  body=mix(body,vec3(.32,.255,.16),.78*suspended);
+  body*=day*mix(vec3(1),sky/max(.5,max(sky.r,max(sky.g,sky.b))),.25);
   float refracted=sqrt(1.-(1.-cosine*cosine)/1.77);
   float veil=1.-exp(-murk*depth/max(refracted,.35));
   // Fast water over a shallow bed and the flow lines carry light streaks.
@@ -328,7 +336,7 @@ void waterPixel(float start){
   // Under even a finger of water the bed is wet and darker: the water line shows as an edge.
   // Within a hand's depth the ground itself shows through; deeper, the bed of its kind.
   float film=.25*smoothstep(.0,.07,depth),opaque=1.-exp(-3.2*depth);
-  vec3 through=mix(waterBed(around.b)*day,body,veil);
+  vec3 through=mix(vec3(.21,.195,.145)*day,body,veil);
   float cover=1.-(1.-opaque)*(1.-film);
   vec3 colour=through*cover*(1.-fresnel)+mirror*fresnel;
   float alpha=1.-(1.-cover)*(1.-fresnel);
@@ -352,9 +360,21 @@ void waterPixel(float start){
   // Where a pixel no longer resolves the torn pattern it shows its average.
   // The foam is torn into streaks that run with the current, never a closed white sheet.
   float torn=mix(.55*churn/1.6+.45*streak/1.5,.4,clamp(max(along_/.7,across_/.11),0.,1.));
-  float white=min(around.g,1.),tear=mix(1.0,.3,white);
+  float white=clamp(max(water.w,breaking),0.,1.),tear=mix(1.0,.3,white);
   float froth=smoothstep(tear,tear+.22,torn)*smoothstep(.0,.1,white);
   froth=max(froth,.5*smoothstep(.5,1.6,speed)*smoothstep(.14,.02,depth)*smoothstep(.75,1.2,churn));
+  if(white>.001){
+    // Warp the noise lattice and drift it with the current. A broad fast
+    // front should carry streaks of air, with clear water between them.
+    float bubbles=0.;
+    for(int i=0;i<2;i++){
+      float age=fract(seconds/1.6+.5*float(i));
+      vec2 q=P.xy-flow*(age-.5)*1.6+wind*seconds*.21;
+      vec2 warp=vec2(waterNoise(q*.23),waterNoise(q*.19+27.));
+      bubbles+=(1.-abs(2.*age-1.))*(.46*waterNoise(q*.54+warp)+.34*waterNoise(q*1.43+2.*warp)+.20*waterNoise(q*3.71));
+    }
+    froth=max(froth,white*smoothstep(.56,.81,bubbles+.055*white)*.84);
+  }
   vec3 foam=vec3(.86,.89,.90)*min(1.,.25+.8*day);
   colour=mix(colour,foam,froth);alpha=mix(alpha,1.,froth);
   colour+=vec3(.5,.54,.58)*ring*day*.6;
@@ -366,18 +386,13 @@ void waterPixel(float start){
     colour=mix(colour,mix(frost,mirror,.25*fresnel),ice);alpha=mix(alpha,.97,ice);
   }
   // Mist of the old kind, where the composite does not haze the frame.
-  if(litSwitch.y<.5){
+  if(!aerial){
     float mist=1.-exp(-.00175*max(0.,t-12.));
     colour=mix(colour,(night?vec3(.039,.058,.086):vec3(.75,.78,.80))*alpha,mist);
   }
-  // The water line is soft, and the water ends with the land at the edge of sight.
-  float edge=smoothstep(0.,.035,depth)*(1.-smoothstep(525.,548.,flat_));
-  // Towards the open sea the estuary hands over to the sea's own surface.
-  if(region==0)edge*=1.-smoothstep(-34.,14.,P.x-(682.+26.*sin(P.y/129.)+10.*sin(P.y/52.)));
-  if(edge<=.002)discard;
+  if(below){colour=body*.55+foam*froth*.14;alpha=.97;}
+  float edge=smoothstep(.001,.055,depth);
   pixel=vec4(colour*edge,alpha*edge);
   thickness=vec4(t*alpha*edge,alpha*edge,.5*alpha*edge,alpha*edge);
-  gl_FragDepth=clamp(t/2400.,0.,1.);
+  gl_FragDepth=min(t/2400.,.99999);
 }`;
-export const waterFragmentClip=`
-  if(waterKind>0){waterPixel(depth);return;}`;

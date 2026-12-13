@@ -48,7 +48,7 @@ assert.ok(plants.filter(t=>t.tint<0).length>plants.length*.5,'kleine Pflanzen la
 // The track stays open: no trunk, stone or log on it.
 for(const list of route.obstacles.values())for(const o of list)
   if(birchCover(o.x,o.y)>.1)assert.ok(edge(o.x,o.y)>o.r,`Hindernis bei ${o.x.toFixed(1)}/${o.y.toFixed(1)} auf dem Weg`);
-for(const t of trees)if(t.tint>0)assert.ok(edge(t.x,t.y)>2,`Stamm bei ${t.x.toFixed(1)}/${t.y.toFixed(1)} am Weg`);
+for(const t of trees)if(t.tint>0)assert.ok(route.pavementDistance(t.x,t.y)>0,`Stamm bei ${t.x.toFixed(1)}/${t.y.toFixed(1)} am Weg`);
 
 // The pools keep off the track and lie in hollows: the bottom under the water,
 // the shore above it; they are shallow enough to wade through.

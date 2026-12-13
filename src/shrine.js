@@ -47,7 +47,7 @@ export function makeShrine(from){
   return {
     road,lane,court:courtDistance,
     // Where the older scenery (trees, rocks, tussocks) must leave room.
-    clear:(x,y)=>courtDistance(x,y)<4||lane(x,y)<9.5,
+    clear:(x,y)=>courtDistance(x,y)<0||lane(x,y)<=road.halfWidth,
     // Open country gives way to the shrine forest: 1 inside, fading out at its edge.
     cover:(x,y)=>Math.max(1-smooth((inWoodland(x,y)-.9)/.18),1-smooth((lane(x,y)-12)/8)),
     // Raked gravel on the forecourt.
@@ -507,7 +507,7 @@ export function* addShrine(land,route,{forest,models,obstacle,floor,slopes}){
       const ragged=.84+.1*Math.sin(x*.061+1.3*Math.cos(y*.047))+.06*Math.sin(y*.13);
       if(shrine.inWoodland(x,y)>ragged)continue;
       const edge=courtDistance(x,y),toLane=shrine.lane(x,y);
-      if(edge<5||toLane<10.5)continue;
+      if(edge<5||route.pavementDistance(x,y)<=0)continue;
       const fringe=edge<15||toLane<16,east=smooth((x-338)/45);
       const name=fringe?(species<.4?'cherry':species<.62?'momijiRed':species<.85?'momiji':'sugi')
         :species<.12+.5*east?'cherry':species<.24+.5*east?(species<.2+.5*east?'momiji':'momijiRed'):'sugi';
@@ -521,7 +521,7 @@ export function* addShrine(land,route,{forest,models,obstacle,floor,slopes}){
   for(let i=0;i<2600;i++){
     if(due())yield;
     const x=woodland.x+rand(-1,1)*woodland.rx,y=woodland.y+rand(-1,1)*woodland.ry,a=rand(0,TAU),size=rand(.7,1.5),pick=rand(0,1);
-    if(shrine.inWoodland(x,y)>.95||courtDistance(x,y)<2||shrine.lane(x,y)<4.5)continue;
+    if(shrine.inWoodland(x,y)>.95||courtDistance(x,y)<2||route.pavementDistance(x,y)<=0)continue;
     const name=pick<.8?'fern':'bluebells',[gx,gy]=slopes(x,y);
     under.push({model:models[name][Math.floor(rand(0,models[name].length))],x,y,z:route.surface(x,y),scale:size,c:Math.cos(a),s:Math.sin(a),
       tint:-rand(.86,1.1),grade:Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)});

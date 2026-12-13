@@ -5,6 +5,7 @@
 import {biomes,biomeAt,biomeIndex,noise} from './biomes.js';
 import {clamp,TAU,random} from './cloud.js';
 import {smooth,shoreline,inTown} from './regions.js';
+import {growWild,wildSites,canSeed} from './plant-life.js';
 import {laneEdges} from './side-roads.js';
 
 export const wildCell=64;
@@ -103,7 +104,7 @@ function cellSeed(ix,iy){
 // habitat(x,y): the key of a biome that an authored region continues into open country, or null.
 // lanes: side roads and tracks (side-roads.js). They leave the biome as it is and only keep
 // their carriageway free: plants up to its edge, rocks and trunks a little further off.
-export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat=()=>null}){
+export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat=()=>null,route=null}){
   const laneEdge=lanes.length?laneEdges(lanes):null;
   // Distance to the nearest road, rasterised once.
   const step=16,reach=176,samples=[];
@@ -130,11 +131,11 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     const fu=u-i,fv=v-j,a=field[j*nx+i],b=field[j*nx+i+1],c=field[(j+1)*nx+i],d=field[(j+1)*nx+i+1];
     return a+(b-a)*fu+(c-a)*fv+(a-b-c+d)*fu*fv;
   }
-  // 0 inside the authored regions and near roads, 1 in open country.
+  // Climate and biome density are independent of road proximity.
+  const roadEdge=route?.pavementDistance??((x,y)=>Math.min(roadDistance(x,y)-4.42,laneEdge?.(x,y)??Infinity));
   function wildness(x,y){
-    const open=smooth((roadDistance(x,y)-98)/52);
-    if(!open||inTown(x,y))return 0;
-    return open*(1-authored(x,y))*smooth((shoreline(y)-x-14)/14);
+    if(inTown(x,y))return 0;
+    return (1-authored(x,y))*smooth((shoreline(y)-x-14)/14);
   }
   // Snow keeps its distance from the warm, authored heart of the map: the
   // climate is milder there, and what snow remains is handed to its neighbours.
@@ -201,7 +202,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     const cx=ox+wildCell/2,cy=oy+wildCell/2;
     function put(list,name,x,y,size,isSmall){
       const made=models[name];
-      if(!made||laneEdge&&laneEdge(x,y)<(isSmall?.25:1.6+size*(foot[name]??.1)))return;
+      if(!made||route?.plantable&&!route.plantable(x,y)||roadEdge(x,y)<=(isSmall?0:wildRadius(name,size)))return;
       const t=wildInstance(made,name,x,y,surface(x,y),size,isSmall,rand,slopes);
       if(name==='fallenSpruce'){
         // Solid along its whole length: the root plate and the trunk (modelled 10 m, lying along its own x).
@@ -237,14 +238,83 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
         }
       }
     }
-    return {ix,iy,big,small,obstacles};
+    const made={ix,iy,big,small,obstacles};
+    if(route?.impacts?.rebuilding){
+      made.base={big:big.length,small:small.length,circle};
+      made.sites=wildSites(made,species,slopes,bare(cx,cy));
+      made.base.solid=made.obstacles.length;
+      grow(made);
+    }
+    return made;
+  }
+  // Reconstruct successive generations from a clock and the local seed
+  // sources. Unvisited country costs nothing. New plants use spare slots
+  // only, never displacing the original biome or enlarging its GPU buffers.
+  const species=new Map();
+  for(const [name,ids] of Object.entries(models))for(const id of ids)species.set(id,name);
+  function unsuitable(x,y){
+    const wet=route.hydrology?.waterAt?route.hydrology.waterAt(x,y)!=null:
+      route.tsunami?.levelAt(x,y)!=null||route.inlandWater?.(x,y)?.depth>0;
+    return route.fire?.active&&route.fire.charAt(x,y)||wet||Math.abs(route.lava?.height(x,y)??0)>.05||
+      route.impacts.active&&route.impacts.clears(x,y);
+  }
+  function seed(c,slot,small,now){
+    const kind=small?'small':'big',list=c[kind],count=c.base[kind];
+    if(!count||list.length>=wildLimits[kind])return;
+    const h=cellSeed(c.ix,c.iy)^Math.imul(slot+1,174763);
+    const cycle=small?3600:14400,age=now-random(h)(30,small?600:1800);
+    if(age<0)return;
+    const phase=age%cycle/cycle;
+    if(phase>.98)return;
+    const rand=random(h^Math.imul(1+Math.floor(age/cycle),0x9e3779b9));
+    const index=Math.floor(rand(0,count)),parent=list[index],name=species.get(parent.model);
+    const site=c.sites[index+(small?c.base.big:0)];
+    // Maturity is checked at seed release, not each time the offspring
+    // are streamed. A parent ageing later cannot shrink its offspring.
+    if(!site||!name||!small&&!tall.has(name)||!canSeed(site,now-phase*cycle)||unsuitable(parent.x,parent.y))return;
+    const size=site.scale*(small?1:10)*rand(.72,1.08);
+    for(let i=0;i<4;i++){
+      const a=rand(0,TAU),r=small?rand(1.3,6):rand(4,14);
+      const x=parent.x+r*Math.cos(a),y=parent.y+r*Math.sin(a);
+      const u=x-c.ix*wildCell,v=y-c.iy*wildCell;
+      if(Math.min(u,v,wildCell-u,wildCell-v)<(small?.6:2)||wildness(x,y)<.85)continue;
+      if(c.base.circle&&Math.hypot(u-32,v-32)<14)continue;
+      if(route?.plantable&&!route.plantable(x,y)||roadEdge(x,y)<=(small?0:wildRadius(name,size)))continue;
+      if(c.big.some(t=>Math.hypot(t.x-x,t.y-y)<(small?1.4:4))||
+         small&&list.some(t=>Math.hypot(t.x-x,t.y-y)<1.2))continue;
+      if(Math.hypot(...slopes(x,y))>.65||unsuitable(x,y))continue;
+      const grown=.06+.94*smooth(phase/(small?.25:.45));
+      const decay=smooth((phase-.84)/.14),height=size*grown*(1-.96*decay);
+      const type=!small&&phase>.84&&models.deadTree?'deadTree':name;
+      const t=wildInstance(models[type],type,x,y,surface(x,y),height,small,rand,slopes);
+      t.tint*=1-.35*smooth((phase-.72)/.18);
+      if(!small){
+        if(height<2)t.tint=-Math.abs(t.tint);
+        else if(t.tint>0)c.obstacles.push({x,y,r:wildRadius(type,height),name:type,size:height,bottom:t.z,top:t.z+height});
+      }
+      list.push(t);
+      return;
+    }
+  }
+  function grow(c){
+    if(!c.base)return;
+    const now=route.impacts.rebuilding.time;
+    // Stagger the updates. Physics and graphics ask for the same generation.
+    const tick=Math.floor((now+(cellSeed(c.ix,c.iy)%30))/30);
+    if(c.tick===tick&&c.habitat===route.hydrology?.cycle)return;
+    c.habitat=route.hydrology?.cycle;c.packedTick=null;
+    c.tick=tick;
+    c.big.length=c.base.big;c.small.length=c.base.small;c.obstacles.length=c.base.solid;
+    const t=Math.max(0,30*tick-cellSeed(c.ix,c.iy)%30);
+    growWild(c,t,route.fire,route.hydrology);
+    seed(c,0,false,t);seed(c,1,true,t);seed(c,2,true,t);
   }
   // Recently used cells, so the renderer and the physics share their work.
   const cache=new Map();
   function cell(ix,iy){
     const key=ix+','+iy;
     let made=cache.get(key);
-    if(made){cache.delete(key);cache.set(key,made);return made}
+    if(made){cache.delete(key);cache.set(key,made);grow(made);return made}
     made=generate(ix,iy);
     cache.set(key,made);
     if(cache.size>700)cache.delete(cache.keys().next().value);
@@ -256,6 +326,6 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       for(let ix=Math.floor((x-reach)/wildCell);ix<=Math.floor((x+reach)/wildCell);ix++)
         for(const o of cell(ix,iy).obstacles)if(Math.abs(o.x-x)<reach+o.r&&Math.abs(o.y-y)<reach+o.r)visit(o);
   }
-  return {cell,wildness,place,soil,bare,obstaclesNear,roadDistance,biome,models};
+  return {cell,grow,wildness,place,soil,bare,obstaclesNear,roadDistance,biome,models};
 }
 export {biomeIndex};

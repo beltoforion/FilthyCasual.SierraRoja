@@ -32,8 +32,6 @@ async function confirmLegacyArchive(endpoint,token){
   throw Error('Archive copy pending');
 }
 
-// Start the write in the click handler. The next WebGL frame and its PNG
-// arrive later, after the browser may have expired the user gesture.
 async function writeImage(png){
   try{
     await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
@@ -41,13 +39,13 @@ async function writeImage(png){
   }catch{return false}
 }
 
-export function setupScreenshots(scene,tell){
-  const button=el('screenshot'),direct=el('screenshot-copy'),result=el('shot-result'),pathField=el('shot-path');
+export function setupScreenshots(scene){
+  const button=el('screenshot'),result=el('shot-result'),pathField=el('shot-path');
   const copy=el('copy-path'),imageCopy=el('copy-image'),download=el('download-shot');
   const choose=el('choose-shot-folder'),message=el('shot-message'),close=el('dismiss-shot');
   let pending=null,directory=null,archive=null,png=null,filename='',archiveSaved=false;
   function busy(value){
-    for(const action of [direct,button,choose,copy,imageCopy,close])action.disabled=value;
+    for(const action of [button,choose,copy,imageCopy,close])action.disabled=value;
   }
   function show(text){
     message.textContent=text;
@@ -120,25 +118,16 @@ export function setupScreenshots(scene,tell){
   };
   close.onclick=dismiss;
   busy(true);
-  button.onclick=()=>request(false);
-  direct.onclick=()=>request(true);
-  async function request(clipboardOnly){
+  button.onclick=async()=>{
     dismiss();busy(true);
     try{
-      const frame=new Promise(resolve=>{pending=resolve});
-      const writing=clipboardOnly&&writeImage(frame);
-      png=await frame;
+      png=await new Promise(resolve=>{pending=resolve});
       if(!png){show('Could not capture the screenshot.');return}
       filename='splatdrive-v'+programVersion+'-'+(crypto.randomUUID?.()??Date.now())+'.png';
-      if(clipboardOnly){
-        if(await writing){dismiss();tell('Image copied to clipboard')}
-        else imageFailed();
-      }else{
-        imageCopy.hidden=false;
-        await save(png);
-      }
+      imageCopy.hidden=false;
+      await save(png);
     }finally{busy(false)}
-  }
+  };
   async function save(blob){
     try{
       const url=new URL('/api/screenshot',location.protocol==='file:'?'http://127.0.0.1:8173':location.href);

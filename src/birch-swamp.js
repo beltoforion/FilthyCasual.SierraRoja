@@ -9,7 +9,6 @@
 // trunks and dead birches standing in the water.
 import {TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
-import {laneEdges} from './side-roads.js';
 import {birch,birchLeaves,alder,brackenFern,bilberry,heather,moorGrass,mossCushion,birchLitter,flyAgarics,boletes,
   lichenStone,birchSapling,fallenBirch,birchStump,sedgeTussock,reeds,cottonGrass,sphagnum,cattails,lilyPads} from './birch-flora.js';
 import {swampSpruce,youngSpruce} from './conifers.js';
@@ -191,7 +190,7 @@ function treeKindAt(x,y,pick,wet,shore){
 // Builds the wood and the bog: trees, understory, mud, the water surface and its
 // rain rings. route.ponds tells the renderer where the water lies.
 export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
-  const forest=land.forest,models=forest.models,rand=random(0xb1c4),edge=laneEdges(lanes);
+  const forest=land.forest,models=forest.models,rand=random(0xb1c4),edge=route.pavementDistance;
   const index={};
   for(const [name,k] of Object.entries({...treeKinds,...plantKinds})){if(due())yield;index[name]=Array.from({length:k.n},(_,i)=>models.push(k.make(i))-1);}
   const noMirror=new Set(index.lilies);
@@ -226,8 +225,7 @@ export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
     h=Math.max(3.8,h*(.62+.38*smooth(cover*1.4))*(1-.35*wet));
     let kind=treeKindAt(x,y,pick,wet,shore);
     if(shore>.8)kind='birchDead';
-    // Trunks keep clear of the track, a little more for the taller ones.
-    if(edge(x,y)<2.2+.1*h)continue;
+    if(edge(x,y)<=0)continue;
     const gap=1.15+.19*h;
     if(crowded(x,y,gap))continue;
     if(kind==='birchDead')h=Math.min(h,12)*.9;
@@ -235,7 +233,7 @@ export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
     const young=h<5.4&&kind!=='birchDead';
     // A dead birch standing in a pool rises from the water level.
     const z=shore>0?pondAt(x,y).pond.level-.05:surface(x,y);
-    const t={model,x,y,z,scale:h/10,c:Math.cos(turn),s:Math.sin(turn),tint:tone*(young?-1:1)};
+    const t={model,x,y,z,bankKind:kind,living:kind!=='birchDead',scale:h/10,c:Math.cos(turn),s:Math.sin(turn),tint:tone*(young?-1:1)};
     forest.trees.push(t);trees.push(t);mark(x,y,gap);
     if(!young)obstacle(x,y,(kind==='spruce'?.17:kind==='alder'?.15:.14)*t.scale+.05,z+h,z);
     if(!young&&shore< -1){
@@ -245,11 +243,10 @@ export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
   }
   // Understory.
   const under=forest.understory??(forest.understory=[]);
-  const bulky=new Set(['sapling','youngSpruce','fallen','stump','stone','reeds','cattail']);
   function put(name,x,y,scale,z=null){
-    if(edge(x,y)<(bulky.has(name)?1.2:.35))return;
+    if(edge(x,y)<=0)return;
     const ids=index[name],a=rand(0,TAU),tone=rand(.85,1.1),model=ids[Math.floor(rand(0,ids.length))];
-    const t={model,x,y,z:z??surface(x,y),scale,c:Math.cos(a),s:Math.sin(a),tint:tone*(plantKinds[name].yielding?-1:1),grade:z==null?grade(x,y):32896};
+    const t={model,x,y,z:z??surface(x,y),bankKind:name,aquatic:name==='lilies'||name==='reeds'||name==='cattail',living:name==='lilies'||name==='sphagnum'||plantKinds[name].yielding,scale,c:Math.cos(a),s:Math.sin(a),tint:tone*(plantKinds[name].yielding?-1:1),grade:z==null?grade(x,y):32896};
     if(noMirror.has(model))t.mirror=false;
     under.push(t);
     if(name==='stone'&&scale>.8)obstacle(x,y,.45*scale,t.z+.7*scale,t.z);
@@ -267,7 +264,7 @@ export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
     const n=Math.floor(rand(0,3.5));
     for(let j=0;j<n;j++){if(due())yield;
       const a=rand(0,TAU),r=rand(.8,3)*Math.max(.6,t.scale),x=t.x+Math.cos(a)*r,y=t.y+Math.sin(a)*r;
-      if(shoreAt(x,y)> -.8||edge(x,y)<.5)continue;
+      if(shoreAt(x,y)> -.8||edge(x,y)<=0)continue;
       put(pickOf(bogness(x,y)>.4?damp:dry,rand(0,1)),x,y,rand(.75,1.3));
     }
   }
@@ -329,5 +326,9 @@ export function* addBirchSwamp(land,route,slopes,obstacle,lanes){
     land.add(x,y,surface(x,y)+.02,r*1.8,r,.012,shade(rgb('2a2418'),rand(.8,1.1)),Math.atan2(q.ny,q.nx)+Math.PI/2,.85,5,gx,gy);
   }}
   route.ponds=ponds.map(p=>({...p}));
+  (route.waters??=[]).push((x,y)=>{
+    const at=pondAt(x,y);
+    return at?.inside>0?at.pond.level:null;
+  });
   return {trees:trees.length,understory:under.length};
 }

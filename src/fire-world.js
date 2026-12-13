@@ -73,8 +73,7 @@ export function worldFuel(route,tracks=null){
   return function fuelOf(x,y){
     const shore=shoreline(y)-x;
     if(shore<14)return 0;
-    const near=route.nearest(x,y),road=near.d+(near.pad||0);
-    if(road<5.4)return 0;
+    if(route.pavementDistance(x,y)<=0)return 0;
     if(Math.max(townGravel(x,y),townscapePaving(x,y),route.yosemitePaved?.(x,y)??0,route.shrine?.gravel(x,y)??0,cliffBare(x,y),
       route.castle?.paving(x,y)??0,route.rockBare?.(x,y)??0)>.5)return 0;
     if(route.castle?.moatCell?.(x,y,fireCell)||route.water?.(x,y)||underRoof(x,y))return 0;
@@ -105,8 +104,6 @@ export function worldFuel(route,tracks=null){
     if(reeds&&fuel)fuel=F.wet;
     // Bare and grazed spots some metres across carry nothing: the fire runs round them and leaves green islands.
     if((fuel===F.grass||fuel===F.brush)&&patch(x+91,y-37,7)*.6+patch(x-13,y+55,19)*.4>.76)return 0;
-    // The verge of a road is mown short.
-    if(road<8&&fuel>F.grass&&fuel!==F.wet)fuel=F.grass;
     return fuel;
   };
 }
@@ -148,7 +145,8 @@ export function makeFireWeather(route){
     // energy (fire.js, energies; igniters below).
     moist(x,y){
       if(state.weather==='storm')return 1;
-      let m=Math.max(.8*soaked,soilMoisture(x,y));
+      if(route.hydrology?.levelAt(x,y)!=null)return 1;
+      let m=Math.max(.8*soaked,soilMoisture(x,y),route.hydrology?.dampAt(x,y)??0);
       const map=state.showers;
       if(map&&state.showersOn&&(state.weather==='day'||state.weather==='night'))
         m=Math.max(m,map.rain(x,y,state.seconds),.75*map.wetness(x,y,state.seconds));
@@ -157,7 +155,8 @@ export function makeFireWeather(route){
     rainAt(x,y){
       if(state.weather==='storm')return 1;
       const map=state.showers;
-      return map&&state.showersOn&&(state.weather==='day'||state.weather==='night')?map.rain(x,y,state.seconds):0;
+      const local=map&&state.showersOn&&(state.weather==='day'||state.weather==='night')?map.rain(x,y,state.seconds):0;
+      return Math.max(local,route.hydrology?.rainAt(x,y)??0);
     },
     slope(x,y){
       const i=Math.floor(x/4),j=Math.floor(y/4),key=(i&0xFFFF)<<16|j&0xFFFF,slot=(Math.imul(i,73856093)^Math.imul(j,19349663))&(slots-1);
@@ -188,7 +187,7 @@ export function makeFireWeather(route){
 // the world, its weather and its pool of flames and smoke.
 export function makeWorldFire(route,{tracks=null}={}){
   const box=mapBox(route,{cell:fireCell});
-  const map=makeFireMap(box,worldFuel(route,tracks));
+  const map=makeFireMap(box,worldFuel(route,tracks),{regrow:true});
   const weather=makeFireWeather(route);
   const pool=makeFirePool(map,{surface:(x,y)=>route.surface(x,y)+(route.impacts?.height(x,y)??0)+(route.lava?.height(x,y)??0)});
   map.weather=weather;
@@ -212,8 +211,8 @@ export function makeWorldFire(route,{tracks=null}={}){
     // game: as for makeFireWeather().update, and eye (the camera) and night.
     frame(dt,game,budget=600){
       weather.update(dt,game);
-      // While nothing burns and nothing is warm the fire's clock stands.
-      if(map.burning||map.waiting||map.clock<map.warmUntil)map.step(dt,weather,budget);
+      // The same clock ages the scars. With an empty wheel step only checks one block.
+      if(map.active||map.waiting||map.clock<map.warmUntil)map.step(dt,weather,budget);
       map.light(dt);
       const eye=game.eye??nowhere;
       poolState.wind=weather.wind(eye[0],eye[1]);poolState.rain=weather.rainAt(eye[0],eye[1]);poolState.night=!!game.night;

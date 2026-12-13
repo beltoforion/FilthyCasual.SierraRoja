@@ -107,10 +107,11 @@ export function bridgeKeep(x,y){
 }
 // route.decks. A car that is up on a deck stands on it; one that is below drives under it.
 export function makeDecks(){
-  return {list:decks,
+  const result={list:decks,
     height:(x,y)=>pierDeck(x,y)??bridgeDeck(x,y),
     ground(x,y,ground,z){
-      const top=pierDeck(x,y)??bridgeDeck(x,y);
+      const top=result.height(x,y);
       return top!==null&&top>ground&&!(z<top-1.4)?top:ground;
     }};
+  return result;
 }

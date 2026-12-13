@@ -105,7 +105,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float veil=far?smoothstep(12.,20.,d)*(1.-smoothstep(42.,53.,d)):1.-smoothstep(12.5,17.5,d);
   float gust=.73+.27*sin(.030*at.x-.061*at.y+seconds*.78);
   float opacity=veil*(.30+.48*jitter.z)*gust*smoothstep(1.7,3.8,d);
-  if(shower)opacity*=showers.w*showerAt(at.xy).r;
+  if(shower)opacity*=max(showers.w*showerAt(at.xy).r,3.*max(0.,waterField(at.xy).a-.83));
   vec3 cabin=transpose(bodyFrame)*(at-carPos);
   if((abs(cabin.x)<1.02&&abs(cabin.y)<1.58&&cabin.z<1.58&&cabin.z>0.))opacity=0.;
   for(int i=0;i<12;i++){

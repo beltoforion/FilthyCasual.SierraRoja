@@ -457,6 +457,9 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       deep=null;
     }
   }
+  // Keep the small secondary view resident. Do not resize or discard
+  // the main depth, colour and post-processing buffers twice per pass.
+  let rear=false,other={targets:null,deep:null,half:null,layer:null,width:0,height:0};
   function resize(w,h){
     width=w;height=h;
     if(!floating)return;
@@ -478,7 +481,7 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     const nearestFbo=framebuffer(gl,[textures[0]]);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,nearest,0);
     targets={depth,textures,nearest,nearestFbo,base:framebuffer(gl,[textures[0]],depth),soft:framebuffer(gl,textures.slice(1,3),depth)};
-    post.resize(w,h);
+    if(!rear)post.resize(w,h);
   }
   // Targets of the optional passes, made when one of them is first switched on: the
   // stages' depth (depth*coverage, coverage, shadow*coverage) and two half-size occlusion buffers.
@@ -670,6 +673,11 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
   //   godrays (see godrays.js render; tint [r,g,b,strength], strength 2 shows the shafts alone) or null,
   //   census ({}: receives .result, see takeCensus) or null}
   function render(frame){
+    if(rear!==!!frame.rear){
+      const current={targets,deep,half,layer,width,height};
+      ({targets,deep,half,layer,width,height}=other);
+      other=current;rear=!!frame.rear;
+    }
     const {content,volume,draw,now}=frame;
     for(const name of Object.keys(content))if(!stageNames.has(name))throw Error(`Unbekannter Durchgang: ${name}`);
     if(frame.width!==width||frame.height!==height||(!targets&&floating))resize(frame.width,frame.height);

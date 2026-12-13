@@ -151,17 +151,9 @@ export function* addHarbour(land,route,{forest,obstacle,elevation}){
     forest.fell(route.obstacles,gone,{solids:gone});
     const d=land.data;let n=0;
     for(let i=0;i<land.count;i++){if(due())yield;
-      const k=15*i,x=d[k],y=d[k+1],layer=d[k+11],m=Math.floor(d[k+14]);
-      let gone=false;
-      if(x>636&&x<800&&y>-70&&y<130){
-        // Plants, shadows and loose things on the quay's ground; the swash and its foam lace
-        // where the beach lies under the quay; foam patches on the basin.
-        // (and the beach's own specks and ripples, which would lie on the concrete slab).
-        if(layer>=5&&cleared(x,y))gone=true;
-        else if(m===M.surfFoam&&d[k+14]-m<.4&&harbourSpan(shoreline(y),y)<0)gone=true;
-        else if(m===M.seaFoam&&basinInside(x,y)>-9)gone=true;
-      }
-      if(gone)continue;
+      const k=15*i,x=d[k],y=d[k+1],layer=d[k+11];
+      // Plants, shadows and loose objects under the quay.
+      if(x>636&&x<800&&y>-70&&y<130&&layer>=5&&cleared(x,y))continue;
       if(n!==i)d.copyWithin(15*n,k,k+15);
       n++;
     }

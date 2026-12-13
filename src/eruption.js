@@ -146,6 +146,14 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     map.soften(b.box[0],b.box[1],b.box[2],b.box[3]);
     if(t>-1e8)map.spill(b.box[0],b.box[1],b.box[2],b.box[3]);
   }
+  function coversBuilding(box){
+    const b=buildings.find(b=>b.box===box);
+    return b?.down&&pressed(b);
+  }
+  function restoreWall(box){
+    const b=buildings.find(b=>b.box===box);
+    if(b?.down){b.down=false;map.setWall(box[0],box[1],box[2],box[3],b.wall)}
+  }
   function checkBuildings(t){
     syncBuildings();
     for(const b of buildings)if(!b.down&&pressed(b))fall(b,t);
@@ -425,7 +433,7 @@ export function makeEruption(route,{fire=route.fire??null}={}){
     const drop=riftDrop(x,y,front);
     return map.wave&&drop?drop*healKeep(map.wave.age(x,y),healTimes.ground):drop;
   }
-  return {map,pool,uniform,start,startFissure,displacement,frame,
+  return {map,pool,uniform,coversBuilding,restoreWall,start,startFissure,displacement,frame,
     get front(){return front},get split(){return split},get splitHeat(){return fissureRate(split)/F.peak},settle,shakeAt,status,advance,beginHeal,endHeal,takeChanges,restore,resume,clear,
     // What the physics and the traffic ask: lava height [m], molten lava at a place, its state.
     height:(x,y)=>map.height(x,y)-displacement(x,y),molten:(x,y)=>map.molten(x,y),stateAt:(x,y,out)=>map.stateAt(x,y,out),

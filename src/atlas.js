@@ -1,6 +1,6 @@
-import {shoreline} from './regions.js';
+import {floodOverlay} from './flood-map.js';
 import {zoneRaster,zoneShapeSteps,zoneText} from './zones.js';
-import {drawWaterMap,waterFrame} from './water-map.js';
+import {drawWaterMap,waterFrame,liveWaterMap} from './water-map.js';
 
 const ns='http://www.w3.org/2000/svg';
 const svg=(tag,attributes={})=>{
@@ -75,20 +75,20 @@ export function setupAtlas(route,places,travel){
   const map=(x,y)=>[95+(x-cx)*scale,52-(y-cy)*scale];
   // The world rectangle behind the whole 190 × 104 view box.
   const small=makeMarker(el('map-player'),1),large=makeMarker(el('atlas-player'),.39);
+  const flood=floodOverlay(map,svg),banks=liveWaterMap(map,svg,route.ground);
   map.updatePlayer=vehicle=>{
     const point=map(vehicle.x,vehicle.y);
     small(point,vehicle);large(point,vehicle);
+    banks(route.hydrology?.banks);
+    flood(route.tsunami);
   };
   map.scale=scale;
   map.view={x0:cx-95/scale,x1:cx+95/scale,y0:cy-52/scale,y1:cy+52/scale};
   const xy=p=>map(...p).map(v=>v.toFixed(2)).join(' ');
   const path=p=>'M'+p.map(xy).join('L');
   const roads=route.roads.filter(r=>!r.lane).map(r=>path(r.points)+(r.closed?'Z':'')).join('');
-  // The coast, from well below the view to well above it.
-  const coast=Array.from({length:Math.ceil((map.view.y1-map.view.y0)/40)+26},(_,i)=>{const y=map.view.y0-500+i*40;return [shoreline(y),y]});
-  const sea=path([...coast,[4000,coast.at(-1)[1]],[4000,coast[0][1]]])+'Z';
   for(const type of ['map','atlas']){
-    el(type+'-road').setAttribute('d',roads);el(type+'-sea').setAttribute('d',sea);
+    el(type+'-road').setAttribute('d',roads);
     // Side roads and gravel roads as thinner lines, field and forest tracks dashed.
     const k=type==='map'?2.4:1,road=el(type+'-road');
     // The road over the Puente de la Ría ('main') is as heavy as the main roads.

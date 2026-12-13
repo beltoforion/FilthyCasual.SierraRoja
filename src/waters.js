@@ -14,6 +14,8 @@
 // for every height). Water stands wherever that ground lies below the level: terrain,
 // physics (inlandWater) and the drawn surface (water-surface.js reads the same fields as a
 // texture) agree by construction.
+import {bankReach} from './river-bed.js';
+import {traceStreams,carveStreams} from './streams.js';
 import {graniteCourses} from './granite-valley.js';
 import {clamp} from './cloud.js';
 import {smooth,shoreline} from './regions.js';
@@ -438,10 +440,36 @@ function ensure(){
   buildMs=(typeof performance==='undefined'?Date.now():performance.now())-began;
 }
 export const watersBuildTime=()=>(ensure(),buildMs);
-function regionAt(x,y){
+// Survey the completed roads and hills once, before cutting the western
+// channels. At a road crossing the old grade covers the stream as a culvert.
+let streams,edge;
+export function surveyStreams(height,roadEdge){
   ensure();
-  for(const r of regions)if(x>r.x0&&x<r.x1&&y>r.y0&&y<r.y1)return r;
-  return null;
+  const lines=traceStreams(height,roadEdge);
+  const field=makeRegion(-3102,-789,750,1728,3);
+  carveStreams(field,lines,roadEdge);
+  edge=roadEdge;streams=field;regions.push(field);
+  waterPlan.streams=lines;
+  return lines;
+}
+function streamAt(x,y){
+  const r=streams;
+  return r&&x>r.x0&&x<r.x1&&y>r.y0&&y<r.y1&&r.shore[Math.floor((y-r.y0)/r.step)*r.nx+Math.floor((x-r.x0)/r.step)]> -34?r:null;
+}
+export function streamRelief(x,y,z){
+  const r=streamAt(x,y);
+  if(!r||waterSwitch.off)return z;
+  const w=sample(r,r.weight,x,y);
+  if(!w)return z;
+  return z+w*smooth((edge(x,y)-.5)/6)*(sample(r,r.target,x,y)-z);
+}
+function regionAt(x,y,includeStreams=true){
+  ensure();
+  for(let i=0;i<2;i++){
+    const r=regions[i];
+    if(x>r.x0&&x<r.x1&&y>r.y0&&y<r.y1)return r;
+  }
+  return includeStreams?streamAt(x,y):null;
 }
 // Bilinear sample of a field.
 function sample(r,field,x,y){
@@ -455,7 +483,7 @@ function sample(r,field,x,y){
 export const waterSwitch={off:false};
 export function watersRelief(x,y,z){
   if(waterSwitch.off)return z;
-  const r=regionAt(x,y);
+  const r=regionAt(x,y,false);
   if(!r)return z;
   const w=sample(r,r.weight,x,y),lift=sample(r,r.rise,x,y);
   if(w<=0)return z+lift;
@@ -469,19 +497,19 @@ export function watersNearby(x,y){
 // Whether a lane at (x, y) stands in water or on its very edge: at a ford and on a slipway
 // it keeps the height of the bed instead of being graded.
 export function watersWet(x,y){
-  const r=regionAt(x,y);
+  const r=regionAt(x,y,false);
   return !!r&&sample(r,r.shore,x,y)>-6&&sample(r,r.level,x,y)>sample(r,r.target,x,y)-.12;
 }
 // How much of a lane's earthwork the ground at (x, y) keeps: none inside the water, where the
 // bed stays the bed (a ford, a slipway, the channel beside them).
 export function watersDry(x,y){
-  const r=regionAt(x,y);
+  const r=regionAt(x,y,false);
   return r?1-smooth((sample(r,r.shore,x,y)+.6)/1.4):1;
 }
 // The ground a lane's earthwork leaves beside the water: a cutting never takes the bank
 // below the water next to it (the track to a ford meets the stream at its own edge).
 export function watersBank(x,y,z){
-  const r=regionAt(x,y);
+  const r=regionAt(x,y,false);
   if(!r)return z;
   const shore=sample(r,r.shore,x,y);
   if(shore>0||shore< -10)return z;
@@ -499,10 +527,10 @@ export function watersCover(x,y){
 // the current [m/s east, m/s north]. `ground` (optional) is the real ground there, craters and
 // graded tracks included; without it the carved bed counts.
 const still=[0,0];
-export function inlandWater(x,y,ground){
-  const r=regionAt(x,y);
+export function inlandWater(x,y,ground,banks=this?.hydrology?.banks){
+  const base=regionAt(x,y),r=banks?.fields.get(base)??base;
   if(!r)return null;
-  if(sample(r,r.shore,x,y)<-6)return null;
+  if(sample(r,r.shore,x,y)< -bankReach)return null;
   // Water stands only where the carved bed lies under the level (that is where it is drawn):
   // a crater beside the water stays dry, one in the bed is deeper water.
   const level=sample(r,r.level,x,y),bed=sample(r,r.target,x,y),depth=level-(ground??bed);
@@ -511,17 +539,17 @@ export function inlandWater(x,y,ground){
   return {level,depth,flow:fx||fy?[fx,fy]:still};
 }
 // The surface height alone, or null (the form the boat's route.waters takes).
-export function inlandLevel(x,y){
-  const r=regionAt(x,y);
-  if(!r||sample(r,r.shore,x,y)<-6)return null;
+export function inlandLevel(x,y,banks){
+  const base=regionAt(x,y),r=banks?.fields.get(base)??base;
+  if(!r||sample(r,r.shore,x,y)< -bankReach)return null;
   const level=sample(r,r.level,x,y);
   return level>sample(r,r.target,x,y)?level:null;
 }
 // The current alone, written into out ([m/s east, m/s north]); false and no current on dry
 // land. Nothing is allocated: the boat asks this every step (boat-physics.js).
-export function inlandFlow(x,y,out){
-  const r=regionAt(x,y);
-  if(!r||sample(r,r.shore,x,y)<-6||!(sample(r,r.level,x,y)>sample(r,r.target,x,y))){out[0]=0;out[1]=0;return false}
+export function inlandFlow(x,y,out,banks){
+  const base=regionAt(x,y),r=banks?.fields.get(base)??base;
+  if(!r||sample(r,r.shore,x,y)< -bankReach||!(sample(r,r.level,x,y)>sample(r,r.target,x,y))){out[0]=0;out[1]=0;return false}
   out[0]=sample(r,r.flowX,x,y);out[1]=sample(r,r.flowY,x,y);
   return true;
 }
@@ -531,6 +559,9 @@ export function inlandFlow(x,y,out){
 export function shoreAt(x,y){
   const r=regionAt(x,y);
   if(!r)return null;
+  // A hillside across the next divide can be lower than a high spring.
+  // Only the immediate riparian strip belongs to that stream's shore.
+  if(r===streams&&sample(r,r.shore,x,y)< -13)return null;
   const weight=sample(r,r.weight,x,y);
   if(weight<=0)return null;
   const level=sample(r,r.level,x,y);
@@ -540,7 +571,7 @@ export function shoreAt(x,y){
 // The fields themselves, for the drawn surface, the maps and the tests.
 export function waterRegions(){ensure();return regions}
 // The plan, for bridges, bank life, maps and tests.
-export const waterPlan={river,stream,granite,lake,bay,tarn,bars,rises,spots:waterSpots,
+export const waterPlan={streams:[],river,stream,granite,lake,bay,tarn,bars,rises,spots:waterSpots,
   // Stations of the river [m]: the navigable part runs from the lake to the sea.
   riverMouth:()=>river.S[river.U.findIndex(u=>u>=17)],
   // Point, direction and values of a channel at a station.

@@ -44,7 +44,7 @@ const route=makeCourse();
 const traffic=createTraffic(route);
 route.traffic=traffic.cars;
 route.impacts=makeImpactMap(route);
-const tsunami=route.tsunami=makeTsunami(route);
+const tsunami=route.hydrology=route.tsunami=makeTsunami(route);
 // The tornado's way and its damage (storm-track.js); the bench sets the storm's clock itself.
 route.storm=makeStormTrack(route);
 const stormDamage=makeStormDamage(route.impacts,route.storm);

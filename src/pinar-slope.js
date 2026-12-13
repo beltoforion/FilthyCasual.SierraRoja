@@ -95,7 +95,7 @@ export function* addPinarSlope(land,route,slopes,obstacle){
     for(let k=0;k<count;k++){if(due())yield;
       const angle=bearing+k*2.400+rand(-.56,.56),r=spread*Math.sqrt(rand(0,1));
       const x=x0+r*Math.cos(angle),y=y0+r*Math.sin(angle),d=pinarCover(x,y);
-      if(!d||route.nearest(x,y).d<8.4)continue;
+      if(!d||route.pavementDistance(x,y)<=0)continue;
       const choice=rand(0,1),kind=choice<.22+.42*d?0:choice<.77?1:2;
       const scale=rand(.54,1.19)*(.65+.45*d)*(kind===2?rand(.75,1.28):1);
       const a=rand(0,TAU),z=route.surface(x,y);
@@ -114,7 +114,7 @@ export function* addPinarSlope(land,route,slopes,obstacle){
     const angle=.43+.46*Math.sin(y0*.020)+rand(-.20,.20),length=rand(5,21),width=rand(.8,2.7);
     for(let j=0;j<length;j+=rand(1.0,2.8)){if(due())yield;
       const off=rand(-width,width),x=x0+j*Math.cos(angle)-off*Math.sin(angle),y=y0+j*Math.sin(angle)+off*Math.cos(angle);
-      if(route.nearest(x,y).d<7.5)continue;
+      if(route.pavementDistance(x,y)<=0)continue;
       const z=route.surface(x,y),[gx,gy]=slopes(x,y),r=rand(.45,1.65),h=r*rand(.32,.89);
       // The tracks through the autumn wood stay clear (the random sequence stays as it was).
       const clear=autumnCover(x,y)>.02&&trackDistance(x,y)<4.2+r*2;

@@ -1,6 +1,8 @@
+import {makeRoadService} from './road-works.js';
 import {clamp} from './cloud.js';
 import {makeTrafficModel,trafficTypeNames,trafficHeights} from './traffic-cars.js';
 import {coastRoad,makePath,desertToTown,townRoadPoints} from './regions.js';
+import {townPath,makeJunctions} from './traffic-town.js';
 import {bridgeDeck} from './bridges.js';
 
 // Round each corner before offsetting traffic to the right-hand lane.
@@ -67,19 +69,28 @@ function turningLoop(closedLine,end,r=2.1){
 }
 export function createTraffic(route){
   const cars=[],coastal=Array.from({length:66},(_,i)=>[coastRoad(-10*i),-10*i]);
+  const road=(x,y)=>route.decks?.height(x,y)??((route.roadHeight??route.surface)(x,y)+(route.hydrology?.height?.(x,y)??0));
+  function blocked(x,y){
+    const z=route.hydrology?.levelAt(x,y);
+    return (z!=null&&z-road(x,y)>.28)||(route.lava?.map.active&&route.lava.molten(x,y));
+  }
+  // The northern coast road joins the main loop in two places. Reuse
+  // the surveyed alignment of the loop between those junctions.
+  const main=route.roads[0].points,north=route.roads[16].points;
+  function nearestIndex([x,y]){
+    const distance=i=>Math.hypot(main[i][0]-x,main[i][1]-y);
+    return main.reduce((best,p,i)=>distance(i)<distance(best)?i:best,0);
+  }
+  const join=north.at(-1),west=nearestIndex([0,0]),east=nearestIndex(join);
+  const reserve=makeJunctions({x:join[0],y:join[1]});
   const paths=[
-    [circuit([[320,-96],[320,48],[464,48],[464,-96]]),5,8],
-    [circuit([[368,-48],[512,-48],[512,96],[368,96]]),5,8],
-    [circuit([[416,-96],[416,96],[512,96],[512,-96]]),4,7],
+    ...Array.from({length:14},(_,i)=>[townPath(i,blocked),1,7+i%4]),
     [circuit([[416,0],...coastal,...desertToTown.slice(1),...townRoadPoints.slice(0,-1).reverse()]),10,14],
-    [route.roads[0],12,16]
+    [route.roads[0],12,16],
+    [circuit([[0,0],...route.roads[13].points.filter(p=>p[1]>=0),...north.slice(1),
+      ...main.slice(east+1),...main.slice(0,west)]),6,15]
   ];
-  // Over the Puente de la Ría: its road between the coast road and the mirador on the far
-  // headland, out and back, with a turning loop at either end. The northern loop lies 45 m short
-  // of the junction with the coast road, beyond the reach (29 m) of the right-of-way rule
-  // below: joined to the coastal circuit, these cars and the coastal ones blocked each other
-  // at that junction for good. One direction of travel serves both lanes and the loops turn
-  // one way only, so these cars all run forwards.
+  // Bridge traffic turns around clear of the coastal junction.
   const bridgeRoad=route.roads.find(road=>road.lane?.name==='Carretera del Puente');
   if(bridgeRoad){
     const all=bridgeRoad.points;
@@ -98,7 +109,7 @@ export function createTraffic(route){
     for(let i=0;i<count;i++){
       const dir=i%2&&!forwards?-1:1;
       // Five is coprime to the number of types, so neighbours differ and every type drives somewhere.
-      const car={path,dir,s:(i+.32)*path.length/count,cruise:cruise+i%3,speed:cruise,braking:false,rolled:0,steer:0,type:cars.length*5%trafficTypeNames.length};
+      const car={path,dir,s:path.plan?0:(i+.32)*path.length/count,cruise:cruise+i%3,speed:cruise,braking:false,rolled:0,steer:0,type:cars.length*5%trafficTypeNames.length};
       car.height=trafficHeights[car.type];
       cars.push(car);
     }
@@ -110,9 +121,10 @@ export function createTraffic(route){
     const p=car.path.at(car.s),back=car.path.at(car.s-1.2),front=car.path.at(car.s+1.2);
     const tx=front.x-back.x,ty=front.y-back.y,len=Math.hypot(tx,ty)||1,nx=ty/len,ny=-tx/len;
     car.angle=Math.atan2(car.dir*tx,car.dir*ty);
-    car.x=p.x+nx*car.dir*1.95;car.y=p.y+ny*car.dir*1.95;
+    const offset=car.service?Math.min(1.7,Math.max(0,(car.path.lane?.half??car.path.halfWidth??4.42)-1.2)):1.95;
+    car.x=p.x+nx*car.dir*offset;car.y=p.y+ny*car.dir*offset;
     // On a bridge the road is its deck (bridges.js).
-    const road=route.roadHeight??route.surface,lava=route.lava?.map.active?route.lava:null;
+    const lava=route.lava?.map.active?route.lava:null;
     // Over a lava field the cars drive on the lava (eruption.js).
     const height=lava?(x,y)=>road(x,y)+lava.height(x,y):road;
     car.z=height(car.x,car.y);
@@ -121,14 +133,27 @@ export function createTraffic(route){
     car.cp=1/Math.hypot(1,dz);car.sp=car.cp*dz;
   }
   cars.forEach(place);
+  const service=makeRoadService(route,cars,place,trafficTypeNames.length);
   function step(dt,player){
+    service.update(dt,player);
     const agents=[...cars,player];
+    for(const car of cars)car.path.plan?.(car.s);
+    reserve(cars,player,dt);
     for(const [i,car] of cars.entries()){
-      let target=car.cruise;
+      let target=car.working?2.8:car.cruise;
+      const junction=car.junction;
+      if(junction){
+        target=Math.min(target,10);
+        if(junction.owner!==car)target=Math.min(target,Math.sqrt(10*Math.max(0,car.range-11)));
+      }
       // Look far enough ahead to slow down for a corner in time.
       const look=car.path.at(car.s+car.dir*(6+1.3*car.speed));
       if(car.path.crawl?.(look.x,look.y)||car.path.crawl?.(car.x,car.y))target=Math.min(target,3.2);
       if(car.path.shut?.(look.x,look.y)||car.path.shut?.(car.x,car.y))target=0;
+      const water=route.hydrology?.levelAt(look.x,look.y);
+      if(water!=null&&water-road(look.x,look.y)>.28){
+        target=car.span?Math.min(target,Math.max(0,car.span.from-car.s-2)):0;
+      }
       // Lava (eruption.js): the cars stop before molten lava (one that the lava has reached
       // drives on out of it) and crawl over the cooled field.
       const lava=route.lava?.map.active?route.lava:null;
@@ -142,7 +167,10 @@ export function createTraffic(route){
         const x=other.x-car.x,y=other.y-car.y,dist=Math.hypot(x,y);
         if(dist>29)continue;
         const ahead=x*car.sin+y*car.cos,side=x*car.cos-y*car.sin;
-        if(ahead>0&&Math.abs(side)<1.9)target=Math.min(target,Math.max(0,(ahead-5)*.8));
+        // An oncoming or crossing vehicle must not become a queue leader.
+        const follows=other===player||car.sin*other.sin+car.cos*other.cos>.65;
+        if(follows&&ahead>0&&Math.abs(side)<2.1)target=Math.min(target,Math.max(0,(ahead-5.8)*.9));
+        if(junction&&junction===other.junction)continue;
         // At crossings one approach yields when both would enter together.
         if(ahead>1&&(j<i||other===player)&&Math.abs(Math.sin(other.angle-car.angle))>.55){
           const wait=ahead/Math.max(2,car.speed);

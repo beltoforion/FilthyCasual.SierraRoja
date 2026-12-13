@@ -623,7 +623,7 @@ export function* addSuspensionBridgeSteps(land,route,works){
     const fallen=(x,y)=>{
       if(!route.impacts?.collapsed)return false;
       const [u,v]=G.local(x,y);
-      return u>house.rear&&u<L-house.rear&&Math.abs(v)<10.2&&route.impacts.collapsed(x,y);
+      return u>house.rear&&u<L-house.rear&&Math.abs(v)<10.2&&route.impacts.collapsed(x,y,deckZ(u));
     };
     route.decks.height=(x,y)=>fallen(x,y)?null:height(x,y);
     route.decks.ground=(x,y,below,z)=>fallen(x,y)?below:ground(x,y,below,z);

@@ -139,13 +139,13 @@ export function* addMesaHabitat(forest,route,slopes){
   const rand=random(813447);
   function put(kind,x,y,scale){
     const near=route.nearest(x,y);
-    if(near.d<5.35+1.8*scale||route.talus.rise(x,y)>2.8)return;
+    if(route.pavementDistance(x,y)<=0||route.talus.rise(x,y)>2.8)return;
     const g=slopes(x,y);
     if(Math.hypot(...g)>.72)return;
     const a=rand(0,TAU),id=kinds.indexOf(kind),tall=id<3;
     const grade=Math.round(clamp(g[0],-1.27,1.27)*100)+128+256*(Math.round(clamp(g[1],-1.27,1.27)*100)+128);
     (tall?forest.trees:forest.understory).push({x,y,z:route.surface(x,y,near)-.016,scale,c:Math.cos(a),s:Math.sin(a),
-      tint:rand(.84,1.12),model:first+id*2+Math.floor(rand(0,2)),grade});
+      living:kind!=='gravel',tint:rand(.84,1.12),model:first+id*2+Math.floor(rand(0,2)),grade});
   }
   for(let i=0;i<4780;i++){
     if(due())yield;
