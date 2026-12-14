@@ -1,3 +1,4 @@
+import {makeTimeLapse} from './time-lapse.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
 import {startThunder} from './weather.js';
@@ -100,8 +101,22 @@ function healWorld(){
   tell('Restoring the world');
 }
 for(const id of ['reset-environment','timer-reset'])el(id).addEventListener('click',healWorld);
+const timeLapse=makeTimeLapse(),rateMenu=el('time-rate'),actualRate=el('time-actual');
+let seconds=performance.now()/1000;
+function syncRate(){
+  rateMenu.value=String(timeLapse.rate);
+  rateMenu.classList.toggle('fast',timeLapse.rate>1);
+  actualRate.hidden=true;
+}
+syncRate();
+rateMenu.onchange=()=>{
+  timeLapse.set(Number(rateMenu.value));syncRate();
+  canvas.focus({preventScroll:true});
+};
 let displayedSecond=-1;
 function showWorldTime(){
+  actualRate.hidden=timeLapse.rate===1||timeLapse.actual>=.96*timeLapse.rate||dialog.open||atlas.open;
+  if(!actualRate.hidden)actualRate.textContent='Live '+timeLapse.actual.toFixed(1)+'×';
   const t=Math.floor(worldMemory.worldTime);
   if(displayedSecond!==t){
     displayedSecond=t;
@@ -338,7 +353,7 @@ showModel();
 el('transform').onclick=transform;
 function dropMeteor(){
   if(travel.active)return;
-  const done=meteors.drop(vehicle,performance.now()/1000);
+  const done=meteors.drop(vehicle,seconds);
   if(done==='water')tell('Meteors can only strike land');
   else if(done==='busy')tell('Wait for the current meteor strikes to finish');
 }
@@ -360,7 +375,7 @@ el('restore-hud').onclick=()=>hideHud(false);
 const shower=makeMeteorShower(meteors);
 el('meteor-shower').onclick=()=>{
   if(travel.active)return;
-  tell(shower.start(performance.now()/1000)?'Meteor shower':'Meteor shower already in progress');
+  tell(shower.start(seconds)?'Meteor shower':'Meteor shower already in progress');
 };
 // The tornado comes to a point 350 m ahead and wanders on from there, across the car's way.
 el('tornado-here').onclick=()=>{
@@ -390,8 +405,8 @@ function erupt(){
 el('volcano').onclick=erupt;
 el('fissure').onclick=()=>{
   const result=eruption.startFissure();
-  tell(result==='healing'?'World reset in progress':result==='erupting'?'La Grieta is already erupting':
-    'Fissure eruption at La Grieta on the northern loop');
+  tell(result==='healing'?'World reset in progress':result==='erupting'?'Fissure already erupting · '+eruption.location():
+    'Fissure '+(eruption.segment.line+1)+' · '+Math.round(eruption.segment.length)+' m · '+eruption.location());
 };
 for(const button of document.querySelectorAll('[data-wave]'))button.onclick=()=>{
   const crest=Number(button.dataset.wave);
@@ -407,7 +422,20 @@ for(const button of cameraOptions)button.onclick=()=>{
   if(freeCam.active)toggleFree();
   else{mouseLook.reset();syncCamera()}
 };
-el('help').onclick=()=>{pressed.clear();mouseLook.reset();dialog.showModal()};
+const guideCategory=el('guide-category'),guideSections=dialog.querySelectorAll('[data-guide]');
+for(const section of guideSections)
+  guideCategory.add(new Option(section.querySelector('h3').textContent,section.dataset.guide));
+guideCategory.onchange=()=>{
+  for(const section of guideSections)section.classList.toggle('selected',section.dataset.guide===guideCategory.value);
+  dialog.scrollTop=0;
+};
+el('help').onclick=()=>{
+  pressed.clear();mouseLook.reset();
+  guideCategory.value=freeCam.active?'free':vehicle.flying?'plane':boat.boating?'boat':'car';
+  guideCategory.onchange();
+  dialog.querySelector('details').open=false;
+  dialog.showModal();
+};
 el('close').onclick=()=>dialog.close();
 dialog.addEventListener('close',()=>canvas.focus({preventScroll:true}));
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}});
@@ -420,6 +448,11 @@ window.addEventListener('keydown',e=>{
   if(e.code==='KeyM'&&!dialog.open&&!e.repeat){e.preventDefault();toggleAtlas();return}
   if(atlas.open||dialog.open||e.altKey||e.ctrlKey||e.metaKey)return;
   if(e.target?.matches?.('#debug input, #debug select, #shot-result input'))return;
+  if(e.target===rateMenu)return;
+  if(e.key?.toLowerCase()==='z'){
+    if(!e.repeat){timeLapse.toggle();syncRate();tell(timeLapse.rate===1?'Normal speed':'Time-lapse · '+timeLapse.rate+'×')}
+    return;
+  }
   if(controls.includes(e.code)){
     if(e.code==='Space'&&document.activeElement?.tagName==='BUTTON')return;
     playground.close();e.preventDefault();canvas.focus({preventScroll:true});pressed.add(e.code);
@@ -489,6 +522,7 @@ function metric(label,value){
 }
 function updateMetrics(m,ms){
   const num=n=>n===null?'–':numbers.format(n);
+  metric('Render resolution',canvas.width+' × '+canvas.height);
   metric('World splats',num(m.total));metric('Stored splats',num(m.unique));
   metric('Submitted to GPU',num(m.submitted));metric('In view¹',num(m.visible));
   metric('Scenery / sky¹',m.visible===null?'–':num(m.visible-m.carVisible-m.trafficVisible-m.skyVisible)+' / '+num(m.skyVisible));
@@ -499,23 +533,18 @@ function updateMetrics(m,ms){
 }
 function bindRenderControls(settings){
   const opacity=el('transparency'),size=el('splat-size');
-  const azimuth=el('sun-azimuth'),altitude=el('sun-elevation'),realistic=el('realistic-light'),clouds=el('cloud-height');
-  // Quality (render.js qualityLevels): High enables all effects. Medium (the default) reduces shadow detail
-  // and disables ambient occlusion. Low also turns off light shafts and surface variation. Only a choice of the
-  // player is kept, under a key of its own: the old key held whatever was shown at every start.
+  const azimuth=el('sun-azimuth'),altitude=el('sun-elevation'),clouds=el('cloud-height');
+  // Quality scales rendering only. The light model and colour grading stay on.
   const quality=el('quality'),qualityKey='splatdrive-quality-choice',qualityDefault=quality.querySelector('option[selected]')?.value??'mittel';
   try{const saved=localStorage.getItem(qualityKey);if(['hoch','mittel','niedrig'].includes(saved))quality.value=saved}catch{}
   // For a measurement the address may name the level (?quality=mittel); it is not kept.
   {const asked=new URLSearchParams(location.search).get('quality');if(['hoch','mittel','niedrig'].includes(asked))quality.value=asked}
-  // The light model, haze, wet roads and tone curve (lighting.js) switch together, for before and after.
-  const lightSwitches=['grade','bloom','skylight','aerial','wet'],lightDefaults=lightSwitches.map(k=>settings.realism[k]);
   azimuth.value=azimuth.defaultValue=settings.sunAzimuth.toFixed(1);
   altitude.value=altitude.defaultValue=settings.sunElevation.toFixed(1);
   function apply(){
     settings.opacity=1-opacity.valueAsNumber/100;settings.size=size.valueAsNumber/100;
     settings.sunAzimuth=azimuth.valueAsNumber;settings.sunElevation=altitude.valueAsNumber;
     settings.cloudHeight=clouds.valueAsNumber/100;el('cloud-height-value').value=clouds.value+'%';
-    lightSwitches.forEach((k,i)=>{settings.realism[k]=realistic.checked?lightDefaults[i]:0});
     settings.quality=quality.value;
     el('transparency-value').value=opacity.value+'%';el('size-value').value=size.value+'%';
     el('sun-azimuth-value').value=pos(settings.sunAzimuth)+'°';el('sun-elevation-value').value=pos(settings.sunElevation)+'°';
@@ -537,11 +566,9 @@ function bindRenderControls(settings){
     settings.night=timeMode==='night';
     apply();
   };
-  // Give the keys back to driving: a focused checkbox would take the space bar (handbrake).
-  realistic.onchange=()=>{apply();realistic.blur()};
   quality.onchange=()=>{try{localStorage.setItem(qualityKey,quality.value)}catch{}apply();quality.blur()};
   el('reset-render').onclick=()=>{
-    for(const control of controls)control.value=control.defaultValue;realistic.checked=true;quality.value=qualityDefault;
+    for(const control of controls)control.value=control.defaultValue;quality.value=qualityDefault;
     try{localStorage.removeItem(qualityKey)}catch{}
     primitive.value=settings.primitive='gauss';usualSize();selectTime('noon');
   };
@@ -565,7 +592,7 @@ function rearView(now,renderer){
   const eye=[v.x,v.y,v.z].map((p,i)=>p-f[i+3]*1.4+f[i+6]*(v.flying?2.3:1.35));
   const target=eye.map((p,i)=>p-f[i+3]-.08*f[i+6]);
   const w=Math.min(mirror.width,canvas.width),h=Math.min(mirror.height,canvas.height);
-  renderer.draw(cameraFrame(eye,target,.49,false),v,false,{rear:true,w,h});
+  renderer.draw(cameraFrame(eye,target,.49,false),v,false,{rear:true,w,h,seconds});
   mirror.getContext('2d',{alpha:false}).drawImage(canvas,0,canvas.height-h,w,h,0,0,mirror.width,mirror.height);
 }
 function camera(now){
@@ -574,7 +601,7 @@ function camera(now){
   travelView(eye,target,travel.flight);
   // The quakes of the eruption and of a meteor's blast shake the ground: they reach the camera
   // through the vehicle's contact with it (physics.js, groundContact), little afloat, none in flight.
-  const shake=meteors.shakeAt(eye[0],eye[1],now/1000),rumble=eruption.shakeAt(eye[0],eye[1],now/1000),felt=vehicle.contact??1;
+  const shake=meteors.shakeAt(eye[0],eye[1],seconds),rumble=eruption.shakeAt(eye[0],eye[1],seconds),felt=vehicle.contact??1;
   for(let i=0;i<3;i++){const d=felt*(shake[i]+rumble[i]);eye[i]+=d;target[i]+=.4*d}
   if(mouseLook.apply(eye,target,mode===2,now,mode===1,pivot)&&mode!==2)eye[2]=Math.max(eye[2],route.surface(eye[0],eye[1])+route.impacts.height(eye[0],eye[1])+.25);
   fov=intro.view(eye,target,fov,vehicle);
@@ -712,7 +739,7 @@ async function start(){
   // Realism switches from the address, for before and after: ?realism=sunShadows:0,terrainShadows:0,occlusion:0
   for(const pair of (new URLSearchParams(location.search).get('realism')??'').split(',').filter(Boolean)){
     const [key,value]=pair.split(':');
-    if(key in renderer.settings.realism)renderer.settings.realism[key]=Number(value??1);
+    if(['sunShadows','terrainShadows','occlusion','variation'].includes(key))renderer.settings.realism[key]=Number(value??1);
   }
   const viewOptions=new URLSearchParams(location.search);
   if(viewOptions.get('terrain')==='splats')renderer.settings.terrain='splats';
@@ -765,12 +792,10 @@ async function start(){
   // Until the world shows, where the time of each frame goes (for the start report).
   const laps=[];let lapAt=performance.now();
   const lap=name=>{if(shown||laps.length>240)return;const t=performance.now();laps.push([name,Math.round(t-lapAt)]);lapAt=t};
-  const loop=now=>{
-    lap('wait');
-    playReport?.frame(now,[vehicle.x,vehicle.y,vehicle.z]);
-    if(drawn&&!shown&&intro.warm(now))finishLoading();
-    const dt=Math.min(.10,(now-prev)/1000);prev=now;
-    if(!dialog.open&&!atlas.open){
+  seconds=prev/1000;
+  function simulate(dt,now,wallDt){
+    seconds+=dt;
+    {
       const input={gas:down('KeyW','ArrowUp'),brake:down('KeyS','ArrowDown'),hand:down('Space'),
         steer:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),
         // The plane's throttle (plane-physics.js). Only for the plane: the boat would take it
@@ -791,8 +816,8 @@ async function start(){
       vehicle.autoLevel=pilot.autoLevel;vehicle.invertPitch=pilot.invertPitch;route.weather=weatherMode;
       // Other cars heed the plane on the ground and ignore it in the air.
       const wasAloft=vehicle.flying&&vehicle.airborne,wasFlying=vehicle.flying;
-      if(wasAloft)traffic.step(dt,nobody);
-      else traffic.step(dt,travel.claims?vehicle:nobody);
+      const driver=wasAloft||!travel.claims?nobody:vehicle;
+      traffic.step(dt,driver,freeCam.active?{x:freeCam.eye[0],y:freeCam.eye[1]}:driver);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
       waterWeather.storm=weatherMode==='storm';
@@ -802,13 +827,13 @@ async function start(){
       waterWeather.showers=renderer.settings.showers&&weatherMode==='day'?localRain:null;
       if(stormReady){worldMemory.worldTime+=dt;route.hydrology.step(dt,waterWeather)}
       snowCover=route.hydrology.snowAt(vehicle.x,vehicle.y);
-      boat.sea(route,now*.001,weatherMode);
+      boat.sea(route,seconds,weatherMode);
       const wasAfloat=vehicle.afloat;
       vehicle.spec=morphSpec(vehicle.morph);
       // During a fast travel the car stands as it is: no driving, no dust, no track. With the
       // free camera it stays parked just as it was (a plane hangs where it flew) and the keys
       // move the eye.
-      if(freeCam.active)freeCam.step(dt,{forward:Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown')),
+      if(freeCam.active&&wallDt)freeCam.step(wallDt,{forward:Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown')),
         right:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),up:Number(down('KeyE','Space'))-Number(down('KeyQ')),boost:down('ShiftLeft','ShiftRight')});
       const driving=!travel.active&&!freeCam.active;
       if(freeCam.active&&!travel.active&&settleBoat(vehicle,route)){boat.step(vehicle);showModel()}
@@ -836,8 +861,8 @@ async function start(){
       if(driving)lavaTyreSmoke(wheelDust,vehicle,dt);
       if(vehicle.lavaWall&&!lavaWarned)tell('Lava blocks the road');
       lavaWarned=!!vehicle.lavaWall;
-      shower.step(vehicle,now/1000);
-      meteors.step(dt,now/1000);
+      shower.step(vehicle,seconds);
+      meteors.step(dt,seconds);
       wheelDust.step(dt,waterAt);
       vehicle.dust=wheelDust.pack();
       vehicle.loose.step(vehicle,dt,driving,fire.air,snowCover);
@@ -856,12 +881,12 @@ async function start(){
       if(snowCover>=.04)snowMelted=false;
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
-    intro.step(dt);
+    if(wallDt)intro.step(wallDt);
     const cam=camera(now);
     lap('drive');
     // The fire burns on, here or far away: spread, light, flames and smoke (fire-world.js).
-    if(!dialog.open&&!atlas.open){
-      fireGame.weather=weatherMode;fireGame.supercell=supercellOn;fireGame.foot=route.stormFoot;fireGame.seconds=now/1000;
+    {
+      fireGame.weather=weatherMode;fireGame.supercell=supercellOn;fireGame.foot=route.stormFoot;fireGame.seconds=seconds;
       fireGame.showers=renderer.showers;fireGame.showersOn=renderer.settings.showers;fireGame.snowCover=snowCover;
       fireGame.sunElevation=renderer.settings.sunElevation;fireGame.night=timeMode==='night';fireGame.eye=cam.eye;
       fire.frame(dt,fireGame);
@@ -869,7 +894,7 @@ async function start(){
       fire.soot(vehicle,dt);
       lap('fire');
       // The volcano: the eruption, the flows, the buildings they bring down, the fountain and the column.
-      lavaGame.seconds=now/1000;lavaGame.night=fireGame.night;lavaGame.eye=cam.eye;
+      lavaGame.seconds=seconds;lavaGame.night=fireGame.night;lavaGame.eye=cam.eye;
       const w=fire.air.wind(volcanoSite.x,volcanoSite.y);lavaGame.wind[0]=w[0];lavaGame.wind[1]=w[1];
       eruption.frame(dt,lavaGame);
       if(stormReady){
@@ -878,12 +903,29 @@ async function start(){
       }
       lap('eruption');
     }
+    return cam;
+  }
+  const loop=now=>{
+    lap('wait');
+    playReport?.frame(now,[vehicle.x,vehicle.y,vehicle.z]);
+    if(drawn&&!shown&&intro.warm(now))finishLoading();
+    const elapsed=Math.max(0,(now-prev)/1000);prev=now;
+    let wallDt=Math.min(.1,elapsed),cam;
+    if(!dialog.open&&!atlas.open&&!document.hidden){
+      const tick=dt=>{
+        cam=simulate(dt,now,wallDt);
+        wallDt=0; // camera controls and the intro run once per displayed frame
+      };
+      if(shown&&stormReady&&intro.released)timeLapse.frame(elapsed,tick);
+      else tick(wallDt);
+    }
+    if(!cam){intro.step(wallDt);cam=camera(now)}
     renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;renderer.settings.stormTime=stormTime;
     renderer.settings.snowCover=route.hydrology.snowAt(cam.eye[0],cam.eye[1]);
-    thunder(now*.001,cam.eye[0],cam.eye[1],weatherMode==='storm');
+    thunder(seconds,cam.eye[0],cam.eye[1],weatherMode==='storm');
     lap('weather');
     rearView(now,renderer);
-    renderer.draw(cam,vehicle,!el('debug').hidden);frames++;drawn=true;
+    renderer.draw(cam,vehicle,!el('debug').hidden,{seconds});frames++;drawn=true;
     lap('draw');
     compass.update(bearing(cam.forward[0],cam.forward[1]));
     if(now-uiTime>70||shots.pending){

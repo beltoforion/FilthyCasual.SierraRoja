@@ -3,6 +3,7 @@ import {ridge,riftTint,addRift} from './rift.js';
 import {duneField,duneRise,duneSoil} from './dunes.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
+import {graniteTint,rangeHeight} from './granite-range.js';
 import {addGraniteValley,valleyCoverage,valleyTerrain,westernTerrain} from './yosemite.js';
 import {makeCrossings} from './road-crossings.js';
 import {makeRoadGrade} from './road-grade.js';
@@ -33,7 +34,7 @@ import {cliffTerrain,cliffKeep,cliffShore,cliffTint,cliffSand,cliffAuthored,addC
 import {Cloud, TAU, rgb, shade, clamp, random} from './cloud.js';
 import {addSandstone} from './sandstone.js';
 import {addNightStars,addWeatherSky} from './weather.js';
-import {surveyStreams,streamRelief,watersRelief,watersCover,watersWet,watersDry,watersBank} from './waters.js';
+import {catchmentChannels,surveyStreams,streamRelief,watersRelief,watersCover,watersWet,watersDry,watersBank} from './waters.js';
 import {addInlandWaters} from './riverscape.js';
 import {paseoHeight,paseoPaving} from './promenade-plan.js';
 import {bridgeGrade,bridgeKeep,makeDecks} from './bridges.js';
@@ -108,12 +109,14 @@ function openElevation(x,y) {
     +34*Math.exp(-((x+830)**2+(y-870)**2)/97000)+basinRelief(x,y)+mesaErosion(x,y)+mountains(x,y);
   // The valley floor and the streams use absolute elevations in metres.
   // The cone of the Volcán Tizón rises from the forest inside the loop (volcano.js).
-  if(x<=185)return ridge(x,y)+volcanoCone(x,y,castleMound(x,y,valleyTerrain(x,y,reshape(westernTerrain(x,y,rolling),x,y))));
+  if(x<=185)return ridge(x,y)+volcanoCone(x,y,castleMound(x,y,valleyTerrain(x,y,reshape(westernTerrain(x,y,rolling+rangeHeight(x,y)),x,y))));
   const original=reshape(rolling,x,y);
   const flat=smooth((x-185)/110)*smooth((200-Math.abs(y))/64);
   const inland=original+(7+.008*y-original)*flat+pinarRelief(x,y);
   const d=shoreline(y)-x,t=smooth((195-d)/130);
-  const beach=clamp(d*.085,-3.6,13)+Math.sin(y*.048+d*.11)*.23*smooth(d/15);
+  // Extend the beach to the 45 m shelf here so drawdown, contact and
+  // the flow solver all use the same bed.
+  const beach=clamp(d*.085,-3.6,13)-41.4*smooth((-d-48)/525)+Math.sin(y*.048+d*.11)*.23*smooth(d/15);
   // North of the coast road the headland of the Cabo de los Farallones rises (cliffs.js).
   // The harbour basin is dredged (harbour.js).
   return harbourSeabed(x,y,cliffTerrain(x,y,shrineTerrace(x,y,inland+(beach-inland)*t+duneRise(x,y))));
@@ -277,7 +280,7 @@ export function makeCourse() {
   // yosemitePaved: paved ground off the roads, for the physics, the grass and the fire: the
   // car park and forecourt of the visitor centre, and the
   // yard and threshing floor of the Cortijo del Romero.
-  const route={points,length,streams,roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,pavementDistance,plantable,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y)),shrine,castle,harbour,
+  const route={points,length,streams,tributaries:catchmentChannels(),roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,pavementDistance,plantable,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y)),shrine,castle,harbour,
     decks,roadHeight:(x,y)=>decks.height(x,y)??decked(x,y),
     hideLanes:hidden=>{lanesHidden=hidden}};
   route.crossings=makeCrossings(route);
@@ -778,7 +781,7 @@ export function* landscapeSteps(route){
   yield 'Red rock around the Arco Rojo';
   const sandstone=yield* addSandstone(land,route,{height:elevation,detail});
   yield 'La Grieta';
-  yield* addRift(land,route,obstacle);
+  yield* addRift(land,route,obstacle,detail);
   yield 'Volcán Tizón';
   yield* addVolcano(land,route,{height:elevation,tint:(x,y)=>groundTint(x,y,route),detail,obstacle,forest});
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
@@ -850,6 +853,7 @@ export function groundTint(x,y,route){
   if(humus)c=c.map((v,k)=>v+([.40,.34,.25][k]*light-v)*humus*.76);
   // Open country takes the soil of its biome: red sand, pale stone, snow.
   if(route?.wilds)c=route.wilds.soil(x,y,c);
+  c=graniteTint(x,y,c);
   // The autumn wood lies on a floor of fallen leaves.
   c=litterTint(x,y,c,light);
   c=birchTint(x,y,c,light);
@@ -887,7 +891,7 @@ export function makeGround(cx,cy,route){
     // The ground lattice continues below the water down to the bed.
     const shore=cliffShore(x,y,shoreline(y)-x),sea=shore<0;
     const uplift=route?.talus.rise(x,y)??0;
-    let z=elevation(x,y),g=sea?[0,0]:slopes(x,y);
+    let z=elevation(x,y),g=slopes(x,y);
     if(!sea&&uplift>.005){
       z=route.surface(x,y);
       g=[(route.surface(x+.5,y)-route.surface(x-.5,y)),(route.surface(x,y+.5)-route.surface(x,y-.5))];

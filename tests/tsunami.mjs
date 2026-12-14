@@ -24,7 +24,11 @@ const {x0,y0,dx,nx}=tsunamiGrid;
 for(const x of [-2896,-2688,-2656,-2640,-2624]){
   assert.ok(x>=x0);
   const k=(x-x0)/dx+nx*((-224-y0)/dx);
-  assert.ok(Math.abs(wave.water[4*k]-route.ground(x,-224))<.01);
+  // At a stream edge the dry vertex is extrapolated from the adjacent
+  // surface. Its signed depth gives the bed. -dx marks a dry interior.
+  const h=wave.water[4*k+1];
+  assert.ok(h<=0);
+  assert.ok(Math.abs(wave.water[4*k]-(h===-dx?0:h)-route.ground(x,-224))<.01);
 }
 let peak=0,incoming=0,outgoing=0,cliffPeak=0;
 for(let i=1;i<=1800;i++){
@@ -81,3 +85,24 @@ assert.equal(restored.height(-2656,0),0);
 heal.start(500,220);assert.equal(wave.start(),false);heal.finish();
 assert.equal(wave.water,null);assert.equal(impacts.height(666,220),0);
 assert.equal(impacts.stormCells,0);
+
+// Extra-high preset uses the same gauge and must survive an in-flight save.
+assert.equal(wave.start(100),false);
+assert.equal(wave.start(50),true);
+assert.equal(wave.start(5),false);
+while(!wave.water)wave.step(0);
+let extreme=0;
+for(let i=0;i<850;i++){
+  wave.step(.1);
+  extreme=Math.max(extreme,wave.levelAt(x,220)??0);
+}
+assert.ok(Math.abs(extreme-50)<.5,'50 m preset at Costa Clara: '+extreme);
+assert.ok(wave.water.every(Number.isFinite));
+const resume=makeTsunami(route);
+resume.restoreBed(wave.takeBed());
+resume.restoreWater(structuredClone(wave.takeWater()));
+while(!resume.water)resume.step(0);
+assert.equal(resume.crest,50);
+assert.equal(resume.active,true);
+resume.step(.1);
+assert.ok(resume.water.every(Number.isFinite));

@@ -2,7 +2,7 @@ import {makeSkyBackground} from './sky-background.js';
 import {makeTerrainMesh} from './terrain-mesh.js';
 import {spanCapacity} from './road-crossings.js';
 import {riftShader} from './rift.js';
-import {makeFloodFeed,bedDeclarations,moveBed} from './tsunami-render.js';
+import {makeFloodFeed,bedDeclarations,moveBed,rainNear} from './tsunami-render.js';
 import {compactKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
@@ -19,7 +19,7 @@ import {makeTrackWindow,trackCell,trackShader,trackFragmentShader,trackTexels} f
 import {impactShader} from './meteor.js';
 import {healShader,healTimes} from './heal.js';
 import {fireShader,makeFireFeed,fireUnit,fireGlowUnit} from './fire-shader.js';
-import {lavaShader,lavaFragmentShader,makeLavaFeed,lavaUnit,lavaGlowUnit} from './lava-shader.js';
+import {lavaShader,lavaFragmentShader,makeLavaFeed,lavaUnit,lavaGlowUnit,riftUnit} from './lava-shader.js';
 import {eruptionPoolLimit} from './eruption-pool.js';
 import {volcanoSite} from './volcano.js';
 import {firePoolLimit} from './fire-pool.js';
@@ -69,15 +69,16 @@ import {due} from './engine/steps.js';
 
 const sunVector='sunDirection';
 const unit=v=>Math.min(1,Math.max(0,v));
-// What the quality setting (settings.quality) changes: size of the near light map, ambient
-// occlusion, steps and screen taps of the light shafts (null: those of engine/godrays.js),
-// whether the light shafts are drawn at all (shafts) and whether surfaces get their per-splat
-// variation and material detail (variation, realism-detail.js; boxes their grain, primitive.js).
-// The game starts at 'mittel' (index.html); the renderer's own default stays 'hoch' for the bench.
+// The game starts at medium. High remains the reference for the benchmark.
+// Scale is relative to the normal capped drawing buffer, not the HUD. Both CPU
+// selection and shader transitions use the same multiplier for detail distance.
 export const qualityLevels={
-  hoch:{nearMap:sunCascades[0].size,occlusion:true,godrays:null,shafts:true,variation:true},
-  mittel:{nearMap:1024,occlusion:false,godrays:{steps:10},shafts:true,variation:true},
-  niedrig:{nearMap:1024,occlusion:false,godrays:null,shafts:false,variation:false},
+  hoch:{scale:1,lod:1,tufts:10,grains:[[10,41,6],[34,13,0]],farTree:40,
+    nearMap:sunCascades[0].size,occlusion:true,godrays:null,shafts:true,variation:true},
+  mittel:{scale:.84,lod:1.55,tufts:7,grains:[[8,41,6],[24,13,0]],farTree:28,
+    nearMap:1024,occlusion:false,godrays:{steps:10},shafts:true,variation:true},
+  niedrig:{scale:.64,lod:2.6,tufts:4,grains:[],farTree:16,
+    nearMap:0,occlusion:false,godrays:null,shafts:false,variation:false},
 };
 const shadowLimit=14;
 const rockSamples=32;
@@ -281,7 +282,7 @@ mat3 rockFrame;
 uniform vec3 carPos;
 uniform vec3 sunDirection;
 uniform vec3 storm;
-// Realism switches: x per-splat variation (lighting.js has its own in litSwitch).
+// x per-splat variation, y distance multiplier for instance detail.
 uniform vec4 realism;
 // Cloud height: x scales every cloud's height above its floor (1 = as built, 0 = on the floor:
 // the clouds sink as mist), y is the height of the ground under the eye (for that mist).
@@ -572,7 +573,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   vec2 offset=(vec2(noise(seed,1u),noise(seed,2u))-.5)*terrain.w*.84;
   float stepSize=terrain.w,soilMix=sin(terrain.x*.17+terrain.y*.11)+.63*cos(terrain.y*.28-terrain.x*.06);
   float roadDistance=road.z>80.?road.z:abs(road.w+dot(offset,road.xy));
-  float shore=slope.z-offset.x;
+  float shore=bankHeight(terrain.xy+offset,terrain.z+dot(offset,slope.xy),slope.z);
   bool dune=shore<50.;
   float density=clamp((region.y>.5?.20:dune?.48:.89)+soilMix*.16,0.,1.)*(1.-region.x)*(1.-.88*region.w);
   bool inlandDune=region.y>=4.;
@@ -582,7 +583,7 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
   bool grass=shore>0.&&roadDistance>4.42&&noise(seed,3u)<density;
   // In the autumn wood (slope.w from 2 up) most tufts are fallen leaves lying flat
   // on the slope; towards its edge more of them stay grass.
-  // In the birch bog (from 3 up) fewer leaves and more grass; at 4 open water, where nothing grows.
+  // In the birch bog (from 3 up) fewer leaves and more grass; at 4 sealed ground, where nothing grows.
   bool birchFloor=slope.w>=3.;
   float fallen=slope.w>=2.?fract(slope.w):0.;
   bool leafLitter=fallen>0.&&noise(seed,21u)<(birchFloor?.08+.5*fallen:.15+.85*fallen);
@@ -627,8 +628,8 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
     float wide=region.z<1.5?.28*coverAir.y:.65;
     axes=vec4(wide*(.75+.60*noise(leaf,12u)),wide*.64,h*.41,4.);
     a+=farView.x*6.2832*noise(leaf,23u);
-    p.w=grass&&abs(road.w+dot(offset+shift,road.xy))>6.2&&shore-shift.x>8.?.91:0.;
-    if(road.z>80.&&grass)p.w=.91;
+    bool onSoil=road.z>80.||abs(road.w+dot(offset+shift,road.xy))>4.42;
+    p.w=grass&&onSoil&&bankHeight(p.xy,p.z-h*.28,slope.z)>0.?.91:0.;
     rotation=tilt(vec2(0),a);surface=vec4(tint*(.77+.35*noise(leaf,3u)),float(M_grass));
   }else if(grass){
     float height=h*(.52+.75*noise(leaf,8u)),r=.02+.17*noise(leaf,11u);
@@ -727,6 +728,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   uint salt=scramble(uint(cell.x)*73856093u ^ uint(cell.y)*19349663u);
   vec2 offset=(vec2(ij)+vec2(noise(salt,1u),noise(salt,2u)))*stepSize-.5*p.w;
   vec2 xy=p.xy+offset;
+  float bankDepth=bankHeight(xy,p.z+dot(offset,axes.xy),axes.z);
   float road=rotation.z>80.?rotation.z:abs(rotation.w+dot(offset,rotation.xy));
   // Prefer a conservative footprint at tight road bends.
   // This keeps coloured shoulder grains outside the visible paved surface.
@@ -744,7 +746,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   float groove=(abs(xy.y-trackY)-.79)/.23;
   col*=1.-.19*exp(-.5*groove*groove)*(1.-smoothstep(18.,31.,abs(xy.x-355.)));
   bool inlandDune=surface.y>=4.&&bank<.5;
-  if(!pavedGrain&&(inlandDune||axes.z-offset.x<13.)&&noise(salt,19u)<.15)looseType=5;
+  if(!pavedGrain&&(inlandDune||bankDepth<13.)&&noise(salt,19u)<.15)looseType=5;
   float crest=0.,rippleAngle=.59;
   if(inlandDune){
     // Separate ellipsoids form physical centimetre-high ripples, elongated
@@ -756,10 +758,10 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
     sand=vec3(.858,.674,.450)*(.87+.16*crest+.05*noise(salt,3u));
     col=sand;
   }
-  if(axes.z-offset.x<2.||axes.w==4.)fade=0.;
+  if(bankDepth<2.||axes.w==4.)fade=0.;
   if(axes.w==5.)col*=vec3(.76,.72,.68);
   // Near the water the grains are as wet as the sand they lie on.
-  if(axes.z-offset.x<9.&&fade>.001)col=beachTint(col,axes.z-offset.x,swash(xy.y));
+  if(bankDepth<9.&&fade>.001)col=beachTint(col,bankDepth,swash(xy.y));
   float ground=p.z+dot(axes.xy,offset);
   vec3 profile;
   if(fade>.001&&surveyProfile(xy,profile)){
@@ -797,6 +799,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==11&&firstTree==1)modelIndex=modelLength-1-modelIndex;
   ivec2 coverXY=ivec2(0);
   if(batchKind==-1)modelIndex=groundIndex(instance);
+  // The inner fringe of the crown lattice overlaps the opaque terrain
+  // mesh. Read just its crown records for the depth-tested transition.
+  if(batchKind==0&&firstTree==-1)modelIndex=instance+1+instance/2;
   if(farBatch>1)modelIndex*=farBatch;
   if(batchKind==-2){
     int level=firstTree;
@@ -1101,6 +1106,7 @@ ${compact?compactSea:`  if(int(surface.a)==M_cliffSurf){
     float d=lodRange(pos.xy);
     // The sun view casts with the detail of an instance at least lightDetail metres away.
     if(pass==6)d=max(d,batchKind==5?95.:lightDetail);
+    else d*=realism.y;
     float farMix=batchKind==8?smoothstep(52.,93.,d):batchKind==5?smoothstep(54.,90.,d):smoothstep(100.,175.,d);
     if(batchKind==8)p.w*=1.-smoothstep(168.,212.,d);
     if(surface.a==float(M_barkGrain)||surface.a==float(M_nearFoliage)||looseType==3)p.w*=1.-smoothstep(25.,42.,d);
@@ -1131,7 +1137,7 @@ ${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
       if(surface.a==float(M_stormCloud)||surface.a==float(M_rainShaft)){
         p.xy=mod(p.xy+vec2(.80,.31)*seconds-eye.xy+cloudPeriod*.5,cloudPeriod)-cloudPeriod*.5;
         float condensate=waterField(p.xy+eye.xy).a;
-        p.w*=max(storm.x,surface.a==float(M_rainShaft)?smoothstep(.83,1.,condensate):.74*condensate);
+        p.w*=surface.a==float(M_rainShaft)?fallingRain(p.xy+eye.xy):max(storm.x,.74*condensate);
         p.z=cloudAltitude(p.xy+eye.xy,p.z)-eye.z;
         // The deck is a ceiling round the eye (one tile of 490 m): an eye that climbs out over it
         // leaves it below and behind, under the murk of the storm's haze.
@@ -1854,7 +1860,7 @@ ${houseLightHook.glow}  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType
   // The supercell lights its own splats and darkens everything around it.
   if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);
   else if(cellOn)cellGloom(pigment,world,delta,sky,surfaceType,headlightGlow);${primitiveShader.light}`,
-shapeTint:compact?'':primitiveShader.shapeTint,
+shapeTint:compact?primitiveShader.compactShapeTint:primitiveShader.shapeTint,
 fragmentTint:compact?'':`    if(trackTone.a>0.||trackSnow.a>0.)tint=trackTint(tint);
     if(lavaTone.x>0.)tint=lavaTint(tint);`,
 fragmentDeclarations:`${bedDeclarations}${sunMapGLSL}${primitiveShader.fragmentDeclarations}
@@ -2391,7 +2397,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   splats.uniform1i('fireMap',fireUnit);splats.uniform1i('fireGlowMap',fireGlowUnit);
   const fireFeed=makeFireFeed(gl,route?.fire??null,route?.fire?.pool??null);
   // The lava's two maps (lava-shader.js) on their own units; without a volcano, empty ones.
-  splats.uniform1i('lavaMap',lavaUnit);splats.uniform1i('lavaGlowMap',lavaGlowUnit);
+  splats.uniform1i('riftMap',riftUnit);splats.uniform1i('lavaMap',lavaUnit);splats.uniform1i('lavaGlowMap',lavaGlowUnit);
   const floodFeed=makeFloodFeed(gl,splats,route?.tsunami);
   const lavaFeed=makeLavaFeed(gl,route?.lava??null);
   const drawSky=sky.background?makeSkyBackground(gl):null;
@@ -2655,7 +2661,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       stormLift=[stormAt.x,stormAt.y,stormLand(route.surface,stormAt.x,stormAt.y)-stormLand(route.surface,tornadoSite.x,tornadoSite.y),route.surface(stormAt.x,stormAt.y)];
     const cellShift=stormAt?[stormAt.x-tornadoSite.x,stormAt.y-tornadoSite.y,stormLift[2]]:[0,0,0];
     const snowing=Number(!!route&&settings.weather==='snow'),snowCover=route?settings.snowCover??0:0;
-    const scale=Math.min(devicePixelRatio,1.35,1500/canvas.clientWidth);
+    const tier=qualityLevels[settings.quality]??qualityLevels.hoch;
+    const scale=Math.min(devicePixelRatio,1.35,1500/canvas.clientWidth)*tier.scale;
     const w=frame.w??Math.max(1,Math.round(canvas.clientWidth*scale)),h=frame.h??Math.max(1,Math.round(canvas.clientHeight*scale));
     if(!frame.rear&&(canvas.width!==w||canvas.height!==h)){canvas.width=w;canvas.height=h}
     const vf=Math.tan(cam.fov/2),hf=vf*w/h;
@@ -2718,8 +2725,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const showerPlace=showerFeed.place(seconds,showerPower),showerHere=showerFeed.at(cam.eye,sun,seconds,showerPower,cloudFloor.at(cam.eye[0],cam.eye[1]));
     const clearWeather=settings.weather==='clear'&&sky.clearStart!=null;
     const moisture=clearWeather?0:route?.hydrology?.cloudAt(cam.eye[0],cam.eye[1])??0;
-    const showerRain=showerHere[3]>.004||moisture>.8;
-    showerHere[0]=Math.max(showerHere[0],Math.max(0,moisture-.83)*3);
+    const rainField=clearWeather||snowing?null:route?.hydrology?.cycle?.air;
+    const precipitation=snowing||rainNear(rainField,cam.eye[0],cam.eye[1],53)>0;
+    showerHere[0]=rainNear(rainField,cam.eye[0],cam.eye[1]);
     showerHere[2]=Math.max(showerHere[2],moisture);
     showerFeed.bind(gl);
     cloudFloor.bind(gl,cloudFloorUnit);
@@ -2761,7 +2769,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         }
         const inland=shoreline(tile.y)-tile.x>size+12;
         if(level===0&&basesOff>=1&&inland)return;
-        const bases=stride>1&&inland?stride:1,each=level>0||bases>1?per:l.samples;
+        const bases=stride>1&&inland?stride:1;
+        // Keep complete six-blade tufts at the same seeded positions. Above
+        // the stalk fade only their bases are drawn, one sample per tuft.
+        const each=level>0?per:tier.tufts*baseStride/bases;
         // The shader grows the blades and grains of a cell and then drops those
         // outside the view or their fade distances. Cells where it would drop
         // all of them stay here; the rest go out as contiguous runs.
@@ -2783,9 +2794,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           const runs=keptRuns(cellKeep,64,Math.floor(1000/each),cellRuns);
           for(let k=0;k<runs;k++)batches.push({first:first+cellRuns[2*k],count:(cellRuns[2*k+1]-cellRuns[2*k])*each,kind:4,length:each,firstTree:0,fade:f,coarse:0,stride:bases});
         }
-        if(level===0&&lift<41&&tile.distance<size*.71+41.){
+        if(level===0&&tier.grains.length&&lift<41&&tile.distance<size*.71+41.){
           // Fine grains fade out by 13 m, coarse ones exist between 6 and 41 m.
-          for(const [side,reach,inner] of [[10,41,6],[34,13,0]])if(tile.distance<size*.71+reach){
+          for(const [side,reach,inner] of tier.grains)if(tile.distance<size*.71+reach){
             const half=step*.5+.02;
             for(let i=0;i<64;i++){
               const x=cells[at+4*i],y=cells[at+4*i+1],dx=Math.abs(x-ex),dy=Math.abs(y-ey);
@@ -2803,7 +2814,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m;
     // layer 15 the smallest things and what stands inside the houses, within 60 m.
     // The far copy of a landmark (layer landmarkLayer) is sent up to its own reach.
-    for(const g of spans)if((g.layer!==10||beaconLit)&&((g.layer!==12&&g.layer!==15)||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1],lift)<g.r+(g.layer===15?60:150))&&(g.layer===landmarkLayer?sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,landmarkReach):seen(g))){
+    for(const g of spans)if((g.layer!==10||beaconLit)&&((g.layer!==12&&g.layer!==15)||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1],lift)<g.r+(g.layer===15?60:150)/tier.lod)&&(g.layer===landmarkLayer?sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,landmarkReach):seen(g))){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else add(g.first,g.count);
     }
@@ -2850,13 +2861,13 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     chosen.begin();
     const larger=Math.max(1,settings.size);
     for(const g of treeSpans)if(seen(g)){
-      const reach=Math.hypot(Math.max(0,Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])-g.r),lift);
+      const reach=Math.hypot(Math.max(0,Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])-g.r),lift)*tier.lod;
       if(g.kind===8&&reach>212)continue;
       const groupLevel=reach<42?0:reach<g.far?1:2,e=g.extent,members=g.members;
       for(let i=0;i<members.length;i++){
-        const t=members[i],flat=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]),d=Math.hypot(flat,lift);
+        const t=members[i],flat=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]),distance=Math.hypot(flat,lift),d=distance*tier.lod;
         // Beyond 550 m from the eye the far view draws it.
-        if(g.kind===8?d>=212.01:farOn&&d>=550)continue;
+        if(g.kind===8?d>=212.01:farOn&&distance>=550)continue;
         // Understory leans with the slope, facades stretch in width.
         const visible=g.kind===8
           ?sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2)
@@ -2904,12 +2915,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         }
         const c=made;
         for(let i=0;i<c.big.length;i++){
-          const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,flat=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]),d=Math.hypot(flat,lift);
+          const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,flat=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]),d=Math.hypot(flat,lift)*tier.lod;
           if(flat>wildReach||!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*larger+2))continue;
           chosen.keep(g.bucket+(d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0),base+i);
         }
-        if(tile.distance<212+wildCell*.71)for(let i=0;i<c.small.length;i++){
-          const t=c.small[i],d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1],lift);
+        if(tile.distance<212/tier.lod+wildCell*.71)for(let i=0;i<c.small.length;i++){
+          const t=c.small[i],d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1],lift)*tier.lod;
           if(d>=212.01)continue;
           const g=wildSpan(8,t.model),e=g.extent;
           if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2))continue;
@@ -2925,7 +2936,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         const g=wildSpan(8,t.model),d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1],lift);
         if(d>170)continue;
         packInstance(instanceRecords,instanceFloats*(start+i),t,t.grade);
-        chosen.keep(g.bucket+(d>93?2:d>42?1:0),start+i);
+        chosen.keep(g.bucket+(d*tier.lod>93?2:d*tier.lod>42?1:0),start+i);
       }
     }
     const kept=chosen.finish(instanceRecords,chosenRecords);
@@ -2943,13 +2954,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       // trees are in sight from there, and each is smaller.
       const thin=1+Math.min(1,Math.max(0,(lift-300)/500));
       // A facade's far level of a few dozen boxes is drawn whole: every third box would leave holes in its walls.
-      const stride=g.kind===5?(g.coarse>48?3:1):Math.max(1,Math.round(g.coarse/40*thin)),n=Math.ceil(g.coarse/stride);
+      const stride=g.kind===5?(g.coarse>48?3:1):Math.max(1,Math.round(g.coarse/tier.farTree*thin)),n=Math.ceil(g.coarse/stride);
       batches.push({first:g.first,count:n*count,kind:g.kind,length:n,firstTree:chosenFirst+chosen.first(farFirst+model),fade:farFade,coarse:g.coarse,air:stride});
     }
     // Light maps of the sun: choose casters for each cascade whose refresh starts now.
-    const mapOn=!frame.rear&&!!sunMap&&realismSwitches.sunShadows>0&&sunStrength>.02;
-    const tier=qualityLevels[settings.quality]??qualityLevels.hoch;
-    if(sunMap)sunMap.resize(0,tier.nearMap);
+    const mapOn=!frame.rear&&!!sunMap&&tier.nearMap>0&&realismSwitches.sunShadows>0&&sunStrength>.02;
+    if(sunMap&&tier.nearMap)sunMap.resize(0,tier.nearMap);
     if(mapOn){
       // What moves in the still maps: the drawbridge, craters that appear and the tornado's track.
       // While the healing wave runs (heal.js) they are drawn again four times a second.
@@ -2974,7 +2984,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     meta.casters=casterCounts;meta.casterKinds=casterKinds;
     if(!frame.rear)add(playerAt,car.count,1);
     if(pondMirror)batches.push(...pondMirror.frame(splats,store,cam,hf,vf,vehicle,{first:playerAt,count:car.count,kind:1,length:1,firstTree:0},instanceRecords));
-    if(rain>.001||snowing||showerRain)add(0,rainInstances,10,1);
+    if(precipitation)add(0,rainInstances,10,1);
     const loose=vehicle.loose;
     if(loose?.dirty){
       store.uploadRows(looseOffset/2048,looseTexels/2048,loose.data);
@@ -3015,7 +3025,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     lavaFeed.bind();lavaFeed.uniforms(splats,night);
     // (Its column and plume go over to the sky beyond 400 m and are drawn in the cloud layer,
     // from the ground as from the air.)
-    const lavaPool=lavaFeed.upload(store,eruptionOffset,cam.eye);
+    const layered=floating&&!!route;
+    const lavaPool=lavaFeed.upload(store,eruptionOffset,cam.eye,undefined,layered?cam.forward:null);
     splats.uniform2f('fireSplats',fireOffset/4,eruptionOffset/4+eruptionPoolLimit);
     if(firePool?.world.count)add(firePool.world.first,firePool.world.count,0,1);
     if(lavaPool?.world.count)add(lavaPool.world.first,lavaPool.world.count,0,1);
@@ -3070,6 +3081,14 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       farLand.advance(k,cam.eye[0],cam.eye[1],farUpload,farOn);
       l.batch.first=l.areas[l.shown]*512;
     });
+    if(mesh&&farOn&&farLand){
+      const l=farLand.levels[0];
+      // Ring order places the inner square last. Cover the mesh corners
+      // and the snap margin without resubmitting the outer lattice.
+      const cells=(2*Math.ceil(880/l.step))**2;
+      details.push({...l.batch,first:l.batch.first+l.count-cells*l.per,
+        count:cells*l.crowns,firstTree:-1,fade:[482,545,705,870]});
+    }
     const soilBatches=mesh?[]:[terrain,...groundTiles];
     const all=[...farGround,...soilBatches,...survey,...pavement,...details,...batches];
     farKinds.fill(0);
@@ -3140,7 +3159,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform1f('plantYear',plantTime%3600/3600);
     splats.uniform1f('drawbridgeAngle',route?.castle?.angle??0);
     const realism=settings.realism;
-    splats.uniform4f('realism',tier.variation?realism.variation:0,0,0,0);
+    splats.uniform4f('realism',tier.variation?realism.variation:0,tier.lod,0,0);
     // Light, sky, haze and wet roads by the time of day and the weather (lighting.js).
     const litClock=began*.001,lit=lighting.update(settings,{night,storm:!!rain,snowing:!!snowing,snowCover},
       lightClock===null?0:Math.min(1,litClock-lightClock));
@@ -3164,7 +3183,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform3f(weather.storm,rain,strike.pulse,strike.site);
     splats.uniform2f(weather.snow,snowCover,snowing);
     let roofs=0;
-    if(rain>.001||snowing||showerRain)for(const box of route.rainShelters??[]){
+    if(precipitation)for(const box of route.rainShelters??[]){
       if(box[2]<cam.eye[0]-61||box[0]>cam.eye[0]+61||box[3]<cam.eye[1]-61||box[1]>cam.eye[1]+61)continue;
       rainRoofData.set(box,roofs*8);
       if(++roofs===12)break;
@@ -3217,7 +3236,6 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
     if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
     // Without float colour buffers there is no cloud layer: the clouds are painted with the sky, behind all.
-    const layered=floating&&!!route;
     if(drawWater)waterBatches.push({drawSurface:()=>drawWater(cam,w,h,sun,lit,seconds,settings,night)});
     const submerged=route?Math.max(0,waterDepth(route,cam.eye[0],cam.eye[1],cam.eye[2])):0;
     renderer.render({camera:cam,rear:frame.rear,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,

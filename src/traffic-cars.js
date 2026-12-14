@@ -193,6 +193,7 @@ const grader={...specs.find(s=>s.name==='pickup'),name:'grader',extra({box,rod,f
   rod([-1.16,2.76,.09],[1.16,2.76,.09],.065,col.steel);
 }};
 export const trafficTypeNames=specs.map(s=>s.name);
+export const graderAxles=grader.wheels;
 // Include the luggage and roof racks on the small car and the jeep.
 export const trafficHeights=specs.map(s=>s.name==='mini'?1.66:s.name==='jeep'?2.07:s.roofZ+s.crown);
 

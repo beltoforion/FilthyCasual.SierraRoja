@@ -9,6 +9,7 @@ import {elevation,groundTint,woods} from './world.js';
 import {shoreline} from './regions.js';
 import {cliffShore} from './cliffs.js';
 import {duneField} from './dunes.js';
+import {highlandForest} from './wilds.js';
 import {biomes} from './biomes.js';
 import {packSplat,recordFloats} from './engine/splat-format.js';
 import {M} from './materials.js';
@@ -61,7 +62,7 @@ function sample(data,at,x,y,step,route,crowns){
   x+=(hash(ix,iy,90)-.5)*.6*step;y+=(hash(ix,iy,91)-.5)*.6*step;
   const shore=cliffShore(x,y,shoreline(y)-x),sea=shore<0;
   const height=(px,py)=>elevation(px,py)+(route.talus?.rise(px,py)??0);
-  let c,z=0,land=0,gx=0,gy=0,weights=null,trees=0,scrub=0;
+  let c,z=0,land=0,gx=0,gy=0,weights=null,trees=0,scrub=0,forest=0;
   const water=sea?null:route.inlandWater?.(x,y);
   if(sea||water){
     z=land=height(x,y)-.03*step;
@@ -83,7 +84,7 @@ function sample(data,at,x,y,step,route,crowns){
     let share=.45*woods(x,y),tone=[.17,.26,.14];
     const wild=route.wilds?.wildness(x,y)??0;
     if(wild>0&&shore>118){
-      weights=route.wilds.biome(x,y).weights;trees=wild;
+      weights=route.wilds.biome(x,y).weights;trees=wild;forest=highlandForest(x,y)*wild;
       // Scrub between the trees, where no dune moves: it gives the far land its speckle.
       scrub=duneField(x,y)>.01?0:wild;
       // Where single crowns stand on the sample, only their shade is left to the ground.
@@ -97,6 +98,11 @@ function sample(data,at,x,y,step,route,crowns){
     }
     share=Math.min(.6,share);
     c=c.map((v,k)=>(v+(tone[k]-v)*share)*(1-.35*share)*waves);
+    // Beyond individual crowns the canopy and its shade merge.
+    if(forest){
+      const cover=forest*(crowns?.52:.9);
+      c=c.map((v,k)=>v+([.105,.18,.145][k]-v)*cover);
+    }
   }
   const sigma=.80*step;
   data.set([x,y,z,sigma,sigma,.02*step,c[0],c[1],c[2],0,.99,2,gx,gy,duneField(x,y)>.01?M.duneSand:M.ground],at);
@@ -107,6 +113,15 @@ function sample(data,at,x,y,step,route,crowns){
     const to=at+15*(n+1);
     data.fill(0,to,to+15);
     if(!trees)continue;
+    // Each distant crown represents a small clump within the fixed
+    // drawing budget. Keep breaks in the canopy at the same locations.
+    if(hash(ix,iy,7*n+135)<forest){
+      const dx=(hash(ix,iy,7*n+1)-.5)*step,dy=(hash(ix,iy,7*n+2)-.5)*step;
+      const size=.75+.52*hash(ix,iy,7*n+3),light=.72+.56*hash(ix,iy,7*n+5);
+      data.set([x+dx,y+dy,land+gx*dx+gy*dy+10*size,4.7*size,4.7*size,6.6*size,
+        .11*light,.19*light,.16*light,0,.98,2,0,0,M.foliageMass],to);
+      continue;
+    }
     let pick=hash(ix,iy,7*n)/trees,kind=-1;
     for(let i=0;i<stand.length&&kind<0;i++){pick-=weights[i]*stand[i][0]*each;if(pick<0)kind=i}
     if(kind<0){

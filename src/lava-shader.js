@@ -23,11 +23,27 @@
 import {lavaSide,lavaRows,lavaCoarse} from './lava.js';
 import {healTimes} from './heal.js';
 import {boxType} from './engine/splat-format.js';
-import {fissure} from './volcano.js';
+import {riftProfileShader,fieldSize} from './rift.js';
 
 // Texture units of the map and its coarse map (0 the store, 5 to 15 light maps, showers, water, fire).
-export const lavaUnit=16,lavaGlowUnit=17;
+export const lavaUnit=16,lavaGlowUnit=17,riftUnit=27;
 const gn=lavaSide/lavaCoarse;
+
+export const lavaReliefShader=`
+// The hummocks and ridges of a lava field [m], about half a metre up and down (xy in metres
+// from the corner of the map). An integer hash, so that lava.js computes the same for the car.
+float lavaReliefHash(ivec2 c,int salt){
+  uint k=uint(c.x)*0x8da6b343u^uint(c.y)*0xd8163841u^uint(salt)*0x2c1b3c6du;
+  k=(k^(k>>15))*0x2c1b3c6du;k=(k^(k>>12))*0x297a2d39u;k^=k>>15;
+  return float(k&0xffffu)/65535.;
+}
+float lavaReliefNoise(vec2 x,int salt){
+  vec2 i=floor(x),f=x-i;f=f*f*(3.-2.*f);ivec2 c=ivec2(i);
+  float a=lavaReliefHash(c,salt),b=lavaReliefHash(c+ivec2(1,0),salt),d=lavaReliefHash(c+ivec2(0,1),salt),e=lavaReliefHash(c+ivec2(1,1),salt);
+  return mix(mix(a,b,f.x),mix(d,e,f.x),f.y);
+}
+float lavaRelief(vec2 x){return .8*(lavaReliefNoise(x*.16,1)-.5)+.5*(lavaReliefNoise(x*.45+7.,2)-.5);}
+`;
 
 // For the vertex shader. Declared before the fire's shader (fire-shader.js), which looks at lavaNow.
 export const lavaShader=`
@@ -36,6 +52,7 @@ uniform highp sampler2D lavaGlowMap;
 // x0, y0 of the map, cells per metre, coarse cells per metre.
 uniform vec4 lavaBox;
 uniform vec2 rift;
+${riftProfileShader}
 // The rectangle that holds lava: x0, y0, x1, y1 (with a margin for its glow).
 uniform vec4 lavaRect;
 // x: whether there is lava, y: whether any of it glows, z: the clock [s], w: how hard
@@ -73,19 +90,7 @@ float lavaNoise(vec2 x){
   vec2 i=floor(x),f=x-i;f=f*f*(3.-2.*f);
   return mix(mix(lavaHash(vec3(i,.1)),lavaHash(vec3(i+vec2(1,0),.1)),f.x),mix(lavaHash(vec3(i+vec2(0,1),.1)),lavaHash(vec3(i+1.,.1)),f.x),f.y);
 }
-// The hummocks and ridges of a lava field [m], about half a metre up and down (xy in metres
-// from the corner of the map). An integer hash, so that lava.js computes the same for the car.
-float lavaReliefHash(ivec2 c,int salt){
-  uint k=uint(c.x)*0x8da6b343u^uint(c.y)*0xd8163841u^uint(salt)*0x2c1b3c6du;
-  k=(k^(k>>15))*0x2c1b3c6du;k=(k^(k>>12))*0x297a2d39u;k^=k>>15;
-  return float(k&0xffffu)/65535.;
-}
-float lavaReliefNoise(vec2 x,int salt){
-  vec2 i=floor(x),f=x-i;f=f*f*(3.-2.*f);ivec2 c=ivec2(i);
-  float a=lavaReliefHash(c,salt),b=lavaReliefHash(c+ivec2(1,0),salt),d=lavaReliefHash(c+ivec2(0,1),salt),e=lavaReliefHash(c+ivec2(1,1),salt);
-  return mix(mix(a,b,f.x),mix(d,e,f.x),f.y);
-}
-float lavaRelief(vec2 x){return .8*(lavaReliefNoise(x*.16,1)-.5)+.5*(lavaReliefNoise(x*.45+7.,2)-.5);}
+${lavaReliefShader}
 // The heat the cracks in the crust show (the interior under it), from the heat of the surface:
 // orange over a running flow (.3 and more), cherry red where it creeps or has stopped (.1 to .2),
 // dull red as it sets.
@@ -142,6 +147,9 @@ void lavaSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
       color=color*(1.-.7*cover)+vec3(.028,.026,.024)*cover;
     }
   }
+  // Bedrock stays anchored. The rising lava mesh occludes submerged
+  // facets, including the distant solid cores behind the near detail.
+  if(m==M_solidRock||m==M_riftWall||m==M_graniteDetail||m==M_sandstoneDetail)return;
   if(!lavaNear(at,2.*broad+3.))return;
   if(m==M_landmarkFar){
     // The far copy of the volcano: the field from the fine map (smooth between its cells), dark,
@@ -258,8 +266,8 @@ void lavaSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
     rock=mix(rock,mix(vec3(.045,.043,.042),vec3(.15,.145,.14),step(.75,h2)),face);
     // The spatter ramparts along the fissure (lava.js heap) and what lies between them: welded
     // clots, black and glassy, in patches oxidised a rusty red-brown.
-    vec2 fa=vec2(${fissure.from.map(v=>v.toFixed(1))}),fb=vec2(${fissure.to.map(v=>v.toFixed(1))}),fd=fb-fa;
-    float spatter=1.-smoothstep(11.,15.,length(at-fa-fd*clamp(dot(at-fa,fd)/dot(fd,fd),0.,1.)));
+    vec4 fault=riftProfile(at,rift.x);
+    float spatter=fault.x*smoothstep(0.,1.,fault.z);
     if(spatter>0.)rock=mix(rock,mix(vec3(.06,.045,.04),vec3(.30,.12,.065),smoothstep(.4,.75,lavaNoise(rel*.35))*(.6+.4*h2)),spatter*(1.-smoothstep(.4,.7,heat)));
     // At the very edge the ground is scorched.
     lavaBurnt=.7*smoothstep(.005,.04,thick);
@@ -374,12 +382,7 @@ vec3 lavaLight(vec3 pigment,vec3 albedo,vec3 world,bool sky,int surfaceType,floa
   return pigment;
 }`;
 
-// For the fragment shader: the pattern of the molten surface, on the plane the ground splat
-// lies in (trackPlane, tracks.js, set for lava in the light hook as for the tracks).
-export const lavaFragmentShader=`
-flat in vec4 lavaTone;
-uniform vec4 lavaNow;
-uniform vec4 lavaLook;
+export const lavaPlateShader=`
 float lavaPixHash(vec2 v){return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5453);}
 // Plates of crust about 1.8 m across: distance to the nearest edge between two plates [m]
 // and a random number of the plate.
@@ -402,6 +405,15 @@ float lavaPixNoise(vec2 x){
   vec2 i=floor(x),f=x-i;f=f*f*(3.-2.*f);
   return mix(mix(lavaPixHash(i),lavaPixHash(i+vec2(1,0)),f.x),mix(lavaPixHash(i+vec2(0,1)),lavaPixHash(i+1.),f.x),f.y);
 }
+`;
+
+// For the fragment shader: the pattern of the molten surface, on the plane the ground splat
+// lies in (trackPlane, tracks.js, set for lava in the light hook as for the tracks).
+export const lavaFragmentShader=`
+flat in vec4 lavaTone;
+uniform vec4 lavaNow;
+uniform vec4 lavaLook;
+${lavaPlateShader}
 // The crust at a place: x how much a crack shows there (0..1), y the light and shade of the
 // clinker (about 1 on the mean). Plates of two sizes with seams of uneven width, many of
 // them closed; on the plates rubble of three sizes. hot 0..1: how open the cracks are.
@@ -498,7 +510,7 @@ vec3 lavaTint(vec3 tint){
 // (eruption.js) or nothing; then empty textures stand in and the shader does nothing.
 export function makeLavaFeed(gl,lava){
   const map=lava?.map??null;
-  let fine=null,coarse=null;
+  let fine=null,coarse=null,rift=null,version=-1;
   const empty=new Uint8Array(4),emptyFine=new Float32Array(4);
   function make(width,height,format,filter){
     const t=gl.createTexture();
@@ -510,10 +522,28 @@ export function makeLavaFeed(gl,lava){
   }
   return {
     // GPU memory of the two maps, in bytes.
-    bytes:map?map.bytesGPU:8+4,
+    bytes:map?map.bytesGPU+fieldSize*fieldSize*4:8+4+4,
     // Binds the maps and brings them up to date: at most 16 tiles of 32 x 32 cells per frame,
     // the whole map once after it was emptied, and the coarse map when it changed.
     bind(){
+      gl.activeTexture(gl.TEXTURE0+riftUnit);
+      const faults=lava?.faults;
+      if(!rift)rift=make(faults?fieldSize:1,faults?fieldSize:1,gl.RGBA8,gl.LINEAR);
+      else gl.bindTexture(gl.TEXTURE_2D,rift);
+      if(version!==(faults?.version??0)){
+        const rect=faults?.changes();
+        if(faults?.data){
+          const {left,bottom,right,top}=rect??{left:0,bottom:0,right:fieldSize-1,top:fieldSize-1};
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH,fieldSize);
+          gl.texSubImage2D(gl.TEXTURE_2D,0,left,bottom,right-left+1,top-bottom+1,gl.RGBA,gl.UNSIGNED_BYTE,
+            faults.data,4*(bottom*fieldSize+left));
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);
+        }else if(version>=0){
+          gl.deleteTexture(rift);
+          rift=make(fieldSize,fieldSize,gl.RGBA8,gl.LINEAR);
+        }
+        version=faults?.version??0;
+      }
       gl.activeTexture(gl.TEXTURE0+lavaUnit);
       if(!fine){
         fine=make(map?.n??1,map?.rows??1,gl.RGBA16F,gl.LINEAR);
@@ -544,10 +574,10 @@ export function makeLavaFeed(gl,lava){
     // Uploads the eruption's pool (eruption-pool.js) behind the store, from texel `offset` (a
     // row start). Returns {world,sky}: first splat and count drawn in the world and with the sky.
     // reach: where the pool's column passes from the world to the sky [m from the eye].
-    upload(store,offset,eye,reach){
+    upload(store,offset,eye,reach,forward){
       const pool=lava?.pool;
       if(!pool?.alive)return null;
-      const packed=pool.pack(eye,reach),total=packed.world+packed.sky;
+      const packed=pool.pack(eye,reach,forward),total=packed.world+packed.sky;
       if(!total)return null;
       store.uploadRows(offset/2048,Math.ceil(total*4/2048),packed.records);
       return {world:{first:offset/4,count:packed.world},sky:{first:offset/4+packed.world,count:packed.sky}};
@@ -556,7 +586,7 @@ export function makeLavaFeed(gl,lava){
     // night: whether it is night.
     uniforms(splats,night=false){
       if(!map){splats.uniform4f('lavaNow',0,0,0,0);return}
-      splats.uniform2f('rift',lava.front??0,lava.splitHeat??0);
+      splats.uniform2f('rift',lava.opened??0,lava.splitHeat??0);
       splats.uniform4f('lavaLook',night?0:1,0,0,0);
       const r=map.rect,u=lava.uniform;
       splats.uniform4f('lavaBox',map.x0,map.y0,1/map.cell,1/(map.cell*lavaCoarse));

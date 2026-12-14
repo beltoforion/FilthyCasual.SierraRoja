@@ -2,6 +2,7 @@
 // world so erosion never changes the source terrain or another saved game.
 // Only process the strip in which the detailed river surface can be drawn.
 // Beyond this the shared flood grid carries overflow and cuts new channels.
+import {connectedWater} from './water-boundary.js';
 export const bankReach=10;
 const tileSize=32;
 export function makeRiverBed(regions,grid){
@@ -30,26 +31,46 @@ export function makeRiverBed(regions,grid){
       const x=t%nx*tileSize,y=Math.floor(t/nx)*tileSize;
       return {x,y,w:Math.min(nx-x,tileSize),h:Math.min(ny-y,tileSize)};
     });
-    fields.set(r,{...r,target:r.target.slice(),flowX:r.flowX.slice(),flowY:r.flowY.slice(),
-      cells,coarse,fx,fy,blocks,wet:new Uint8Array(n),queue:new Int32Array(cells.length)});
+    fields.set(r,{...r,version:0,level:r.boundaryBed?r.level:r.level.slice(),
+      speed:r.boundaryBed?null:new Float32Array(cells.length).fill(1),target:r.target.slice(),flowX:r.flowX.slice(),flowY:r.flowY.slice(),
+      cells,coarse,fx,fy,blocks,raw:(r.boundaryBed??r.target).slice(),wet:new Uint8Array(n),queue:new Int32Array(n)});
   }
   const banks={fields,version:0,update};
-  function update(change,terrain){
+  function update(change,terrain,closed,channels,depth){
     let changed=false;
     for(const [r,f] of fields){
-      const {cells,coarse,fx,fy,target,level,flowX,flowY,nx,wet,queue}=f;
+      const {cells,coarse,fx,fy,target,level,flowX,flowY,nx,wet,queue,raw}=f;
       let dirty=false;
       for(let a=0;a<cells.length;a++){
         const i=coarse[a],j=i+grid.nx,k=cells[a],u=fx[a],v=fy[a];
         const dz=((1-u)*(change[i]+terrain[i])+u*(change[i+1]+terrain[i+1]))*(1-v)
           +((1-u)*(change[j]+terrain[j])+u*(change[j+1]+terrain[j+1]))*v;
-        const z=r.target[k]+dz;
-        if(Math.abs(z-target[k])>.002||(z<level[k])!==(target[k]<level[k])){
-          dirty=true;target[k]=z;
+        const bottom=(r.boundaryBed??r.target)[k]+dz;
+        const nearest=i+(u>=.5?1:0)+(v>=.5?grid.nx:0);
+        if(f.speed&&channels?.directed[nearest]){
+          // Positive excess is already drawn by the flood surface. Lower
+          // the fine ribbon as the parent column drains below base flow.
+          const ref=channels.reference[nearest],loss=Math.max(0,1-depth[nearest]/ref);
+          const stage=r.level[k]-loss*Math.max(0,r.level[k]-r.target[k]+.01);
+          const speed=Math.max(-2,Math.min(2,channels.current[nearest]));
+          if(Math.abs(stage-level[k])>.004||(stage>bottom)!==(level[k]>bottom)){
+            level[k]=stage;dirty=true;
+          }
+          if(Math.abs(speed-f.speed[a])>.07){f.speed[a]=speed;dirty=true}
+        }
+        const z=closed?.[nearest]?Math.max(bottom,level[k]+.1):bottom;
+        if(Math.abs(z-raw[k])>.002||(z<level[k])!==(raw[k]<level[k])){
+          dirty=true;raw[k]=z;
         }
       }
       if(!dirty)continue;
-      changed=true;
+      changed=true;f.version=banks.version+1;
+      target.set(raw);
+      if(r.boundaryBed){
+        connectedWater(raw,nx,f.ny,null,wet,queue);
+        for(let k=0;k<raw.length;k++)if(!wet[k]&&raw[k]<0)target[k]=1;
+        continue;
+      }
       // Grow sideways only across a submerged saddle. An isolated crater
       // does not acquire spring water merely by being below river stage.
       let tail=0;
@@ -100,6 +121,10 @@ export function makeRiverBed(regions,grid){
         const scale=Math.min(1.6,Math.sqrt((level[k]-target[k])/Math.max(.15,level[k]-r.target[k])));
         flowX[k]=scale*(u*(1-weight)+speed*x/len*weight);
         flowY[k]=scale*(v*(1-weight)+speed*y/len*weight);
+      }
+      for(let a=0;a<cells.length;a++){
+        const k=cells[a];
+        flowX[k]*=f.speed[a];flowY[k]*=f.speed[a];
       }
     }
     if(changed)banks.version++;

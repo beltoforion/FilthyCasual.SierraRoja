@@ -71,6 +71,7 @@ export function makeWaterFeed(skyline=null,ground=null){
     if(active===last&&version===(active?.version??0))return;
     gl.activeTexture(gl.TEXTURE0+waterUnit);
     for(const [initial,live] of (active??last).fields){
+      if(active&&last===active&&live.version<=version)continue;
       const f=active?live:initial,[left,top]=maps.origins.get(initial);
       for(const {x,y,w,h} of live.blocks){
         let at=0;

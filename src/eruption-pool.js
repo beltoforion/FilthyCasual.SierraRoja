@@ -38,17 +38,15 @@
 //             25 to 40 m wide at the vent, widening to 150 to 250 m at 600 m and bent over
 //             downwind, fading over ten minutes, and now and then a cauliflower puff of grey-
 //             brown ash; over the fissure's curtain of fire a thin bluish-white plume of gas
-// Within 400 m of the eye the column, the plume and the steam are drawn in the world;
-// further off they are handed to the renderer as sky splats (their place relative to the
-// eye), cross-faded in between, so the column is seen from everywhere. The renderer draws those
-// in its cloud layer: depth-tested against the land, near and far, and hazed by their own
-// distance, from the ground as from the air.
+// With a depth-aware atmospheric layer all billows composite over the
+// resolved scene, including nearby trees. With no such layer the fallback
+// keeps nearby puffs in the world and hands distant ones to the sky.
 import {M} from './materials.js';
 
 // Records: the slots and room for the bombs' trails and glowing cracks and for the splats
 // drawn twice while they pass from world to sky.
 export const eruptionPoolLimit=7200;
-const counts=[2000,260,1400,160,120,560,160,2,90,420],FOUNTAIN=0,BOMB=1,ASH=2,PLUME=3,FUME=4,STEAM=5,PUFF=6,GLOW=7,FALL=8,GAS=9;
+const counts=[2000,260,1400,160,120,1120,160,2,90,420],FOUNTAIN=0,BOMB=1,ASH=2,PLUME=3,FUME=4,STEAM=5,PUFF=6,GLOW=7,FALL=8,GAS=9;
 const handStart=400,handEnd=530,g=9.81;
 const smooth=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
 
@@ -121,7 +119,16 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
       tint[3*i]=0;tint[3*i+1]=0;tint[3*i+2]=0;
     }
     for(let k=0;k<2;k++)jet(x,y,z,up*.75,h);
-    for(let k=0;k<3;k++)steamAt(x,y,z,1,rand(14,22));
+    for(let k=0;k<8;k++)steamAt(x,y,z,1,rand(21,38));
+    // Dark, expanding lobes carried up through the white spray. They
+    // lose buoyancy sooner than the steam and linger downwind.
+    for(let k=0;k<6;k++){
+      const i=slot(STEAM),grey=rand(.105,.32);
+      born(i,x+normal()*3,y+normal()*3,z+2,normal()*2,normal()*2,rand(12,26),
+        rand(25,46),rand(2,5),rand(11,24),rand(.18,.29));
+      sub[i]=4;base[i]=rand(.2,1.3);
+      tint[3*i]=grey*1.08;tint[3*i+1]=grey;tint[3*i+2]=grey*.92;
+    }
   }
   // A billow of white steam over lava in water: it shoots up at 8 to 14 m/s, slows to 3 to 5 m/s
   // and drifts off downwind; it grows from some 5 m to 30 m across as it climbs, the plume widens
@@ -147,7 +154,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
   // it ends on the ground (landed 2 marks it: the cone's shape does not hold there).
   // The height of each mouth's jet now [m]: 15 to 40 m by the fissure's strength, each pulsing
   // on its own beat of 2 to 5 s (set by step, drawn by pack); the way along the fissure.
-  const curtainH=new Float32Array(101),curtainDir=[1,0];
+  const curtainH=new Float32Array(149),curtainDir=[1,0];
   let curtain=null;
   function curtainClot(i,m,k){
     // Most clots are thrown to the top of the jet, where it breaks into clots that fan out to its
@@ -191,7 +198,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
     let steamSum=0;for(const s of steam)steamSum+=s[3];
     // New splats: as many as the strength of each part asks for.
     const rates=[f*55*pulse,f*14*pulse,plume*(night?7:6.5),plume*.25,e.fumes.length?Math.min(10,2+e.fumes.length*.5):0,
-      Math.min(9,steamSum*1.2),0,e.night&&(f>.02||plume>.05||(e.quiet?.glow??0)>.05)?1:0,plume*.6];
+      steamSum?Math.min(36,steamSum*2,36*(e.steamPower??1)):0,0,e.night&&(f>.02||plume>.05||(e.quiet?.glow??0)>.05)?1:0,plume*.6];
     for(const b of e.blasts??[])blast(...b);
     // The curtain of fire: a jet over each mouth (pack draws it), each of its own height and
     // flickering on its own beat of 2 to 5 s, with some 70 clots a second at full strength, a thin
@@ -285,7 +292,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
           // Over the places where lava enters the water, by their strength.
           let r=rand(0,steamSum),src=steam[0];
           for(const s of steam){r-=s[3];if(r<=0){src=s;break}}
-          steamAt(src[0],src[1],src[2],Math.min(1,src[3]));
+          steamAt(src[0],src[1],src[2],Math.min(1,src[3]),rand(8,14)+12*(e.steamPower??0));
           continue;
         }
         const i=slot(k);
@@ -421,7 +428,8 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
   // Writes the live splats as records, those of the world first, then those drawn with the
   // sky (their place relative to the eye). Returns {records,world,sky} (counts).
   // reach: where the column starts to pass to the sky.
-  function pack(at,reach=handStart){
+  const order=new Uint32Array(eruptionPoolLimit),distance=new Float32Array(eruptionPoolLimit);
+  function pack(at,reach=handStart,forward=null){
     let world=0,sky=0;
     // The cross-fade from world to sky at distance d of a splat.
     const handOf=d=>{const s1=reach*handEnd/handStart,f=Math.min(1,Math.max(0,(d-reach)/(s1-reach)));return f*f*(3-2*f)};
@@ -561,16 +569,18 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
       if(age[i]>=life[i]||!room(2))continue;
       const t=age[i]/life[i],grown=1-(1-t)*(1-t),r=size[2*i]+(size[2*i+1]-size[2*i])*grown;
       const fade=Math.min(1,age[i]/(kind===PUFF?.15:1.5))*(1-t*Math.sqrt(t));
-      put(16*world,pos[3*i],pos[3*i+1],pos[3*i+2],alpha[i]*fade,r,r,r*.8,0,tint[3*i],tint[3*i+1],tint[3*i+2],M.wheelDust+Math.min(.98,Math.max(.02,under[i]*(night?1:.5))));
-      world++;
+      const material=M.wheelDust+Math.min(.98,Math.max(.02,under[i]*(night?1:.5)));
+      if(forward){
+        put(skyAt(sky++),pos[3*i]-at[0],pos[3*i+1]-at[1],pos[3*i+2]-at[2],alpha[i]*fade,r,r,r*.8,2,
+          tint[3*i],tint[3*i+1],tint[3*i+2],material,upright,skyRecords);
+      }else put(16*world++,pos[3*i],pos[3*i+1],pos[3*i+2],alpha[i]*fade,r,r,r*.8,0,tint[3*i],tint[3*i+1],tint[3*i+2],material);
     }
-    // The column, its plume, the steam, the gas and the glow: in the world near the eye, with the
-    // sky further off.
+    // The depth-aware layer uses camera-relative positions at all ranges.
     for(const kind of [ASH,PLUME,STEAM,GAS,GLOW,FALL])for(let i=first[kind];i<first[kind+1];i++){
       if(age[i]>=life[i]||!room(2))continue;
       const t=age[i]/life[i];
       const d=Math.hypot(pos[3*i]-at[0],pos[3*i+1]-at[1]);
-      const hand=handOf(d);
+      const hand=forward?1:handOf(d);
       let r,a,cr,cg,cb,material,flat=.8,px=pos[3*i],py=pos[3*i+1];
       if(kind===FALL){
         // Drawn out upright: a veil of falling ash.
@@ -614,6 +624,13 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
         }
         cr=tint[3*i];cg=tint[3*i+1];cb=tint[3*i+2];
         material=M.wheelDust+Math.min(.98,Math.max(.02,night?under[i]:.02));
+      }else if(sub[i]===4){
+        const spread=1-Math.exp(-age[i]/9);
+        r=size[2*i]+size[2*i+1]*spread;
+        flat=1.3-.64*spread;
+        a=alpha[i]*smooth(0,.8,age[i])*(1-smooth(.4,1,t));
+        cr=tint[3*i];cg=tint[3*i+1];cb=tint[3*i+2];
+        material=M.wheelDust+.02;
       }else if(under[i]<0){
         // A black jet of ash and steam, drawn out upright.
         const grown=1-(1-t)*(1-t);
@@ -637,14 +654,27 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
       // over the birch bog for a camera in the air. A billow fades while the eye is within three
       // radii of it, and so does all of it within some 30 to 160 m: from there the ground under
       // it stays in sight.)
-      if(kind===STEAM){const de=Math.hypot(px-at[0],py-at[1],pos[3*i+2]-at[2]);a*=smooth(.8*r,3*r,de)*smooth(30,160,de)}
+      if(kind===STEAM){const de=Math.hypot(px-at[0],py-at[1],pos[3*i+2]-at[2]);a*=smooth(.8*r,3*r,de)*smooth(8,75,de)}
       // (In the world no billow is denser than .3: above about .32 a soft splat turns into a hard
       // surface with a sharp outline, a dark disc.)
       if(hand<1&&kind!==GLOW){put(16*world,px,py,pos[3*i+2],Math.min(.3,a)*(1-hand),r,r,r*flat,0,cr,cg,cb,material);world++}
       // (Nor is a puff or the gas with the sky: a dense core reads as a dark dot from afar.)
       if(hand>0||kind===GLOW){put(skyAt(sky),px-at[0],py-at[1],pos[3*i+2]-at[2],(kind===GAS?Math.min(.3,a):a)*(kind===GLOW?1:hand),r,r,r*flat,2,cr,cg,cb,material,upright,skyRecords);sky++}
     }
-    records.set(skyRecords.subarray(0,16*sky),16*world);
+    if(forward&&sky>1){
+      // Alpha over requires far-to-near order along the camera axis.
+      // Keep the scratch buffers across frames, including rear views.
+      for(let i=0;i<sky;i++){
+        const k=i*16;
+        order[i]=i;
+        distance[i]=skyRecords[k]*forward[0]+skyRecords[k+1]*forward[1]+skyRecords[k+2]*forward[2];
+      }
+      order.subarray(0,sky).sort((a,b)=>distance[b]-distance[a]);
+      for(let i=0;i<sky;i++){
+        const dst=(world+i)*16,src=order[i]*16;
+        for(let j=0;j<16;j++)records[dst+j]=skyRecords[src+j];
+      }
+    }else records.set(skyRecords.subarray(0,16*sky),16*world);
     return {records,world,sky};
   }
   // Lets the pool run for `seconds` at a fixed step, so that a still picture shows it settled.

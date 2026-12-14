@@ -84,7 +84,7 @@ const plans=[
   {name:visitorLane,kind:'paved',from:'road',points:visitorAccess},
   // From the Camino de los Cerezos south through the dry valley of the heath to the yard of the
   // Cortijo del Romero (buildings/cortijo.js).
-  {name:cortijoLane,kind:'track',from:'Camino de los Cerezos',join:'onto',points:cortijoAccess},
+  {name:cortijoLane,kind:'track',from:'Camino de los Cerezos',points:cortijoAccess},
   // The spur fits inside the northern damage map's existing buffer.
   // Keep the map extent and the deterministic tornado path unchanged.
   {name:riftRoad,kind:'gravel',from:'road',to:'road',damageMargin:220,points:[

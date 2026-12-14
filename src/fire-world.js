@@ -7,7 +7,8 @@ import {makeFirePool} from './fire-pool.js';
 import {mapBox} from './meteor.js';
 import {zoneAt} from './zones.js';
 import {fieldAt} from './farmland.js';
-import {shoreline,townGravel} from './regions.js';
+import {suppliedDepth} from './water-boundary.js';
+import {townGravel} from './regions.js';
 import {slopes} from './world.js';
 import {townscapePaving} from './townscape.js';
 import {cliffBare} from './cliffs.js';
@@ -38,8 +39,12 @@ function patch(x,y,size){
 }
 
 // The fuel of the 2 m cell around (x,y): an index into fuels (fire.js), 0 where nothing burns.
-// Roads, paving, buildings, water, beach, steep rock, crater bowls, the tornado's bare
+// Roads, paving, buildings, water, steep rock, crater bowls, the tornado's bare
 // track, ground the player's car has flattened and cooled lava carry none: they are firebreaks.
+function submerged(w,x,y){
+  const level=w.waterAt(x,y);
+  return level!=null&&level>w.bedAt(x,y)+.005;
+}
 export function worldFuel(route,tracks=null){
   let shelters=null,shelterGrid=null;
   // Roofs by 32 m cell, built when the first fire needs them (the town exists by then).
@@ -71,17 +76,20 @@ export function worldFuel(route,tracks=null){
     return flat/(n*n);
   }
   return function fuelOf(x,y){
-    const shore=shoreline(y)-x;
-    if(shore<14)return 0;
     if(route.pavementDistance(x,y)<=0)return 0;
     if(Math.max(townGravel(x,y),townscapePaving(x,y),route.yosemitePaved?.(x,y)??0,route.shrine?.gravel(x,y)??0,cliffBare(x,y),
       route.castle?.paving(x,y)??0,route.rockBare?.(x,y)??0)>.5)return 0;
-    if(route.castle?.moatCell?.(x,y,fireCell)||route.water?.(x,y)||underRoof(x,y))return 0;
-    for(const p of route.ponds??[])if(Math.hypot(x-p.x,y-p.y)<Math.max(p.rx??0,p.ry??0)+1)return 0;
-    // Rivers and lakes (riverscape.js) and their wet banks stop the fire; the reeds beyond burn poorly.
-    const water=route.inlandWater??inlandWater;
+    if(underRoof(x,y))return 0;
+    const w=route.hydrology;
     let reeds=false;
-    if(water){
+    if(w?.waterAt){
+      if(submerged(w,x,y))return 0;
+      reeds=w.dampAt?.(x,y)>.4;
+    }else{
+      // Before the solver is attached, sample the initial water bodies.
+      const water=route.inlandWater??inlandWater;
+      if(route.water?.(x,y)||route.waters?.some(body=>body(x,y)!=null)||
+          route.ground&&suppliedDepth(route.ground,x,y)>0)return 0;
       if(water(x,y)||water(x+3,y)||water(x-3,y)||water(x,y+3)||water(x,y-3))return 0;
       reeds=!!(water(x+8,y)||water(x-8,y)||water(x,y+8)||water(x,y-8));
     }
@@ -99,7 +107,6 @@ export function worldFuel(route,tracks=null){
     {const field=fieldAt(x,y);if(field)fuel=cropFuel[field.crop]??F.crop}
     if(zone.key==='dunes')fuel=duneCover(x,y)>.55?F.sparse:0;
     if(zone.key==='yosemite'&&patch(x,y,38)<.36)fuel=F.grass;
-    if(zone.key==='coast'||zone.key==='wildCoast'){if(shore<42)return 0}
     if(fuel===F.sparse&&patch(x,y,5)*.7+hash(Math.floor(x/2),Math.floor(y/2))*.3>(sparseCover[zone.key]??.4))return 0;
     if(reeds&&fuel)fuel=F.wet;
     // Bare and grazed spots some metres across carry nothing: the fire runs round them and leaves green islands.
@@ -145,7 +152,7 @@ export function makeFireWeather(route){
     // energy (fire.js, energies; igniters below).
     moist(x,y){
       if(state.weather==='storm')return 1;
-      if(route.hydrology?.levelAt(x,y)!=null)return 1;
+      if(route.hydrology?.waterAt?submerged(route.hydrology,x,y):route.hydrology?.levelAt(x,y)!=null)return 1;
       let m=Math.max(.8*soaked,soilMoisture(x,y),route.hydrology?.dampAt(x,y)??0);
       const map=state.showers;
       if(map&&state.showersOn&&(state.weather==='day'||state.weather==='night'))
@@ -187,7 +194,7 @@ export function makeFireWeather(route){
 // the world, its weather and its pool of flames and smoke.
 export function makeWorldFire(route,{tracks=null}={}){
   const box=mapBox(route,{cell:fireCell});
-  const map=makeFireMap(box,worldFuel(route,tracks),{regrow:true});
+  const map=makeFireMap(box,worldFuel(route,tracks),{regrow:true,fuelVersion:()=>route.hydrology?.airVersion??0});
   const weather=makeFireWeather(route);
   const pool=makeFirePool(map,{surface:(x,y)=>route.surface(x,y)+(route.impacts?.height(x,y)??0)+(route.lava?.height(x,y)??0)});
   map.weather=weather;

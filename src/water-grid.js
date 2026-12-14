@@ -76,6 +76,10 @@ void main(){
     float depth=mobile.x<0.?min(mobile.y,state.y+rise):max(mobile.y,state.y+rise);
     state=vec4(mobile.x,depth,mobile.zw);
     if(rise>.1)foam=0.;
+  }else if(mobile.y>.04&&abs(rise)<=.035){
+    // A passing wave can cross the resting level at full speed. Keep
+    // its current through the crossing so foam has no grid-shaped holes.
+    state.zw=mobile.zw;
   }
   float sigma=clamp(.6+length(offset)*.003,.6,12.);
   vec2 shift;float cap;

@@ -581,3 +581,16 @@ export const waterPlan={streams:[],river,stream,granite,lake,bay,tarn,bars,rises
     return {x:mix(c.X[i],c.X[i+1],t),y:mix(c.Y[i],c.Y[i+1],t),tx:c.TX[i],ty:c.TY[i],bend:c.K[i],
       w:c.value('w',i,t),level:c.value('L',i,t),depth:c.value('D',i,t),speed:c.value('v',i,t)};
   }};
+
+// Survey the narrow reaches on the same grid as the western tributaries.
+// The lake outlet has no spring of its own.
+export function catchmentChannels(){
+  return [stream,...granite,river].map(c=>{
+    const line=Array.from(c.S,s=>{
+      const p=waterPlan.at(c,s);
+      return {...p,width:p.w};
+    });
+    if(c===river)line[0].discharge=0;
+    return line;
+  });
+}

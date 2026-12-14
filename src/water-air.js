@@ -2,13 +2,19 @@
 // vapour and condensate as sums of liquid-equivalent metres, including in
 // partial edge tiles. Horizontal transport is conservative and periodic,
 // like the moving shower field. Preset fronts bring water from outside.
+export const airTileSide=8;
+// Weather presets supply metres per simulated second. The renderer uses
+// the storm rate as its unit of visual intensity, independent of playback.
+export const mmPerHour=1/3600000,stormRain=36*mmPerHour;
+const showerRain=12*mmPerHour,snowfall=3.6*mmPerHour;
+export const rainStrength=rate=>Math.min(1,rate/stormRain);
 export function makeWaterAir({nx,ny,dx,x0,y0}){
-  const side=8,width=Math.ceil(nx/side),height=Math.ceil(ny/side),n=width*height;
-  const field=()=>new Float32Array(n);
-  const vapour=field(),cloud=field(),scratch=field(),rain=field(),external=field();
+  const side=airTileSide,width=Math.ceil(nx/side),height=Math.ceil(ny/side),n=width*height;
+  const field=()=>new Float64Array(n);
+  const vapour=field(),cloud=field(),scratch=field(),rain=field(),external=field(),rainRate=field();
   const tiles=new Uint16Array(nx*ny),area=field();
   for(let j=0,k=0;j<ny;j++)for(let i=0;i<nx;i++,k++){
-    tiles[k]=(j>>3)*width+(i>>3);
+    tiles[k]=Math.floor(j/side)*width+Math.floor(i/side);
     area[tiles[k]]++;
   }
   function drift(values,dt){
@@ -27,18 +33,21 @@ export function makeWaterAir({nx,ny,dx,x0,y0}){
       // Under a dry high, cloud water returns to vapour. Keep that
       // moisture in the cycle so a change of preset conserves mass.
       if(clear){
-        vapour[k]+=cloud[k];cloud[k]=rain[k]=external[k]=0;
+        vapour[k]+=cloud[k];cloud[k]=rain[k]=external[k]=rainRate[k]=0;
         continue;
       }
       const change=excess>0?excess*.22:Math.max(-cloud[k],excess*.025);
       vapour[k]-=change;cloud[k]+=change;
       // Condensed droplets grow before precipitation begins.
-      const fall=Math.min(cloud[k],Math.max(0,cloud[k]-.010*a)*.045*dt);
+      const fall=Math.min(cloud[k],Math.max(0,cloud[k]-.010*a)*dt/1800);
       cloud[k]-=fall;rain[k]=fall/a;
       const x=x0+((k%width)*side+4)*dx,y=y0+(Math.floor(k/width)*side+4)*dx;
-      external[k]=dt*(snow ? .00054 : storm ? .00072 : (showers?.(x,y)??0)*.00035);
+      external[k]=dt*(snow?snowfall:storm?stormRain:(showers?.(x,y)??0)*showerRain);
+      // Readout only, in metres per second. The water budget uses the two
+      // original amounts, including precipitation that falls as snow.
+      rainRate[k]=snow||dt<=0?0:(rain[k]+external[k])/dt;
     }
   }
   const cover=k=>Math.min(1,cloud[tiles[k]]/(area[tiles[k]]*.012));
-  return {advance,vapour,cloud,rain,external,tiles,cover};
+  return {advance,vapour,cloud,rain,external,rainRate,tiles,cover};
 }

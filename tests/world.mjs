@@ -169,7 +169,7 @@ for(let level=0;level<coverLevels.length;level++){
 const starts=traffic.cars.map(c=>c.s);
 for(let k=0;k<1800;k++){
   traffic.step(.1,{x:3000,y:3000,angle:0,speed:0});
-  for(const c of traffic.cars)assert.ok(route.nearest(c.x,c.y).d<4.4);
+  for(const c of traffic.cars)assert.ok(route.nearest(c.x,c.y).d<4.4||route.harbour.deck(c.x,c.y)!=null);
 }
 assert.ok(traffic.cars.every((v,i)=>Math.abs(v.s-starts[i])>50));
 // At the open beach south of the harbour (at y = 0 the quay of Puerto del Faro lies now, tests/harbour.mjs).

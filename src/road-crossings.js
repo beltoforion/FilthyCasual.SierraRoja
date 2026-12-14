@@ -25,13 +25,14 @@ export function makeCrossings(route){
     const p=road.at(s);
     for(let i=-Math.ceil(half);i<=Math.ceil(half);i++){
       const a=clamp(i,-half,half);
-      if(route.hydrology.wetAt(p.x+a*p.nx,p.y+a*p.ny))return false;
+      const x=p.x+a*p.nx,y=p.y+a*p.ny;
+      if(route.hydrology.wetAt(x,y)||route.lava?.molten?.(x,y))return false;
     }
     return true;
   }
   function plan(road,s){
-    const w=route.hydrology,p=road.at(s),index=route.roads.indexOf(road);
-    if(index<0||road.lane?.deck||w.active||w.stressAt(p.x,p.y)<60)return null;
+    const w=route.hydrology,index=route.roads.indexOf(road);
+    if(index<0||road.lane?.deck||w.active)return null;
     const half=road.lane?.half??road.halfWidth??4.42;
     // Build the lowest clearance envelope that reaches dry pavement at
     // both ends. Follow the longitudinal grade, including on rising roads.
@@ -41,21 +42,34 @@ export function makeCrossings(route){
       for(let d=dir<0?0:section;d<=160;d+=section){
         const t=s+dir*d;
         if(t<0||t>road.length)break;
-        const q=road.at(t),z=w.bedAt(q.x,q.y),water=w.waterAt(q.x,q.y);
+        const q=road.at(t),z=w.bedAt(q.x,q.y);
         if(route.decks.height(q.x,q.y)!=null||route.harbour?.deck(q.x,q.y)!=null)break;
-        const solid=dry(road,t,half);
-        const point={s:t,x:q.x,y:q.y,z,water,solid};
+        // A pool on just one side of the road can stop the whole blade.
+        // Survey the same width, including any remaining lava on the bank.
+        let water=-Infinity,solid=true,high=z,flooded=false;
+        for(let i=-Math.ceil(half);i<=Math.ceil(half);i++){
+          const a=clamp(i,-half,half),x=q.x+a*q.nx,y=q.y+a*q.ny;
+          if(route.lava?.molten?.(x,y))return null;
+          const bed=w.bedAt(x,y),level=w.waterAt(x,y);
+          if(w.wetAt(x,y))solid=false;
+          high=Math.max(high,bed);
+          if(level!=null&&level>bed){
+            water=Math.max(water,level);
+            if(level>bed+.04&&w.stressAt(x,y)>=60)flooded=true;
+          }
+        }
+        const point={s:t,x:q.x,y:q.y,z,water,solid,high,flooded};
         if(dir<0)samples.unshift(point);else samples.push(point);
         clear=solid?clear+section:0;
         if(clear>=48)break;
       }
     }
     const first=samples.findIndex(q=>!q.solid),last=samples.findLastIndex(q=>!q.solid);
-    if(first<3||last>=samples.length-3||!samples.some(q=>q.water!=null&&q.water>q.z+.04))return null;
+    if(first<3||last>=samples.length-3||!samples.some(q=>q.flooded))return null;
     const rise=.18*section;
     let a,b,points;
     for(const freeboard of [2.7,1.5,.75,.45]){
-      const z=samples.map(q=>Math.max(q.z,(q.water??-Infinity)+freeboard));
+      const z=samples.map((q,i)=>Math.max(i>=first&&i<=last?q.high:q.z,q.water+freeboard));
       for(let i=1;i<z.length;i++)z[i]=Math.max(z[i],z[i-1]-rise);
       for(let i=z.length-2;i>=0;i--)z[i]=Math.max(z[i],z[i+1]-rise);
       let start=first-3,end=last+3;
@@ -81,8 +95,11 @@ export function makeCrossings(route){
     const road=route.roads[span.index];
     if(!dry(road,span.from,span.half)||!dry(road,span.to,span.half))return false;
     for(const part of span.parts){
-      const water=route.hydrology.waterAt(part.x,part.y);
-      if(water!=null&&water>=part.z-.34||height(part.x,part.y)!=null)return false;
+      if(height(part.x,part.y)!=null)return false;
+      for(const a of [-span.half,0,span.half]){
+        const x=part.x+a*part.ty,y=part.y-a*part.tx,water=route.hydrology.waterAt(x,y);
+        if(water!=null&&water>=part.z-.34||route.lava?.molten?.(x,y))return false;
+      }
     }
     return true;
   }
@@ -104,7 +121,7 @@ export function makeCrossings(route){
       if(ox<span.left-600||ox>span.right+600||oy<span.bottom-600||oy>span.top+600)continue;
       const half=span.half;
       for(let i=0;i<Math.floor(span.progress);i++){
-        const {x,y,z,length,tx,ty,slope}=span.parts[i];
+        const {x,y,z,length,tx,ty,slope}=span.parts[span.reverseBuild?span.parts.length-1-i:i];
         const turn={x:[tx,ty,slope],z:[-slope*tx,-slope*ty,1]};
         const box=(d,h,l,r,t,c)=>cloud.box([x+d*ty,y-d*tx,z+h],[l,r,t],turn,c,{material:M.roadSpan});
         box(0,-.17,length/2+.12,half,.17,paving);

@@ -81,10 +81,14 @@ export const compactEvents=`
         float keep=fireHealed(at,renewed,0.,1.)*fireRecovery(since,severity,p,s);
         vec4 state=fireCurve(since,burn)*keep;
         if(batchKind==3&&treeLeaf(mat,surface.rgb))p.w*=1.-keep*smoothstep(.35*burn,burn,since);
-        color*=1.-.82*state.y;
-        emission+=fireColour(fract(seconds*.8+dot(p.xy,vec2(.3,.4))))*state.x;
+        // Exposed rock takes soot. A burning cell must not light the
+        // entire height of a basalt column as a flame.
+        bool stone=mat==M_riftWall||mat==M_solidRock;
+        color*=1.-(stone?.32:.82)*state.y;
+        if(!stone)emission+=fireColour(fract(seconds*.8+dot(p.xy,vec2(.3,.4))))*state.x;
       }
-      if(lavaNear(at,1.)){
+      // The trench wall stays rooted while the melt rises against it.
+      if(mat!=M_riftWall&&mat!=M_solidRock&&mat!=M_graniteDetail&&mat!=M_sandstoneDetail&&lavaNear(at,1.)){
         vec4 flow=lavaRead(at);
         float thick=flow.r*lavaKept(at,step(.14,flow.g));
         float skin=smoothstep(.01,.25,thick);

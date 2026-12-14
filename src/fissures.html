@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sierra Roja · Fissure system</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f5efe0;background:#141d1b;font:15px system-ui}
+main{width:min(1200px,100%);margin:auto;padding:20px;display:grid;grid-template-columns: minmax(0,1fr) 254px;gap:22px}
+aside{padding:10px 0}
+canvas{width:100%;border:1px solid #53675e;border-radius:6px;cursor:crosshair}
+h1{font-size:30px;letter-spacing:-.04em;margin:8px 0 24px;line-height:1.07}
+b,output,small{font:600 13px ui-monospace,monospace;color:#ffc581;letter-spacing:.04em}
+p{line-height:1.55;color:#bbc8c0;margin:10px 0 22px}
+button{color:#1a221e;background:#ffb579;padding:11px 15px;border:0;border-radius:4px;cursor:pointer;font:600 14px system-ui}
+section{padding:18px 0;border-top:1px solid #465148}
+output{display:block;color:white;margin-top:12px}
+@media(max-width:800px){main{grid-template-columns:1fr;padding:12px}aside{grid-row:1}h1{font-size:24px;margin:6px 0}section{display:inline-block;padding:6px 0;border:0}p{margin:6px 0}}
+</style>
+<main>
+<canvas width="1320" height="1140" aria-label="Elevation map with fracture swarms, volcanic ridges and a sample eruption"></canvas>
+<aside>
+<small>SIERRA ROJA &nbsp; / &nbsp; GEOLOGY</small>
+<h1>Fissure system</h1>
+<section><b><span style="color:#ffeb45" id="traces">FRACTURES</span></b>
+<p>Yellow traces form overlapping swarms. Each fracture can host an eruption.</p><b style="color:#8afa62">TINDARS</b><p>Green lines mark the crests of older volcanic ridges.</p></section>
+<section><b style="color:#ff7356">ERUPTION PREVIEW</b>
+<output id="event"></output>
+<p>Only the red section opens. Earlier sections can reopen.</p>
+<button>Sample another eruption</button>
+<p>The preview leaves your saved world untouched.</p></section>
+<section><b>WORLD COORDINATES</b><output id="xy">Move over the map</output></section>
+</aside>
+</main>
+<script type="module">
+import {makeCourse} from './world.js';
+import {fractures,tindars,runPath,chooseRun} from './rift.js';
+import {inlandLevel} from './waters.js';
+import {shoreline} from './regions.js';
+import {volcanoSite} from './volcano.js';
+const route=makeCourse(),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const {width:w,height:h}=canvas,k=.3,X=x=>(x+3430)*k,Y=y=>(2040-y)*k;
+const z=new Float32Array(w*h),raster=ctx.createImageData(w,h);
+for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const x=i/k-3430,y=2040-j/k,p=j*w+i;
+  const a=z[p]=route.ground(x,y),sea=x>shoreline(y);
+  const level=inlandLevel(x,y);
+  const c=sea?[35,70,82]:level!=null&&level>a?[86,168,181]:
+    a<40?[88,110,85]:a<75?[122,126,91]:a<140?[151,136,104]:[175,164,146];
+  const shade=sea?1+Math.max(-.25,a/180):1+.46*Math.tanh(((i?z[p-1]-a:0)+(j?z[p-w]-a:0))*.42)
+    -(a>0&&Math.floor(a/20)!==Math.floor(z[p-1]/20)?.09:0);
+  for(let n=0;n<3;n++)raster.data[4*p+n]=c[n]*shade;
+  raster.data[4*p+3]=255;
+}
+ctx.putImageData(raster,0,0);
+ctx.lineJoin=ctx.lineCap='round';
+function stroke(c,width){ctx.strokeStyle=c;ctx.lineWidth=width;ctx.stroke()}
+function label(x,y,t,size=18){
+  ctx.font='bold '+size+'px system-ui';ctx.lineWidth=5;ctx.strokeStyle='#182322';ctx.fillStyle='#fffae8';
+  ctx.strokeText(t,x,y);ctx.fillText(t,x,y);
+}
+for(const road of route.roads){
+  ctx.beginPath();
+  for(const [x,y] of road.points)ctx.lineTo(X(x),Y(y));
+  stroke('#e8dbc08c',road.lane?1.2:2);
+}
+for(const line of route.streams){
+  ctx.beginPath();for(const p of line)ctx.lineTo(X(p.x),Y(p.y));stroke('#5aafc9',2.4);
+}
+function trace(points,colour,width){
+  ctx.beginPath();
+  for(const [x,y] of points)ctx.lineTo(X(x),Y(y));
+  stroke('#16180ed9',width+2);stroke(colour,width);
+}
+document.querySelector('#traces').textContent=fractures.length+' FRACTURES';
+for(const t of tindars)trace(t.points,'#8afa62',4.2);
+for(const t of fractures)trace(t.points,'#ffeb45',2.4);
+for(const [x,y,name] of [[-1440,1695,'La Grieta'],[volcanoSite.x,volcanoSite.y,'Volcán Tizón'],[418,-67,'Puerto Sol'],[-1120,-1030,'Valle del Granito'],[-545,-1238,'Lago Espejo']]){
+  ctx.beginPath();ctx.arc(X(x),Y(y),5,0,2*Math.PI);ctx.fillStyle='white';ctx.fill();stroke('#182322',2);
+  label(X(x)-8,Y(y)-16,name);
+}
+ctx.beginPath();ctx.moveTo(1130,h-46);ctx.lineTo(1130,h-35);ctx.lineTo(1130+500*k,h-35);ctx.lineTo(1130+500*k,h-46);stroke('#fff7e2',4);
+label(1130,h-54,'500 m',20);label(w-67,53,'N',23);
+ctx.beginPath();ctx.moveTo(w-58,69);ctx.lineTo(w-68,100);ctx.lineTo(w-58,94);ctx.lineTo(w-48,100);ctx.fillStyle='#fff7e2';ctx.fill();
+const base=ctx.getImageData(0,0,w,h),history=[];
+function preview(run){
+  if(!history.includes(run))history.push(run);
+  ctx.putImageData(base,0,0);
+  trace(runPath(run),'#ff4a32',8);
+  document.querySelector('#event').textContent='Fracture '+(run.line+1)+'  ·  '+run.length+' m';
+}
+preview({line:51,offset:110,length:450});
+document.querySelector('button').onclick=()=>preview(chooseRun(history,Math.random));
+canvas.onpointermove=e=>{
+  const x=Math.round(e.offsetX*w/canvas.clientWidth/k-3430),y=Math.round(2040-e.offsetY*h/canvas.clientHeight/k);
+  document.querySelector('#xy').textContent='X '+x+' m   Y '+y+' m';
+};
+</script>
+</html>

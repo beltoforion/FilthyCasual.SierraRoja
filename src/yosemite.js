@@ -85,8 +85,12 @@ function relief(x,y){
     const rib=p.h*(1-smooth((r-.21)/1.07))*(1-.18*r);
     if(rib>high){high=rib;domeWeight=0}
   }
-  const broken=smooth(high/32)*(1-.81*domeWeight);
-  high=Math.max(0,high+broken*(22*benches+7.5*seams-11*slot));
+  const broken=smooth(high/32)*(1-.39*domeWeight);
+  // Secondary crests and notches break up the rounded caps above
+  // the existing meadow, leaving the low channel and road intact.
+  const spur=1-2*Math.abs(valueNoise(fault*.017,v*.009,13)-.5);
+  high=Math.max(0,high+broken*(29*benches+10*seams-14*slot
+    +smooth((high-34)/60)*(36*spur*spur-13+13*(valueNoise(u*.065,v*.08,14)-.5))));
   // The headwaters cut saddles between spurs. Taper the walls on the
   // backslope so their outer profiles merge into the foothills below.
   const back=smooth((side-92-folds)/80);

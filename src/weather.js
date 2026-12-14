@@ -68,8 +68,7 @@ export function addWeatherSky(sky){
 // Horizontal drift of the near rain and snow in m/s (world x east, y north); the
 // compass rose in the HUD shows the same wind (compass.js).
 export const rainWind=[8.7,-3.1],snowWind=[1.3,-.6];
-// The rain of a shower in fair weather (showers.js) slants with the wind that moves the
-// clouds, and falls only where the shower's map says it rains (showerAt, per drop).
+// Drops slant with the cloud wind and fall only in precipitating air columns.
 export const showerRainWind=[5.7,1.76];
 
 export const rainShader=`
@@ -105,7 +104,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float veil=far?smoothstep(12.,20.,d)*(1.-smoothstep(42.,53.,d)):1.-smoothstep(12.5,17.5,d);
   float gust=.73+.27*sin(.030*at.x-.061*at.y+seconds*.78);
   float opacity=veil*(.30+.48*jitter.z)*gust*smoothstep(1.7,3.8,d);
-  if(shower)opacity*=max(showers.w*showerAt(at.xy).r,3.*max(0.,waterField(at.xy).a-.83));
+  if(!flakes)opacity*=fallingRain(at.xy);
   vec3 cabin=transpose(bodyFrame)*(at-carPos);
   if((abs(cabin.x)<1.02&&abs(cabin.y)<1.58&&cabin.z<1.58&&cabin.z>0.))opacity=0.;
   for(int i=0;i<12;i++){

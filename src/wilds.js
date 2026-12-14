@@ -2,6 +2,7 @@
 // rocks, trees and small plants of its biome. A cell is a pure function of its
 // coordinates: the renderer asks for the cells around the camera, the physics
 // for the trunks around the car, and both always get the same answer.
+import {rangeHeight} from './granite-range.js';
 import {biomes,biomeAt,biomeIndex,noise} from './biomes.js';
 import {clamp,TAU,random} from './cloud.js';
 import {smooth,shoreline,inTown} from './regions.js';
@@ -11,6 +12,16 @@ import {laneEdges} from './side-roads.js';
 export const wildCell=64;
 // The most large elements (rocks, trees) and small plants one cell can hold.
 export const wildLimits={big:40,small:88};
+
+// The western highlands extend into the backcountry. Use the same
+// irregular stand edges for solid trees and the distant canopy.
+export function highlandForest(x,y){
+  const west=smooth((-x-1470+310*(noise(x/360,y/380,180)-.5))/480);
+  const north=smooth((y-1.05*x-1490+370*(noise(x/640,y/580,214)-.5))/830);
+  if(!west||!north)return 0;
+  const gaps=noise(x/124,y/115,172)+.42*noise(x/46,y/44,169);
+  return west*north*(.26+.74*smooth((gaps-.21)/.39))*(1-smooth((rangeHeight(x,y)-85)/85));
+}
 
 // name, chance per point, smallest and largest size in metres.
 // Large elements are tried every 8 m, small plants every 4 m.
@@ -42,6 +53,12 @@ const recipes={
   snow:{big:[['spruce',.030,7,16],['fir',.018,6,15],['spruceOld',.007,13,21],['spruceWorn',.006,7,14],['spruceYoung',.009,2.2,5],['snag',.003,5,12],['fallenSpruce',.002,6,10],
       ['boulderSnow',.04,.6,3],['outcropSnow',.014,1.2,3.6]],
     small:[['dryShrub',.02,.5,1]]},
+  forest:{big:[['spruce',.19,13,26],['fir',.135,12,25],['spruceOld',.087,20,30],
+      ['spruceWorn',.03,11,20],['spruceYoung',.045,3,9],['snag',.008,6,16],['fallenSpruce',.005,6,10],
+      ['boulderGranite',.06,1.1,4.7,{patch:[56,196,.84]}],['boulderSnow',.041,1.2,3.8],['outcropGranite',.022,1.7,5.1]],
+    small:[['fern',.10,.6,1.5],['mushrooms',.012,.3,.5],['dryShrub',.035,.5,1.2]]},
+  alpine:{big:[['outcropGranite',.085,2,6],['boulderGranite',.15,.85,4],['boulderSnow',.05,1,3.8]],
+    small:[['dryShrub',.045,.4,.85],['goldGrass',.04,.5,.9]]},
   coast:{big:[['palm',.02,6,10],['palmFan',.02,3,6],['boulderGranite',.006,.5,1.4]],
     small:[['duneGrass',.16,.7,1.3]]},
 };
@@ -135,7 +152,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
   const roadEdge=route?.pavementDistance??((x,y)=>Math.min(roadDistance(x,y)-4.42,laneEdge?.(x,y)??Infinity));
   function wildness(x,y){
     if(inTown(x,y))return 0;
-    return (1-authored(x,y))*smooth((shoreline(y)-x-14)/14);
+    return 1-authored(x,y);
   }
   // Snow keeps its distance from the warm, authored heart of the map: the
   // climate is milder there, and what snow remains is handed to its neighbours.
@@ -154,7 +171,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
   function place(x,y){
     if(wildness(x,y)<.5)return null;
     if(shoreline(y)-x<118)return {name:'Costa Brava',type:'Coast'};
-    const forced=habitat(x,y);
+    const forced=highlandForest(x,y)>.4?'pines':habitat(x,y);
     return biomes[forced?biomeIndex[forced]:biome(x,y).index];
   }
   // Ground colour: the authored colour, turned towards the biome's soil in open country.
@@ -171,7 +188,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       const patch=smooth((noise(x/m.size,y/m.size,61+i)+.45*noise(x/(m.size*.37),y/(m.size*.37),67+i)-.58)/.26)*m.share*weights[i];
       r+=(m.colour[0]-biomes[i].soil[0])*patch;g+=(m.colour[1]-biomes[i].soil[1])*patch;b+=(m.colour[2]-biomes[i].soil[2])*patch;
     }
-    const grain=.93+.12*noise(x/23,y/23,91);
+    const grain=(.93+.12*noise(x/23,y/23,91))*(1-.27*highlandForest(x,y));
     return [colour[0]+(r*grain-colour[0])*w,colour[1]+(g*grain-colour[1])*w,colour[2]+(b*grain-colour[2])*w];
   }
 
@@ -189,6 +206,10 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
   const names=biomes.map(b=>b.key);
   function recipeAt(x,y,rand){
     if(shoreline(y)-x<118)return recipes.coast;
+    const rise=rangeHeight(x,y);
+    if(rise>85&&rand(0,1)<smooth((rise-85)/85))return recipes.alpine;
+    const cover=highlandForest(x,y);
+    if(cover>0&&rand(0,1)<cover)return recipes.forest;
     const forced=habitat(x,y);
     if(forced)return recipes[forced];
     const {weights}=biome(x,y);
@@ -197,12 +218,18 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     while(i<weights.length-1&&(pick-=weights[i])>0)i++;
     return recipes[names[i]];
   }
+  function submerged(x,y){
+    const w=route?.hydrology;
+    if(!w?.waterAt)return false;
+    const level=w.waterAt(x,y);
+    return level!=null&&level>w.bedAt(x,y);
+  }
   function generate(ix,iy){
     const rand=random(cellSeed(ix,iy)),big=[],small=[],obstacles=[],ox=ix*wildCell,oy=iy*wildCell;
     const cx=ox+wildCell/2,cy=oy+wildCell/2;
     function put(list,name,x,y,size,isSmall){
       const made=models[name];
-      if(!made||route?.plantable&&!route.plantable(x,y)||roadEdge(x,y)<=(isSmall?0:wildRadius(name,size)))return;
+      if(!made||route?.plantable&&!route.plantable(x,y)||submerged(x,y)||roadEdge(x,y)<=(isSmall?0:wildRadius(name,size)))return;
       const t=wildInstance(made,name,x,y,surface(x,y),size,isSmall,rand,slopes);
       if(name==='fallenSpruce'){
         // Solid along its whole length: the root plate and the trunk (modelled 10 m, lying along its own x).
@@ -222,7 +249,11 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     }
     for(const [list,points,isSmall,limit] of [[big,8,false,wildLimits.big],[small,16,true,wildLimits.small]]){
       const pitch=wildCell/points;
-      for(let j=0;j<points;j++)for(let i=0;i<points;i++){
+      // Interleave rows so reaching the instance limit in dense stands
+      // does not leave a bare strip along one edge of every cell.
+      const dense=highlandForest(cx,cy)>0;
+      for(let row=0;row<points;row++)for(let i=0;i<points;i++){
+        const j=dense?(row*5+i*3)%points:row;
         const jx=rand(.08,.92),jy=rand(.08,.92),dice=rand(0,1),size=rand(0,1),keep=rand(0,1);
         const recipe=recipeAt(ox+(i+.5)*pitch,oy+(j+.5)*pitch,rand);
         const x=ox+(i+jx)*pitch,y=oy+(j+jy)*pitch;
@@ -253,7 +284,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
   const species=new Map();
   for(const [name,ids] of Object.entries(models))for(const id of ids)species.set(id,name);
   function unsuitable(x,y){
-    const wet=route.hydrology?.waterAt?route.hydrology.waterAt(x,y)!=null:
+    const wet=route.hydrology?.waterAt?submerged(x,y):
       route.tsunami?.levelAt(x,y)!=null||route.inlandWater?.(x,y)?.depth>0;
     return route.fire?.active&&route.fire.charAt(x,y)||wet||Math.abs(route.lava?.height(x,y)??0)>.05||
       route.impacts.active&&route.impacts.clears(x,y);

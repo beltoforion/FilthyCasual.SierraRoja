@@ -100,7 +100,7 @@ export function waterLevel(route,x,y,sigma=2.25){
 // a bridge, a jetty or a quay, or still in the air over the water.
 export function waterDepth(route,x,y,bottom=-Infinity){
   if(stillWater(route,x,y)==null){
-    const connected=route.ground?suppliedDepth(route.ground,x,y,route.hydrology?.banks)>0:x>=shoreline(y);
+    const connected=route.hydrology?.waterAt?route.hydrology.waterAt(x,y)!=null:route.ground?suppliedDepth(route.ground,x,y,route.hydrology?.banks)>0:x>=shoreline(y);
     if(!connected)return 0;
   }
   return waterLevel(route,x,y)-Math.max(groundOf(route)(x,y),bottom);

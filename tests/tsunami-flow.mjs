@@ -63,6 +63,12 @@ import {makeTsunamiFlow,tsunamiGrid,settleTsunami} from '../src/tsunami-flow.js'
 // physical gauge, interpolating the four neighbouring cell centres.
 const route=makeCourse(),f=makeTsunamiFlow({ground:route.ground,shoreline});
 const {x0,y0,nx,dx}=tsunamiGrid;
+// Offshore drawdown must not expose a false flat floor above the solver.
+for(const x of [800,864,912,1120,1360]){
+  const y=-96,k=(y-y0)/dx*nx+(x-x0)/dx;
+  assert.ok(f.bed[k]<-5);
+  assert.equal(f.bed[k],Math.fround(route.ground(x,y)));
+}
 function gauge(x,y){
   const u=(x-x0)/dx,v=(y-y0)/dx,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
   const k=j*nx+i;

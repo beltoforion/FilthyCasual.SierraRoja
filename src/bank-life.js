@@ -9,7 +9,6 @@ import {barkGrain,treeLods} from './foliage.js';
 import {alder,cattails,cottonGrass,lichenStone,sedgeTussock} from './birch-flora.js';
 import {noise} from './biomes.js';
 import {smooth} from './regions.js';
-import {valleyOpening} from './granite-valley.js';
 import {inlandWater,shoreAt,waterPlan,waterRegions} from './waters.js';
 import {bridgeDeck,decks} from './bridges.js';
 import {makeBankHabitat} from './bank-habitat.js';
@@ -389,7 +388,6 @@ export function* addBankLife(land,route,works){
       grade:grade(t.x,t.y),mirror:false,bank,successor:true,living:true});
   }
   function tree(kind,x,y,height,z=elevation(x,y)){
-    if(valleyOpening(x,y))return false;
     const [crown,trunk]=treeShape[kind],gap=Math.max(2.2,crown*height*1.5);
     if(!route.plantable(x,y)||crowded(x,y,gap))return false;
     const ids=index[kind],a=rand(0,TAU);
@@ -564,13 +562,13 @@ export function* addBankLife(land,route,works){
       if(due())yield;
       for(let i=1;i<field.nx-1;i++){
         const k=j*field.nx+i,h=field.level[k]-field.target[k];
-        if(!field.weight[k]||h<(field.bounds?-1.25:-.48)||h>.28||field.shore[k]<-5||field.sand?.[k]>.48||field.rock?.[k]>.45)continue;
+        if(!field.weight[k]||h<-.48||h>.28||field.shore[k]<-5||field.sand?.[k]>.48||field.rock?.[k]>.45)continue;
         const x=field.x0+i*field.step,y=field.y0+j*field.step;
-        if(noise(x/14,y/14,95)<.55||succession(0,1)>.38||valleyOpening(x,y))continue;
+        if(noise(x/14,y/14,95)<.55||succession(0,1)>.38)continue;
         if(Math.hypot(...slopes(x,y))>.48)continue;
         const deep=field.level[k]-elevation(x,y);
-        if(deep<(field.bounds?-1.25:-.48)||deep>.32)continue;
-        const kind=field.bounds?'duneGrass':deep>.015?(succession(0,1)<.7?'reeds':'cattail'):'sedge';
+        if(deep<-.48||deep>.32)continue;
+        const kind=deep>.015?(succession(0,1)<.7?'reeds':'cattail'):'sedge';
         for(let n=0;n<3;n++)plant(kind,x+succession(-.81,.81),y+succession(-.81,.81),succession(.61,1.12));
       }
     }

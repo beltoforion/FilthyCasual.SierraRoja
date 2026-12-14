@@ -140,6 +140,7 @@ mat3 shapeFaces(vec3 ax,vec3 ay,vec3 az,vec3 toEye,vec3 reference,float wrap,boo
     boxChief=seen.x>=seen.y&&seen.x>=seen.z?0:seen.y>=seen.z?1:2;
     boxFacing=n[boxChief];
     shapeLayer=2.;
+    if(surfaceType==M_riftWall||surfaceType==M_solidRock)shapeExtent.w=3.;
   }else if(primitive.x>0.){
     bool airy=airySplat(surfaceType,batchKind,sky)||mirrorIndex>=0;
     bool shaped=primitive.z>1.5||(!airy&&(primitive.z<.5||builtSplat(surfaceType,batchKind)));
@@ -178,8 +179,8 @@ mat3 shapeFaces(vec3 ax,vec3 ay,vec3 az,vec3 toEye,vec3 reference,float wrap,boo
     // darker, in the shade most of all (measured against them by day).
     if(batchKind==5&&litSwitch.x>.5&&!night)
       for(int i=0;i<3;i++)faceTone[i]*=.86;
-    // 1: the grain; 2: inside a house; from 10: a surface of a house (buildings/house-shader.js).
-    shapeExtent.w=surfaceType==M_houseRoom?2.:realism.x>.5&&!liquid?(surfaceType==M_plain&&fract(surface.a)>.03?10.+floor(fract(surface.a)*16.+.5):1.):0.;
+    // 1: grain, 2: interior, 3: jointed basalt, 10 and up: house surfaces.
+    if(surfaceType!=M_riftWall&&surfaceType!=M_solidRock)shapeExtent.w=surfaceType==M_houseRoom?2.:realism.x>.5&&!liquid?(surfaceType==M_plain&&fract(surface.a)>.03?10.+floor(fract(surface.a)*16.+.5):1.):0.;
   }else if(shape>0&&!sky&&!glows){
     // Faces are lit by their normals where the game lights a splat by its normal. Leaves,
     // grass and vehicles it lights as facing up, whatever their splats' directions: their
@@ -205,6 +206,16 @@ float boxGrain(vec3 at,float pixel){
   if(fine>0.)g+=.09*fine*(boxNoise(at*11.)-.5);
   return g;
 }
+// Cross joints and fluting follow each column, including on its cap.
+float basaltGrain(vec3 hit,vec3 extent,float pixel){
+  vec3 p=hit+extent*9.3;
+  float coarse=boxNoise(p*vec3(3.,3.,.46));
+  float chips=boxNoise(p*8.);
+  float joint=abs(fract(p.z*.73+.22*coarse+.07*chips)-.5);
+  float detail=1.-smoothstep(.06,.36,pixel);
+  float crack=1.-smoothstep(.008,.05,joint);
+  return .73+1.1*coarse+detail*(.84*(chips-.5)-.68*crack);
+}
 ${houseFragment}
 uniform vec3 shadowing,shadowTint,litSun,litSky;
 uniform vec4 litSwitch;
@@ -221,11 +232,13 @@ vec3 shapeSunShadow(float depth,float own,bool caster){
   }
   return mix(vec3(1),shadowTint,max(clamp(own,0.,1.),thrown));
 }`,
+  compactShapeTint:`      if(shapeExtent.w==3.)tint*=basaltGrain(shapeHit,shapeExtent.xyz,depth/focal);`,
   shapeTint:`      if(shapeFrame.w>.5)tint*=shapeSunShadow(depth,exact==3?faceValue:stageShade,shapeFrame.w>1.5);
       // The plaster of the facades' bays runs on from box to box: its stains are fixed to the world.
       if(shapeExtent.w>.5)tint*=boxGrain(batchKind==5&&abs(shapeExtent.w-11.)<.1?eye+depth*(forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal):shapeHit+7.3*shapeExtent.xyz,depth/focal);
       if(shapeExtent.w>9.5){
         vec3 sight=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
         tint*=houseSurface(int(shapeExtent.w-9.5),shapeHit,shapeExtent.xyz,eye+depth*sight,depth/focal);
-      }else if(shapeExtent.w>1.5)tint*=roomVignette(shapeHit,shapeExtent.xyz);`,
+      }else if(shapeExtent.w==3.)tint*=basaltGrain(shapeHit,shapeExtent.xyz,depth/focal);
+      else if(shapeExtent.w>1.5)tint*=roomVignette(shapeHit,shapeExtent.xyz);`,
 };

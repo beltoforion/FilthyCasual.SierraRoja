@@ -370,7 +370,7 @@ console.log('Vulkan: Speicher und Heilungswelle ok');
   assert.match(lavaFragmentShader,/vec3 lavaTint\(vec3 tint\)/);
   const html=readFileSync('index.html','utf8'),main=readFileSync('src/main.js','utf8');
   assert.match(html,/<button id="volcano" data-key="KeyK"/,'der Knopf mit der Taste K');
-  assert.match(html,/Vulkanausbruch<\/dt><dd><kbd>K<\/kbd>/);
+  assert.match(html,/Volcanic eruption<\/dt><dd><kbd>K<\/kbd>/);
   assert.match(main,/el\('volcano'\)\.onclick=erupt/);
   assert.equal((html.match(/data-key="KeyK"/g)??[]).length,1,'die Taste K ist nur einmal vergeben');
   assert.ok(lavaRheology.solidus>0);

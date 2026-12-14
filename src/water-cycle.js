@@ -1,25 +1,31 @@
 import {advanceDrought} from './bank-habitat.js';
-import {makeWaterAir} from './water-air.js';
+import {makeWaterAir,mmPerHour} from './water-air.js';
+
+// All fluxes use simulation time. A warm, clear open-water reference
+// of 5.2 mm/day (Lake Mead), with lower demand at night or in a storm.
+// At permeability .64, initially dry soil admits ~15 mm/h. Once filled,
+// the deeper layer limits seepage to ~14 mm/day (FAO loam ranges).
+const mmPerDay=mmPerHour/24;
+const evaporation=5.2*mmPerDay,uptake=24*mmPerHour,percolation=34*mmPerDay;
 
 // The same depths and velocities serve both fast gravity waves and slow
 // runoff. In quiet weather the inertia-free limit needs only one step/s.
-// Perennial channels have a supplied base flow. Only excess storage can
-// drain out of them. The sea is an open boundary in the slow regime.
+// The channel solver moves in-bank storage. Overbank water can leave
+// across any submerged saddle. The sea is an open boundary in the slow regime.
 export function makeWaterCycle(flow,{reserve,marine,permeability}){
   const {bed,depth,vx,vy,nx,ny,dx}=flow,n=depth.length;
   const field=()=>new Float32Array(n);
-  const wetTime=field(),quietTime=field(),soil=field(),delta=field(),snow=field();
+  const wetTime=field(),quietTime=field(),soil=new Float64Array(n),delta=field(),snow=new Float64Array(n);
   const marshAge=field(),marshStage=field();
   const air=makeWaterAir(flow);
   // Fluxes across the model boundary, in cell-metres. Multiplying by
   // dx² gives cubic metres. Phase changes are internal transfers.
   const budget={precipitation:0,groundwater:0,ocean:0,springs:0};
-  // Compressed weather time for gameplay. All rates in metres per game
-  // second. A prolonged thunderstorm can saturate even permeable soil.
   function weather(dt,forcing={}){
     const {storm,snow:freezing,night}=forcing;
     air.advance(dt,forcing);
-    const evap=freezing ? 0 : night ? .00014 : .00035;
+    const demand=freezing?0:evaporation*dt*(night ? .4 : 1)*(storm ? .08 : 1);
+    const thaw=freezing?0:dt*mmPerHour*(storm?2:night ? .2 : 1);
     let wet=false,precipitation=0,groundwater=0,ocean=0;
     for(let k=0;k<n;k++){
       const tile=air.tiles[k],input=air.external[tile]+air.rain[tile];
@@ -27,30 +33,32 @@ export function makeWaterCycle(flow,{reserve,marine,permeability}){
       if(marine[k]){
         // In the open sea the reservoir replenishes evaporation and
         // absorbs precipitation without changing the mean boundary level.
-        const moisture=depth[k]>.04?evap*dt*.36:0;
+        const moisture=Math.min(depth[k],demand);
         air.vapour[tile]+=moisture;ocean+=input-moisture;
         continue;
       }
-      let h=Math.max(0,depth[k]-reserve[k]);
+      let h=depth[k];
       if(h===0&&!input&&!soil[k]&&!snow[k]&&!wetTime[k]&&!quietTime[k]&&!reserve[k])continue;
       if(freezing)snow[k]+=input;
       else h+=input;
       // The pack stores water equivalent, not visual snow thickness.
       // Rain on snow and warm daylight release meltwater more rapidly.
-      const melt=freezing?0:Math.min(snow[k],dt*(storm ? .0014 : night ? .00026 : .00094));
+      const melt=Math.min(snow[k],thaw);
       snow[k]-=melt;h+=melt;
-      const capacity=.018+.035*permeability[k];
-      const infiltration=Math.min(h,Math.max(0,capacity-soil[k]),dt*(.00035+.00165*permeability[k]));
+      const p=permeability[k],capacity=.018+.035*p;
+      const infiltration=Math.min(h,Math.max(0,capacity-soil[k]),dt*uptake*p);
       soil[k]+=infiltration;h-=infiltration;
-      const drainage=Math.min(soil[k],dt*.00012);
+      const drainage=Math.min(soil[k],dt*percolation*p*p);
       soil[k]-=drainage;groundwater+=drainage;
-      const demand=evap*dt*(storm ? .08 : 1);
       const surfaceLoss=Math.min(h,demand);
       const soilLoss=Math.min(soil[k],(demand-surfaceLoss)*.22);
       h-=surfaceLoss;soil[k]-=soilLoss;
       air.vapour[tile]+=surfaceLoss+soilLoss;
-      depth[k]=reserve[k]+h;
-      if(h>.001)wet=true;
+      // The in-bank reserve only limits lateral runoff. It cannot
+      // replenish evaporated water or water absorbed by the bed.
+      depth[k]=h;
+      if(reserve[k]>h)reserve[k]=h;
+      if(h-reserve[k]>.001)wet=true;
     }
     budget.precipitation+=precipitation;budget.groundwater+=groundwater;budget.ocean+=ocean;
     return wet;
@@ -58,10 +66,10 @@ export function makeWaterCycle(flow,{reserve,marine,permeability}){
 
   // At most a fifth of the donor's available column per face. Equal
   // opposite transfers cannot make even a four-way outlet go negative.
-  function face(i,j,velocity){
+  function face(i,j,velocity,barrier){
     const slope=bed[i]+depth[i]-bed[j]-depth[j];
     const a=slope>0?i:j,b=slope>0?j:i;
-    const available=depth[a]-reserve[a];
+    const available=barrier?Math.min(depth[a]-reserve[a],bed[a]+depth[a]-barrier[i]):depth[a]-reserve[a];
     if(available<=0||marine[a])return;
     const drop=Math.abs(slope);
     const q=Math.min(.2*available,.18*drop);
@@ -72,8 +80,8 @@ export function makeWaterCycle(flow,{reserve,marine,permeability}){
   function runoff(){
     delta.fill(0);vx.fill(0);vy.fill(0);
     for(let j=0,k=0;j<ny;j++)for(let i=0;i<nx;i++,k++){
-      if(i+1<nx)face(k,k+1,vx);
-      if(j+1<ny)face(k,k+nx,vy);
+      if(i+1<nx)face(k,k+1,vx,flow.barriers?.east);
+      if(j+1<ny)face(k,k+nx,vy,flow.barriers?.north);
     }
     let wet=false;
     for(let k=0;k<n;k++){

@@ -24,7 +24,7 @@
 <symbol id="i-noon" viewBox="0 0 24 24"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z"/></symbol>
 <symbol id="i-evening" viewBox="0 0 24 24"><path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M3 9l2 2m14 0 2-2M12 2v6m-3-3 3 3 3-3"/></symbol>
 <symbol id="i-night" viewBox="0 0 24 24"><path d="M20.7 14.2A9.1 9.1 0 0 1 9.8 3.3a9.1 9.1 0 1 0 10.9 10.9ZM17 3v5m-2.5-2.5h5m1 3.5v2m-1-1h2"/></symbol>
-<symbol id="i-day" viewBox="0 0 24 24"><path d="M5 20a3.7 3.7 0 0 1 .3-7.4 6 6 0 0 1 11.6-.6 4 4 0 1 1 1.1 8ZM12 8a4.2 4.2 0 0 1 7.7 1.6M15 2v1M9 4l1 1m10 0 1-1M22 9h1"/></symbol>
+<symbol id="i-day" viewBox="0 0 24 24"><path d="M5 15a4 4 0 0 1 .3-8 7 7 0 0 1 13.4 1A3.5 3.5 0 0 1 19 15M9 14l-2 4m7-3-3 6m7-5-2 4"/></symbol>
 <symbol id="i-storm" viewBox="0 0 24 24"><path d="M6 16H5a4 4 0 0 1 .3-8 6.5 6.5 0 0 1 12.5-.2 4.1 4.1 0 1 1 0 8.2H17M12 10l-4 6h5l-2 6 6-9h-5l1-3"/></symbol>
 <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10M9 4l3 3 3-3M9 20l3-3 3 3M4 10.5l4-1-1-4m10 13-1-4 4-1M7 18.5l1-4-4-1m16-3-4-1 1-4"/></symbol>
 <symbol id="i-supercell" viewBox="0 0 24 24"><path d="M3 8c0-2 5-4 10-4s9 1 9 4-6 5-11 5-7-1-7-3 5-3 9-3 6 .5 5 2-6 2-9 1M6 15q5 3 12 0m-9 4q2 2 6 0"/></symbol>
@@ -61,11 +61,11 @@
       </div>
     </div>
     <div class="picker">
-      <button id="weather-toggle" type="button" class="trigger" aria-label="Weather" title="Weather" aria-expanded="false" aria-controls="weather-panel"><svg aria-hidden="true"><use href="#i-day"/></svg><span>Partly cloudy</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button id="weather-toggle" type="button" class="trigger" aria-label="Weather" title="Weather" aria-expanded="false" aria-controls="weather-panel"><svg aria-hidden="true"><use href="#i-day"/></svg><span>Scattered showers</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
       <div id="weather-panel" class="choices" role="group" aria-label="Weather" hidden>
         <strong>Weather</strong>
         <button data-weather="clear" aria-pressed="false"><svg aria-hidden="true"><use href="#i-noon"/></svg>Clear</button>
-        <button data-weather="day" aria-pressed="true"><svg aria-hidden="true"><use href="#i-day"/></svg>Partly cloudy</button>
+        <button data-weather="day" aria-pressed="true"><svg aria-hidden="true"><use href="#i-day"/></svg>Scattered showers</button>
         <button data-weather="storm" aria-pressed="false"><svg aria-hidden="true"><use href="#i-storm"/></svg>Thunderstorm</button>
         <button data-weather="snow" aria-pressed="false"><svg aria-hidden="true"><use href="#i-snow"/></svg>Snow</button>
         <button id="supercell" class="separate" aria-pressed="false" title="Toggle the supercell and its tornado independently of the weather"><svg aria-hidden="true"><use href="#i-supercell"/></svg>Supercell</button>
@@ -79,12 +79,13 @@
         <button id="tornado-here" data-key="KeyN" title="Spawn a tornado 350 m ahead of your vehicle"><svg aria-hidden="true"><use href="#i-tornado"/></svg>Tornado</button>
         <div class="wave-options" role="group" aria-label="Launch tsunami at Costa Clara">
           <div><svg aria-hidden="true"><use href="#i-tsunami"/></svg>Tsunami</div>
-          <button data-wave="5" aria-label="Launch 5 m tsunami">5 m</button>
-          <button data-wave="15" aria-label="Launch 15 m tsunami">15 m</button>
-          <button data-wave="30" aria-label="Launch 30 m tsunami">30 m</button>
+          <button data-wave="5" data-key="Digit1" aria-label="Launch 5 m tsunami">5 m</button>
+          <button data-wave="15" data-key="Digit2" aria-label="Launch 15 m tsunami">15 m</button>
+          <button data-wave="30" data-key="Digit3" aria-label="Launch 30 m tsunami">30 m</button>
+          <button data-wave="50" data-key="Digit4" aria-label="Launch 50 m tsunami">50 m</button>
         </div>
         <button id="volcano" data-key="KeyK" title="Trigger an eruption at Volcán Tizón"><svg aria-hidden="true"><use href="#i-volcano"/></svg>Volcanic eruption</button>
-        <button id="fissure" title="Open a 750 m fissure at La Grieta on the northern loop"><svg aria-hidden="true"><use href="#i-fissure"/></svg>Fissure eruption</button>
+        <button id="fissure" data-key="KeyF" title="Open or reactivate a random section of the fault system"><svg aria-hidden="true"><use href="#i-fissure"/></svg>Fissure eruption</button>
         <button id="reset-environment" class="separate undo" title="Repair damage and clear tracks across the world"><svg aria-hidden="true"><use href="#i-reset"/></svg>Reset world</button>
       </div>
     </div>
@@ -98,7 +99,7 @@
         <button data-camera="1" aria-pressed="false"><svg aria-hidden="true"><use href="#i-orbit"/></svg>Orbit</button>
         <button data-camera="2" aria-pressed="false"><svg aria-hidden="true"><use href="#i-car"/></svg>Hood</button>
         <button data-camera="free" aria-pressed="false" title="Free camera (G)"><svg aria-hidden="true"><use href="#i-free"/></svg>Free camera</button>
-        <button id="mirror-toggle" class="separate" aria-pressed="false"><svg aria-hidden="true"><use href="#i-mirror"/></svg>Rearview mirror</button>
+        <button id="mirror-toggle" class="separate" data-key="KeyP" aria-pressed="false"><svg aria-hidden="true"><use href="#i-mirror"/></svg>Rearview mirror</button>
       </div>
     </div>
     <button id="lights" aria-label="Headlights" aria-pressed="true" title="Headlights (L)"><svg aria-hidden="true"><use href="#i-light"/></svg></button>
@@ -119,6 +120,13 @@
   <div id="compass" class="compass" role="img" aria-label="Compass" hidden></div>
     <div class="world-age" title="Simulation time since the last world reset">
       <span>World age</span><strong id="world-time" role="timer" aria-label="Time since world reset">00:00:00</strong>
+      <div class="time-lapse">
+        <select id="time-rate" aria-label="Simulation speed" aria-keyshortcuts="Z" title="Time-lapse · Z toggles normal speed">
+          <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
+          <option value="10">10×</option><option value="30">30×</option><option value="60">60×</option>
+        </select>
+        <output id="time-actual" hidden aria-label="Actual simulation speed"></output>
+      </div>
       <button id="timer-reset" aria-label="Reset world" title="Reset world and clear all changes"><svg aria-hidden="true"><use href="#i-reset"/></svg></button>
     </div>
   <canvas id="rearview" width="320" height="100" aria-label="Rearview mirror" hidden></canvas>
@@ -171,8 +179,7 @@
     <input id="sun-azimuth" type="range" min="0" max="360" step="0.1">
     <label for="sun-elevation">Sun elevation <output id="sun-elevation-value" for="sun-elevation"></output></label>
     <input id="sun-elevation" type="range" min="-4" max="90" step="0.1">
-    <label class="toggle" for="realistic-light">Realistic light, haze and tone curve <input id="realistic-light" type="checkbox" checked></label>
-    <label class="toggle" for="quality">Quality <select id="quality" title="High enables full shadows, ambient occlusion and light shafts. Medium (default) reduces shadow resolution and light shaft detail and disables ambient occlusion. Low also disables light shafts and surface variation."><option value="hoch">High</option><option value="mittel" selected>Medium</option><option value="niedrig">Low</option></select></label>
+    <label class="toggle" for="quality">Quality <select id="quality" title="High uses full resolution and detail. Medium renders at 84% with lighter shadows and less detail. Low renders at 64% with simpler scenery and no object shadow maps or light shafts."><option value="hoch">High · 100%</option><option value="mittel" selected>Medium · 84%</option><option value="niedrig">Low · 64%</option></select></label>
     <label for="cloud-height">Cloud height <output id="cloud-height-value" for="cloud-height">100%</output></label>
     <input id="cloud-height" type="range" min="0" max="150" step="1" value="100">
     <label class="toggle" for="primitive">Primitive <select id="primitive" title="Draws the same splats with another primitive, for comparison. Gaussian: the normal look. Box / Hard ellipsoid: the solid world as opaque, hard-edged cuboids or ellipsoids. Hybrid: only built things as boxes. Everything: clouds, water and foliage too."><option value="gauss" selected>Gaussian</option><option value="box">Box</option><option value="hard">Hard ellipsoid</option><option value="hybrid">Hybrid (built things as boxes)</option><option value="allbox">Box, everything</option></select></label>
@@ -181,68 +188,102 @@
     <button id="reset-render">Reset to defaults</button>
     <button id="save-report" title="Saves how this start and the one before went on this machine, and the frame times since, as a file">Save load report</button>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
-<dialog id="world-atlas" ><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="close-atlas" aria-label="Close world map">×</button></div>
+<dialog id="world-atlas" ><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="atlas-faults" aria-pressed="false" title="Show the full fissure system">Fissures</button><button id="close-atlas" aria-label="Close world map">×</button></div>
 <svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>
 <ul id="atlas-legend" aria-label="Zones"></ul>
 <h3>Fast travel</h3><div id="destinations"></div></dialog>
-<dialog id="guide" ><div class="dialog-head"><h2>Controls</h2><span>Splatdrive <strong data-program-version>…</strong></span><button id="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-  <h3>Driving</h3>
-  <dl>
-    <div><dt>Accelerate</dt><dd><kbd>W</kbd> <kbd>↑</kbd></dd></div>
-    <div><dt>Brake or reverse</dt><dd><kbd>S</kbd> <kbd>↓</kbd></dd></div>
-    <div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd> <kbd>→</kbd></dd></div>
-    <div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div>
-    <div><dt>Headlights</dt><dd><kbd>L</kbd></dd></div>
-    <div><dt>Switch vehicle</dt><dd><kbd>T</kbd></dd></div>
-    <div><dt>Reset at the starting point</dt><dd><kbd>R</kbd></dd></div>
-  </dl>
-  <p>Press T to cycle through the rally car, sports car and plane. Switching to a car in midair makes it fall. Drive into deep water to turn your car into a boat.</p>
-  <h3>View and navigation</h3>
-  <dl>
-    <div><dt>Cycle camera views</dt><dd><kbd>C</kbd></dd></div>
-    <div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div>
-    <div><dt>Toggle HUD</dt><dd><kbd>U</kbd></dd></div>
-    <div><dt>Metrics and graphics</dt><dd><kbd>F2</kbd></dd></div>
-  </dl>
-  <p>Hold the left mouse button and drag to look around. Scroll to zoom in orbit view or adjust the free camera speed.</p>
-  <h3>Free camera</h3>
-  <dl>
-    <div><dt>Toggle free camera</dt><dd><kbd>G</kbd></dd></div>
-    <div><dt>Move</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>
-    <div><dt>Move up or down</dt><dd><kbd>E</kbd> <kbd>Q</kbd></dd></div>
-    <div><dt>Move faster</dt><dd><kbd>Shift</kbd></dd></div>
-    <div><dt>Bring vehicle here</dt><dd><kbd>Enter</kbd></dd></div>
-  </dl>
-  <h3>Boat</h3>
-  <dl>
-    <div><dt>Forward or reverse</dt><dd><kbd>W</kbd> <kbd>S</kbd></dd></div>
-    <div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
-    <div><dt>Cut throttle</dt><dd><kbd>Space</kbd></dd></div>
-    <div><dt>Choose a car for land</dt><dd><kbd>T</kbd></dd></div>
-  </dl>
-  <h3>Plane</h3>
-  <dl>
-    <div><dt>Increase throttle</dt><dd><kbd>E</kbd> <kbd>Shift</kbd></dd></div>
-    <div><dt>Decrease throttle</dt><dd><kbd>Q</kbd></dd></div>
-    <div><dt>Pitch up or down</dt><dd><kbd>S</kbd> <kbd>W</kbd></dd></div>
-    <div><dt>Steer or bank</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
-    <div><dt>Wheel brakes or flaps</dt><dd><kbd>Space</kbd></dd></div>
-    <div><dt>Toggle auto-level</dt><dd><kbd>H</kbd></dd></div>
-    <div><dt>Invert pitch controls</dt><dd><kbd>I</kbd></dd></div>
-  </dl>
-  <h3>Disasters</h3>
-  <dl>
-    <div><dt>Meteor shower</dt><dd><kbd>V</kbd></dd></div>
-    <div><dt>Tornado</dt><dd><kbd>N</kbd></dd></div>
-    <div><dt>Volcanic eruption</dt><dd><kbd>K</kbd></dd></div>
-    <div><dt>Single meteor</dt><dd><kbd>X</kbd></dd></div>
-    <div><dt>Wildfire</dt><dd><kbd>B</kbd></dd></div>
-  </dl>
-  <h3>Credits</h3>
-  <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>
-  <p>Tree scan in Puerto Sol · <a target="_blank" rel="noopener" href="https://sketchfab.com/3d-models/tree-scaniverse-3d-gaussian-splat-ply-6fa62a71aa184963a5082c4436e07920">Tree – Scaniverse 3D Gaussian Splat ply</a> by Kana (@kana2205), <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. Converted to two splat levels of detail for the game.</p>
-  <h3>Legal notice</h3>
-  <p class="impressum">Information under Section 5 of the German Digital Services Act (DDG)<br>Ingo Berg<br>Münzbachtal 21<br>09599 Freiberg<br>Email: webmaster@computerspielereien.de</p>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="dialog-head">
+    <h2 id="guide-title">Controls</h2>
+    <span>Splatdrive <strong data-program-version>…</strong></span>
+    <button id="close" aria-label="Close" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <select id="guide-category" aria-label="Control category"></select>
+  <div class="guide-grid">
+    <section data-guide="car">
+      <h3><svg aria-hidden="true"><use href="#i-car"/></svg>Driving</h3>
+      <dl>
+        <div><dt>Accelerate</dt><dd><kbd>W</kbd> or <kbd>↑</kbd></dd></div>
+        <div><dt>Brake or reverse</dt><dd><kbd>S</kbd> or <kbd>↓</kbd></dd></div>
+        <div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></dd></div>
+        <div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div>
+        <div><dt>Headlights</dt><dd><kbd>L</kbd></dd></div>
+        <div><dt>Switch vehicle</dt><dd><kbd>T</kbd></dd></div>
+        <div><dt>Return to start</dt><dd><kbd>R</kbd></dd></div>
+      </dl>
+      <p>Cycle between the rally car, sports car and plane with T.</p>
+    </section>
+    <section data-guide="plane">
+      <h3><svg aria-hidden="true"><use href="#i-plane"/></svg>Plane</h3>
+      <dl>
+        <div><dt>Increase throttle</dt><dd><kbd>E</kbd> or <kbd>Shift</kbd></dd></div>
+        <div><dt>Decrease throttle</dt><dd><kbd>Q</kbd></dd></div>
+        <div><dt>Pitch up or down</dt><dd><kbd>S</kbd> <kbd>W</kbd></dd></div>
+        <div><dt>Steer or bank</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
+        <div><dt>Wheel brakes or flaps</dt><dd><kbd>Space</kbd></dd></div>
+        <div><dt>Toggle auto-level</dt><dd><kbd>H</kbd></dd></div>
+        <div><dt>Invert pitch controls</dt><dd><kbd>I</kbd></dd></div>
+      </dl>
+      <p>Switching to a car in midair puts the car in free fall.</p>
+    </section>
+    <section data-guide="forces">
+      <h3><svg aria-hidden="true"><use href="#i-forces"/></svg>Disasters</h3>
+      <dl>
+        <div><dt>Single meteor</dt><dd><kbd>X</kbd></dd></div>
+        <div><dt>Meteor shower</dt><dd><kbd>V</kbd></dd></div>
+        <div><dt>Tornado</dt><dd><kbd>N</kbd></dd></div>
+        <div><dt>Wildfire</dt><dd><kbd>B</kbd></dd></div>
+        <div><dt>Volcanic eruption</dt><dd><kbd>K</kbd></dd></div>
+        <div><dt>Fissure eruption</dt><dd><kbd>F</kbd></dd></div>
+        <div><dt>Tsunami · 5 m</dt><dd><kbd>1</kbd></dd></div>
+        <div><dt>Tsunami · 15 m</dt><dd><kbd>2</kbd></dd></div>
+        <div><dt>Tsunami · 30 m</dt><dd><kbd>3</kbd></dd></div>
+        <div><dt>Tsunami · 50 m</dt><dd><kbd>4</kbd></dd></div>
+      </dl>
+    </section>
+    <section data-guide="boat">
+      <h3><svg aria-hidden="true"><use href="#i-boat"/></svg>Boat</h3>
+      <dl>
+        <div><dt>Forward or reverse</dt><dd><kbd>W</kbd> <kbd>S</kbd></dd></div>
+        <div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
+        <div><dt>Cut throttle</dt><dd><kbd>Space</kbd></dd></div>
+        <div><dt>Choose a car for land</dt><dd><kbd>T</kbd></dd></div>
+      </dl>
+      <p>Drive into deep water to switch to a boat.</p>
+    </section>
+    <section data-guide="free">
+      <h3><svg aria-hidden="true"><use href="#i-free"/></svg>Free camera</h3>
+      <dl>
+        <div><dt>Toggle free camera</dt><dd><kbd>G</kbd></dd></div>
+        <div><dt>Move</dt><dd><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div>
+        <div><dt>Move up or down</dt><dd><kbd>E</kbd> <kbd>Q</kbd></dd></div>
+        <div><dt>Move faster</dt><dd><kbd>Shift</kbd></dd></div>
+        <div><dt>Adjust speed</dt><dd>Scroll</dd></div>
+        <div><dt>Bring vehicle here</dt><dd><kbd>Enter</kbd></dd></div>
+      </dl>
+    </section>
+    <section data-guide="camera">
+      <h3><svg aria-hidden="true"><use href="#i-camera"/></svg>View and navigation</h3>
+      <dl>
+        <div><dt>Cycle camera views</dt><dd><kbd>C</kbd></dd></div>
+        <div><dt>Rearview mirror</dt><dd><kbd>P</kbd></dd></div>
+        <div><dt>World map and fast travel</dt><dd><kbd>M</kbd></dd></div>
+        <div><dt>Toggle time-lapse</dt><dd><kbd>Z</kbd></dd></div>
+        <div><dt>Toggle HUD</dt><dd><kbd>U</kbd></dd></div>
+        <div><dt>Metrics and graphics</dt><dd><kbd>F2</kbd></dd></div>
+        <div><dt>Look around</dt><dd>Left drag</dd></div>
+        <div><dt>Orbit zoom</dt><dd>Scroll</dd></div>
+      </dl>
+    </section>
+  </div>
+  <details>
+    <summary>Credits and legal notice</summary>
+    <h3>Credits</h3>
+    <p>Yosemite Valley forest coverage uses <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">ESA WorldCover 2021</a> and the Sentinel-2 annual median, licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p>
+    <p>Tree scan in Puerto Sol · <a target="_blank" rel="noopener" href="https://sketchfab.com/3d-models/tree-scaniverse-3d-gaussian-splat-ply-6fa62a71aa184963a5082c4436e07920">Tree – Scaniverse 3D Gaussian Splat ply</a> by Kana (@kana2205), <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>. Converted to two splat levels of detail for the game.</p>
+    <h3>Legal notice</h3>
+    <p class="impressum">Information under Section 5 of the German Digital Services Act (DDG)<br>Ingo Berg<br>Münzbachtal 21<br>09599 Freiberg<br>Email: webmaster@computerspielereien.de</p>
+  </details>
 </dialog>
 <script type="module" src="src/main.js"></script>
 </body></html>

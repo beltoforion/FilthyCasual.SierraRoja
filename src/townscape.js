@@ -218,12 +218,12 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
     return top;
   }
   // Contact points along the outline and a roof against rain.
-  function solid(cx,cy,w,d,top,kind){
+  function solid(cx,cy,w,d,top,kind,group){
     for(const [nx,ny,len,depth] of [[0,-1,w,d],[0,1,w,d],[-1,0,d,w],[1,0,d,w]]){
       const tx=-ny,ty=nx;
       for(let u=-len/2;u<=len/2;u+=.8)obstacle(cx+tx*u+nx*depth/2,cy+ty*u+ny*depth/2,.27,top);
     }
-    route.rainShelters.push([cx-w/2-.4,cy-d/2-.4,cx+w/2+.4,cy+d/2+.4,top+1.4]);
+    route.rainShelters.push([cx-w/2-.4,cy-d/2-.4,cx+w/2+.4,cy+d/2+.4,top+1.4,group]);
     record.buildings.push({x0:cx-w/2,y0:cy-d/2,x1:cx+w/2,y1:cy+d/2,top,kind});
   }
 
@@ -267,6 +267,7 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
   }
   function metalsGable(i){return [rgb('a9b2b4'),rgb('7d95a3'),rgb('bcb29a'),rgb('99573f')][i]}
 
+  const millGroup='weaving-shed-conveyor';
   // F1: brick weaving shed with a saw-tooth roof; north lights face the street.
   {
     const cx=338,cy=-124,w=52,d=32,z0=lowest(cx,cy,w,d)-.05,eave=z0+2*hallStorey;
@@ -294,7 +295,7 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
         cloud.boxBeam([cx+end*w/2,y0+.1,base+.05+rise*.1/span],[cx+end*w/2,y0+span-.2,base+.05+rise*(span-.2)/span],.3,.14,concrete);
       }
     }
-    solid(cx,cy,w,d,eave+rise+.5,'factory');
+    solid(cx,cy,w,d,eave+rise+.5,'factory',millGroup);
   }
   // F1's boiler-house chimney: a tapering brick shaft with two pale bands, a cap, a concrete
   // foot and a ladder.
@@ -382,12 +383,15 @@ export function* addTownscape(cloud,route,height,facades,obstacle){
     for(let a=0;a<TAU;a+=TAU/12){if(due())yield;z=Math.min(z,height(x+3.1*Math.cos(a),y+3.1*Math.sin(a))-.04);}
     inst.push({x,y,z,c:1,s:0,scale:1,width:1,tint:rand(.95,1.03),model:kit.silo,centre:8.8,reach:11,unlit:true});
     for(let a=0;a<TAU;a+=.25){if(due())yield;obstacle(x+3.2*Math.cos(a),y+3.2*Math.sin(a),.3,z+17.4,z);}
-    route.rainShelters.push([x-3.3,y-3.3,x+3.3,y+3.3,z+17.4]);
+    route.rainShelters.push([x-3.3,y-3.3,x+3.3,y+3.3,z+17.4,y===-153?millGroup:undefined]);
     record.buildings.push({x0:x-3.2,y0:y-3.2,x1:x+3.2,y1:y+3.2,top:z+17.4,kind:'silo'});
   }
   // A conveyor bridge from the silo tops to the shed roof: two trusses, the deck and its roof.
   {
     const a=[322.2,-149.5,height(322,-150)+17.2],b=[322.2,-139,height(322,-139)+8.6];
+    // A single structural footprint connects the trusses to both supports.
+    // Collapse, saved damage and reconstruction all use this group.
+    route.rainShelters.push([a[0]-.85,a[1],b[0]+.85,b[1],a[2]+1.72,millGroup]);
     for(const s of [-.7,.7]){if(due())yield;for(const lift of [0,1.6]){if(due())yield;rod([a[0]+s,a[1],a[2]+lift],[b[0]+s,b[1],b[2]+lift],.14,steel);}}
     for(let t=0;t<=1;t+=.1){if(due())yield;
       const p=a.map((v,k)=>v+(b[k]-v)*t);

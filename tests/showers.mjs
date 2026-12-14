@@ -7,6 +7,9 @@ import {showers,showerCells,showersOn,makeShowerMap,makeShowerFeed,addShowerSky,
   showerPeriod,showerMapSize,dryingTime,trailWetness,showerDeck,rainbowAngle} from '../src/showers.js';
 import {cumulusWind,godrayVisibility} from '../src/godrays.js';
 import {rainShader,showerRainWind} from '../src/weather.js';
+import {tsunamiGrid} from '../src/tsunami-flow.js';
+import {makeWaterAir,airTileSide} from '../src/water-air.js';
+import {rainNear} from '../src/tsunami-render.js';
 import {lightingShader,hazeShader} from '../src/lighting.js';
 import {M} from '../src/materials.js';
 import {places} from '../src/regions.js';
@@ -122,11 +125,35 @@ const map=makeShowerMap();
     assert.ok(angle>rainbowAngle-2&&angle<rainbowAngle+.5);
   }
 }
+{ // Only liquid precipitation triggers drops, even at a tile boundary.
+  const air=makeWaterAir(tsunamiGrid),{x0,y0,dx}=tsunamiGrid;
+  const edge=x0+(airTileSide-.5)*dx;
+  air.cloud.fill(.00999*airTileSide**2);
+  air.vapour.fill(.023*airTileSide**2);
+  air.advance(1,{});
+  assert.ok(air.cover(0)>.83);
+  assert.equal(rainNear(air,x0,y0),0);
+  air.cloud.fill(0);air.vapour.fill(0);
+  air.advance(.5,{showers:x=>Number(x<edge)});
+  assert.ok(near(rainNear(air,edge-.01,y0),12/36,.0001));
+  assert.equal(rainNear(air,edge,y0),0);
+  assert.ok(rainNear(air,edge+20,y0,53)>0);
+  assert.equal(rainNear(air,x0-1,y0),0);
+  air.cloud.fill(1);
+  air.advance(1,{});
+  assert.ok(rainNear(air,x0,y0)>0);
+  air.advance(1,{snow:true});
+  assert.equal(rainNear(air,x0,y0),0);
+  air.advance(1,{storm:true});
+  assert.equal(rainNear(air,x0,y0),1);
+  air.advance(1,{clear:true});
+  assert.equal(rainNear(air,x0,y0),0);
+}
 { // The shaders: one map for rain, wetness and deck; the near rain is gated per drop; the wet
   // ground, the haze and the light shafts read the showers.
   assert.match(showerShader,/vec4 showerAt\(vec2 xy\)/);
   // Incoming shower fronts and condensate from the local water cycle.
-  assert.match(rainShader,/if\(shower\)opacity\*=max\(showers\.w\*showerAt\(at\.xy\)\.r,.*waterField\(at\.xy\)\.a/);
+  assert.match(rainShader,/if\(!flakes\)opacity\*=fallingRain\(at\.xy\)/);
   assert.ok(near(showerRainWind[0]*cumulusWind[1]-showerRainWind[1]*cumulusWind[0],0,.01),'der Schauerregen fällt mit dem Wolkenwind');
   assert.match(lightingShader,/float groundWet=0\.;/);
   assert.match(lightingShader,/float wet=groundWet\*paved;/);

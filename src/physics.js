@@ -136,8 +136,8 @@ function lavaStep(v,road,dt,oldX,oldY,terrain,fx,fy){
   if(!lava?.map.active)return false;
   const s=lava.stateAt(v.x,v.y,lavaProbe);
   // On lava, molten or cold, the wheels raise no dust (wheel-dust.js): basalt is no soil.
-  v.onLava=s.total>.05;
-  v.lavaHeat=s.total>.05?Math.max(s.heat,s.molten>0?1:0):0;
+  v.onLava=s.total>.05&&(!road.hydrology?.earth?.paved(v.x,v.y)||lava.molten(v.x,v.y));
+  v.lavaHeat=v.onLava?Math.max(s.heat,s.molten>0?1:0):0;
   if(lava.molten(v.x,v.y)){
     v.lavaTime=(v.lavaTime??0)+dt;
     if(v.lavaTime<1.2)return false;
@@ -215,7 +215,7 @@ function stepAloft(v,input,road,dt){
     // On its wheels the plane rolls on the ground the car would drive on.
     const near=road.nearest(v.x,v.y),lane=near.road?.lane;
     const shoulder=clamp(Math.max((near.d+(near.pad||0)-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
-    v.dirt=Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
+    v.dirt=road.hydrology?.earth?.paved(v.x,v.y)?0:Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
     v.surface=v.dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';
   }
   const end=stepPlane(v,input,road,dt,seaAt);
@@ -254,7 +254,7 @@ export function stepVehicle(v,input,road,dt){
   const shoulder=clamp(Math.max((near.d+(near.pad||0)-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
   // The quay and the mole of the harbour are paved wherever the car stands on them (harbour.js).
   const quay=road.harbour?.paved(v.x,v.y);
-  const dirt=quay?0:Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
+  const dirt=quay||road.hydrology?.earth?.paved(v.x,v.y)?0:Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
   v.surface=quay?'Pflaster':dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';v.dirt=dirt;
   // The scoria of the volcano's bare cone is coarse: a spinning wheel throws a little dark
   // grit, not a cloud (wheel-dust.js).

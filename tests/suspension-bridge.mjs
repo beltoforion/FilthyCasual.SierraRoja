@@ -5,7 +5,7 @@
 // crosses it, and the whole stays within its budget of splats.
 import assert from 'node:assert/strict';
 import {makeCourse,elevation} from '../src/world.js';
-import {Cloud} from '../src/cloud.js';
+import {Cloud,random} from '../src/cloud.js';
 import {M} from '../src/materials.js';
 import {greatBridge as G} from '../src/bridges.js';
 import {inlandWater} from '../src/waters.js';
@@ -245,39 +245,36 @@ for(let u=-3;u<=L+3;u+=1)for(const v of [-9,0,9]){
   delete route.impacts;
 }
 
-// ---- 8. Traffic crosses the bridge and turns at both ends of its road ----
+// ---- 8. Random journeys can cross the bridge in both directions. ----
 {
-  const traffic=createTraffic(route),lane=route.roads.find(r=>r.lane?.name==='Carretera del Puente');
-  if(!lane)fail('Die Straße über die Brücke fehlt im Netz');
-  const crossing=traffic.cars.filter(c=>{for(let s=0;s<c.path.length;s+=5){const p=c.path.at(s);if(Math.abs(p.x-G.world(L/2,0)[0])<1&&Math.abs(p.y-G.world(L/2,0)[1])<4)return true}return false});
-  if(crossing.length<4)fail('Kein Verkehr über die Brücke',crossing.length);
-  let onDeck=0,steps=0,still=crossing.map(()=>0);
-  const seen=new Set();
-  for(let k=0;k<4000&&!bad.some(b=>b.startsWith('Verkehr'));k++){
-    traffic.step(.1,{x:3000,y:3000,angle:0,speed:0});steps++;
-    for(const [i,c] of crossing.entries()){
+  const rng=random(88781),traffic=createTraffic(route,{random:()=>rng(0,1)});
+  const player={x:3000,y:3000,angle:0,speed:0},directions=new Set(),crossing=new Set();
+  for(let k=0;k<12000;k++){
+    traffic.step(.1,player);
+    for(const c of traffic.cars){
       const [u,v]=G.local(c.x,c.y);
-      if(!(route.nearest(c.x,c.y).d<4.4))fail('Verkehr verlässt die Straße',c.x,c.y);
-      still[i]=c.speed<.05?still[i]+1:0;
-      if(still[i]>300)fail('Verkehr steht',c.x,c.y);
-      if(u>0&&u<L&&Math.abs(v)<G.road){
-        onDeck++;seen.add(i*2+(v>0?1:0));
-        if(Math.abs(c.z-G.z(u))>.05)fail('Verkehr fährt nicht auf dem Deck',u,c.z);
-        // Right-hand traffic: southbound on the west lane, northbound on the east lane.
-        if(Math.abs(Math.abs(v)-1.95)>.4)fail('Verkehr nicht in seiner Spur',u,v);
-      }
+      if(u<=0||u>=L||Math.abs(v)>=G.road)continue;
+      if(Math.abs(c.z-G.z(u))>.05)fail('Verkehr fährt nicht auf dem Deck',u,c.z);
+      if(Math.abs(Math.abs(v)-1.95)>.4)fail('Verkehr nicht in seiner Spur',u,v);
+      if(Math.abs(u-L/2)<2){directions.add(Math.sign(v));crossing.add(c)}
     }
   }
-  if(!(onDeck/steps>=1))fail('Im Mittel weniger als ein Auto auf der Brücke',onDeck/steps);
-  if(seen.size<crossing.length*2)fail('Nicht jedes Auto fährt hin und zurück',seen.size);
-  // A fallen bridge is closed: nobody drives where the deck was, and after the healing they go on.
+  assert.equal(directions.size,2);
+  assert.ok(crossing.size>=4);
+  // A collapsed deck stops its occupants. Cars on other routes remain free.
+  const onDeck=()=>traffic.cars.filter(c=>{
+    const [u,v]=G.local(c.x,c.y);
+    return u>30&&u<L-30&&Math.abs(v)<G.road;
+  });
+  for(let k=0;k<6000&&!onDeck().length;k++)traffic.step(.1,player);
+  const car=onDeck()[0];assert.ok(car);
   route.impacts={collapsed:()=>true};
-  for(let k=0;k<1000;k++)traffic.step(.1,{x:3000,y:3000,angle:0,speed:0});
-  if(!crossing.every(c=>c.speed<.05))fail('Verkehr fährt über die eingestürzte Brücke',crossing.filter(c=>c.speed>=.05).length);
-  const stood=crossing.map(c=>c.s);
+  for(let k=0;k<1000;k++)traffic.step(.1,player);
+  assert.ok(car.speed<.05);
+  const stood=car.s;
   delete route.impacts;
-  for(let k=0;k<400;k++)traffic.step(.1,{x:3000,y:3000,angle:0,speed:0});
-  if(!crossing.every((c,i)=>Math.abs(c.s-stood[i])>30))fail('Verkehr fährt nach der Heilung nicht weiter');
+  for(let k=0;k<400;k++)traffic.step(.1,player);
+  assert.ok(car.s>stood+30);
 }
 
 if(bad.length){

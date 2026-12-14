@@ -14,6 +14,7 @@ import {waterPlan} from './waters.js';
 import {makeMorphDemo} from './morph-demo.js';
 import {morphWave,makeMorphState} from './engine/morph.js';
 import {makeFastTravel,travelView} from './fast-travel.js';
+import {random} from './cloud.js';
 import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {resetVehicle,resetBoat,stepVehicle,lavaTyreSmoke,arriveFlying} from './physics.js';
@@ -41,7 +42,8 @@ const params=new URLSearchParams(location.search);
 let poolSettle=Number(params.get('psettle')??150);
 const canvas=document.getElementById('scene');
 const route=makeCourse();
-const traffic=createTraffic(route);
+const journeyRandom=random(719);
+const traffic=createTraffic(route,{random:()=>journeyRandom(0,1)});
 route.traffic=traffic.cars;
 route.impacts=makeImpactMap(route);
 const tsunami=route.hydrology=route.tsunami=makeTsunami(route);
@@ -584,10 +586,10 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
 }
 
 window.splatBench={
-  fissure(seconds){
-    if(eruption.split<0&&!eruption.front)eruption.startFissure();
+  fissure(seconds,segment){
+    if(eruption.split<0)eruption.startFissure(segment);
     eruption.advance(seconds);
-    return {front:eruption.front,split:eruption.split,lava:eruption.map.covered};
+    return {segment:eruption.segment,front:eruption.front,split:eruption.split,lava:eruption.map.covered};
   },
   tsunami(seconds,x=698.9,y=220){
     if(!tsunami.active&&!tsunami.water){
@@ -628,7 +630,7 @@ window.splatBench={
   aerial,
   ready,census,look,
   // The view of the last look() drawn again, as a PNG data URL.
-  shot(){renderer.draw(lastLook.cam,vehicle,false,{seconds:lastLook.seconds});return canvas.toDataURL('image/png')},cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type})),
+  shot(){renderer.draw(lastLook.cam,vehicle,false,{seconds:lastLook.seconds});return canvas.toDataURL('image/png')},cars:()=>traffic.cars.map(c=>({x:c.x,y:c.y,z:c.z,angle:c.angle,type:c.type,goal:c.destination?[c.destination.x,c.destination.y]:null,arrivals:c.arrivals})),
   // Turns and steers the wheels of all traffic cars, to check them in a still picture.
   // How much snow lies on the land in the next pictures (0 to 1).
   snow:cover=>{renderer.settings.snowCover=cover},

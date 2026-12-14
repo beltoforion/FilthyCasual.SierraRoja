@@ -102,7 +102,7 @@ const wetness=(env,x,y,t)=>env.snow>=.25?1:env.moist(x,y,t);
 // The fire map over the rectangle box ({x0,y0,nx,ny} in cells of fireCell metres).
 // fuelOf(x,y) names the fuel of a cell (an index into fuels, 0: does not burn);
 // it is asked once per cell, when a fire first comes near, and remembered.
-export function makeFireMap(box,fuelOf=()=>2,{regrow=false}={}){
+export function makeFireMap(box,fuelOf=()=>2,{regrow=false,fuelVersion=null}={}){
   const {x0,y0,nx,ny}=box,cells=nx*ny,cell=fireCell;
   // The records, as the GPU gets them: bytes 0,1 the time the fire entered the cell, in
   // ticks (low, high); byte 2 the burn time (bits 0..5, a step of burnOf; 0: never burnt)
@@ -170,8 +170,21 @@ export function makeFireMap(box,fuelOf=()=>2,{regrow=false}={}){
     const d=(now-(r&0xFFFF))&0xFFFF;
     return d>61440?d-65536:d;
   };
-  // Fuel of cell c, asked from the world the first time.
+  // Invalidate only visited blocks. Burning cells keep their original fuel
+  // until the accounting for their smoke and heat has finished.
+  const stamps=fuelVersion?new Float64Array(bx*by):null;
   function fuelAt(c){
+    if(stamps){
+      const b=blockOf(c),version=fuelVersion();
+      if(stamps[b]!==version){
+        stamps[b]=version;
+        const x=b%bx*fireBlock,y=Math.floor(b/bx)*fireBlock;
+        for(let j=y;j<Math.min(ny,y+fireBlock);j++)for(let i=x;i<Math.min(nx,x+fireBlock);i++){
+          const k=j*nx+i;
+          if(!(fuel[k]&LIT))fuel[k]&=QUEUED|OUT;
+        }
+      }
+    }
     let f=fuel[c]&15;
     if(!f){
       const [x,y]=centre(c);

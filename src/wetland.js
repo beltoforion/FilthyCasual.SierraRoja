@@ -27,7 +27,6 @@ export function makeWetland(route){
     for(let n=0;n<64;n++){
       const seed=Math.imul(64*k+n,379);
       const x=x0+i*dx+2*(n%8+noise(seed+2)-4),y=y0+j*dx+2*((n>>3)+noise(seed+3)-4);
-      if(route.plantable&&!route.plantable(x,y))continue;
       const ground=(route.ground??route.surface)(x,y);
       points.push({x,y,ground,seed});
     }
@@ -67,7 +66,7 @@ export function makeWetland(route){
         }else age=0;
         const growth=smooth((cycle.quietTime[donor]-150-95*noise(seed+1))/185);
         const dry=age>=150,scale=bankGrowth(age,dry)*growth;
-        if(scale<.01)continue;
+        if(scale<.01||route.plantable&&!route.plantable(x,y))continue;
         const pick=noise(seed+4),species=route.aquatics;
         const ids=dry?(pick<.23?species.dryShrub:species.goldGrass)
           :afloat?species.lilies:depth<.04&&pick<.55?species.sedge

@@ -69,7 +69,9 @@ export function setupPlayground(bar=document.getElementById('playground')){
   const keys=new Map();
   for(const button of bar.querySelectorAll('button[data-key]')){
     const code=button.dataset.key,kbd=document.createElement('kbd');
-    kbd.textContent=code.replace(/^Key/,'');button.append(kbd);keys.set(code,button);
+    kbd.textContent=code.replace(/^(Key|Digit)/,'');
+    button.setAttribute('aria-keyshortcuts',kbd.textContent);
+    button.append(kbd);keys.set(code,button);
   }
   addEventListener('keydown',e=>{
     if(e.code==='Escape'&&active){close(true);return}

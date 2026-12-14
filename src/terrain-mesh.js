@@ -7,9 +7,10 @@ import {bedDeclarations,bedUnit} from './tsunami-render.js';
 import {tsunamiGrid} from './tsunami-flow.js';
 import {terrainShadowGLSL,terrainShadowUnit} from './terrain-shadow.js';
 import {impactFieldShader} from './meteor.js';
-import {healShader} from './heal.js';
+import {healShader,healTimes} from './heal.js';
 import {trackSamples,trackCell} from './tracks.js';
-import {lavaUnit} from './lava-shader.js';
+import {lavaUnit,riftUnit,lavaReliefShader,lavaPlateShader} from './lava-shader.js';
+import {riftProfileShader} from './rift.js';
 import {fireUnit} from './fire-shader.js';
 import {fireCell} from './fire.js';
 
@@ -95,17 +96,26 @@ precision highp int;
 uniform highp sampler2DArray cloud;
 uniform int cloudRows;
 uniform vec3 eye,forwardDir;
+uniform highp sampler2D lavaMap;
+uniform vec4 lavaArea,lavaRect;
+uniform vec2 rift;
+${riftProfileShader}
+bool overLava(vec2 xy){
+  return lavaArea.z>0.&&all(greaterThan(xy,lavaRect.xy))&&all(lessThan(xy,lavaRect.zw));
+}
+vec2 lavaUV(vec2 xy){return (xy-lavaArea.xy)*lavaArea.z/vec2(textureSize(lavaMap,0));}
 `;
 const vertex=`#version 300 es
 ${common}
-uniform highp sampler2D terrain,lavaMap,fireMap;
-uniform vec4 grid,lavaArea,fireArea;
+uniform highp sampler2D terrain,fireMap;
+uniform vec4 grid,fireArea;
 uniform vec3 rightDir,upDir;
 uniform vec2 zoom;
 out vec3 where,soil,normal,changes;
 out vec2 road;
 ${bedDeclarations}
 ${healShader}
+${lavaReliefShader}
 ${impactFieldShader}
 vec4 readCell(ivec2 cell){return texelFetch(terrain,cell+ivec2(1,1+int(grid.w)),0);}
 void main(){
@@ -134,21 +144,29 @@ void main(){
   }
   impactAt(xy,.35);
   z+=impactHeight;
-  vec2 lava=vec2(0.);
-  if(lavaArea.z>0.){
-    vec2 p=(xy-lavaArea.xy)*lavaArea.z/vec2(textureSize(lavaMap,0));
-    if(all(greaterThan(p,vec2(0)))&&all(lessThan(p,vec2(1))))lava=textureLod(lavaMap,p,0.).rg;
-    z+=lava.x;
+  float keep=healWave.z<0.?1.:healKeep(healAge(xy),${healTimes.ground.toFixed(2)});
+  // Match eruption.height, including the nearest cell's heat for crust relief.
+  float depth=0.;
+  if(overLava(xy)){
+    vec2 cell=(xy-lavaArea.xy)*lavaArea.z;
+    if(all(greaterThanEqual(cell,vec2(.5)))&&all(lessThan(cell,vec2(textureSize(lavaMap,0))-.5))){
+      depth=textureLod(lavaMap,lavaUV(xy),0.).r;
+      if(depth>.4){
+        float hot=texelFetch(lavaMap,ivec2(cell),0).g;
+        float deep=smoothstep(.4,3.,depth)*(1.-smoothstep(.2,.4,hot));
+        if(deep>.01)depth=max(depth+lavaRelief(xy-lavaArea.xy)*deep,.6*depth);
+      }
+    }
   }
+  z+=keep*(depth-riftProfile(xy,rift.x).z);
   float burnt=impactScorch;
   if(fireArea.z>0.){
     ivec2 p=ivec2(floor((xy-fireArea.xy)*fireArea.z));
     if(all(greaterThanEqual(p,ivec2(0)))&&all(lessThan(p,textureSize(fireMap,0))))
       burnt=max(burnt,step(.001,texelFetch(fireMap,p,0).b));
   }
-  changes=vec3(sediment,burnt,lava.y*smoothstep(.01,.12,lava.x));
-  soil=mix(soil,vec3(.11,.09,.08),smoothstep(.01,.12,lava.x));
-  if(lava.x>.03||impactCore>.4)road.x=8.;
+  changes=vec3(sediment,burnt,keep);
+  if(impactCore>.4)road.x=8.;
   normal=normalize(vec3(-slope-impactSlope,1));
   where=vec3(xy,z);
   vec3 delta=where-eye;
@@ -158,6 +176,7 @@ void main(){
 
 const fragment=`#version 300 es
 ${common}
+${bedDeclarations}
 in vec3 where,soil,normal,changes;
 in vec2 road;
 uniform vec3 sunDirection,litSky,litSun,litGround,horizon,car,heading;
@@ -178,6 +197,48 @@ float noiseAt(vec2 xy){
   vec2 i=floor(xy),f=fract(xy);
   f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y)-.5;
+}
+${lavaPlateShader}
+// Resolve the field in world space even where the outer mesh rings have
+// coarser triangles than the flow. Keep the two scales of rubble distinct.
+vec3 basalt(vec3 at,vec3 face,float grain,inout vec3 tint,inout vec3 n,inout float asphalt,inout float snow){
+  vec2 xy=at.xy;
+  vec4 fault=riftProfile(xy,rift.x);
+  vec4 flow=overLava(xy)?textureLod(lavaMap,lavaUV(xy),0.):vec4(0);
+  if(max(flow.r,fault.z)<=.01)return vec3(0);
+  float cover=changes.z*max(smoothstep(.02,.16,flow.r+.09*noiseAt(xy*1.6)),smoothstep(.15,1.,fault.z));
+  float heat=changes.z*max(flow.g,rift.y*fault.w*fault.y);
+  vec2 p=xy;
+  if(face.z<.55)p=vec2(abs(face.x)>abs(face.y)?xy.y:xy.x,at.z);
+  vec2 warp=vec2(noiseAt(p*.21),noiseAt(p*.23+42.));
+  float nearRock=1.-smoothstep(.18,.95,grain);
+  float fineRock=1.-smoothstep(.035,.23,grain);
+  p+=warp*2.35+nearRock*.38*vec2(noiseAt(p*1.5),noiseAt(p*1.37+7.));
+  vec2 block=lavaPlates(p*.39);
+  vec2 chip=nearRock>0.?lavaPlates(p*1.8+9.):vec2(.5);
+  float grit=noiseAt(p*3.2)*nearRock+noiseAt(p*12.)*fineRock;
+  float fracture=smoothstep(-.4,.28,noiseAt(p*.62)+warp.x*.6);
+  float seam=(1.-smoothstep(.012,.07+.08*heat+.1*min(grain,1.),block.x))*(.2+.8*fracture);
+  float split=nearRock*(1.-smoothstep(.01,.08+.08*heat,chip.x));
+  float rust=smoothstep(-.1,.5,noiseAt(xy*.055)+.32*warp.x);
+  vec3 rock=mix(vec3(.185,.19,.207),vec3(.255,.165,.124),rust);
+  rock*=.78+.48*block.y+.58*warp.y+.65*(chip.y-.5)*nearRock+.75*grit;
+  rock*=1.-.56*seam-.25*split;
+  rock+=vec3(.08,.082,.09)*fracture*nearRock*(1.-smoothstep(.0,.052,abs(block.x-.09)));
+  rock*=1.-.56*fault.x*fault.y;
+  vec2 tilt=fract(vec2(13.71,7.37)*block.y)-.5;
+  tilt+=nearRock*(fract(vec2(17.23,9.43)*chip.y)-.5);
+  vec3 facets=normalize(mix(normal,face,.72)+vec3(tilt+grit*.38,0.));
+  n=normalize(mix(n,facets,cover));
+  tint=mix(tint,rock,cover);
+  asphalt*=1.-cover;
+  snow*=1.-cover*smoothstep(.01,.13,heat);
+  if(heat<.02)return vec3(0);
+  float channel=smoothstep(.42,.85,heat)*smoothstep(.8,2.6,length(flow.ba));
+  float melt=channel*(.55+.65*noiseAt(xy*.45+vec2(.17,.24)*lavaArea.w));
+  float cracks=max(seam,split*.8)*(.7+.6*warp.x);
+  float glow=max(max(melt,cracks),.62*rift.y*fault.w*fault.y);
+  return lavaGlowTone(min(1.,heat*1.55))*cover*glow*smoothstep(.02,.26,heat);
 }
 void main(){
   vec3 ray=where-eye;
@@ -205,6 +266,28 @@ void main(){
   vec3 face=normalize(cross(dFdx(where),dFdy(where)));
   if(face.z<0.)face=-face;
   vec3 n=normalize(mix(normal,face,.06+.66*mask));
+  vec3 emission=vec3(0);
+  if(lavaArea.z>0.||rift.x>0.)emission=basalt(where,face,grain,tint,n,asphalt,snow);
+  // Resolve the thin paint in world space even on coarse terrain triangles.
+  if(bedMoved&&overLava(xy)){
+    vec2 uv=(xy-vec2(${x0}.,${y0}.))/${dx}.;
+    if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(${nx-1}.,${ny-1}.)))){
+      vec3 work=roadWork(uv,bedPatch(uv));
+      if(work.x>1.){
+        float across=abs(work.y),aa=clamp(.42*grain,.014,.38);
+        float seal=smoothstep(1.,1.45,work.x)*(1.-smoothstep(work.x-aa,work.x+aa,across));
+        float edge=1.-smoothstep(.085-aa,.085+aa,abs(across-(work.x-.24)));
+        float dash=(1.-smoothstep(.095-aa,.095+aa,across))*smoothstep(.04,.19,work.z);
+        vec3 fresh=vec3(.285,.286,.29)*(1.+.04*patches+.14*grit+.18*fine);
+        fresh=mix(fresh,vec3(.92,.9,.82),edge);
+        fresh=mix(fresh,vec3(1.,.74,.18),dash);
+        tint=mix(tint,fresh,seal);
+        n=normalize(mix(n,face,seal));
+        emission*=1.-seal;
+        asphalt=mix(asphalt,1.,seal);
+      }
+    }
+  }
   tint=mix(tint,vec3(.89,.92,.95),snow*smoothstep(.38,.88,n.z));
   float direct=max(0.,dot(n,sunDirection))*(1.-terrainShade(where));
   vec3 light=mix(litGround,litSky,.5+.5*n.z)+litSun*direct;
@@ -215,7 +298,7 @@ void main(){
   vec3 front=where-car;
   float lamp=lamps*smoothstep(.78,.97,dot(normalize(front),heading))*(1.-smoothstep(5.,52.,length(front)));
   tint+=vec3(.54,.47,.36)*lamp*(weather.w>.5?.7:.08);
-  tint+=vec3(1.7,.42,.045)*changes.z;
+  tint+=emission;
   float fade=1.-smoothstep(540.,716.,max(abs(ray.x),abs(ray.y)));
   if(fade<=0.)discard;
   pixel=vec4(tint*fade,fade);
@@ -228,7 +311,7 @@ void main(){
 
 export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   const program=compileProgram(gl,vertex,fragment,'Terrain mesh');
-  const u=uniformLocations(gl,program,'terrain grid eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea fireMap fireArea');
+  const u=uniformLocations(gl,program,'terrain grid eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea lavaRect rift riftMap fireMap fireArea');
   const rings=meshSteps.map(terrainLevel),sample=sampler(route);
   const patterns=Array.from({length:5},(_,which)=>{
     const vao=gl.createVertexArray(),indices=terrainIndices(which);
@@ -272,8 +355,13 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
       gl.uniform4fv(u['impactRecent[0]'],m.recent);gl.uniform4fv(u['impactFelled[0]'],m.felled);
     }
     const lava=route.lava?.map,fire=route.fire;
-    gl.uniform1i(u.lavaMap,lavaUnit);gl.uniform1i(u.fireMap,fireUnit);
-    gl.uniform4f(u.lavaArea,lava?.x0??0,lava?.y0??0,lava?.active?1/lava.cell:0,0);
+    gl.uniform1i(u.riftMap,riftUnit);gl.uniform1i(u.lavaMap,lavaUnit);gl.uniform1i(u.fireMap,fireUnit);
+    gl.uniform4f(u.lavaArea,lava?.x0??0,lava?.y0??0,lava?.active?1/lava.cell:0,(lava?.clock??0)%4096);
+    if(lava?.active){
+      const [x,y,x1,y1]=lava.rect;
+      gl.uniform4f(u.lavaRect,x-lava.cell,y-lava.cell,x1+lava.cell,y1+lava.cell);
+    }
+    gl.uniform2f(u.rift,route.lava?.opened??0,route.lava?.splitHeat??0);
     gl.uniform4f(u.fireArea,fire?.x0??0,fire?.y0??0,fire?.active?1/fireCell:0,0);
     if(shadow)shadow.writeTo(u);else gl.uniform1i(u.terrainHorizon,terrainShadowUnit);
     gl.activeTexture(gl.TEXTURE0+meshUnit);

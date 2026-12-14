@@ -3,7 +3,7 @@
 // at last sets into a field of black rock that stays.
 //
 // The flow is worked out on the CPU on a coarse grid of its own (3 m cells over a
-// square of 1.5 km round the volcano), as the cellular models of lava hazard
+// square of 4.416 km covering the faults), as the cellular models of lava hazard
 // mapping do it: every cell holds molten lava of some thickness and heat over its
 // ground (the terrain and all the lava that has set there before). In each step of
 // a fifth of a second a cell gives lava to each of its eight neighbours whose
@@ -31,7 +31,7 @@ import {healTimes,healKeep} from './heal.js';
 // Metres per cell, cells per side of the map, cells per side of a tile sent to the GPU,
 // of a block whose ground is asked at once and of a block stored in the browser, and
 // fine cells per side of a cell of the coarse map.
-export const lavaCell=3,lavaSide=512,lavaRows=896,lavaTile=32,groundBlock=16,lavaBlock=64,lavaCoarse=8;
+export const lavaCell=3,lavaSide=1472,lavaRows=1472,lavaTile=32,groundBlock=16,lavaBlock=64,lavaCoarse=8;
 // Seconds of one step of the flow.
 export const lavaStep=.2;
 // Material of the lava. rho: density [kg/m3]; eta: viscosity at the vent [Pa s] and how
@@ -84,7 +84,7 @@ const moves=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
 const edge=lavaCell/(1+Math.SQRT2);
 
 // The map over the grid with corner (x0,y0). ground(x,y): height of the land there.
-export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
+export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,blockY=0,waterDepth=null},ground){
   const cells=n*rows,area=cell*cell;
   // base: the land (NaN until asked); rock: lava set there; h: molten lava; heat: of the
   // molten lava, or of the rock while it cools; u,v: the flow's velocity [m/s]; wall:
@@ -99,7 +99,25 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
   const bumps=new Float32Array(cells);
   // Open water over a cell [m] (setWater): lava that runs into it is quenched within seconds
   // and sets as a crusted bench; the steam it raises is told by takeSteam().
-  const water=new Float32Array(cells);let steamed=0;const steamCells=[];
+  const water=new Float32Array(cells);let steamed=0,contacts=0;const steamCells=[];
+  // Only sample the hot footprint. A passing wave can arrive after the
+  // lava has set, or retreat while the vent is still feeding it.
+  function immersion(c){
+    if(waterDepth){
+      const i=c%n;
+      water[c]=waterDepth(x0+(i+.5)*cell,y0+((c-i)/n+.5)*cell,land(c));
+    }
+    return water[c]-rock[c];
+  }
+  function boil(c,energy){
+    if(energy<=0)return;
+    steamed+=energy;
+    // Reservoir sample so the entire flood front can emit, even on a
+    // kilometre-long fissure. The sampling never changes heat transfer.
+    const j=contacts<64?contacts:Math.floor(Math.random()*(contacts+1));
+    contacts++;
+    if(j<64)steamCells[j]=c;
+  }
   // Per step: the change of thickness and of heat content; the lists of cells with molten
   // lava, and of set rock still cooling.
   const dh=new Float32Array(cells),dq=new Float32Array(cells),dg=new Float32Array(cells),du=new Float32Array(cells),dv=new Float32Array(cells);
@@ -136,10 +154,10 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
     if(b===b)return b;
     const i=c%n,j=(c-i)/n,bi=i-i%groundBlock,bj=j-j%groundBlock;
     for(let q=bj;q<bj+groundBlock;q++)for(let p=bi;p<bi+groundBlock;p++){
-      const b=rough(p,q);
+      const u=p-blockX*lavaBlock,v=q-blockY*lavaBlock,b=rough(u,v);
       base[q*n+p]=ground(x0+(p+.5)*cell,y0+(q+.5)*cell)+b;bumps[q*n+p]=b;
       // Lognormal: from a third to three times the mean, in patches of some 15 m.
-      stiff[q*n+p]=Math.exp(lavaRough.yield*(2*blob(p,q,5,4111)-1)+.5*lavaRough.yield*(cellHash(Math.imul(p,2654435761)^Math.imul(q,40503))-.5));
+      stiff[q*n+p]=Math.exp(lavaRough.yield*(2*blob(u,v,5,4111)-1)+.5*lavaRough.yield*(cellHash(Math.imul(u,2654435761)^Math.imul(v,40503))-.5));
     }
     return base[c];
   }
@@ -282,11 +300,12 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
         // becomes the levee that holds the channel.
         const margin=1+1.5*Math.max(0,1-after)*Math.exp(-speed/.1);
         T-=dt*(R.cool*(T+.15)/(after+1)*margin+R.rest*(T+.1)*Math.exp(-speed/R.restSpeed));
-        if(water[c]>rock[c]){
+        const wet=immersion(c);
+        if(wet>0){
           // In water (as long as the set lava has not filled it): boiling takes the heat out
           // fast, tens of times faster than the air; the steam goes up.
-          const lost=Math.min(T,dt*.09*(T+.1)*(.3+Math.min(1,water[c]-rock[c])));
-          T-=lost;steamed+=lost*after;if(steamCells.length<64)steamCells.push(c);
+          const lost=Math.min(Math.max(0,T),dt*.09*(T+.1)*(.3+Math.min(1,wet)));
+          T-=lost;boil(c,lost*after);
         }
         heat[c]=Math.min(1,Math.max(0,T));
         // The surface crusts over within seconds; where the lava runs, the crust is torn
@@ -321,7 +340,13 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
       const c=cooling[k];
       if(h[c]>0){cooling[kept++]=c;continue}
       // While it cools only the look changes; the store gets the rock when it is cold.
-      heat[c]*=fade;look(c);
+      heat[c]*=fade;
+      const wet=immersion(c);
+      if(wet>0){
+        const lost=heat[c]*(1-Math.exp(-dt*.045*Math.min(1,wet)));
+        heat[c]-=lost;boil(c,lost*Math.min(1,rock[c]));
+      }
+      look(c);
       if(heat[c]>.004)cooling[kept++]=c;
       else{heat[c]=0;flag[c]&=~COOLING;mark(c)}
     }
@@ -473,7 +498,9 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
         if(rock[c]+h[c]<=0)continue;
         r[k]=rock[c];m[k]=h[c];t[k]=heat[c];any=true;
       }
-      out.push(any?{key:bi+','+bj,bi,bj,rock:r,h:m,heat:t}:{key:bi+','+bj,gone:true});
+      // Keep block keys relative to the original volcano grid for existing saves.
+      const x=bi-blockX,y=bj-blockY,key=x+','+y;
+      out.push(any?{key,bi:x,bj:y,rock:r,h:m,heat:t}:{key,gone:true});
     }
     changed.clear();
     return out;
@@ -483,7 +510,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
     for(let q=0;q<lavaBlock;q++)for(let p=0;p<lavaBlock;p++){
       const k=q*lavaBlock+p;
       if(!(rec.rock[k]+rec.h[k]>0))continue;
-      const c=(rec.bj*lavaBlock+q)*n+rec.bi*lavaBlock+p;
+      const c=((rec.bj+blockY)*lavaBlock+q)*n+(rec.bi+blockX)*lavaBlock+p;
       land(c);
       rock[c]=rec.rock[k];h[c]=rec.h[k];heat[c]=rec.heat[k];glow[c]=h[c]>0?Math.min(heat[c],F.crustHeat*2):0;
       // Covered as in the flow: where more than a film lies.
@@ -496,7 +523,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
   function clear(){
     rock.fill(0);h.fill(0);heat.fill(0);glow.fill(0);u.fill(0);v.fill(0);flag.fill(0);
     // The ground is asked of the world again (healed craters, the stiffness of rubble).
-    base.fill(NaN);
+    base.fill(NaN);water.fill(0);takeSteam();
     liveCount=touchCount=coolCount=0;lavaCells=0;erupted=0;owed=0;fresh.length=0;
     for(let b=0;b<blocks*rows/lavaBlock;b++)changed.add(b);
     allTiles(true);rect=[0,0,-1,-1];
@@ -554,7 +581,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell},ground){
   }
   // The steam raised since the last call: its total (the heat lost to water times the lava's
   // depth) and up to 64 cells where it rose.
-  function takeSteam(){const out={amount:steamed,cells:steamCells.splice(0)};steamed=0;return out}
+  function takeSteam(){const out={amount:steamed,cells:steamCells.splice(0)};steamed=contacts=0;return out}
   // The k-th cell with molten lava (k below map.flowing), for the fumes over the flows.
   const liveCell=k=>live[k];
   Object.assign(map,{at,centre,land,liveCell,pour,heap,churn,shown,step,advance,height,thickness,stateAt,molten,takeFresh,setWall,takeTiles,allTiles,takeCoarse,

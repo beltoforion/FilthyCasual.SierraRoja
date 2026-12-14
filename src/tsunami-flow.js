@@ -8,8 +8,8 @@ const g=9.81,dry=.015;
 const peakTime=23,pulseEnd=70;
 
 // Calibrated against the Costa Clara gauge at y=220 on the unmodified bed.
-// The previous 40 m forcing is retained for resuming old saves.
-const offshore={5:2.142,15:9.21,30:21.65,40:31.37};
+// The previous 40 m and 100 m forcings are retained for resuming old saves.
+const offshore={5:2.142,15:9.21,30:21.65,40:31.37,50:42.72,100:97.45};
 export function incident(t,crest=40){
   if(t<=0||t>=pulseEnd)return 0;
   const phase=t<peakTime?t/peakTime:(pulseEnd-t)/(pulseEnd-peakTime);
@@ -21,7 +21,7 @@ export function incident(t,crest=40){
 // Normal and transverse axes swap on the north faces. Every internal flux
 // is applied to both cells. Remove each cell's constant pressure on BOTH
 // faces analytically, leaving only the pressure difference across the step.
-function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv,channel){
+function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv,channel,barrier){
   const cols=stride===1?nx-1:nx,rows=stride===1?ny:ny-1;
   for(let j=0;j<rows;j++){
     const end=j*nx+cols;
@@ -30,7 +30,7 @@ function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv,channel){
       if(h[i]+h[r]<=1e-6)continue;
       // Spring-fed rivers and lakes retain a base column. Reconstruct
       // over the shared sill so a sloping river at base flow stays put.
-      const sill=Math.max(bed[i]+channel[i],bed[r]+channel[r]);
+      const sill=Math.max(bed[i]+channel[i],bed[r]+channel[r],barrier?barrier[i]:-Infinity);
       const lH=Math.max(0,h[i]-(sill-bed[i])),rH=Math.max(0,h[r]-(sill-bed[r]));
       if(lH+rH===0)continue;
       const ul=u[i],ur=u[r],a=Math.max(Math.abs(ul)+c[i],Math.abs(ur)+c[r]);
@@ -44,22 +44,21 @@ function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv,channel){
   }
 }
 
-export function makeTsunamiFlow({ground,shoreline,roughness,initialDepth,channel,grid=tsunamiGrid,wave=incident}){
+export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,grid=tsunamiGrid,wave=incident}){
   const {x0,y0,dx,nx,ny}=grid,N=nx*ny;
   const floats=()=>new Float32Array(N);
-  const bed=floats(),depth=floats(),vx=floats(),vy=floats(),drag=floats(),c=floats();
+  // At metre depths a one-second evaporation loss can be smaller than
+  // a Float32 step. Keep the accumulated column in double precision.
+  const bed=floats(),depth=new Float64Array(N),vx=floats(),vy=floats(),drag=floats(),c=floats();
   const dh=floats(),du=floats(),dv=floats();
   const from=(field,x,y,k)=>typeof field==='function'?field(x,y):field[k];
   channel??=floats();
   let maxSpeed=24;
   for(let j=0;j<ny;j++){
-    const y=y0+j*dx,coast=shoreline(y);
+    const y=y0+j*dx;
     for(let i=0;i<nx;i++){
-      const x=x0+i*dx,k=j*nx+i,off=x-coast;
-      // The visible beach stops deepening 42 m offshore. Continue the
-      // bathymetry to a 45 m shelf outside the harbour for propagation.
-      const shelf=Math.min(1,Math.max(0,(off-48)/525));
-      bed[k]=from(ground,x,y,k)-41.4*shelf*shelf*(3-2*shelf);
+      const x=x0+i*dx,k=j*nx+i;
+      bed[k]=from(ground,x,y,k);
       depth[k]=Math.max(0,initialDepth?.[k]??-bed[k]);c[k]=Math.sqrt(g*depth[k]);
       maxSpeed=Math.max(maxSpeed,c[k]);
       const n=roughness==null ? .025 : from(roughness,x,y,k);
@@ -67,7 +66,7 @@ export function makeTsunamiFlow({ground,shoreline,roughness,initialDepth,channel
     }
   }
 
-  const state={...grid,bed,depth,vx,vy,time:0,step,syncDepth};
+  const state={...grid,barriers,bed,depth,vx,vy,time:0,step,syncDepth};
   // Resynchronise wave speed after precipitation or a quiet runoff step.
   function syncDepth(){
     maxSpeed=24;
@@ -78,8 +77,8 @@ export function makeTsunamiFlow({ground,shoreline,roughness,initialDepth,channel
   }
   function advance(dt){
     dh.fill(0);du.fill(0);dv.fill(0);
-    faces(nx,ny,1,bed,depth,vx,vy,c,dh,du,dv,channel);
-    faces(nx,ny,nx,bed,depth,vy,vx,c,dh,dv,du,channel);
+    faces(nx,ny,1,bed,depth,vx,vy,c,dh,du,dv,channel,barriers?.east);
+    faces(nx,ny,nx,bed,depth,vy,vx,c,dh,dv,du,channel,barriers?.north);
     const pulse=wave(state.time+.5*dt);
     for(let k=nx-1;k<N;k+=nx){
       // Prescribe the incoming Riemann invariant only. The outgoing one
@@ -134,7 +133,7 @@ export function makeTsunamiFlow({ground,shoreline,roughness,initialDepth,channel
 // Only water still in that basin can remain, up to its spill height. Water
 // connected to the ocean returns to sea level. Four neighbours, as in faces.
 // To launch another surge use the resulting depth as initialDepth with the
-// eroded physical ground. The synthetic offshore shelf is added by the solver.
+// eroded physical ground.
 export function settleTsunami(flow){
   const {bed,depth,vx,vy,nx,ny}=flow,N=nx*ny;
   const seen=new Uint8Array(N),heap=new Int32Array(N),pool=new Int32Array(N);

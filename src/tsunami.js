@@ -1,10 +1,12 @@
 // Shared water field for weather, sea, channels, flooded terrain and biota.
 // A tsunami changes the open boundary. It never replaces existing storage.
 import {incident,makeTsunamiFlow,tsunamiGrid} from './tsunami-flow.js';
-import {shoreline,smooth} from './regions.js';
-import {boundaryField,connectedWater,suppliedDepth} from './water-boundary.js';
+import {smooth} from './regions.js';
+import {boundaryField,connectedWater,makeWaterSupply,suppliedDepth} from './water-boundary.js';
 import {makeRiverBed} from './river-bed.js';
+import {makeChannelFlow} from './channel-flow.js';
 import {streamCells} from './streams.js';
+import {rainStrength} from './water-air.js';
 import {makeWaterCycle} from './water-cycle.js';
 import {makeEarthworks} from './road-works.js';
 import {surveyRock} from './geology.js';
@@ -100,7 +102,7 @@ export function makeWaterSystem(route){
     start,step,levelAt,current,seaOffset,stressAt,baseLevel,waterAt,bedAt,displacement,
     snowAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,sample(cycle.snow,x,y)/.081):0,
     cloudAt:(x,y)=>cycle&&inside(x,y)?cycle.air.cover(cell(x,y)):0,
-    rainAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,cycle.air.rain[cycle.air.tiles[cell(x,y)]]/.00072):0,
+    rainAt:(x,y)=>cycle&&inside(x,y)?rainStrength(cycle.air.rainRate[cycle.air.tiles[cell(x,y)]]):0,
     dampAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,cycle.soil[cell(x,y)]/.045):0,
     restoreWater(data){
       if(!flow&&data?.depth?.length===count)pending=data;
@@ -137,7 +139,7 @@ export function makeWaterSystem(route){
   };
   function start(crest=40){
     if(wave.active||pending?.active||route.heal?.active)return false;
-    if(![5,15,30,40].includes(crest))return false;
+    if(![5,15,30,40,50].includes(crest))return false;
     wave.crest=crest;wave.active=true;wave.time=elapsed=frame=0;
     if(flow){
       weatherTime=0;
@@ -147,6 +149,7 @@ export function makeWaterSystem(route){
     return true;
   }
   function baseLevel(x,y){
+    if(flow&&soil?.closed&&inside(x,y)&&soil.closed[cell(x,y)])return null;
     if(route.waters)for(const body of route.waters){
       const z=body(x,y);
       if(z!=null)return z;
@@ -154,7 +157,7 @@ export function makeWaterSystem(route){
     return null;
   }
   function* survey(){
-    const reserve=field(),channel=field(),permeability=field();
+    const initial=field(),permeability=field();
     terrain=field();earth.restore(pending?.earth);route.crossings?.restore(pending?.bridges);
     const impacts=route.impacts?.impacts??[];
     while(nextImpact<impacts.length&&impacts[nextImpact].settled)nextImpact++;
@@ -182,44 +185,52 @@ export function makeWaterSystem(route){
     const rock=field().fill(-Infinity);
     yield* surveyRock(route.rockTiles,tsunamiGrid,rock);
     for(let j=0;j<ny;j++){
-      const y=y0+j*dx,coast=shoreline(y);
+      const y=y0+j*dx;
       for(let i=0;i<nx;i++){
         const x=x0+i*dx,k=j*nx+i,near=route.nearest(x,y);
         const floor=route.ground(x,y,near);
         const solid=near.d>near.half+2&&rock[k]>floor+.5;
         terrain[k]=earth.sample(x,y)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
         const z=(solid?rock[k]:floor)+terrain[k];
-        ground[k]=z+change[k];
+        ground[k]=z-terrain[k];
         const native=baseLevel(x,y);
         if(native!=null&&native>0&&native>z-terrain[k]){
-          stages.set(k,native);channel[k]=Math.max(0,native-ground[k]);
+          stages.set(k,native);initial[k]=native-ground[k];
         }
         permeability[k]=roughness[k]>.05||near.d<=near.half ? .04 : solid ? .12 : density[k] ? .95 : .64;
         // Reuse the survey scratch buffer for the gap above the local terrain.
         rock[k]=solid?rock[k]-floor:0;
         // The pier restaurant stands on piles over the sea.
         // Count exposed structures even where the bed itself is submerged.
-        if(roughness[k]>.05||z>=0&&x<=coast)exposed[k]=1;
-        if(z<0||x>coast){roughness[k]=.025;continue}
+        if(roughness[k]>.05||density[k]||z>=0)exposed[k]=1;
         if(solid){roughness[k]=.045;continue}
         if(density[k]>1)roughness[k]=Math.max(.036,roughness[k]);
-        limit[k]=near.d<near.half+2||roughness[k]>.05?.16:coast-x<95?1.6:z<15?.94:.52;
+        // Available sediment follows the substrate. The same current
+        // can scour loose deposits inland or along a newly exposed bank.
+        limit[k]=near.d<=near.half||roughness[k]>.05?.16:1.6;
       }
       if(j%4===3)yield;
     }
-    const marine=connectedWater(ground,nx,ny,channel);
-    if(route.streams){
-      for(const [k,{level,depth}] of streamCells(route.streams,tsunamiGrid,ground)){
-        if(marine[k])continue;
+    const originalSea=connectedWater(ground,nx,ny,initial);
+    const lines=[...route.streams??[],...route.tributaries??[]],paths=[];
+    if(lines.length){
+      for(const [k,{level,depth}] of streamCells(lines,tsunamiGrid,ground,paths)){
+        if(originalSea[k]||level<=0)continue;
         // Allow later rockfall, craters, lava and sediment to change the bed.
-        ground[k]=level-depth+terrain[k]+change[k];
-        stages.set(k,level);channel[k]=Math.max(0,level-ground[k]);
+        ground[k]=level-depth;
+        stages.set(k,level);
       }
     }
-    flow=makeTsunamiFlow({ground,shoreline,roughness,channel,wave:t=>incident(t,wave.crest)});
+    const channels=makeChannelFlow(tsunamiGrid,lines,paths,stages,ground,originalSea);
+    const heads=channels.springs.map(s=>s.k);
+    const supply=makeWaterSupply(tsunamiGrid,stages,heads);
+    const {channel,marine,reserve}=supply;
+    for(let k=0;k<count;k++)ground[k]+=terrain[k]+change[k];
+    supply.refresh(ground);
+    flow=makeTsunamiFlow({ground,roughness,channel,barriers:channels.barriers,wave:t=>incident(t,wave.crest)});
     for(let k=0;k<count;k++){
-      reserve[k]=marine[k]?Math.max(0,-flow.bed[k]):channel[k];
-      flow.depth[k]=Math.max(channel[k],pending?.depth[k]??reserve[k]);
+      flow.depth[k]=pending?.depth[k]??reserve[k];
+      if(!marine[k])reserve[k]=Math.min(reserve[k],flow.depth[k]);
     }
     wave.marine=marine;wave.reserve=reserve;
     cycle=wave.cycle=makeWaterCycle(flow,{reserve,marine,permeability});
@@ -240,10 +251,12 @@ export function makeWaterSystem(route){
     }
     flow.syncDepth();
     wave.change=change;
-    soil={limit,exposed,buildings,change,load,next:field(),stages,channel};
+    soil={limit,exposed,buildings,change,load,next:field(),stages,supply,channels,originalSea,closed:new Uint8Array(count)};
+    refineChannels();
+    markDetached();
     if(route.waterRegions){
       wave.banks=makeRiverBed([...route.waterRegions,boundaryField(route.ground)],tsunamiGrid);
-      wave.banks.update(change,terrain);
+      wave.banks.update(change,terrain,soil.closed,soil.channels,flow.depth);
     }
     wave.airVersion++;wave.cliff=rock;level=field();wet=field();force=field();previous=new Uint8Array(count);
     wave.water=new Float32Array(count*4);wave.last=wave.water.slice();
@@ -253,7 +266,7 @@ export function makeWaterSystem(route){
   function update(){
     surface(flow,level,wet,wave.cliff);
     const {vx,vy}=flow;
-    let show=wave.active;
+    let show=wave.active||soil.newInlet;
     const data=wave.last;wave.last=wave.water;wave.water=data;
     for(let k=0;k<count;k++){
       // The fine bed supplies channel depth. The mobile column carries its
@@ -315,9 +328,10 @@ export function makeWaterSystem(route){
     }
     const lava=route.lava,box=lava?.map;
     if(!box)return;
-    if(lava.erupting||box.flowing)lavaRows=ny;
+    if(lava.erupting||lava.split>=0||box.flowing)lavaRows=ny;
     // Spread the survey over eight ticks, then finish the last pass.
     if(!lavaRows)return;
+    if(earth.bury(lava))waterDirty=true;
     const left=Math.max(0,Math.floor((box.x0-x0)/dx)),right=Math.min(nx-1,Math.ceil((box.x0+box.n*box.cell-x0)/dx));
     for(let j=lavaRow;j<ny;j+=8){
       if(y0+j*dx<box.y0||y0+j*dx>box.y0+box.rows*box.cell)continue;
@@ -325,30 +339,48 @@ export function makeWaterSystem(route){
     }
     lavaRow=(lavaRow+1)%8;lavaRows=Math.max(0,lavaRows-Math.ceil(ny/8));
   }
-  // The permanent spring supply follows the new bed. An aggraded
-  // reach can close completely. Keep flood storage separate from this
-  // exchange so reloading a changed bed does not create another surge.
-  function refreshBanks(){
-    for(const [k,stage] of soil.stages){
-      if(wave.marine[k])continue;
-      const base=Math.max(0,stage-flow.bed[k]),old=wave.reserve[k];
-      const added=Math.fround(base)-old;
-      if(!added)continue;
-      wave.reserve[k]=soil.channel[k]=base;
-      flow.depth[k]=Math.max(wave.reserve[k],flow.depth[k]+added);
-      cycle.budget.springs+=added;
+  // Stop drawing a supplied bed when a dam disconnects it. Its actual
+  // water column remains in the solver and can drain, soak in or evaporate.
+  function markDetached(){
+    const {originalSea,closed,stages,supply}=soil;
+    soil.newInlet=false;
+    for(let k=0;k<count;k++){
+      closed[k]=originalSea[k]&&!supply.marine[k]?1:0;
+      if(supply.marine[k]&&!originalSea[k])soil.newInlet=true;
     }
-    bankTime++;
-    if(bankTime>=5){
-      bankTime=0;
-      wave.banks?.update(wave.change,terrain);
+    for(const k of stages.keys())if(!supply.channel[k]&&!supply.marine[k])closed[k]=1;
+  }
+  function refineChannels(){
+    const box=route.lava?.map?.rect,impacts=route.impacts?.impacts;
+    const changed=earth.tiles.size||impacts?.length||(box&&box[2]>=box[0]);
+    if(!changed&&!soil.refined)return;
+    soil.refined=!!changed;
+    soil.channels.refine((x,y,r)=>{
+      if(box&&x+r>=box[0]&&x-r<=box[2]&&y+r>=box[1]&&y-r<=box[3])return true;
+      if(impacts?.some(p=>Math.abs(p.x-x)<p.r*3+r&&Math.abs(p.y-y)<p.r*3+r))return true;
+      if(earth.tiles.size){
+        const k=cell(x,y);
+        for(let j=-2;j<=1;j++)for(let i=-2;i<=1;i++)if(earth.tiles.has(k+i+j*nx))return true;
+      }
+      return false;
+    },displacement);
+  }
+  function refreshBanks(dt){
+    refineChannels();
+    soil.supply.refresh(flow.bed);
+    markDetached();
+    soil.channels.step(flow.depth,dt,cycle.budget,flow.bed);
+    for(const k of soil.stages.keys()){
+      if(!wave.marine[k])wave.reserve[k]=Math.min(wave.reserve[k],flow.depth[k]);
     }
+    bankTime=(bankTime+1)%5;
+    if(!bankTime)wave.banks?.update(wave.change,terrain,soil.closed,soil.channels,flow.depth);
   }
   function step(dt,weather=null){
     if(route.heal?.active)return;
     const storm=weather?.storm===true,showers=weather?.showers;
     if(!flow&&!preparing){
-      if(!pending&&!storm&&!showers&&!weather?.snow&&!route.bankHabitat)return;
+      if(!pending&&!storm&&!showers&&!weather?.snow&&!route.bankHabitat&&!route.streams?.length&&!route.tributaries?.length)return;
       preparing=survey();
     }
     if(preparing){
@@ -374,12 +406,12 @@ export function makeWaterSystem(route){
       if(weatherTime>=1-1e-8){
         const span=weatherTime;weatherTime=0;
         updateTerrain();
-        refreshBanks();
+        refreshBanks(span);
         const wetLand=cycle.weather(span,weather??{});
         wave.airVersion++;waterDirty=true;
         if(fast)flow.syncDepth();
         else{
-          changed=cycle.runoff()||wetLand||wave.visible;
+          changed=cycle.runoff()||wetLand||wave.visible||soil.channels.springs.length>0;
           if(changed){
             moveSediment(flow,soil,span,true);
             dirty=true;
@@ -409,6 +441,7 @@ export function makeWaterSystem(route){
     const flood=levelAt(x,y),native=baseLevel(x,y);
     if(native!=null)return flood==null?native:Math.max(native,flood);
     if(flood!=null)return flood;
+    if(flow&&inside(x,y)&&soil.closed[cell(x,y)])return null;
     return suppliedDepth(route.ground,x,y,wave.banks)>0?seaOffset(x,y):null;
   }
   // The tool sees shallow films below the 4 cm draw threshold as well.
@@ -461,7 +494,7 @@ export function makeWaterSystem(route){
     const h=sampleWater(x,y,1);
     if(h<=.04)return h<=-dx?null:bankLevel(x,y);
     const z=sampleWater(x,y,0);
-    return z>.035||!wave.marine[cell(x,y)]?z:null;
+    return z>.035||!wave.marine[cell(x,y)]||!soil.originalSea[cell(x,y)]?z:null;
   }
   function current(x,y,out){
     if(!flow||!inside(x,y)||sampleWater(x,y,1)<.04)return false;

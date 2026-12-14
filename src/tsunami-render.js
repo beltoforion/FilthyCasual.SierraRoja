@@ -1,10 +1,24 @@
 // Terrain displacement and the state used by spray, floating objects and clouds.
 import {tsunamiGrid} from './tsunami-flow.js';
+import {pavingOffset} from './road-works.js';
+import {airTileSide,rainStrength} from './water-air.js';
 
 const {nx,ny,dx,x0,y0}=tsunamiGrid;
 export const bedUnit=22;
 const atlasWidth=1536,atlasHeight=1792;
 const side=dx+1,columns=Math.floor(atlasWidth/side);
+const airWidth=Math.ceil(nx/airTileSide),airHeight=Math.ceil(ny/airTileSide);
+// The solver assigns each terrain cell to one air column. Include nearby
+// columns for the particle batch, then check each drop at its actual point.
+export function rainNear(air,x,y,radius=0){
+  if(!air||x+radius<x0||y+radius<y0||x-radius>=x0+(nx-1)*dx||y-radius>=y0+(ny-1)*dx)return 0;
+  const tile=d=>Math.floor(Math.round(d/dx)/airTileSide);
+  const right=Math.min(airWidth-1,tile(x-x0+radius)),top=Math.min(airHeight-1,tile(y-y0+radius));
+  let rate=0;
+  for(let j=Math.max(0,tile(y-y0-radius));j<=top;j++)
+    for(let i=Math.max(0,tile(x-x0-radius));i<=right;i++)rate=Math.max(rate,air.rainRate[i+j*airWidth]);
+  return rainStrength(rate);
+}
 export const bedDeclarations=`
 uniform highp sampler2D bedChange;
 uniform bool bedMoved;
@@ -12,11 +26,27 @@ uniform float waterPhase;
 // Red holds sediment. Green/blue are consecutive marine levels, alpha
 // is the liquid water in the local air column.
 vec4 bedPatch(vec2 uv){return texelFetch(bedChange,ivec2(uv)+ivec2(${nx},0),0);}
+vec3 roadWork(vec2 uv,vec4 patchInfo){
+  if(patchInfo.y<=0.)return vec3(0.);
+  return textureLod(bedChange,(patchInfo.xy+fract(uv)*${dx}.+.5)/vec2(${atlasWidth}.,${atlasHeight}.),0.).gba;
+}
 float bedOffset(vec2 uv,vec4 patchInfo){
   vec2 atlas=vec2(${atlasWidth}.,${atlasHeight}.);
   float dz=textureLod(bedChange,(uv+.5)/atlas,0.).r;
   if(patchInfo.y>0.)dz+=textureLod(bedChange,(patchInfo.xy+fract(uv)*${dx}.+.5)/atlas,0.).r;
   return dz;
+}
+float bedSample(vec2 uv){
+  uv=clamp(uv,vec2(0),vec2(${nx-1}.,${ny-1}.));
+  return bedOffset(uv,bedPatch(uv));
+}
+// Relative root height, in decimetres. A dry cell has no water stage.
+float bankHeight(vec2 p,float z,float initial){
+  if(!bedMoved)return initial;
+  vec2 uv=(p-vec2(${x0}.,${y0}.))/${dx}.;
+  if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,vec2(${nx-1}.,${ny-1}.))))return initial;
+  float level=bedPatch(uv+.5).w;
+  return level< -50000.?80.:10.*(z+bedSample(uv)-level);
 }
 vec4 waterField(vec2 p){
   if(!bedMoved)return vec4(0.);
@@ -28,6 +58,13 @@ float seaStage(vec2 p){
   vec4 h=waterField(p);
   return mix(h.g,h.b,waterPhase);
 }
+float fallingRain(vec2 p){
+  if(!bedMoved)return 0.;
+  vec2 uv=(p-vec2(${x0}.,${y0}.))/${dx}.;
+  if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,vec2(${nx-1}.,${ny-1}.))))return 0.;
+  ivec2 tile=ivec2(floor(uv+.5))/${airTileSide};
+  return texelFetch(bedChange,tile+ivec2(${2*nx},0),0).r;
+}
 `;
 export const moveBed=`
   if(bedMoved&&s.w!=2.&&(batchKind<=0||batchKind==3||batchKind==4||batchKind==5||batchKind==7||batchKind==8)&&!noGround(int(surface.a))){
@@ -35,6 +72,21 @@ export const moveBed=`
     vec2 uv=((rooted?origin.xy:p.xy)-vec2(${x0}.,${y0}.))/${dx}.;
     if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(${nx-1}.,${ny-1}.)))){
       vec4 patchInfo=bedPatch(uv);float dz=bedOffset(uv,patchInfo);
+      bool oldRoad=batchKind==0&&(surface.a==float(M_asphalt)||surface.a==float(M_ground)
+          ||surface.a==float(M_roadVerge)||surface.a==float(M_mountainRoadPaint));
+      if(patchInfo.y>0.&&(oldRoad||batchKind==3||batchKind==8||batchKind==4||batchKind==7)){
+        vec3 work=roadWork(uv,patchInfo);
+        if(work.x>1.&&abs(work.y)<work.x+(oldRoad?.6:0.))p.w=0.;
+      }
+      // Grading changes the tangent plane as well as the centre. Otherwise
+      // every overlapping row of paving still leans into the next one.
+      if(patchInfo.y>0.&&oldRoad){
+        vec2 d=vec2(.5/${dx}.,0.);
+        vec2 gradient=vec2(bedSample(uv+d)-bedSample(uv-d),bedSample(uv+d.yx)-bedSample(uv-d.yx));
+        vec3 n=rotateQ(vec3(0,0,1),q);
+        vec3 target=normalize(n-vec3(gradient*n.z,0.));
+        q=turnQ(normalize(vec4(1.+dot(n,target),cross(n,target))),q);
+      }
       if(batchKind==4&&surface.a==float(M_grass)&&p.z+dz<patchInfo.w)
         p.w*=1.-smoothstep(45.,280.,patchInfo.z);
       if(rooted)origin.z+=dz;
@@ -50,6 +102,7 @@ export const moveBed=`
 export function makeFloodFeed(gl,splats,wave){
   let bed,packed,info,version=-1,airVersion=-1,cycle;
   const pages=new Map(),data=new Float32Array(side*side*4);
+  const rainData=new Float32Array(airWidth*airHeight*4);
   splats.uniform1i('bedChange',bedUnit);
   return {
     bind(){
@@ -80,14 +133,22 @@ export function makeFloodFeed(gl,splats,wave){
           if(y+side>atlasHeight)throw Error('Terrain atlas full');
           info[k*4]=x;info[k*4+1]=y;
           const tile=earth.tiles.get(k);
+          // Insert RGB road data into GBA. Replace each stored lava height
+          // with the next vertex's vertical correction in R.
+          if(tile.length>pavingOffset)data.set(tile.subarray(pavingOffset,-1),1);
+          else data.fill(0);
           for(let a=0;a<side*side;a++)data[4*a]=tile[2*a];
           gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,side,side,gl.RGBA,gl.FLOAT,data);
         }
         earth.dirty.clear();changed=true;
       }
       if(cycle&&airVersion!==wave.airVersion){
+        const {rainRate}=cycle.air;
+        for(let i=0;i<rainRate.length;i++)rainData[4*i]=rainStrength(rainRate[i]);
+        gl.texSubImage2D(gl.TEXTURE_2D,0,2*nx,0,airWidth,airHeight,gl.RGBA,gl.FLOAT,rainData);
         for(let k=0;k<nx*ny;k++){
-          info[k*4+2]=cycle.wetTime[k];info[k*4+3]=wave.water[k*4];
+          info[k*4+2]=cycle.wetTime[k];
+          info[k*4+3]=wave.water[k*4+1]>.025||wave.reserve?.[k]>.025?wave.water[k*4]:-60000;
         }
         changed=true;
       }

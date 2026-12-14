@@ -182,13 +182,16 @@ export function carveStreams(r,lines,roadEdge){
 // crossed cell and connect diagonal steps through the lower of the two
 // saddles. Represent the wetted section as an equivalent depth over dx,
 // including at culverts underneath the unchanged road surface.
-export function streamCells(lines,{x0,y0,dx,nx,ny},bed){
+export function streamCells(lines,{x0,y0,dx,nx,ny},bed,paths=null){
   const cells=new Map();
+  let path;
   function put(k,level,depth){
+    if(path&&path.at(-1)!==k)path.push(k);
     const old=cells.get(k);
     if(!old||old.level>level)cells.set(k,{level,depth});
   }
   for(const line of lines){
+    if(paths){path=[];paths.push(path)}
     let prev=-1;
     for(let i=1;i<line.length;i++){
       const a=line[i-1],b=line[i];
@@ -200,7 +203,7 @@ export function streamCells(lines,{x0,y0,dx,nx,ny},bed){
         const depth=(a.depth+(b.depth-a.depth)*t)*Math.min(1,4*(a.width+(b.width-a.width)*t)/(3*dx));
         if(prev>=0&&prev%nx!==x&&Math.floor(prev/nx)!==y){
           const u=prev-prev%nx+x,v=y*nx+prev%nx;
-          put(bed[u]<bed[v]?u:v,level,depth);
+          put(bed[u]<bed[v]?u:v,(cells.get(prev).level+level)/2,depth);
         }
         put(k,level,depth);prev=k;
       }

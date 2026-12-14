@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import {makeWaterCycle} from '../src/water-cycle.js';
-import {makeWaterSystem} from '../src/tsunami.js';
+import {makeWaterSystem,moveSediment} from '../src/tsunami.js';
 import {makeWetland} from '../src/wetland.js';
 import {waterStress} from '../src/plant-life.js';
 import {tsunamiGrid} from '../src/tsunami-flow.js';
 
 const nx=17,ny=19,n=nx*ny,field=()=>new Float32Array(n);
-function basin(){
-  const bed=field(),depth=field(),vx=field(),vy=field(),reserve=field(),marine=new Uint8Array(n);
+function basin(initial=0){
+  const bed=field(),depth=new Float64Array(n),vx=field(),vy=field(),reserve=new Float64Array(n),marine=new Uint8Array(n);
   for(let i=0;i<n;i++)bed[i]=Math.max(Math.abs(i%nx-8),Math.abs(Math.floor(i/nx)-9))*.13;
+  depth[centre]=initial;
   const flow={nx,ny,bed,depth,vx,vy,x0:0,y0:0,dx:16};
   const cycle=makeWaterCycle(flow,{reserve,marine,permeability:field().fill(.6)});
   const mass=()=>[depth,cycle.snow,cycle.soil,cycle.air.vapour,cycle.air.cloud].reduce((s,a)=>a.reduce((x,y)=>x+y,s),0);
@@ -17,7 +18,7 @@ function basin(){
       cycle.weather(1,weather);cycle.runoff();cycle.exposure(1);
     }
     const b=cycle.budget;
-    assert.ok(Math.abs(mass()+b.groundwater+b.ocean-b.precipitation)<.001,'liquid + pack + soil + air + outflows = inputs');
+    assert.ok(Math.abs(mass()+b.groundwater+b.ocean-b.precipitation-initial)<1e-6,'liquid + pack + soil + air + outflows = inputs');
     assert.ok(depth.every(x=>x>=0));
   }
   return {cycle,flow,run};
@@ -26,13 +27,19 @@ const centre=9*nx+8;
 {
   const {cycle,flow,run}=basin();
   run(180,{snow:true});
-  assert.ok(cycle.snow[centre]>.09&&flow.depth.every(x=>!x));
-  run(125,{});
-  assert.ok(flow.depth[centre]>.25&&cycle.snow.every(x=>!x));
+  assert.ok(Math.abs(cycle.snow[centre]-.00018)<1e-10&&flow.depth.every(x=>!x));
+  run(650,{});
+  assert.ok(cycle.soil[centre]>0&&cycle.snow.every(x=>!x));
   assert.ok(cycle.air.vapour.some(x=>x>0));
-  run(180,{});
-  assert.ok(cycle.air.cloud.some(x=>x>0),'evaporation condenses');
-  assert.ok(cycle.air.rain.some(x=>x>0),'clouds shed rain');
+  assert.ok(cycle.air.cloud.every(x=>!x),'three minutes of snow cannot saturate dry air');
+  // Give the atmosphere a humid starting state before testing condensation.
+  const air=cycle.air;
+  air.vapour.fill(64*.08);
+  const initial=air.vapour.reduce((a,b)=>a+b);
+  air.advance(1,{});
+  assert.ok(air.cloud.some(x=>x>0)&&air.rain.some(x=>x>0));
+  const held=air.cloud.reduce((a,b,k)=>a+b+air.vapour[k],0);
+  assert.ok(Math.abs(initial-held-air.tiles.reduce((a,k)=>a+air.rain[k],0))<1e-9);
 }
 {
   const {cycle,flow,run}=basin();
@@ -40,8 +47,8 @@ const centre=9*nx+8;
   assert.equal(flow.depth[centre],0,'light showers soak in');
   run(200,{storm:true});
   const high=flow.depth[centre];
-  assert.ok(high>.35&&flow.depth[0]<high);
-  run(900,{});
+  assert.ok(high>.14&&flow.depth[0]<high);
+  run(3600,{clear:true});
   assert.ok(flow.depth[centre]<high);
 }
 {
@@ -82,7 +89,7 @@ const centre=9*nx+8;
   while(!w.water)w.step(0,{storm:true});
   w.step(250,{storm:true});
   assert.ok(!w.active&&w.levelAt(0,0)>1.3);
-  assert.ok(w.change.some(h=>h<-.001),'concentrated runoff entrains sediment');
+  assert.ok(w.change.every(h=>h===0),'thin sheet rain does not scour the basin');
   const snapshot=structuredClone(w.takeWater()),bed=w.takeBed().slice();
   const next=makeWaterSystem(route);
   next.restoreBed(bed);next.restoreWater(snapshot);
@@ -108,18 +115,26 @@ const centre=9*nx+8;
   assert.equal(next.stressAt(0,0),0);
 }
 
-// An isolated ten-centimetre pool cannot drain over the surrounding rim.
-// The first 4 cm are below the rendering threshold. They still evaporate.
+// A concentrated pulse on the same grid still entrains sediment.
 {
-  const {flow,cycle}=basin();
-  flow.depth[centre]=.1;
-  for(let second=1;second<=240;second++){
-    cycle.weather(1,{clear:true});cycle.runoff();
-    if(second===60){
-      assert.ok(flow.depth[centre]>0&&flow.depth[centre]<.04);
-      assert.ok(cycle.soil[centre]>0&&cycle.air.vapour.some(v=>v>0));
-    }
-  }
-  assert.ok(flow.depth.every(d=>!d));
+  const {nx,ny}=tsunamiGrid,field=()=>new Float32Array(nx*ny);
+  const flow={bed:field(),vx:field(),vy:field(),depth:field()};
+  const soil={load:field(),next:field(),change:field(),limit:field().fill(1)};
+  const k=nx+1;
+  flow.depth[k]=.2;flow.vx[k]=3;
+  for(let i=0;i<4;i++)moveSediment(flow,soil,1,true);
+  assert.ok(soil.change[k]<-.001&&soil.change[k+1]>0);
+}
+
+// A 10 cm pool on loam should last several days. Even the last film
+// below the 4 cm draw threshold participates in the water balance.
+{
+  const {flow,cycle,run}=basin(.1);
+  run(240,{clear:true});
+  assert.ok(flow.depth[centre]>.098&&flow.depth[centre]<.1);
+  assert.ok(cycle.soil[centre]>0&&cycle.air.vapour.some(v=>v>0));
+  flow.depth[centre]=.00001;
+  for(let i=0;i<4;i++)cycle.weather(1,{clear:true});
+  assert.equal(flow.depth[centre],0);
 }
 console.log('Rain, melt, runoff, storage, vapour, wetlands, erosion and restoration passed');
