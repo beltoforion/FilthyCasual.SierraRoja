@@ -182,12 +182,23 @@
     <label class="toggle" for="quality">Quality <select id="quality" title="High uses full resolution and detail. Medium renders at 84% with lighter shadows and less detail. Low renders at 64% with simpler scenery and no object shadow maps or light shafts."><option value="hoch">High · 100%</option><option value="mittel" selected>Medium · 84%</option><option value="niedrig">Low · 64%</option></select></label>
     <label for="cloud-height">Cloud height <output id="cloud-height-value" for="cloud-height">100%</output></label>
     <input id="cloud-height" type="range" min="0" max="150" step="1" value="100">
-    <label class="toggle" for="primitive">Primitive <select id="primitive" title="Draws the same splats with another primitive, for comparison. Gaussian: the normal look. Box / Hard ellipsoid: the solid world as opaque, hard-edged cuboids or ellipsoids. Hybrid: only built things as boxes. Everything: clouds, water and foliage too."><option value="gauss" selected>Gaussian</option><option value="box">Box</option><option value="hard">Hard ellipsoid</option><option value="hybrid">Hybrid (built things as boxes)</option><option value="allbox">Box, everything</option></select></label>
-    <label for="box-size">Box size <output id="box-size-value" for="box-size"></output></label>
-    <input id="box-size" type="range" min="50" max="300" step="5" value="150" title="Half extents of the comparison's boxes and ellipsoids, in the splats' half axes (one sigma). No effect on Gaussians or on boxes that were built as boxes.">
-    <button id="reset-render">Reset to defaults</button>
-    <button id="save-report" title="Saves how this start and the one before went on this machine, and the frame times since, as a file">Save load report</button>
+    <label class="toggle" for="primitive">Primitive <select id="primitive" title="Gaussian draws the scene including modeled boxes. Off skips all splat draws, including shadows."><option value="gauss" selected>Gaussian</option><option value="off">Off (no splats)</option></select></label>
+    <div class="debug-actions">
+      <button id="reset-render">Reset to defaults</button>
+      <button id="save-report" title="Saves how this start and the one before went on this machine, and the frame times since, as a file">Save load report</button>
+      <button id="benchmark" disabled title="Drive one full lap with normal gameplay, traffic and weather in a fresh world. Uses the selected quality, splats and mirror.">Benchmark</button>
+    </div>
+    <div id="benchmark-result" role="status" hidden>
+      <strong id="benchmark-score"></strong>
+      <span id="benchmark-times"></span>
+      <small id="benchmark-options"></small>
+    </div>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
+<dialog id="benchmark-run" aria-labelledby="benchmark-title">
+  <div><strong id="benchmark-title">Gameplay benchmark</strong><span id="benchmark-time"></span></div>
+  <progress id="benchmark-progress" aria-label="Lap progress" max="1" value="0"></progress>
+  <button id="benchmark-stop" title="Cancel benchmark (Esc)">Cancel</button>
+</dialog>
 <dialog id="world-atlas" ><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="atlas-faults" aria-pressed="false" title="Show the full fissure system">Fissures</button><button id="close-atlas" aria-label="Close world map">×</button></div>
 <svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>
 <ul id="atlas-legend" aria-label="Zones"></ul>

@@ -89,7 +89,13 @@ const {makeStartReport,frameStats,makePlayAccount,watchObjects}=await import('..
   const play=second.play(()=>({quality:'mittel'}));
   const base=performance.now();
   for(let n=0;n<playKept+3;n++){for(let t=0;t<=31000;t+=500)play.frame(base+n*31500+t,[t/1000,0,0])}
+  play.send();
+  play.resume();
+  play.frame(base+1e6,[0,0,0]);play.frame(base+1e6+25,[1,0,0]);play.send();
+  second.benchmark({score:1000,quality:'mittel'});
   const out=JSON.parse(second.text());
+  assert.equal(out.report.play.at(-1).longest,25,'die Benchmark-Pause zählt nicht als Ruckler');
+  assert.equal(out.report.benchmark.score,1000);
   assert.equal(out.previous.version,601);assert.equal(out.previous.progress.driver,'ANGLE (Direct3D11)');
   assert.equal(out.report.version,602);assert.ok(out.report.shown.shown>=0);assert.equal(out.report.steps.length,1);
   assert.ok(out.report.play.length>0&&out.report.play.length<=playKept,'nur die letzten Fenster des Spiels bleiben');

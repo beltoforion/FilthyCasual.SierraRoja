@@ -1,5 +1,6 @@
 // Shared water field for weather, sea, channels, flooded terrain and biota.
 // A tsunami changes the open boundary. It never replaces existing storage.
+import {finishSteps} from './engine/steps.js';
 import {incident,makeTsunamiFlow,tsunamiGrid} from './tsunami-flow.js';
 import {smooth} from './regions.js';
 import {boundaryField,connectedWater,makeWaterSupply,suppliedDepth} from './water-boundary.js';
@@ -92,6 +93,7 @@ function surface(flow,level,wet,cliff){
 
 export function makeWaterSystem(route){
   let flow=null,soil,level,wet,force,previous,cycle,preparing=null,elapsed=0,frame=0,dirty=false;
+  let settling=null;
   let pending=null,waterDirty=false,weatherTime=0;
   let bankTime=0,terrain=null,nextImpact=0,lavaRow=0,lavaRows=0;
   const earth=makeEarthworks(reshape);
@@ -99,6 +101,7 @@ export function makeWaterSystem(route){
     for(const cut of cuts)earth.write(...cut);
     waterDirty=true;
   },crest:40,banks:null,active:false,visible:false,cycle:null,marine:null,reserve:null,time:0,version:0,airVersion:0,mix:1,change:null,water:null,last:null,cliff:null,
+    get updating(){return settling!==null},
     start,step,levelAt,current,seaOffset,stressAt,baseLevel,waterAt,bedAt,displacement,
     snowAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,sample(cycle.snow,x,y)/.081):0,
     cloudAt:(x,y)=>cycle&&inside(x,y)?cycle.air.cover(cell(x,y)):0,
@@ -108,6 +111,7 @@ export function makeWaterSystem(route){
       if(!flow&&data?.depth?.length===count)pending=data;
     },
     takeWater(){
+      finishTick();
       if(!flow||!waterDirty)return null;
       waterDirty=false;
       // IndexedDB clones these typed arrays synchronously on put.
@@ -117,7 +121,7 @@ export function makeWaterSystem(route){
     },
     height:(x,y)=>wave.change&&inside(x,y)?sample(wave.change,x,y)+earth.sample(x,y):0,
     beginHeal(){
-      preparing=flow=soil=level=wet=wave.cliff=force=previous=null;
+      settling=preparing=flow=soil=level=wet=wave.cliff=force=previous=null;
       cycle=wave.cycle=wave.marine=wave.reserve=pending=terrain=null;
       earth.restore();route.crossings?.restore();wave.banks=null;bankTime=0;route.bankHabitat?.restore();
       nextImpact=lavaRow=lavaRows=0;
@@ -125,7 +129,7 @@ export function makeWaterSystem(route){
       wave.active=false;wave.water=wave.last=wave.change=null;wave.version++;dirty=false;wave.time=0;
     },
     endHeal(){},
-    takeBed(){if(dirty){dirty=false;return wave.change}},
+    takeBed(){finishTick();if(dirty){dirty=false;return wave.change}},
     restoreBed(bed){
       if(wave.active||!bed)return;
       // v619 saved 251 columns with the same eastern edge and row spacing.
@@ -140,6 +144,7 @@ export function makeWaterSystem(route){
   function start(crest=40){
     if(wave.active||pending?.active||route.heal?.active)return false;
     if(![5,15,30,40,50].includes(crest))return false;
+    finishTick();
     wave.crest=crest;wave.active=true;wave.time=elapsed=frame=0;
     if(flow){
       weatherTime=0;
@@ -365,18 +370,56 @@ export function makeWaterSystem(route){
       return false;
     },displacement);
   }
-  function refreshBanks(dt){
+  function* refreshBanks(dt){
     refineChannels();
     soil.supply.refresh(flow.bed);
+    yield;
     markDetached();
-    soil.channels.step(flow.depth,dt,cycle.budget,flow.bed);
+    yield;
+    yield* soil.channels.steps(flow.depth,dt,cycle.budget,flow.bed);
+    yield;
     for(const k of soil.stages.keys()){
       if(!wave.marine[k])wave.reserve[k]=Math.min(wave.reserve[k],flow.depth[k]);
     }
     bankTime=(bankTime+1)%5;
-    if(!bankTime)wave.banks?.update(wave.change,terrain,soil.closed,soil.channels,flow.depth);
+    if(!bankTime&&wave.banks)yield* wave.banks.updateSteps(wave.change,terrain,soil.closed,soil.channels,flow.depth);
   }
-  function step(dt,weather=null){
+  // One second of quiet flow is expensive, especially on the fifth tick
+  // when the detailed beds change. Resume between stages during normal play.
+  // Saves, fast waves and accelerated time finish the same steps in order.
+  function* weatherTick(fast,span,weather){
+    updateTerrain();
+    yield* refreshBanks(span);
+    const wetLand=cycle.weather(span,weather);
+    yield;
+    let changed=fast;
+    if(fast)flow.syncDepth();
+    else{
+      changed=cycle.runoff()||wetLand||wave.visible||soil.channels.springs.length>0;
+      yield;
+      if(changed){
+        moveSediment(flow,soil,span,true);
+        dirty=true;
+      }
+    }
+    cycle.exposure(span);
+    yield;
+    if(changed)update();
+    // Publish the new air map together with the corresponding water
+    // surface and wet times. The GPU packs them in a single upload.
+    wave.airVersion++;waterDirty=true;
+    if(route.bankHabitat){
+      // Probe the same fifth of the roots in smaller, disjoint groups.
+      for(let i=0;i<16;i++){
+        yield;
+        route.bankHabitat.step(wave,5,bankTime+5*i,80);
+      }
+    }
+  }
+  function finishTick(){
+    if(settling){finishSteps(settling);settling=null}
+  }
+  function step(dt,weather=null,budgetMs=Infinity){
     if(route.heal?.active)return;
     const storm=weather?.storm===true,showers=weather?.showers;
     if(!flow&&!preparing){
@@ -389,6 +432,16 @@ export function makeWaterSystem(route){
       if(preparing)return;
     }
     elapsed+=dt;
+    const deadline=Number.isFinite(budgetMs)?performance.now()+budgetMs:Infinity;
+    function resume(){
+      if(deadline===Infinity||elapsed>=1||wave.active)finishTick();
+      while(settling){
+        if(settling.next().done)settling=null;
+        else if(performance.now()>=deadline)return false;
+      }
+      return true;
+    }
+    if(!resume())return;
     // High-energy flow needs a short CFL-limited step. Quiet drainage
     // uses the same columns and bed with local, bounded face transfers.
     while(true){
@@ -402,26 +455,12 @@ export function makeWaterSystem(route){
         if(frame%5===0)damage(tick*5);
       }
       weatherTime+=tick;
-      let changed=fast;
       if(weatherTime>=1-1e-8){
-        const span=weatherTime;weatherTime=0;
-        updateTerrain();
-        refreshBanks(span);
-        const wetLand=cycle.weather(span,weather??{});
-        wave.airVersion++;waterDirty=true;
-        if(fast)flow.syncDepth();
-        else{
-          changed=cycle.runoff()||wetLand||wave.visible||soil.channels.springs.length>0;
-          if(changed){
-            moveSediment(flow,soil,span,true);
-            dirty=true;
-          }
-        }
-        cycle.exposure(span);
-      }
+        settling=weatherTick(fast,weatherTime,{...weather});
+        weatherTime=0;
+        if(!resume())return;
+      }else if(fast){update();waterDirty=true}
       if(wave.active&&wave.time>=900)wave.active=false;
-      if(changed){update();waterDirty=true}
-      if(weatherTime===0)route.bankHabitat?.step(wave,5,bankTime,5);
     }
     wave.mix=wave.active?Math.max(0,elapsed/(frame<3000?.1:.2)):1;
   }

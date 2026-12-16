@@ -1,6 +1,8 @@
 // Subgrid channel storage lives in the same columns as rain and waves.
 // Surveyed cross sections rate the faces. The live head sets the sign,
 // including backflow. Unconfined water can also leave across any grid face.
+import {finishSteps} from './engine/steps.js';
+
 export function makeChannelFlow(grid,lines,paths,stages,bed,sea){
   const {nx,dx,x0,y0}=grid,area=dx*dx;
   const springs=[],next=new Map(),rate=new Map(),links=[];
@@ -79,7 +81,7 @@ export function makeChannelFlow(grid,lines,paths,stages,bed,sea){
       barriers[key][Math.min(a,b)]=crest;
     }
   }
-  function step(depth,dt,budget,liveBed){
+  function* steps(depth,dt,budget,liveBed){
     const n=Math.ceil(dt*12),span=dt/n;
     for(const k of indices){h[k]=depth[k];current[k]=0}
     for(const {q} of springs)budget.springs+=q*dt/area;
@@ -98,8 +100,9 @@ export function makeChannelFlow(grid,lines,paths,stages,bed,sea){
         if(direct)current[a]+=flux*area/(dt*q);
       }
       for(const k of indices){h[k]+=delta[k];delta[k]=0}
+      if(t%3===2&&t+1<n)yield;
     }
     for(const k of indices)depth[k]=h[k];
   }
-  return {springs,step,current,reference,directed,refine,barriers};
+  return {springs,steps,step(...args){finishSteps(steps(...args))},current,reference,directed,refine,barriers};
 }

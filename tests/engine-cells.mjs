@@ -88,4 +88,18 @@ assert.throws(()=>makeCellRing(4,10),/ungerade/);
   for(let i=0;i<balls.length;i+=4)
     assert.ok(Math.hypot(balls[i]-s.x,balls[i+1]-s.y,balls[i+2]-s.z)+balls[i+3]<=s.r+1e-9);
 }
+
+// A culled tile has a cached height, but its splats still need loading
+// when the camera turns. Wrapping the slot must invalidate that height.
+{
+  const ring=makeCellRing(1,10);
+  let queries=0;
+  const height=x=>{queries++;return x};
+  for(const x of [5,15,5]){
+    const visit=visible=>ring.forEach([x,5,0],{near:0,far:1,height,visible:()=>visible},
+      tile=>{assert.equal(tile.z,x);assert.ok(tile.fresh)});
+    visit(false);visit(false);visit(true);
+  }
+  assert.equal(queries,3);
+}
 console.log('engine-cells ok');

@@ -6,6 +6,9 @@
 export function makeCellRing(side,size){
   if(side%2!==1)throw Error(`Ein Zellring braucht eine ungerade Seitenlänge, nicht ${side}.`);
   const slots=new Array(side*side),half=(side-1)/2;
+  // Heights of culled cells are useful on the next frame, too. Keep this
+  // cache separate: a slot is resident only after the visitor has filled it.
+  const heights=new Array(side*side);
   const ring={side,size,slots,
     // Visits every cell whose distance band [near,far] from the eye it may touch
     // and that passes visible(x,y,z,radius). The visitor receives
@@ -16,13 +19,16 @@ export function makeCellRing(side,size){
       const tx=Math.floor(eye[0]/size),ty=Math.floor(eye[1]/size);
       for(let dy=-half;dy<=half;dy++)for(let dx=-half;dx<=half;dx++){
         const ix=tx+dx,iy=ty+dy,x=(ix+.5)*size,y=(iy+.5)*size;
-        const distance=Math.hypot(x-eye[0],y-eye[1]);
+        const distance=Math.sqrt((x-eye[0])**2+(y-eye[1])**2);
         if(distance>far+size*.71||distance+size*.71<near)continue;
         const slot=((ix%side+side)%side)+side*((iy%side+side)%side);
         const old=slots[slot],same=old&&old.ix===ix&&old.iy===iy;
-        const z=same?old.z:height(x,y);
+        let sample=same?old:heights[slot];
+        if(!sample||sample.ix!==ix||sample.iy!==iy||sample.height!==height)
+          sample=heights[slot]={ix,iy,z:height(x,y),height};
+        const z=sample.z;
         if(!visible(x,y,z,size*.88+2))continue;
-        if(!same)slots[slot]={ix,iy,z};
+        if(!same)slots[slot]=sample;
         visit({slot,ix,iy,x,y,z,distance,fresh:!same,reused:!same&&!!old});
       }
     },

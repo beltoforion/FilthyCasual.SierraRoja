@@ -6,6 +6,15 @@ export function compactKey({batchKind}){
   return {batchKind:groups.find(g=>g.includes(batchKind))??[batchKind]};
 }
 
+// The busiest Gaussian batches benefit from lower register pressure. Keep
+// their box code out and compile a depth-only variant without colour work.
+// Batches with modeled boxes share the compact program for their group.
+export function driveKey(key){
+  const group=compactKey(key);
+  if(!key.gaussOnly||![0,2,4].includes(group.batchKind[0]))return group;
+  return {...group,gaussOnly:true,...(key.pass===1?{pass:1}:{})};
+}
+
 // Keep the sea's swell, wind waves and the boat in sync. Approximate the
 // sheltered basin so each seaSurface call avoids an inlined polygon walk.
 export const compactBasin=`

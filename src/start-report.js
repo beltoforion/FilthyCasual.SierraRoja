@@ -56,6 +56,7 @@ export function makeStartReport(version){
     },
     // The account of this start and of the one before on this machine, as a file's content.
     text(){return JSON.stringify({report:kept,previous},null,1)},
+    benchmark(result){kept.benchmark=result;keep()},
     // The first frame is shown. extra: what the caller knows (driver, link batches and programs,
     // warm-up frames, the swarm).
     shown(extra={}){
@@ -68,7 +69,7 @@ export function makeStartReport(version){
     // The play account: frame(now, place, extra) once per frame after the first; extra() gives
     // what is sent along (quality, recordMB, the count of GL objects made). Sends every 30 s and at pagehide.
     play(extra=()=>({})){
-      const account=makePlayAccount();
+      let account=makePlayAccount();
       const send=(final=false)=>{
         const summary=account.take();
         if(!summary)return;
@@ -83,6 +84,7 @@ export function makeStartReport(version){
           account.frame(now-(shownAt??now),place);
           if(account.span()>=30)send();
         },
+        resume(){account=makePlayAccount()},
         send,
       };
     },

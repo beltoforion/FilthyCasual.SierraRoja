@@ -2,6 +2,7 @@
 // world so erosion never changes the source terrain or another saved game.
 // Only process the strip in which the detailed river surface can be drawn.
 // Beyond this the shared flood grid carries overflow and cuts new channels.
+import {finishSteps} from './engine/steps.js';
 import {connectedWater} from './water-boundary.js';
 export const bankReach=10;
 const tileSize=32;
@@ -35,13 +36,19 @@ export function makeRiverBed(regions,grid){
       speed:r.boundaryBed?null:new Float32Array(cells.length).fill(1),target:r.target.slice(),flowX:r.flowX.slice(),flowY:r.flowY.slice(),
       cells,coarse,fx,fy,blocks,raw:(r.boundaryBed??r.target).slice(),wet:new Uint8Array(n),queue:new Int32Array(n)});
   }
-  const banks={fields,version:0,update};
-  function update(change,terrain,closed,channels,depth){
-    let changed=false;
+  // Share the work buffers across rivers. Physics and the water textures
+  // keep reading the last complete field while its replacement is computed.
+  const length=Math.max(0,...Array.from(fields.values(),f=>f.n));
+  const work=Array.from({length:4},()=>new Float32Array(length));
+  const banks={fields,version:0,updateSteps,update(...args){finishSteps(updateSteps(...args))}};
+  function* updateSteps(change,terrain,closed,channels,depth){
     for(const [r,f] of fields){
-      const {cells,coarse,fx,fy,target,level,flowX,flowY,nx,wet,queue,raw}=f;
+      const {cells,coarse,fx,fy,nx,wet,queue,raw}=f;
+      const [target,level,flowX,flowY]=work.map(a=>a.subarray(0,f.n));
+      level.set(f.level);
       let dirty=false;
       for(let a=0;a<cells.length;a++){
+        if((a&16383)===0)yield;
         const i=coarse[a],j=i+grid.nx,k=cells[a],u=fx[a],v=fy[a];
         const dz=((1-u)*(change[i]+terrain[i])+u*(change[i+1]+terrain[i+1]))*(1-v)
           +((1-u)*(change[j]+terrain[j])+u*(change[j+1]+terrain[j+1]))*v;
@@ -64,20 +71,24 @@ export function makeRiverBed(regions,grid){
         }
       }
       if(!dirty)continue;
-      changed=true;f.version=banks.version+1;
+      yield;
       target.set(raw);
       if(r.boundaryBed){
         connectedWater(raw,nx,f.ny,null,wet,queue);
         for(let k=0;k<raw.length;k++)if(!wet[k]&&raw[k]<0)target[k]=1;
+        f.target.set(target);f.version=++banks.version;
         continue;
       }
+      flowX.set(r.flowX);flowY.set(r.flowY);
       // Grow sideways only across a submerged saddle. An isolated crater
       // does not acquire spring water merely by being below river stage.
-      let tail=0;
-      for(const k of cells){
+      let tail=0,shifted=false;
+      for(let a=0;a<cells.length;a++){
+        if((a&16383)===0)yield;
+        const k=cells[a];
         wet[k]=0;
-        flowX[k]=r.flowX[k];flowY[k]=r.flowY[k];
         if(level[k]<=target[k])continue;
+        if(target[k]!==r.target[k])shifted=true;
         if(level[k]>r.target[k]){wet[k]=1;queue[tail++]=k}
         else wet[k]=2;
       }
@@ -87,12 +98,15 @@ export function makeRiverBed(regions,grid){
         flowX[k]=flowX[p];flowY[k]=flowY[p];
       }
       for(let a=0;a<tail;a++){
+        if((a&8191)===0)yield;
         const k=queue[a];
         if(k%nx)reach(k-1,k);
         if(k%nx!==nx-1)reach(k+1,k);
         reach(k-nx,k);reach(k+nx,k);
       }
-      for(const k of cells){
+      for(let a=0;a<cells.length;a++){
+        if((a&16383)===0)yield;
+        const k=cells[a];
         if(wet[k]===1)continue;
         if(wet[k]===2)target[k]=r.target[k];
         flowX[k]=flowY[k]=0;
@@ -101,7 +115,9 @@ export function makeRiverBed(regions,grid){
       // A bar splits the current, scour moves the fast thread sideways.
       // Flood momentum is computed separately by the shallow-water solver.
       const offsets=[-nx-1,-nx,-nx+1,-1,1,nx-1,nx,nx+1];
-      for(let a=0;a<tail;a++){
+      // A stage or current change alone cannot redirect any flow.
+      for(let a=0;shifted&&a<tail;a++){
+        if((a&2047)===0)yield;
         const k=queue[a],u=flowX[k],v=flowY[k],speed=Math.sqrt(u*u+v*v);
         if(!speed)continue;
         let x=0,y=0,shift=Math.abs(target[k]-r.target[k]);
@@ -123,11 +139,28 @@ export function makeRiverBed(regions,grid){
         flowY[k]=scale*(v*(1-weight)+speed*y/len*weight);
       }
       for(let a=0;a<cells.length;a++){
+        if((a&16383)===0)yield;
         const k=cells[a];
         flowX[k]*=f.speed[a];flowY[k]*=f.speed[a];
       }
+      // Keep track of which texture tiles actually changed. Many rivers
+      // vary only at a few tributaries even though their levels are coupled.
+      let checked=0;
+      for(const block of f.blocks){
+        if(++checked%64===0)yield;
+        const {x,y,w,h}=block;
+        rows:for(let j=y;j<y+h;j++)for(let k=j*nx+x;k<j*nx+x+w;k++){
+          if(target[k]!==f.target[k]||level[k]!==f.level[k]||flowX[k]!==f.flowX[k]||flowY[k]!==f.flowY[k]){
+            block.version=banks.version+1;
+            break rows;
+          }
+        }
+        block.version??=0;
+      }
+      yield;
+      f.level.set(level);f.target.set(target);f.flowX.set(flowX);f.flowY.set(flowY);
+      f.version=++banks.version;
     }
-    if(changed)banks.version++;
   }
   return banks;
 }

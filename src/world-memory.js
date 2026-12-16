@@ -24,10 +24,13 @@ import {tileSpan} from './tracks.js';
 // lava: the volcano (eruption.js). The changed blocks of its lava map are stored the same way,
 // with the eruption's state; all are loaded, a flow or an eruption that was running runs on,
 // and the buildings the lava has reached are down again.
-export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null,tsunami=null}={}){
+export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null,tsunami=null}={}){
   const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear();lava?.clear();tsunami?.beginHeal?.()};
   const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){memory.worldTime=0},stormTime:0,worldTime:0};
   if(!globalThis.indexedDB)return memory;
+  // The benchmark runs the same paging and save workload in its own empty
+  // database. Queue its deletion on exit, including an interrupted load.
+  if(temporary)name='splatdrive-benchmark-'+performance.timeOrigin;
   // A large water snapshot can still be queued when the tab unloads.
   // Keep the small clock checkpoint independently of that transaction.
   const clockKey=name+'-age';
@@ -165,8 +168,15 @@ export function rememberTracks(tracks,{name='splatdrive-world',every=5000,near=2
       tracks.release((tx,ty)=>!stored.has(tx+','+ty)||Math.hypot((tx+.5)*tileSpan-x,(ty+.5)*tileSpan-y)<=far);
     }).catch(()=>{});
   }
-  setInterval(save,every);
-  addEventListener('pagehide',()=>{if(impacts&&storm)checkpoint();save()});
+  // Let a sliced water update finish before the periodic snapshot. An
+  // explicit save or leaving the page still flushes it immediately.
+  function periodicSave(retries=10){
+    if(tsunami?.updating&&retries>0)setTimeout(()=>periodicSave(retries-1),100);
+    else save();
+  }
+  setInterval(periodicSave,every);
+  if(temporary)addEventListener('pagehide',()=>{indexedDB.deleteDatabase(name)},{once:true});
+  else addEventListener('pagehide',()=>{if(impacts&&storm)checkpoint();save()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')save()});
   // Empties the store and leaves the maps alone: for the healing wave, once it has
   // started. Whatever changes from now on is stored as new.

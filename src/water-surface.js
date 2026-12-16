@@ -73,7 +73,8 @@ export function makeWaterFeed(skyline=null,ground=null){
     for(const [initial,live] of (active??last).fields){
       if(active&&last===active&&live.version<=version)continue;
       const f=active?live:initial,[left,top]=maps.origins.get(initial);
-      for(const {x,y,w,h} of live.blocks){
+      for(const {x,y,w,h,version:updated} of live.blocks){
+        if(active&&last===active&&updated<=version)continue;
         let at=0;
         for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++){
           const k=j*f.nx+i;

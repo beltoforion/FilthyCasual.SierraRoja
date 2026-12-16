@@ -39,4 +39,16 @@ for(const [options,expected] of [[{},true],[{compact:false},false],[{compact:tru
   assert.deepEqual(values('batchKind'),[3,5,3,5,3,5,3,5,3,5]);
   assert.deepEqual(values('gaussOnly'),[1,0,1,0,1,0,1,0,1,0]);
 }
+
+// Normal play specialises the largest Gaussian batches. The same compact
+// programs remain available for modeled boxes and for the debug counter.
+{
+  const gl=fakeGl();
+  const engine=startRenderer({getContext:()=>gl},{specialize:true,noTimer:true});
+  const programs=sources(gl);
+  assert.equal(programs.filter(s=>s.includes('const int pass=1;')&&s.includes('const bool gaussOnly=true;')).length,3);
+  assert.ok(programs.every(s=>s.includes('uniform bool countOnly;')));
+  engine.prepare([0,2,3,4,5,8].flatMap(batchKind=>[1,2,6].map(pass=>({pass,batchKind,countOnly:false,gaussOnly:true}))));
+  assert.equal(sources(gl).length,programs.length);
+}
 console.log('Kompakte Shader und gemeinsame Durchgänge geprüft');

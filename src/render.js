@@ -3,7 +3,7 @@ import {makeTerrainMesh} from './terrain-mesh.js';
 import {spanCapacity} from './road-crossings.js';
 import {riftShader} from './rift.js';
 import {makeFloodFeed,bedDeclarations,moveBed,rainNear} from './tsunami-render.js';
-import {compactKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
+import {compactKey,driveKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
@@ -64,7 +64,7 @@ import {makeFarLand,makeAirView,farReach} from './far-land.js';
 import {makeCloudFloor,cloudFloorGLSL} from './cloud-floor.js';
 import {shoreline} from './regions.js';
 import {duneGrid,duneHeights} from './dunes.js';
-import {primitiveShader,primitiveUniform} from './primitive.js';
+import {primitiveShader} from './primitive.js';
 import {due} from './engine/steps.js';
 
 const sunVector='sunDirection';
@@ -1283,7 +1283,7 @@ ${compact?compactEvents:`  // Meteor craters: one read of the impact map moves, 
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;
   mirrorInPond(rigid,p,origin,color);`,
-visibility:`${primitiveShader.bound}  if(s.w==4.){
+visibility:`  if(s.w==4.){
     // Tufts and grains go by their distance on the map, from the air too: the ground under a
     // high eye keeps its speckle (the draw call sets the reach of each level by the height).
     float d=length(delta.xy);
@@ -1345,7 +1345,7 @@ ${carFinish}  // The seam of the morph glows like metal being re-formed.
     float mapped=shadowing.z>.5?sunMapCoverage(world):0.;
     if(rockCount>0)shadow=max(shadow,rockShade(world)*(1.-mapped));
     // The stages leave the light maps to the composite, which reads them per pixel.
-    bool composite=(pass==0||primitivePhase>=2||box)&&shadowing.y>.5;
+    bool composite=(pass==0||box)&&shadowing.y>.5;
     if(shadowing.x>0.){
       float thrown=terrainShade(world);
       // The boat's thin shell: its flat splats carry their outward normal. A face turned from
@@ -1423,7 +1423,7 @@ medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke
   thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;
   // Dense survey samples integrate the subpixel filter in optical depth.
   coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
-// Another primitive than the Gaussian, for comparison (primitive.js).
+// Determine the most visible face of each modeled box.
 shape:primitiveShader.shape,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
   stoneShape=vec3(0);
@@ -1442,10 +1442,9 @@ ${compact?'  if(batchKind==0||batchKind==5){\n':''}  // The harbour's broad plat
   else if(surfaceType==M_landmarkFar&&min(s.x,min(s.y,s.z))<.15*max(s.x,max(s.y,s.z))&&length(world.xy-vec2(${volcanoSite.x.toFixed(1)},${volcanoSite.y.toFixed(1)}))<${(volcanoSite.foot-20).toFixed(1)})exact=1;
   // (The plates of the industrial yard, industry-yard.js, are solid in the same way.)
   bool yardPlate=world.x>296.&&world.x<413.&&world.y> -203.&&world.y< -99.;
-  if(shape>0);
-  else if(surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)||yardPlate?2.:0.),a,b,yy,l,m,reach,slope,local);
+  if(!box&&surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)||yardPlate?2.:0.),a,b,yy,l,m,reach,slope,local);
   // Planks, panes and discs of the harbour's boats are cut the same way (harbour.js).
-  else if(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);
+  else if(!box&&surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);
   // (Not the harbour's and the yard's plates, which are bounded as before.)
   if(exact>0&&stoneShape.x>0.&&surfaceType==M_masonryStone&&!harbourRegion(world.xy)&&!yardPlate){
     // A ray-exact stone (suspension-bridge.js: plates of metres, seen from the deck beside them).
@@ -1619,7 +1618,7 @@ ${compactLight}`:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mount
       color=litColour(color,normal,wrap,!soft&&!ownLight&&!box&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
         normalize(delta),backlit);
       // A stage hands the composite the direct sun it still receives; the light maps take it there.
-      if((pass==0||primitivePhase>=2||box)&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
+      if((pass==0||box)&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
     }
   }
 ${houseLightHook.shade}  vec3 viewDir=normalize(delta);
@@ -1997,6 +1996,8 @@ const hooks=gameHooks(false);
 export const splatHooks=hooks;
 
 // Whole tiles are tested on the CPU; nothing beyond 550 m is drawn.
+// World coordinates are bounded. These hot culling loops need no rescaling.
+const distanceTo=(x,y,z=0)=>Math.sqrt(x*x+y*y+z*z);
 const tileVisible=(cam,hf,vf,x,y,z,r)=>sphereVisible(cam,hf,vf,x,y,z,r,550);
 export function makeVehicleRenderer(canvas,car){
   const empty={count:0,data:new Float32Array(0)};
@@ -2055,7 +2056,7 @@ function makeEngine(canvas,options){
   try{
     const compact=options.compact??true;
     const engine=makeSplatRenderer(canvas,{hooks:compact?gameHooks(true):hooks,switches:{batchKind:'int'},
-      programKey:compact?compactKey:programKey,shareCount:compact,
+      programKey:compact?(options.specialize?driveKey:compactKey):programKey,shareCount:compact,
       // The stages that prepare the opaque world, in drawing order.
       // The sky stage is the dome at infinity (colour, sun, moon, stars); everything that hangs
       // in the air at a place of the world (clouds, rain shafts, the thunderstorm's deck, the far
@@ -2085,8 +2086,8 @@ function makeEngine(canvas,options){
 // the light shafts of both quality levels. The driver compiles them in the background
 // (engine/gl.js); prepare() of the renderer waits for them. The full path also prepares
 // a separate debug counter, the compact path counts with the same programs.
-// The uniforms of a batch (render.js batches: kind, length, firstTree, coarse, fade, air, stride,
-// phase). Every batch sets every one of them, whatever its kind: what a batch left unset held the
+// The uniforms of a batch (render.js batches: kind, length, firstTree, coarse, fade, air, stride).
+// Every batch sets every one of them, whatever its kind: what a batch left unset held the
 // value of whichever batch was drawn before it, so the picture depended on the order of drawing.
 const noFade=[0,0,1e9,2e9];
 export function batchUniforms(shader,b){
@@ -2095,7 +2096,6 @@ export function batchUniforms(shader,b){
   shader.uniform4fv('coverFade',b.fade??noFade);
   shader.uniform1i('farBatch',b.air??0);
   shader.uniform1i('coverStride',b.stride??1);
-  shader.uniform1i('primitivePhase',b.phase??0);
 }
 function prepareDrive(engine){
   // The small screen programs first (occlusion, half-resolution blend, light shafts): any
@@ -2471,9 +2471,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // (qualityLevels); the screen taps stay, with fewer the shafts would miss far occluders and brighten.
     // 'niedrig' as 'mittel' without light shafts and without the per-splat surface variation.
     quality:'hoch',
-    // The primitive every splat is drawn with, for comparison (primitive.js): 'gauss' (default),
-    // 'box', 'hard', 'hybrid' or 'allbox'; boxSize is the shapes' size in half axes (null: the mode's own).
-    primitive:'gauss',boxSize:null};
+    primitive:'gauss'};
   const godrayFeed=makeGodrayFeed(sky,route);
   // The floor of the clouds (cloud-floor.js) on its own texture unit, read by the sky's splats.
   const cloudFloor=makeCloudFloor(route),cloudFloorUnit=21;
@@ -2510,6 +2508,24 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     Object.assign(godrayFeed.rocks,{count,bounds:rockBounds,scale:rockScale});
     return [sx,sy,sz];
   }
+  // Reuse a conservative list for each eye until the camera moves past
+  // its margin. Exact frustum and LOD tests still run every frame, in order.
+  function nearbyGroups(){
+    let x,y,reach;
+    const land=[],trees=[],rocks=[];
+    const within=(g,range)=>(g.x-x)**2+(g.y-y)**2<=(range+g.r)**2;
+    return (eye,range)=>{
+      if(reach==null||Math.hypot(eye[0]-x,eye[1]-y)+range>reach||reach>range+256){
+        x=eye[0];y=eye[1];reach=range+80;
+        land.length=trees.length=rocks.length=0;
+        for(const g of spans)if(g.layer===landmarkLayer||within(g,reach))land.push(g);
+        for(const g of treeSpans)if(within(g,reach))trees.push(g);
+        for(const g of rockTiles)if(within(g,reach))rocks.push(g);
+      }
+      return {land,trees,rocks};
+    };
+  }
+  const mainGroups=nearbyGroups(),rearGroups=nearbyGroups();
   let groundX=0,groundY=0,loadedCover=0;
   // The eye's height above the ground (far-land.js) and what follows from it this frame.
   const airView=makeAirView();
@@ -2538,10 +2554,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // from, as the source hook reads them (instanced kinds a template, 4/7/9 one record per run of
   // `length`, the far view every air-th splat). The player's car takes its type from its forms
   // (engine/morph.js), so it keeps the shapes; generated kinds (ground, cover, grains, rain, the
-  // supercell) never are boxes. With another primitive (primitive.js) any splat may become a shape.
-  const fullSwitches=[];let anyShape=false;
+  // supercell) never are boxes.
+  const fullSwitches=[];
   function holdsBoxes(b){
-    if(anyShape||b.kind===1)return true;
+    if(b.kind===1)return true;
     if(b.kind<0||b.kind===4||b.kind===7||b.kind===10||b.kind===11)return false;
     const stride=Math.max(1,b.air??0);
     const span=b.kind===9?Math.ceil(b.count/b.length):b.kind>=2&&b.kind!==6?b.length*stride:b.count*stride;
@@ -2647,7 +2663,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const began=performance.now(),seconds=frame.seconds??began*.001;
     const plantTime=frame.plantTime??impacts?.rebuilding?.time??0;
     vegetation?.step(plantTime);
-    anyShape=primitiveUniform(settings)[0]>0;
+    const splatsOn=settings.primitive!=='off';
     const rain=Number(!!route&&settings.weather==='storm'),night=!!route&&(settings.night||settings.weather==='night');
     // The lighthouse (layer 10) is lit at night, in a thunderstorm and from dusk (harbourDark in harbour.js).
     const beaconLit=night||rain>0||(!!route&&settings.sunElevation<10);
@@ -2763,7 +2779,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           store.uploadTexels(first*4,256,records);
           for(let i=0;i<64;i++){
             cells[at+4*i]=records[16*i];cells[at+4*i+1]=records[16*i+1];cells[at+4*i+2]=records[16*i+2];
-            cells[at+4*i+3]=Math.hypot(records[16*i+4],records[16*i+5]);
+            cells[at+4*i+3]=distanceTo(records[16*i+4],records[16*i+5]);
           }
           if(!tile.reused)loadedCover+=l.tileCount;
         }
@@ -2787,8 +2803,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           const reach=.74*step+.6;
           for(let i=0;i<64;i++){
             const x=cells[at+4*i],y=cells[at+4*i+1],dx=Math.abs(x-ex),dy=Math.abs(y-ey);
-            cellKeep[i]=Math.hypot(Math.max(dx-reach,0),Math.max(dy-reach,0))<f[3]&&
-              (f[1]<=0||Math.hypot(dx+reach,dy+reach)>f[0])&&
+            cellKeep[i]=distanceTo(Math.max(dx-reach,0),Math.max(dy-reach,0))<f[3]&&
+              (f[1]<=0||distanceTo(dx+reach,dy+reach)>f[0])&&
               sphereVisible(cam,hf,vf,x,y,cells[at+4*i+2],(1.42*reach)*(1+cells[at+4*i+3])+.5*step+3)?1:0;
           }
           const runs=keptRuns(cellKeep,64,Math.floor(1000/each),cellRuns);
@@ -2800,8 +2816,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
             const half=step*.5+.02;
             for(let i=0;i<64;i++){
               const x=cells[at+4*i],y=cells[at+4*i+1],dx=Math.abs(x-ex),dy=Math.abs(y-ey);
-              cellKeep[i]=Math.hypot(Math.max(dx-half,0),Math.max(dy-half,0))<reach&&
-                Math.hypot(dx+half,dy+half)>inner&&
+              cellKeep[i]=distanceTo(Math.max(dx-half,0),Math.max(dy-half,0))<reach&&
+                distanceTo(dx+half,dy+half)>inner&&
                 sphereVisible(cam,hf,vf,x,y,cells[at+4*i+2],(1.42*half+.4)*(1+cells[at+4*i+3])+2)?1:0;
             }
             const length=side*side,runs=keptRuns(cellKeep,64,Math.floor(1000/length),cellRuns);
@@ -2811,23 +2827,24 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         }
       });
     }
+    const nearby=(frame.rear?rearGroups:mainGroups)(cam.eye,farOn?farFade[3]:550);
     // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m;
     // layer 15 the smallest things and what stands inside the houses, within 60 m.
     // The far copy of a landmark (layer landmarkLayer) is sent up to its own reach.
-    for(const g of spans)if((g.layer!==10||beaconLit)&&((g.layer!==12&&g.layer!==15)||Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1],lift)<g.r+(g.layer===15?60:150)/tier.lod)&&(g.layer===landmarkLayer?sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,landmarkReach):seen(g))){
+    for(const g of nearby.land)if((g.layer!==10||beaconLit)&&((g.layer!==12&&g.layer!==15)||distanceTo(g.x-cam.eye[0],g.y-cam.eye[1],lift)<g.r+(g.layer===15?60:150)/tier.lod)&&(g.layer===landmarkLayer?sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,landmarkReach):seen(g))){
       if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
       else add(g.first,g.count);
     }
     // The far view: beyond 550 m every farStride-th splat of a group, grown to match; lamps all.
-    if(farOn)for(const g of spans){
+    if(farOn)for(const g of nearby.land){
       if(g.layer===12||(g.layer===10&&!night))continue;
-      const d=Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1]);
+      const d=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1]);
       if(d+g.r<farFade[0]||d-g.r>farFade[3]||!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r))continue;
       const stride=g.layer===10?1:farStride;
       batches.push({first:g.first,count:Math.ceil(g.count/stride),kind:0,length:1,firstTree:0,fade:farFade,coarse:0,air:stride});
     }
-    for(const g of rockTiles){
-      const distance=Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])-g.r;
+    for(const g of nearby.rocks){
+      const distance=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1])-g.r;
       if(distance<223&&seen(g)){
         const samples=distance<68?g.samples:distance<112?g.samples/2:4;
         // The shader drops patches outside the view or beyond 223 m and the
@@ -2836,7 +2853,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         const blocks=g.blocks,n=blocks.length/4,flakes=samples===g.samples;
         for(let b=0;b<n;b++){
           const x=blocks[4*b],y=blocks[4*b+1],z=blocks[4*b+2],radius=blocks[4*b+3];
-          const reach=Math.hypot(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2])-radius;
+          const reach=distanceTo(x-cam.eye[0],y-cam.eye[1],z-cam.eye[2])-radius;
           rockLevel[b]=reach>=223||!sphereVisible(cam,hf,vf,x,y,z,radius)?0:flakes&&reach<68?2:1;
         }
         // Runs of one level; up to two dropped blocks inside a run cost less than a draw call.
@@ -2860,12 +2877,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // not sent at all. The group still decides as before what may be drawn.
     chosen.begin();
     const larger=Math.max(1,settings.size);
-    for(const g of treeSpans)if(seen(g)){
-      const reach=Math.hypot(Math.max(0,Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1])-g.r),lift)*tier.lod;
+    for(const g of nearby.trees)if(seen(g)){
+      const reach=distanceTo(Math.max(0,distanceTo(g.x-cam.eye[0],g.y-cam.eye[1])-g.r),lift)*tier.lod;
       if(g.kind===8&&reach>212)continue;
       const groupLevel=reach<42?0:reach<g.far?1:2,e=g.extent,members=g.members;
       for(let i=0;i<members.length;i++){
-        const t=members[i],flat=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]),distance=Math.hypot(flat,lift),d=distance*tier.lod;
+        const t=members[i],flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]),distance=distanceTo(flat,lift),d=distance*tier.lod;
         // Beyond 550 m from the eye the far view draws it.
         if(g.kind===8?d>=212.01:farOn&&distance>=550)continue;
         // Understory leans with the slope, facades stretch in width.
@@ -2881,15 +2898,15 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     }
     // The far view: trees and buildings beyond 550 m, each with a few splats of its coarsest level.
     const farFirst=9*models.length;
-    if(farOn)for(const g of treeSpans){
+    if(farOn)for(const g of nearby.trees){
       if(g.kind===8)continue;
-      const reach=Math.hypot(g.x-cam.eye[0],g.y-cam.eye[1]);
-      if(Math.hypot(reach+g.r,lift)<550||reach-g.r>farFade[3]||!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r))continue;
+      const reach=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1]);
+      if(distanceTo(reach+g.r,lift)<550||reach-g.r>farFade[3]||!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r))continue;
       const e=g.extent,members=g.members,model=g.bucket/3%models.length;
       farSpan[model]=g;
       for(let i=0;i<members.length;i++){
-        const t=members[i],flat=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]);
-        if(Math.hypot(flat,lift)<550||flat>farFade[3])continue;
+        const t=members[i],flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]);
+        if(distanceTo(flat,lift)<550||flat>farFade[3])continue;
         if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+2))continue;
         chosen.keep(farFirst+model,g.firstTree+i);
       }
@@ -2915,12 +2932,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         }
         const c=made;
         for(let i=0;i<c.big.length;i++){
-          const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,flat=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1]),d=Math.hypot(flat,lift)*tier.lod;
+          const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]),d=distanceTo(flat,lift)*tier.lod;
           if(flat>wildReach||!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*larger+2))continue;
           chosen.keep(g.bucket+(d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0),base+i);
         }
         if(tile.distance<212/tier.lod+wildCell*.71)for(let i=0;i<c.small.length;i++){
-          const t=c.small[i],d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1],lift)*tier.lod;
+          const t=c.small[i],d=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1],lift)*tier.lod;
           if(d>=212.01)continue;
           const g=wildSpan(8,t.model),e=g.extent;
           if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2))continue;
@@ -2933,7 +2950,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       for(let i=0;i<count;i++){
         const t=wetland.pool[i];
         if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z,4))continue;
-        const g=wildSpan(8,t.model),d=Math.hypot(t.x-cam.eye[0],t.y-cam.eye[1],lift);
+        const g=wildSpan(8,t.model),d=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1],lift);
         if(d>170)continue;
         packInstance(instanceRecords,instanceFloats*(start+i),t,t.grade);
         chosen.keep(g.bucket+(d*tier.lod>93?2:d*tier.lod>42?1:0),start+i);
@@ -2958,7 +2975,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       batches.push({first:g.first,count:n*count,kind:g.kind,length:n,firstTree:chosenFirst+chosen.first(farFirst+model),fade:farFade,coarse:g.coarse,air:stride});
     }
     // Light maps of the sun: choose casters for each cascade whose refresh starts now.
-    const mapOn=!frame.rear&&!!sunMap&&tier.nearMap>0&&realismSwitches.sunShadows>0&&sunStrength>.02;
+    const mapOn=splatsOn&&!frame.rear&&!!sunMap&&tier.nearMap>0&&realismSwitches.sunShadows>0&&sunStrength>.02;
     if(sunMap&&tier.nearMap)sunMap.resize(0,tier.nearMap);
     if(mapOn){
       // What moves in the still maps: the drawbridge, craters that appear and the tornado's track.
@@ -3213,30 +3230,47 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(firePool?.sky.count){aloftBatches.push({first:firePool.sky.first,count:firePool.sky.count,kind:0,length:1,firstTree:0});meta.submitted+=firePool.sky.count}
     if(lavaPool?.sky.count){aloftBatches.push({first:lavaPool.sky.first,count:lavaPool.sky.count,kind:0,length:1,firstTree:0});meta.submitted+=lavaPool.sky.count}
     // Each batch names its splat kind as a compile-time switch and sets its own uniforms.
-    for(const b of [background,dome,...cloudBatches,...aloftBatches,...cellSky,...all,...waterBatches])switchesOf(b);
-    // Another primitive (primitive.js): the solid world's shapes are all drawn in the volume, where
-    // the nearest wins; the stages keep what stays a Gaussian of theirs (water), and their detail
-    // (markings, grains, the car's shadow blobs) joins the volume whole.
-    const shapes=primitiveUniform(settings),shaped=shapes[0]>0;
-    splats.uniform4f('primitive',...shapes);
-    let volume=batches;
-    if(shaped){
-      const staged=[...(shapes[2]===1?[]:soilBatches),...survey,...pavement];
-      for(const b of [...soilBatches,...survey,...pavement])b.phase=1;
-      volume=[...staged.map(b=>({...b,phase:2})),...details.map(b=>({...b,phase:3})),...batches];
-      for(const b of details)b.phase=-1;
-    }
+    if(splatsOn)for(const b of [background,dome,...cloudBatches,...aloftBatches,...cellSky,...all,...waterBatches])switchesOf(b);
     let clear=night?[.045,.065,.09]:rain?[.205,.245,.28]:snowing?[.70,.73,.77]:route?[.88,.77,.67]:[.19,.21,.22];
     if(cellShown){const g=gloomAt(cam.eye[0],cam.eye[1],cellShift)*.8;clear=clear.map((v,i)=>v+([.16,.2,.19][i]*(night?.2:1)-v)*g)}
     // (Below the horizon, where nothing is drawn, the clear colour is the earth beyond the drawn
     // land: the composite hazes it by its distance, lighting.js.)
     if(assembly)clear=assembly.clear(clear);
     // frame.countKind restricts the count of visible splats to one splat kind (for the census on the bench page).
-    const counting=!measure?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
-    if(measure&&frame.countKind!=null)meta.kindSubmitted=counting.reduce((n,b)=>n+b.count,0);
-    if(measure&&frame.countKind!=null){meta.kindBatches=counting.length;meta.batches=all.length+1}
+    const counting=!measure||!splatsOn?null:frame.countKind==null?[background,...all]:all.filter(b=>b.kind===frame.countKind);
+    if(measure&&frame.countKind!=null){
+      meta.kindSubmitted=counting?.reduce((n,b)=>n+b.count,0)??0;
+      meta.kindBatches=counting?.length??0;meta.batches=splatsOn?all.length+1:0;
+    }
     // Without float colour buffers there is no cloud layer: the clouds are painted with the sky, behind all.
     if(drawWater)waterBatches.push({drawSurface:()=>drawWater(cam,w,h,sun,lit,seconds,settings,night)});
+    const skyBatches=skyStart?[{drawSurface:()=>drawSky(cam,hf,vf,lit)}]:[];
+    const content={
+      sky:[{pass:0,batches:skyBatches}],
+      terrain:mesh?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift)}]}]:[],
+      water:[{pass:0,batches:waterBatches}],
+    };
+    if(splatsOn){
+      skyBatches.push(dome);
+      if(!layered)skyBatches.push(...cellSky,...cloudBatches,...aloftBatches);
+      Object.assign(content,{
+        background:[{pass:0,batches:[...farGround,...soilBatches]}],
+        groundDepth:[{pass:4,batches:soilBatches},{pass:1,batches:survey}],
+        pavement:[{pass:0,batches:[...survey,...pavement]}],
+        // Opaque asphalt also owns depth. A neighbouring rock seen through the
+        // cut must remain behind the actual road, including its banked edge.
+        asphaltDepth:[{pass:5,batches:groundBatches[4]}],
+        // A crest may hide the opposite road surface. Filter the grain, markings
+        // and contact shadows against this road before blending them in colour.
+        details:[{pass:0,batches:details}],
+        // The cloud layer in two groups: the clouds; then the supercell, the showers' rain shafts and
+        // rainbow and the far smoke, which dense clouds before them hide.
+        clouds:layered?[{pass:7,batches:cloudBatches},{pass:7,batches:[...cellSky,...aloftBatches]}]:[],
+      });
+    }else{
+      meta.submitted=0;
+      farKinds.fill(0);
+    }
     const submerged=route?Math.max(0,waterDepth(route,cam.eye[0],cam.eye[1],cam.eye[2])):0;
     renderer.render({camera:cam,rear:frame.rear,width:w,height:h,style:settings,clear,now:began,profile:!!frame.profile,
       post:{grade:frame.rear?0:realism.grade,occlusion:!frame.rear&&tier.occlusion?realism.occlusion:0,bloom:!frame.rear&&realism.bloom?.08:0,exposure:lit.levels[1],
@@ -3249,25 +3283,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12],
         shadowLight:lit.switches[0]>0&&!night?{sky:lit.skyLight,sun:lit.sunLight}:null},
       sunMap:mapOn?sunMap:null,godrays:frame.rear?null:godrays,
-      content:{
-        sky:[{pass:0,batches:[...(skyStart?[{drawSurface:()=>drawSky(cam,hf,vf,lit)}]:[]),dome,...(layered?[]:[...cellSky,...cloudBatches,...aloftBatches])]}],
-        background:[{pass:0,batches:[...farGround,...soilBatches]}],
-        terrain:mesh?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift)}]}]:[],
-        groundDepth:[{pass:4,batches:soilBatches},{pass:1,batches:survey}],
-        pavement:[{pass:0,batches:[...survey,...pavement]}],
-        // Opaque asphalt also owns depth. A neighbouring rock seen through the
-        // cut must remain behind the actual road, including its banked edge.
-        asphaltDepth:[{pass:5,batches:groundBatches[4]}],
-        // A crest may hide the opposite road surface. Filter the grain, markings
-        // and contact shadows against this road before blending them in colour.
-        details:[{pass:0,batches:details}],
-        water:[{pass:0,batches:waterBatches}],
-        // The cloud layer in two groups: the clouds; then the supercell, the showers' rain shafts and
-        // rainbow and the far smoke, which dense clouds before them hide.
-        clouds:layered?[{pass:7,batches:cloudBatches},{pass:7,batches:[...cellSky,...aloftBatches]}]:[],
-      },
-      volume,count:counting,census:frame.census??null});
-    const counted=pipeline.stats.counted;
+      content,volume:splatsOn?batches:noBatches,count:counting,census:frame.census??null});
+    // A counter readback from the last enabled frame can arrive after switching off.
+    const counted=splatsOn?pipeline.stats.counted:[0,0,0,0];
     if(counted){
       meta.visible=counted[0]+counted[1]+counted[2]+counted[3];
       [,meta.skyVisible,meta.carVisible,meta.trafficVisible]=counted;

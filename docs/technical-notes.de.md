@@ -120,7 +120,7 @@ Mit Node.js und npm lässt sich die Distribution neu erzeugen. Das Skript ruft e
 | B | Lauffeuer: zündet die Vegetation etwa 40 m vor dem Auto an |
 | K | Der Vulkan Volcán Tizón bricht aus, egal wo das Auto ist (Menüpunkt „Vulkanausbruch“) |
 | U | HUD aus- oder einblenden |
-| F2 oder Optionen → Messwerte | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand, Wolkenhöhe (unter 60 % sinken die Wolken als Nebel auf das Land, bei 0 % dichter Bodennebel), Qualität (Hoch / Mittel / Niedrig, Standard Mittel) und Primitiv (Gauß / Quader / hartes Ellipsoid / Hybrid, zum Vergleich) |
+| F2 oder Optionen → Messwerte | Splatmetriken, Transparenz, Splat-Größe, Sonnenstand, Wolkenhöhe (unter 60 % sinken die Wolken als Nebel auf das Land, bei 0 % dichter Bodennebel), Qualität (Hoch / Mittel / Niedrig, Standard Mittel), Primitiv (Gauß / aus) und Benchmark |
 | Optionen → Screenshot kopieren | Aktuelles Bild als PNG in die Zwischenablage kopieren |
 | Optionen → Screenshot speichern | PNG archivieren und den Pfad unter `/tmp` kopieren |
 | R | Am zuletzt gewählten Startort neu aufsetzen; während einer Schnellreise: die Reise sofort beenden |
@@ -454,7 +454,23 @@ Das Spiel speichert die im Menü gewählte Stufe. **Reset to defaults** entfernt
 
 „CPU · scene submission“ misst die Zeit im JavaScript-Aufruf für Kachelauswahl, Uploads und Zeichenbefehle. „GPU · render time“ misst die Zeichenpässe mit einer GPU-Zeitabfrage, sofern der Treiber sie unterstützt. Die Framezeit umfasst auch Simulation, Browser und Wartezeiten.
 
-**Primitive** zeichnet dieselben Splats zum Vergleich mit einem anderen Grundbaustein (`src/primitive.js`): *Gaussian* ist das normale Bild; *Box* und *Hard ellipsoid* zeichnen die feste Welt als undurchsichtige, hartkantige Quader bzw. Ellipsoide (Wolken, Wasser, Staub, Regen, Lichter und Schattenflecken bleiben weich); *Hybrid* nur Gebautes (Fassaden, Fahrzeuge, Burg, Straßenbelag, Fels); *Box, everything* wirklich alles. **Box size** ist dabei die halbe Kantenlänge in Halbachsen der Splats (Quader 125 %, Ellipsoid 150 %: damit bleibt die Fläche so geschlossen wie mit Gauß-Splats). Die Wahl gilt sofort, wird nicht gespeichert, und „Reset to defaults“ stellt *Gaussian* wieder her; `?prim=box` in der Adresse startet damit. Auf echte Quader (nächster Abschnitt) hat der Schalter keinen Einfluss.
+Unter **Primitive** gibt es zwei Einstellungen. *Gaussian* ist die Voreinstellung und zeichnet die Szene mit Gauß-Splats und den fest modellierten Quadern, etwa an Gebäuden.
+
+*Off (no splats)* schaltet sämtliche Splat-Zeichenaufrufe einschließlich Schatten und Rückspiegel ab. Die Simulation, die Vorbereitung der Szene und die separaten Flächen für Himmel, Gelände und Wasser bleiben aktiv. Die Auswahl im F2-Menü gilt sofort und wird nicht gespeichert. „Reset to defaults“ stellt *Gaussian* wieder her.
+
+### Benchmark im F2-Menü
+
+**Benchmark** startet eine frische Spielwelt mit eigenem temporärem Speicher. Deine laufende Partie pausiert währenddessen. Für die Messung gelten die gewählte Qualität, die Shader-Variante, Splat-Größe und Transparenz, der Modus unter **Primitive** und die Einstellung des Rückspiegels. Für eine normale Vergleichsfahrt **Gaussian** wählen. *Off* dient der Fehlersuche.
+
+Die Runde beginnt immer am selben Punkt mit dem Rallyewagen, der Verfolgerkamera, Mittag und dem Wetter *Scattered showers*. Der Verkehr startet mit demselben Zufallswert (719). Nach drei Sekunden Aufwärmzeit fährt der Autopilot den 6,62 km langen Rundkurs. Er bedient Gas, Bremse und Lenkung bei jedem Physikschritt (120 Hz). Die Messung endet beim Überqueren der Ziellinie nach etwa 2¾ Minuten. Verkehr und Kollisionen können den Verlauf leicht verändern.
+
+Die Messung verwendet die normale Spielschleife mit Fahrzeugphysik, KI-Verkehr, Wetter, Wasser, Spuren, Partikeln, Feuer, Vulkan, automatischem Speichern und den Cockpitanzeigen samt Minikarte. Das F2-Menü ist wie beim normalen Fahren geschlossen. **Cancel** oder **Esc** beendet den Lauf. Ein Tabwechsel oder eine Änderung der Fenstergröße bricht die Messung ab. Der Spielstand bleibt erhalten. Die zweite Welt benötigt zusätzlichen Arbeitsspeicher und Grafikspeicher.
+
+Der Score gewichtet die mittlere Framezeit mit 80 % und das 95. Perzentil der Framezeiten mit 20 %. 95 % der Frames dauern höchstens so lange wie der angezeigte P95-Wert. Bei konstanten 60 FPS ergibt die Rechnung 1.000 Punkte, bei 30 FPS 500. Höhere Werte sind besser.
+
+`Score = rund(1000 × (1000 / 60) / (0,8 × Mittelwert_ms + 0,2 × P95_ms))`
+
+F2 zeigt nach der Fahrt den Gameplay-Score, die mittlere Bildrate, P95, Qualität, interne Auflösung, Streckenlänge und Rückspiegelstatus. **Save load report** exportiert den letzten abgeschlossenen Lauf unter `report.benchmark`. Das Feld `kind` enthält `gameplay`. Werte aus dem früheren 90-Sekunden-Grafiktest sind damit nicht direkt vergleichbar. Die Bildrate hängt auch von der Bildwiederholfrequenz und der Synchronisation des Browsers ab. Für Vergleiche Fenstergröße und Monitor beibehalten.
 
 ## Quader
 

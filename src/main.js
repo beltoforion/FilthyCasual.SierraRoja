@@ -1,3 +1,5 @@
+import {benchmarkRandom,circuitStart} from './benchmark.js';
+import {benchmarkWorld,benchmarkMessage,bindBenchmark,makeGameplayBenchmark} from './benchmark-ui.js';
 import {makeTimeLapse} from './time-lapse.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
@@ -14,7 +16,6 @@ import {setupAtlas,drawZones,nearestRoadPoint} from './atlas.js';
 import {zoneText} from './zones.js';
 import {startRenderer,rendererSteps} from './render.js';
 import {runSteps,nextFrame} from './engine/steps.js';
-import {primitiveModes,primitiveSizes} from './primitive.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
 import {playerCarSteps,morphSpec,sportsForm} from './sports-car.js';
 import {makeMorphState} from './engine/morph.js';
@@ -52,9 +53,10 @@ const mouseLook=attachCameraLook(canvas);
 const pressed=new Set();
 const route=makeCourse(),vehicle={headlights:true};
 // The start (intro.js): the car gathers while the world loads, then the world assembles around it.
-const intro=makeIntro({stage:el('stage'),loading:el('loading'),ground:(x,y)=>route.surface(x,y)+route.impacts.height(x,y)});
+const intro=makeIntro({stage:benchmarkWorld?null:el('stage'),loading:el('loading'),ground:(x,y)=>route.surface(x,y)+route.impacts.height(x,y)});
 route.assemble=intro.wave;
-const traffic=createTraffic(route),wheelDust=makeWheelDust((x,y)=>route.fire?route.fire.ashTint(x,y,groundTint(x,y,route)):groundTint(x,y,route)),tracks=makeTracks();
+const traffic=createTraffic(route,benchmarkWorld?{random:benchmarkRandom()}:undefined);
+const wheelDust=makeWheelDust((x,y)=>route.fire?route.fire.ashTint(x,y,groundTint(x,y,route)):groundTint(x,y,route)),tracks=makeTracks();
 vehicle.tracks=route.tracks=tracks;
 vehicle.loose=makeLooseGround();
 // Meteor craters: one impact map for the whole world, read by shader and physics.
@@ -81,7 +83,8 @@ let stormTime=0,stormReady=false;
 // It heals them with a wave that runs out from the car through the whole world
 // (heal.js): what the front passes re-forms. The store is emptied at once, and the
 // storm goes back to where it was born. What is damaged during the wave stays.
-const worldMemory=rememberTracks(tracks,{impacts:route.impacts,storm:{get time(){return stormTime}},fire,lava:eruption,tsunami});
+// The benchmark owns a fresh world and never opens the player's world database.
+const worldMemory=rememberTracks(tracks,{temporary:!!benchmarkWorld,impacts:route.impacts,storm:{get time(){return stormTime}},fire,lava:eruption,tsunami});
 let pageTime=0,snowMelted=true;
 worldMemory.ready.then(()=>{
   stormTime=worldMemory.stormTime??0;stormDamage.resume(stormTime);stormReady=true;
@@ -125,7 +128,7 @@ function showWorldTime(){
 }
 route.traffic=traffic.cars;
 const {locations,photoLocations}=makeLocations(route);
-let spawn=photoLocations.get(window.location?.hash)??locations[0];
+let spawn=benchmarkWorld?circuitStart(route):photoLocations.get(window.location?.hash)??locations[0];
 // Historic photo links encode night as weather. In play the two controls are independent.
 let timeMode,weatherMode,snowCover=0,applySun;
 const selectTime=setupChoice('time',spawn.weather==='night'?'night':'noon',value=>{
@@ -257,7 +260,7 @@ function toggleLights(){
 }
 el('lights').onclick=toggleLights;
 // The rally car flows into the sports car and back (sports-car.js); the choice is kept.
-const savedModel=(()=>{try{return localStorage.getItem('splatdrive-vehicle')}catch{return null}})();
+const savedModel=benchmarkWorld?null:(()=>{try{return localStorage.getItem('splatdrive-vehicle')}catch{return null}})();
 // Which form the car has, is heading for, and how far it has come (engine/morph.js);
 // about 1.2 seconds per change.
 const carShape=makeMorphState({form:savedModel==='sports'&&(!intro.on||intro.still)?sportsForm:0,seconds:1.2});
@@ -539,6 +542,12 @@ function bindRenderControls(settings){
   try{const saved=localStorage.getItem(qualityKey);if(['hoch','mittel','niedrig'].includes(saved))quality.value=saved}catch{}
   // For a measurement the address may name the level (?quality=mittel); it is not kept.
   {const asked=new URLSearchParams(location.search).get('quality');if(['hoch','mittel','niedrig'].includes(asked))quality.value=asked}
+  if(benchmarkWorld){
+    quality.value=benchmarkWorld.quality;
+    size.value=Math.round(benchmarkWorld.size*100);
+    opacity.value=Math.round((1-benchmarkWorld.opacity)*100);
+    settings.primitive=benchmarkWorld.primitive;
+  }
   azimuth.value=azimuth.defaultValue=settings.sunAzimuth.toFixed(1);
   altitude.value=altitude.defaultValue=settings.sunElevation.toFixed(1);
   function apply(){
@@ -549,14 +558,14 @@ function bindRenderControls(settings){
     el('transparency-value').value=opacity.value+'%';el('size-value').value=size.value+'%';
     el('sun-azimuth-value').value=pos(settings.sunAzimuth)+'°';el('sun-elevation-value').value=pos(settings.sunElevation)+'°';
   }
-  // Another primitive for the same splats, for comparison (primitive.js). Not kept between
-  // visits; ?prim= in the address starts with one. Each has its own usual size.
-  const primitive=el('primitive'),boxSize=el('box-size');
-  const usualSize=()=>{boxSize.value=Math.round(primitiveSizes[primitive.value]*100);settings.boxSize=null;el('box-size-value').value=boxSize.value+'%'};
-  if(primitiveModes.includes(settings.primitive))primitive.value=settings.primitive;
-  usualSize();
-  primitive.onchange=()=>{settings.primitive=primitive.value;usualSize();primitive.blur()};
-  boxSize.oninput=()=>{settings.boxSize=boxSize.valueAsNumber/100;el('box-size-value').value=boxSize.value+'%'};
+  // The F2 primitive selection applies only to the current session.
+  const primitive=el('primitive');
+  function setPrimitive(mode){
+    primitive.value=settings.primitive=mode;
+    opacity.disabled=size.disabled=mode==='off';
+  }
+  setPrimitive(settings.primitive);
+  primitive.onchange=()=>{setPrimitive(primitive.value);primitive.blur()};
   const controls=[opacity,size,azimuth,altitude,clouds];
   for(const control of controls)control.oninput=apply;
   // Noon keeps the scene's original sun. The same two sliders drive the presets and F2.
@@ -570,7 +579,7 @@ function bindRenderControls(settings){
   el('reset-render').onclick=()=>{
     for(const control of controls)control.value=control.defaultValue;quality.value=qualityDefault;
     try{localStorage.removeItem(qualityKey)}catch{}
-    primitive.value=settings.primitive='gauss';usualSize();selectTime('noon');
+    setPrimitive('gauss');selectTime('noon');
   };
   applySun();
 }
@@ -579,7 +588,8 @@ let mirrorOn=false,lastMirror=-Infinity;
 function setMirror(on){
   mirrorOn=on;mirrorButton.setAttribute('aria-pressed',String(on));lastMirror=-Infinity;
 }
-try{setMirror(localStorage.getItem('sierra-rearview')==='1')}catch{}
+if(benchmarkWorld)setMirror(benchmarkWorld.mirror);
+else try{setMirror(localStorage.getItem('sierra-rearview')==='1')}catch{}
 mirrorButton.onclick=()=>{
   setMirror(!mirrorOn);
   try{localStorage.setItem('sierra-rearview',mirrorOn?'1':'0')}catch{}
@@ -666,7 +676,7 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
   'Sky, car and traffic':700,'Uploading the splats to the GPU':700,'Compiling the shaders':8000,'Drawing the first frame':100};
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
-const startReport=makeStartReport(programVersion);
+const startReport=benchmarkWorld?null:makeStartReport(programVersion);
 // The account as a file (start-report.js text): from the loading screen and from the metrics panel.
 function saveReport(){
   const url=URL.createObjectURL(new Blob([startReport.text()],{type:'application/json'})),link=document.createElement('a');
@@ -676,7 +686,7 @@ function saveReport(){
 el('loading-report').onclick=el('save-report').onclick=saveReport;
 // Marks the previous step done and shows the next one.
 function showStep(label){
-  startReport.step(label);
+  if(benchmarkWorld)benchmarkMessage({label});else startReport.step(label);
   if(loadingLabel)loadingDone+=loadingWeights[loadingLabel]??150;
   loadingLabel=label;
   const percent=Math.min(99,Math.round(100*loadingDone/loadingTotal));
@@ -718,8 +728,8 @@ async function start(){
   paceCompiles(true);
   // For a measurement: ?fresh links every program anew, past the browser's program cache.
   if(new URLSearchParams(location.search).has('fresh'))freshPrograms(Date.now().toString(36)+Math.random().toString(36).slice(2,8));
-  const shaders=new URLSearchParams(location.search).get('shaders');
-  const engine=startRenderer(canvas,{compact:shaders!=='full'});
+  const shaders=benchmarkWorld?.shaders??new URLSearchParams(location.search).get('shaders');
+  const engine=startRenderer(canvas,{compact:shaders!=='full',specialize:shaders!=='compact'});
   const {gl,compact}=engine;
   const names=gl.getExtension('WEBGL_debug_renderer_info');
   const driver=gl.getParameter(names?.UNMASKED_RENDERER_WEBGL??gl.RENDERER);
@@ -728,7 +738,7 @@ async function start(){
   // While the start runs, what is known so far goes into the account kept on this machine
   // (start-report.js progress), so that a start somebody gives up on still tells its driver
   // and which programs were ready when.
-  {
+  if(startReport){
     const note=()=>startReport.progress({driver,compact,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
     note();
     const timer=setInterval(()=>{if(el('loading').hidden)clearInterval(timer);else note()},2000);
@@ -744,7 +754,6 @@ async function start(){
   const viewOptions=new URLSearchParams(location.search);
   if(viewOptions.get('terrain')==='splats')renderer.settings.terrain='splats';
   if(viewOptions.get('sky')==='splats')renderer.settings.sky='splats';
-  {const prim=new URLSearchParams(location.search).get('prim');if(primitiveModes.includes(prim))renderer.settings.primitive=prim}
   bindRenderControls(renderer.settings);
   aloftFromAddress();freeFromAddress();
   // The shader programs of the first frame, ready before it is drawn: nothing in it waits
@@ -760,10 +769,26 @@ async function start(){
   // A drive without a driver (test-drive.js, ?drive=<seconds>): for measuring in this browser.
   const driveFor=driveSeconds(location.search),testDrive=driveFor==null?null:makeTestDrive(route,{seconds:driveFor});
   let shownAt=0,drivePhase=testDrive?'wait':null;
+  let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
+  const circuit=benchmarkWorld?makeGameplayBenchmark(route,canvas):null;
+  const benchmark=benchmarkWorld?null:bindBenchmark({
+    start(){
+      pressed.clear();playground.close();toggleDebug();
+      playReport?.send();
+    },
+    finish(result,pausedMs){
+      if(result)startReport.benchmark(result);
+      shownAt+=pausedMs;
+      prev=since=performance.now();frames=0;
+      playReport?.resume();
+      toggleDebug();
+    }
+  });
   function finishLoading(){
     shown=true;shownAt=performance.now();el('loading').hidden=true;shots.ready();
+    el('benchmark').disabled=!!benchmarkWorld;
     intro.open(vehicle);
-    {
+    if(startReport){
       // The account of this start for the development server (start-report.js).
       let swarm=null;try{swarm=JSON.parse(el('stage').dataset.intro??'null')}catch{}
       startReport.shown({driver,compact,
@@ -788,11 +813,10 @@ async function start(){
     notice.textContent='';
   }
   el('splats').textContent=numbers.format(renderer.modelCount);
-  let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
   // Until the world shows, where the time of each frame goes (for the start report).
   const laps=[];let lapAt=performance.now();
   const lap=name=>{if(shown||laps.length>240)return;const t=performance.now();laps.push([name,Math.round(t-lapAt)]);lapAt=t};
-  seconds=prev/1000;
+  seconds=circuit?0:prev/1000;
   function simulate(dt,now,wallDt){
     seconds+=dt;
     {
@@ -825,7 +849,7 @@ async function start(){
       waterWeather.night=timeMode==='night';
       waterWeather.clear=weatherMode==='clear';
       waterWeather.showers=renderer.settings.showers&&weatherMode==='day'?localRain:null;
-      if(stormReady){worldMemory.worldTime+=dt;route.hydrology.step(dt,waterWeather)}
+      if(stormReady){worldMemory.worldTime+=dt;route.hydrology.step(dt,waterWeather,timeLapse.rate===1?3:Infinity)}
       snowCover=route.hydrology.snowAt(vehicle.x,vehicle.y);
       boat.sea(route,seconds,weatherMode);
       const wasAfloat=vehicle.afloat;
@@ -838,7 +862,7 @@ async function start(){
       const driving=!travel.active&&!freeCam.active;
       if(freeCam.active&&!travel.active&&settleBoat(vehicle,route)){boat.step(vehicle);showModel()}
       accumulator=driving?accumulator+dt:0;
-      while(accumulator>=1/120){stepVehicle(vehicle,input,route,1/120);accumulator-=1/120}
+      while(accumulator>=1/120){stepVehicle(vehicle,circuit?circuit.input(vehicle):input,route,1/120);accumulator-=1/120}
       if(vehicle.recovered){tell(vehicle.recovered===true?'Vehicle returned to shore':vehicle.recovered);vehicle.recovered=false;wheelDust.clear()}
       // The shape follows the water: the boat afloat, the car on land (boat.js); during a
       // fast travel it belongs to the journey.
@@ -906,10 +930,12 @@ async function start(){
     return cam;
   }
   const loop=now=>{
+    if(benchmark?.open){requestAnimationFrame(loop);return}
+    if(circuit&&circuit.frame(now,seconds,vehicle))return;
     lap('wait');
     playReport?.frame(now,[vehicle.x,vehicle.y,vehicle.z]);
     if(drawn&&!shown&&intro.warm(now))finishLoading();
-    const elapsed=Math.max(0,(now-prev)/1000);prev=now;
+    const elapsed=circuit&&!drawn?0:Math.max(0,(now-prev)/1000);prev=now;
     let wallDt=Math.min(.1,elapsed),cam;
     if(!dialog.open&&!atlas.open&&!document.hidden){
       const tick=dt=>{
@@ -940,9 +966,12 @@ async function start(){
       const burning=eruption.status()??fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
     // The stored changes of the world are paged in around the eye of the free camera too.
     if(now-pageTime>1000){const at=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];worldMemory.page(at[0],at[1]);pageTime=now}
-    if(now-since>800){el('splats').textContent=numbers.format(renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
+    if(now-since>800){el('splats').textContent=numbers.format(renderer.settings.primitive==='off'?0:renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 }
-start().catch(e=>{el('loading').hidden=true;notice.textContent=e.message;console.error(e)});
+start().catch(e=>{
+  if(benchmarkWorld)benchmarkMessage({error:e.message});
+  el('loading').hidden=true;notice.textContent=e.message;console.error(e);
+});

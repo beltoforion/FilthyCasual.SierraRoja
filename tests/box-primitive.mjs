@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {Cloud,rgb} from '../src/cloud.js';
 import {packSplat,boxType,boxOpacity,isBox,recordFloats} from '../src/engine/splat-format.js';
 import {buildSplatShader} from '../src/engine/splat-shader.js';
-import {primitiveShader,primitiveModes,primitiveUniform} from '../src/primitive.js';
+import {primitiveShader} from '../src/primitive.js';
 import {impactShader} from '../src/meteor.js';
 import {addBoxHouse} from '../src/box-demo.js';
 import {random} from '../src/cloud.js';
@@ -71,17 +71,13 @@ const along=(a,b)=>Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]);
 }
 { // The shader: the box type switches the hard path on in every program, the sun view included.
   const {vertex,fragment}=buildSplatShader({shape:'/*shape*/',shapeTint:'/*shapeTint*/'});
-  assert.ok(vertex.includes(`bool box=!gaussOnly&&s.w==${boxType}.;`));
-  // gaussOnly (a compile-time switch of the batches without boxes) leaves no shape in the program.
-  assert.ok(vertex.includes('if(gaussOnly)shape=0;')&&vertex.indexOf('if(gaussOnly)shape=0;')>vertex.indexOf('/*shape*/'));
+  const boxCheck=vertex.indexOf(`bool box=!gaussOnly&&s.w==${boxType}.;`);
+  assert.ok(boxCheck>=0&&vertex.indexOf('/*shape*/')>boxCheck);
   assert.equal(fragment.split('if(!gaussOnly&&exact>2){').length,3,'beide Formzweige des Fragmentshaders hängen am Schalter');
-  assert.ok(vertex.includes('int shape=box?1:0;'),'ein Quader ist ohne Zutun des Spiels eine harte Form');
-  assert.ok(vertex.indexOf('/*shape*/')>vertex.indexOf('int shape=box?1:0;'));
-  assert.ok(!vertex.includes('if(pass==6)shape=0;'),'Quader werfen ihren Schatten als Quader');
-  assert.ok(vertex.includes('if(pass==6&&shape>0){'),'eigener Weg in der Sonnenansicht');
+  assert.ok(vertex.includes('if(pass==6&&box){'),'eigener Weg in der Sonnenansicht');
   assert.ok(vertex.includes('if(!box)s.xyz*=splatStyle.y;'),'die Splatgröße des Stils gilt nicht für Quader');
   assert.ok(vertex.includes('if(area<1.)'),'kleiner als ein Pixel: als Pixel mit seinem Anteil');
-  assert.ok(fragment.includes('if(exact==3){')&&fragment.includes('bool sun=pass==6;'));
+  assert.ok(vertex.includes('exact=3;reach=1.7321*shapeSize;')&&fragment.includes('bool sun=pass==6;'));
   assert.ok(fragment.includes('/*shapeTint*/')&&fragment.includes('faceValue=dot(shapeFrame.xyz,weights)'));
   assert.ok(fragment.includes('if(exact>2&&pass==1)bias=0.;'),'wahre Tiefe ohne Zuschlag');
   assert.ok(fragment.includes('exact>2?viewDepth+depth'),'Tiefe der Fläche in der Lichtkarte');
@@ -93,8 +89,5 @@ const along=(a,b)=>Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]);
   assert.ok(impactShader.includes(`if(s.w==${boxType}.){`),'ein Quader fällt als Platte, nicht als Krümel');
   const render=(await import('node:fs')).readFileSync(new URL('../src/render.js',import.meta.url),'utf8');
   assert.ok(render.includes('if(box)normal=boxFacing;')&&render.includes('||box)&&shadowing.y>.5'));
-  // The comparison switch: the default is the Gaussian, and it changes nothing.
-  assert.equal(primitiveModes[0],'gauss');
-  assert.equal(primitiveUniform({})[0],0);assert.equal(primitiveUniform({primitive:'box'})[0],1);assert.equal(primitiveUniform({primitive:'hard'})[0],2);
 }
 console.log('box-primitive ok');

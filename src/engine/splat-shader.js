@@ -17,11 +17,7 @@
 //   axes        may replace the world axes ax, ay, az
 //   medium      may set `thick` (integrate density along the sightline) and
 //               `coverageThroughPath`
-//   shape       a box (a splat of type boxType, splat-format.js; `box` is true) arrives with
-//               `shape` 1. The hook may make any other splat a hard, opaque body instead of
-//               a Gaussian (shape 1 a box, 2 an ellipsoid, see "Hard shapes" below), with
-//               `shapeSize` (its half extents in half axes), `shapeShift` (its place beside
-//               the splat's centre, in the world) and `shapeLayer`; p.w is then its opacity.
+//   shape       prepares face data for a modeled box (splat-format.js boxType).
 //               It may set `shapeExtent.w`, a value the fragment hook receives per shape
 //   exactness   may override `exact` (0 linear footprint, 1 ray-exact,
 //               2 ray-exact with the surface check of the fragment hook)
@@ -38,18 +34,17 @@
 //   groundDepth   ground depth pass; may adjust `depth` or discard
 //   fragmentTint  colour passes: may change the colour `tint` of the fragment; sees depth
 //   shapeTint     accumulation of a hard shape: may change its colour `tint` per pixel;
-//                 sees depth, stageShade, shapeFrame.w (the shape's layer), faceValue (of the
+//                 sees depth, stageShade, shapeFrame.w (set by the light hook), faceValue (of the
 //                 box face that was hit), shapeHit (the place on the shape in metres along
 //                 its axes, from its centre) and shapeExtent (its half sizes; w the hook's value)
 //
 // Switches every program gets: pass (see passes), countOnly and gaussOnly. gaussOnly true compiles
-// a program without the hard shapes (below): for batches that hold no box and whose splats no hook
-// turns into a shape. The shapes' code, even where no splat runs it, takes registers from every
+// a program without the hard shapes (below): for batches that hold no box.
+// The shapes' code, even where no splat runs it, takes registers from every
 // splat of a program, so that the GPU runs fewer at once (about half the speed in v387).
 //
-// Hard shapes (boxes, and what the shape hook turns into one; every program can draw them): the
-// fragment shader meets the sight line with the splat's box or ellipsoid, the unit cube
-// or sphere of its frame, so every visible face has its true depth. Eight sight lines per
+// Hard shapes: the fragment shader intersects the sight line with a unit cube
+// in the box's local frame to find the depth of each face. Eight sight lines per
 // pixel give the coverage of its outline. A shape that covers a pixel by half and is
 // opaque owns it: it writes the depth passes without bias, and in the accumulation only
 // the shapes at the nearest depth keep their colour (the nearest wins); where two faces
@@ -107,8 +102,7 @@ flat out float blendWeight;
 flat out float stageShade;
 // The splat's largest half axis: how softly the layer pass fades it out before a surface.
 flat out float layerSoft;
-// Hard shapes: colour factors of the faces across the three axes, the relative length of
-// those axes (for the ellipsoid's normal) and the layer a shape belongs to.
+// Box faces carry their colour factors, sun exposure and a flag for per-pixel shadows.
 flat out mat3 faceTone;
 flat out vec4 shapeFrame;
 flat out vec4 shapeExtent;
@@ -177,20 +171,8 @@ ${hook('axes')}
   opticalPath=0.;
   bool thick=false,coverageThroughPath=false;
 ${hook('medium')}
-  int shape=box?1:0;float shapeSize=1.,shapeLayer=0.;vec3 shapeShift=vec3(0);
 ${hook('shape')}
-  if(gaussOnly)shape=0;
-  if(shape>0){
-    // A hard shape has no density to integrate. It may lie beside the splat's centre.
-    thick=false;
-    delta+=shapeShift;
-    if(pass==6)lightPlace+=vec3(dot(shapeShift,lightRight),dot(shapeShift,lightUp),dot(shapeShift,lightForward));
-    else{
-      z=dot(delta,forwardDir);viewDepth=z;
-      slope=vec2(dot(delta,rightDir),dot(delta,upDir))/max(z,.08);
-      jx=(rightDir-slope.x*forwardDir)*focal/max(z,.08);jy=(upDir-slope.y*forwardDir)*focal/max(z,.08);
-    }
-  }
+  if(box)thick=false;
   // A grazing sightline crosses a longer column of a thick medium. Integrate its
   // density for colour while leaving depth passes on their calibrated coverage.
   if(thick){
@@ -205,21 +187,21 @@ ${hook('shape')}
   float kernelCoverage=sqrt(clamp(dot(cross(a,b),cross(a,b))/max(.000001,xx*yy-xy*xy),0.,1.));
   // Integrate the subpixel filter in optical depth for dense samples.
   // Attenuating their peak alpha first would make a distant wall translucent.
-  if(shape>0)opticalPath=0.;
+  if(box)opticalPath=0.;
   else if(coverageThroughPath)opticalPath*=kernelCoverage;
   else p.w*=kernelCoverage;
   // A depth pass keeps a fragment only where the Gaussian reaches its opacity
   // threshold. Bound the quad to that core instead of the full 2.8 sigma tail.
-  float reach=2.8;
+  float reach=2.8,shapeSize=1.;
   if(pass==6)reach=min(2.8,sqrt(2.*log(max(1.0001,p.w/.004))));
-  if(shape>0){
+  if(box){
     // Only an opaque shape owns depth, and only where it covers half a pixel: its outline
     // must hold at least that area (the box's from its three projected faces).
     vec3 faces=abs(cross(a,b));
-    float area=shapeSize*shapeSize*(shape==1?4.*(faces.x+faces.y+faces.z):3.1416*length(faces));
+    float area=4.*(faces.x+faces.y+faces.z);
     // A shape smaller than a pixel would sparkle between the sight lines: it is drawn as
     // large as a pixel (at most four times its size) and as faint as its share of it.
-    if(area<1.){float grow=min(4.,inversesqrt(max(area,.000001)));shapeSize*=grow;p.w/=grow*grow;area*=grow*grow;}
+    if(area<1.){float grow=min(4.,inversesqrt(max(area,.000001)));shapeSize=grow;p.w/=grow*grow;area*=grow*grow;}
     if((pass==1||pass==4||pass==5)&&(p.w<.999||area<.45)){gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;}
   }else if(pass==1||pass==4||pass==5){
     float threshold=pass==4?.23:.32;
@@ -238,18 +220,17 @@ ${hook('shape')}
   exact=z<14.*max(s.x,max(s.y,s.z))?1:0;
 ${hook('exactness')}
   if(pass==6)exact=0;
-  if(shape>0){
-    // The quad bounds the ellipsoid, or the ellipsoid around the box.
-    exact=2+shape;reach=shape==1?1.7321*shapeSize:shapeSize;
+  if(box){
+    // The quad bounds the sphere enclosing the unit cube in local coordinates.
+    exact=3;reach=1.7321*shapeSize;
     vec3 lengths=vec3(length(ax),length(ay),length(az));
-    shapeFrame=vec4(min(lengths.x,min(lengths.y,lengths.z))/max(lengths,vec3(.0000001)),shapeLayer);
     shapeExtent.xyz=lengths*shapeSize;
   }
   rayDirection=vec3(0);rayOrigin=vec3(0);
-  if(pass==6&&shape>0){
+  if(pass==6&&box){
     // The sun's parallel rays through the shape: the quad bounds its outline in the map;
     // rayDirection carries the place in the plane through its centre, rayOrigin the way back to the sun.
-    vec2 reachOut=sign(local)*(shapeSize*(shape==1?vec2(dot(abs(a),vec3(1)),dot(abs(b),vec3(1))):vec2(length(a),length(b)))+1.);
+    vec2 reachOut=sign(local)*(shapeSize*vec2(dot(abs(a),vec3(1)),dot(abs(b),vec3(1)))+1.);
     gl_Position=vec4((lightPlace.xy*lightScale.x+reachOut)*2./lightScale.y,0,1);
     mat3 inverseAxes=inverse(mat3(ax,ay,az)*shapeSize);
     rayDirection=inverseAxes*((lightRight*reachOut.x+lightUp*reachOut.y)/lightScale.x);
@@ -275,9 +256,9 @@ ${hook('exactness')}
       vec2 halfWidth=sqrt(max(vec2(0),mid*mid-(center*center-vec2(dot(rw,rw),dot(uw,uw)))/zz));
       nd=clamp((mid+nd*halfWidth)*2.*focal/viewport,-1.,1.);
     }
-    if(shape>0){
+    if(box){
       // A box in front of the eye is bounded by its eight projected corners. Then a pixel for the outline.
-      if(shape==1&&z-dot(abs(fw),vec3(1))/1.7321>.1){
+      if(z-dot(abs(fw),vec3(1))/1.7321>.1){
         vec2 low=vec2(1e9),high=vec2(-1e9);
         for(int i=0;i<8;i++){
           vec3 corner=delta+shapeSize*(ax*float((i&1)*2-1)+ay*float((i&2)-1)+az*float((i&4)/2-1));
@@ -291,8 +272,8 @@ ${hook('exactness')}
     gl_Position=vec4(nd,0,1);
     vec3 ray=forwardDir+(rightDir*nd.x*viewport.x+upDir*nd.y*viewport.y)/focal*.5;
     mat3 inverseAxes=transpose(mat3(ax/(s.x*s.x),ay/(s.y*s.y),az/(s.z*s.z)));
-    // The frame in which the shape is the unit cube or sphere.
-    if(shape>0)inverseAxes=inverse(mat3(ax,ay,az)*shapeSize);
+    // The frame in which the shape is the unit cube.
+    if(box)inverseAxes=inverse(mat3(ax,ay,az)*shapeSize);
     rayOrigin=inverseAxes*(-delta);rayDirection=inverseAxes*ray;
   }
   // Depth-only passes consume Gaussian density and projected depth. Their colour
@@ -339,24 +320,17 @@ void main(){
   vec2 depthSlope=vec2(0);
   vec3 shapeHit=vec3(0);float faceValue=0.;
   if(!gaussOnly&&exact>2){
-    // A hard shape: where the sight line enters the unit cube or sphere of the splat's frame.
+    // A hard shape: where the sight line enters the unit cube of the splat's frame.
     // "inside" is positive within the outline; its slope across the pixels tells how far.
     // The sun's rays (pass 6) are parallel: they start in the plane through the shape's centre.
     bool sun=pass==6;
     vec3 from=sun?rayDirection:rayOrigin,along=sun?-rayOrigin:rayDirection;
-    vec3 weights;float inside;
-    if(exact==3){
-      vec3 side=mix(vec3(-1),vec3(1),step(0.,along)),d=side*max(abs(along),1e-9);
-      vec3 t1=(-side-from)/d,t2=(side-from)/d;
-      depth=max(t1.x,max(t1.y,t1.z));inside=min(t2.x,min(t2.y,t2.z))-depth;
-      weights=vec3(equal(t1,vec3(depth)));
-      faceValue=dot(shapeFrame.xyz,weights)/max(1.,weights.x+weights.y+weights.z);
-    }else{
-      float a=dot(along,along),b=dot(from,along);
-      inside=b*b-a*(dot(from,from)-1.);
-      depth=(-b-sqrt(max(inside,0.)))/a;
-      weights=(from+depth*along)*shapeFrame.xyz;weights*=weights;
-    }
+    vec3 side=mix(vec3(-1),vec3(1),step(0.,along)),dir=side*max(abs(along),1e-9);
+    vec3 t1=(-side-from)/dir,t2=(side-from)/dir;
+    depth=max(t1.x,max(t1.y,t1.z));
+    float inside=min(t2.x,min(t2.y,t2.z))-depth;
+    vec3 weights=vec3(equal(t1,vec3(depth)));
+    faceValue=dot(shapeFrame.xyz,weights)/max(1.,weights.x+weights.y+weights.z);
     vec3 dx=dFdx(along),dy=dFdy(along),ox=dFdx(from),oy=dFdy(from);
     float margin=inside/max(1e-12,length(vec2(dFdx(inside),dFdy(inside))));
     depthSlope=vec2(dFdx(depth),dFdy(depth));
@@ -368,15 +342,10 @@ void main(){
       float hits=0.;
       for(int i=0;i<8;i++){
         vec3 d=along+dx*taps[i].x+dy*taps[i].y,o=from+ox*taps[i].x+oy*taps[i].y;
-        if(exact==3){
-          vec3 side=mix(vec3(-1),vec3(1),step(0.,d));d=side*max(abs(d),1e-9);
-          vec3 t1=(-side-o)/d,t2=(side-o)/d;
-          float near=max(t1.x,max(t1.y,t1.z));
-          if(near<=min(t2.x,min(t2.y,t2.z))&&(sun||near>0.))hits+=1.;
-        }else{
-          float a=dot(d,d),b=dot(o,d);
-          if((sun||b<0.)&&b*b-a*(dot(o,o)-1.)>=0.)hits+=1.;
-        }
+        vec3 face=mix(vec3(-1),vec3(1),step(0.,d));d=face*max(abs(d),1e-9);
+        vec3 entry=(-face-o)/d,exitAt=(face-o)/d;
+        float near=max(entry.x,max(entry.y,entry.z));
+        if(near<=min(exitAt.x,min(exitAt.y,exitAt.z))&&(sun||near>0.))hits+=1.;
       }
       if(hits<.5)discard;
       cover=hits*.125;

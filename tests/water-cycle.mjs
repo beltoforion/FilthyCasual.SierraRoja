@@ -137,4 +137,26 @@ const centre=9*nx+8;
   for(let i=0;i<4;i++)cycle.weather(1,{clear:true});
   assert.equal(flow.depth[centre],0);
 }
+
+// A budgeted tick uses the original weather even when the next frame
+// switches presets. Saving and starting a surge both finish pending work.
+{
+  const route={ground:()=>1,nearest:()=>({d:20,half:2})};
+  const direct=makeWaterSystem(route),sliced=makeWaterSystem(route);
+  for(const w of [direct,sliced])while(!w.water)w.step(0,{storm:true});
+  const weather={storm:true};
+  direct.step(1,weather);
+  const version=sliced.airVersion;
+  sliced.step(1,weather,0);
+  assert.equal(sliced.airVersion,version);
+  weather.storm=false;
+  for(let i=0;i<20;i++)sliced.step(0,weather,0);
+  assert.equal(sliced.airVersion,version+1);
+  assert.deepEqual(sliced.cycle.soil,direct.cycle.soil);
+  direct.step(1,weather);sliced.step(1,weather,0);
+  assert.deepEqual(sliced.takeWater().depth,direct.takeWater().depth);
+  sliced.step(1,{storm:true},0);
+  assert.ok(sliced.start());
+  assert.equal(sliced.airVersion,version+3);
+}
 console.log('Rain, melt, runoff, storage, vapour, wetlands, erosion and restoration passed');

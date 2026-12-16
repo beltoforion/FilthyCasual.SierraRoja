@@ -195,8 +195,6 @@ const ready=(async()=>{
     {forceFallback:params.get('fallback')==='1',noTimer:params.get('notimer')==='1'});
   // The fixed stations keep their fair weather without rain showers; showers(true) brings them in.
   renderer.settings.showers=false;
-  // ?prim=box|hard|hybrid|allbox draws the world with another primitive (primitive.js).
-  if(primitiveModes.includes(params.get('prim')))renderer.settings.primitive=params.get('prim');
   // Bring the GPU to its working clock before the first measured station.
   const first=view(stations[0]),started=performance.now();
   while(performance.now()-started<3000){draw(first,stations[0]);await frameReady()}
@@ -665,12 +663,10 @@ window.splatBench={
   showerTime:(x,y,from=0)=>renderer.showers.passage(x,y,from),
   // Rain (0..1), wetness of the ground (0..1) and the shower's deck at a place and shader time.
   showerAt:(x,y,seconds=0)=>({rain:renderer.showers.rain(x,y,seconds),wetness:renderer.showers.wetness(x,y,seconds),deck:renderer.showers.deck(x,y,seconds)}),
-  // The primitive of the next pictures (primitive.js): 'gauss' (default), 'box', 'hard', 'hybrid'
-  // or 'allbox'; size is the shapes' size in half axes (null: the mode's own).
-  primitive(name='gauss',size=null){
+  primitive(name='gauss'){
     if(!primitiveModes.includes(name))throw Error('Unbekanntes Primitiv '+name);
-    renderer.settings.primitive=name;renderer.settings.boxSize=size;
-    return {primitive:name,size};
+    renderer.settings.primitive=name;
+    return {primitive:name};
   },
   // Fragment work and holes of the view the last look() left (engine/pipeline.js takeCensus):
   // fragments per pass (all: every fragment of a footprint, kept: those not discarded), their
