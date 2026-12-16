@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve Splatdrive locally and save versioned PNGs in /tmp and the project."""
+"""Serve Splatdrive locally and save versioned PNGs in /tmp (on Windows the temporary folder) and the project."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -22,6 +22,8 @@ DIST = 'dist/sierra roja'
 LIMIT = 32 * 1024 * 1024
 PNG_HEADER = b'\x89PNG\r\n\x1a\n'
 PNG_END = bytes.fromhex('0000000049454e44ae426082')
+# The copied screenshot path points here.
+TEMP = Path('/tmp') if os.name == 'posix' else Path(tempfile.gettempdir())
 
 
 def legacy_lock_path(root):
@@ -57,18 +59,18 @@ def save_png(data, version=None):
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     path = None
     try:
-        with tempfile.NamedTemporaryFile(dir='/tmp', prefix=f'splatdrive-v{version}-{stamp}-',
+        with tempfile.NamedTemporaryFile(dir=TEMP, prefix=f'splatdrive-v{version}-{stamp}-',
                                          suffix='.png', delete=False) as image:
             path = Path(image.name)
             image.write(data)
+        # Closed before it is removed: Windows cannot delete an open file.
         with tempfile.NamedTemporaryFile(dir=archive, prefix='.capture-', delete=False) as staged:
             stage = Path(staged.name)
-            try:
-                staged.write(data)
-                staged.flush()
-                os.link(stage, archive / path.name)
-            finally:
-                stage.unlink(missing_ok=True)
+        try:
+            stage.write_bytes(data)
+            os.link(stage, archive / path.name)
+        finally:
+            stage.unlink(missing_ok=True)
     except OSError:
         if path is not None:
             path.unlink(missing_ok=True)
@@ -194,8 +196,9 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=8173)
     args = parser.parse_args()
     with ThreadingHTTPServer(('127.0.0.1', args.port), partial(GameHandler, directory=ROOT)) as server:
-        lock = legacy_lock_path(ROOT)
-        if args.port == 8173 and lock.is_file():
+        # Pre-versioning servers ran only on Linux and macOS (tools/legacy_capture.py).
+        lock = legacy_lock_path(ROOT) if hasattr(os, 'getuid') else None
+        if args.port == 8173 and lock and lock.is_file():
             os.utime(lock)
         print(f'Splatdrive · http://127.0.0.1:{server.server_port}/', flush=True)
         server.serve_forever()

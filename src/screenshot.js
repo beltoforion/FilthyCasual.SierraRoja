@@ -2,6 +2,16 @@ import {programVersion} from './version.js';
 
 const el=id=>document.getElementById(id);
 
+// The server's copy outside the project lies under /tmp on Linux and macOS and in
+// the user's temporary folder on Windows. Its file name, if it is a capture of this
+// version that the server archived under the same name, otherwise null.
+export function screenshotName(path,archived){
+  const match=typeof path==='string'&&
+    /^(?:\/tmp\/|[A-Za-z]:\\(?:(?!\.\.?\\)[^\\/:*?"<>|]+\\)*)(splatdrive-[\w-]+\.png)$/.exec(path);
+  const name=match?.[1];
+  return name&&name.startsWith('splatdrive-v'+programVersion+'-')&&archived==='screenshots/'+name?name:null;
+}
+
 function tagCapture(blob){
   const entry=new TextEncoder().encode('tEXtSplatdriveVersion\0'+programVersion);
   const chunk=new Uint8Array(entry.length+8),view=new DataView(chunk.buffer);
@@ -137,8 +147,7 @@ export function setupScreenshots(scene){
       const token=/^\/tmp\/splatdrive-([a-z0-9_]{8})\.png$/.exec(path);
       let verifiedPath=path;
       if(token && !archived){verifiedPath=await confirmLegacyArchive(url,token[1])}
-      else if(typeof path!=='string'||!path.startsWith('/tmp/splatdrive-v'+programVersion+'-')||
-        !/^\/tmp\/splatdrive-[\w-]+\.png$/.test(path)||archived!=='screenshots/'+path.slice(5))throw Error('Invalid screenshot path');
+      else if(!screenshotName(path,archived))throw Error('Invalid screenshot path');
       archiveSaved=true;
       await saved(verifiedPath);
     }catch{

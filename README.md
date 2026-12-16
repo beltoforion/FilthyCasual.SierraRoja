@@ -30,7 +30,7 @@ cd FilthyCasual.SierraRoja
 python3 serve.py
 ```
 
-On Windows, use `py -m http.server 8173 --bind 127.0.0.1` instead of the last command.
+On Windows, run `py serve.py` instead of the last command.
 
 Open [Sierra Roja](http://127.0.0.1:8173/) in a browser with WebGL 2 enabled.
 

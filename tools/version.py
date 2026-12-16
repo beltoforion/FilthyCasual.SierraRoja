@@ -1,13 +1,22 @@
 """Publish a monotonically numbered snapshot of the game's source and assets."""
-import fcntl
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
 import re
 import tempfile
+import threading
+import time
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = Path("src/version.js")
+_threads = threading.Lock()
 
 
 def source_paths(root):
@@ -17,12 +26,40 @@ def source_paths(root):
     return sorted(paths)
 
 
+@contextmanager
+def _exclusive(root):
+    """One publish per project at a time, across processes and threads."""
+    if fcntl:
+        lock = os.open(root, os.O_RDONLY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(lock)
+        return
+    # Windows can neither open nor lock a folder, so the first byte of a file in the
+    # temporary folder stands in for it. Such a lock belongs to a handle, so threads
+    # of one process queue at the thread lock first.
+    project = hashlib.sha256(os.fsencode(root.resolve())).hexdigest()[:16]
+    with _threads, open(Path(tempfile.gettempdir()) / f"splatdrive-{project}.version.lock", "a+b") as lock:
+        lock.seek(0)
+        while True:
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def publish(root=ROOT):
     root = Path(root)
     target = root / VERSION
-    lock = os.open(root, os.O_RDONLY)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _exclusive(root):
         digest = hashlib.sha256()
         for path in source_paths(root):
             digest.update(path.relative_to(root).as_posix().encode() + b"\0")
@@ -39,7 +76,8 @@ def publish(root=ROOT):
             number += 1
         else:
             number = 1
-        with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as out:
+        # Without newline the file would get Windows line endings there and differ from Git's copy.
+        with tempfile.NamedTemporaryFile(dir=root, mode="w", newline="\n", delete=False) as out:
             tmp = Path(out.name)
             out.write(f"// sha256: {key}\nexport const programVersion={number};\n")
         try:
@@ -48,8 +86,6 @@ def publish(root=ROOT):
         finally:
             tmp.unlink(missing_ok=True)
         return number
-    finally:
-        os.close(lock)
 
 
 if __name__ == "__main__":
