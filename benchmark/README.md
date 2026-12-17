@@ -8,7 +8,7 @@ Starte das Spiel über `python3 serve.py` und wähle **F2 → Benchmark**. Nach 
 | `load.game`, `load.benchmark` | Zeit vom Laden der Seite bzw. der frischen Benchmark-Welt bis zum ersten sichtbaren Bild. `totalMs` und die einzelnen `phases` sind in Millisekunden angegeben. |
 | `cpu` | Prozessormodell, soweit verfügbar, und Anzahl der dem Browser gemeldeten logischen Prozessoren |
 | `gpu` | Renderer und Hersteller des WebGL-Kontexts der Fahrt, WebGL-Version und Verfügbarkeit von GPU-Zeitabfragen |
-| `compiledShaders`, `shaders` | Kompilierte Shader-Familie und genaue Variante. `drive` und `compact` verwenden kompakte Shader, `full` verwendet vollständige Shader. |
+| `compiledShaders`, `shaders` | Aktive Shader-Variante `compact` (Standard) oder `full`. In älteren Berichten steht `drive` für kompakte Shader mit zusätzlichen Spezialisierungen. |
 | `quality`, `width`, `height`, `mirror`, `primitive` | Qualitätsstufe, interne Auflösung, Rückspiegel und Splat-Modus |
 | `displayMode` | `windowed` für den Fenstermodus einschließlich maximierter Fenster, `fullscreen` für Vollbild |
 | `sections` | Streckenabschnitte mit Ortsnamen, Streckenmetern, FPS, P95 und dem langsamsten Frame |

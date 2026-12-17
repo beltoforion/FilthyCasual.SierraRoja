@@ -4,7 +4,7 @@ import {showLapMap} from './benchmark-map.js';
 
 const el=id=>document.getElementById(id);
 const levels={hoch:'High',mittel:'Medium',niedrig:'Low'};
-const match=window!==parent&&/^splatdrive-benchmark:(hoch|mittel|niedrig):(full|compact|drive):(0|1):(gauss|off):(\d+):(\d+)$/.exec(window.name);
+const match=window!==parent&&/^splatdrive-benchmark:(hoch|mittel|niedrig):(full|compact):(0|1):(gauss|off):(\d+):(\d+)$/.exec(window.name);
 export const benchmarkWorld=match&&{quality:match[1],shaders:match[2],mirror:match[3]==='1',
   primitive:match[4],size:Number(match[5])/100,opacity:1-Number(match[6])/100};
 export const benchmarkMessage=message=>parent.postMessage(message,location.protocol==='file:'?'*':location.origin);
@@ -22,6 +22,7 @@ const settingsText=r=>levels[r.quality]+' · '+r.width+' × '+r.height
 const timingText=r=>r.fps.toFixed(1)+' FPS avg · '+r.p95.toFixed(1)+' ms P95';
 function systemText(run){
   const seconds=load=>Number.isFinite(load?.totalMs)?(load.totalMs/1000).toFixed(1)+' s':'–';
+  // Preserve the label on older runs in local history.
   const shaders=run.compiledShaders==='compact'?(run.shaders==='drive'?'Compact (drive)':'Compact')
     :run.compiledShaders==='full'?'Full':'Unknown';
   return 'Load · Game '+seconds(run.load?.game)+' · Benchmark '+seconds(run.load?.benchmark)

@@ -37,7 +37,7 @@ try{
     const route={length:6616,at:s=>({x:30*Math.sin(s/6616*2*Math.PI),y:30*Math.cos(s/6616*2*Math.PI)})};
     bindBenchmark({route,shaders,map:(x,y)=>[x,-y],load:{totalMs:3400},start(){debug.hidden=true},finish(result){debug.hidden=false;window.runs.push(result)}});
   },shaders);
-  await setup('drive');
+  await setup('compact');
   const button=page.locator('#benchmark');
   const layout=await page.locator('.debug-actions button').evaluateAll(nodes=>nodes.map(n=>[n.offsetTop,n.scrollWidth<=n.clientWidth]));
   assert.equal(layout.length,3);
@@ -104,7 +104,8 @@ try{
   assert.equal(archived.length,1);
   assert.match(await page.locator('#benchmark-options').textContent(),/Windowed/);
   assert.equal(archived[0].compiledShaders,'compact');
-  assert.match(await page.locator('#benchmark-system').innerText(),/Compact \(drive\)/);
+  assert.equal(archived[0].shaders,'compact');
+  assert.match(await page.locator('#benchmark-system').innerText(),/Shaders · Compact\n/);
   assert.match(await page.locator('#benchmark-options').textContent(),/Low.*6.62 km/);
   assert.equal(await page.evaluate(()=>window.runs[1].score),1000);
   await button.click();

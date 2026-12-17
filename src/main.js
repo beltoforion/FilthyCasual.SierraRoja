@@ -14,7 +14,6 @@ import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {setupAtlas,drawZones,nearestRoadPoint} from './atlas.js';
 import {zoneText} from './zones.js';
-import {shaderMode} from './compact-shaders.js';
 import {startRenderer,rendererSteps} from './render.js';
 import {runSteps,nextFrame} from './engine/steps.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
@@ -737,9 +736,9 @@ async function start(){
   // For a measurement: ?fresh links every program anew, past the browser's program cache.
   if(new URLSearchParams(location.search).has('fresh'))freshPrograms(Date.now().toString(36)+Math.random().toString(36).slice(2,8));
   const requested=new URLSearchParams(location.search).get('shaders');
-  const shaders=benchmarkWorld?.shaders??shaderMode(requested,navigator.userAgentData?.platform||navigator.platform);
-  const engine=startRenderer(canvas,{compact:shaders!=='full',specialize:shaders==='drive'});
+  const engine=startRenderer(canvas,{compact:(benchmarkWorld?.shaders??requested)!=='full'});
   const {gl,compact}=engine;
+  const shaders=compact?'compact':'full';
   const names=gl.getExtension('WEBGL_debug_renderer_info');
   const driver=gl.getParameter(names?.UNMASKED_RENDERER_WEBGL??gl.RENDERER);
   // The GL objects the page makes, for the play account (start-report.js).

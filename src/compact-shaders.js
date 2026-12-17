@@ -1,25 +1,9 @@
-// Windows browsers normally use ANGLE/D3D11. Avoid compiling the extra
-// Gaussian variants there, as in the desktop app. Explicit choices win.
-export function shaderMode(requested,platform){
-  if(['compact','drive','full'].includes(requested))return requested;
-  return /^win/i.test(platform)?'compact':'drive';
-}
-
 // The D3D11 compiler's cost grows very rapidly with the amount of live code in
 // one program. Share passes (including the debug count), but keep unrelated
 // geometry generators apart. narrow() folds the batchKind guards before ANGLE.
 const groups=[[-3,-2,-1,6],[0],[1],[2,3,5,8],[4],[7,9],[10,11]];
 export function compactKey({batchKind}){
   return {batchKind:groups.find(g=>g.includes(batchKind))??[batchKind]};
-}
-
-// The busiest Gaussian batches benefit from lower register pressure. Keep
-// their box code out and compile a depth-only variant without colour work.
-// Batches with modeled boxes share the compact program for their group.
-export function driveKey(key){
-  const group=compactKey(key);
-  if(!key.gaussOnly||![0,2,4].includes(group.batchKind[0]))return group;
-  return {...group,gaussOnly:true,...(key.pass===1?{pass:1}:{})};
 }
 
 // Keep the sea's swell, wind waves and the boat in sync. Approximate the

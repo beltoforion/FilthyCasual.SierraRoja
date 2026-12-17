@@ -3,7 +3,7 @@ import {makeTerrainMesh} from './terrain-mesh.js';
 import {spanCapacity} from './road-crossings.js';
 import {riftShader} from './rift.js';
 import {makeFloodFeed,bedDeclarations,moveBed,rainNear} from './tsunami-render.js';
-import {compactKey,driveKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
+import {compactKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
@@ -2056,7 +2056,7 @@ function makeEngine(canvas,options){
   try{
     const compact=options.compact??true;
     const engine=makeSplatRenderer(canvas,{hooks:compact?gameHooks(true):hooks,switches:{batchKind:'int'},
-      programKey:compact?(options.specialize?driveKey:compactKey):programKey,shareCount:compact,
+      programKey:compact?compactKey:programKey,shareCount:compact,
       // The stages that prepare the opaque world, in drawing order.
       // The sky stage is the dome at infinity (colour, sun, moon, stars); everything that hangs
       // in the air at a place of the world (clouds, rain shafts, the thunderstorm's deck, the far
