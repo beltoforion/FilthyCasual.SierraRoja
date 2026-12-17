@@ -151,43 +151,8 @@ void lavaSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 co
   // facets, including the distant solid cores behind the near detail.
   if(m==M_solidRock||m==M_riftWall||m==M_graniteDetail||m==M_sandstoneDetail)return;
   if(!lavaNear(at,2.*broad+3.))return;
-  if(m==M_landmarkFar){
-    // The far copy of the volcano: the field from the fine map (smooth between its cells), dark,
-    // and the mean glow of its surface. Splats across the edge of the field are made smaller,
-    // so that it ends cleanly and does not fray out.
-    // Four samples across the splat: one that lies across the edge is lava in part.
-    float k=.35*broad;
-    vec4 f1=lavaRead(at+vec2(k,k)),f2=lavaRead(at+vec2(-k,k)),f3=lavaRead(at+vec2(k,-k)),f4=lavaRead(at-vec2(k,k));
-    vec4 f=.25*(f1+f2+f3+f4);
-    float share=smoothstep(.05,.5,f.r)*lavaKept(at,step(.14,f.g));
-    if(share<.01)return;
-    p.z+=f.r*share;
-    // Tilted with the lava's surface, not only with the ground under it: lifted by the lava under
-    // its middle but lying with the slope of the ground, the splats stood like shingles, which the
-    // exactly drawn copy (render.js) showed from the road as ledges.
-    vec2 rise=clamp(share*vec2(f1.r+f3.r-f2.r-f4.r,f1.r+f2.r-f3.r-f4.r)/(4.*k),vec2(-1.),vec2(1.));
-    vec3 ng=rotateQ(vec3(0,0,1),q);
-    if(ng.z>.2){
-      vec3 nl=normalize(vec3(ng.xy/ng.z-rise,1.)),axis=cross(ng/length(ng),nl);
-      float sn=length(axis);
-      if(sn>.0005){
-        float half_=.5*atan(sn,dot(ng/length(ng),nl));
-        vec4 t=vec4(cos(half_),axis/sn*sin(half_));
-        q=vec4(t.x*q.x-dot(t.yzw,q.yzw),t.x*q.yzw+q.x*t.yzw+cross(t.yzw,q.yzw));
-      }
-    }
-    s.xy*=1.-.2*share*(1.-share)*4.;
-    color=mix(color,mix(vec3(.075,.068,.066),lavaOld(at-lavaBox.xy),.8*(1.-smoothstep(.05,.2,f.g))),share);
-    lavaSkin=share;
-    // (By day only the running channels: an orange band down the flank, crusted lava dark; at
-    // night all that is hot.)
-    float core=mix(1.,smoothstep(1.,2.5,length(f.ba))*smoothstep(.5,1.5,f.r),lavaLook.x);
-    // (The cracks of a field that has stopped glow in patches, splat by splat, not as one even
-    // red sheet: from afar its dull red is broken up as the cracks break it up near by.)
-    float patchy=mix(1.,.25+1.9*step(.6,lavaHash(vec3(floor(at*.3),.5))),1.-smoothstep(.25,.45,f.g));
-    lavaGlowShare=share*(.25*lavaCracks(f.g)*(1.-.8*lavaLook.x)*patchy+.75*smoothstep(mix(.55,.45,lavaLook.x),mix(.85,.7,lavaLook.x),f.g)*mix(.8,.9,lavaLook.x)*core);lavaGlowHeat=max(lavaCrackHeat(f.g)*(1.-lavaLook.x),max(f.g,.75*lavaLook.x*core));
-    return;
-  }
+  // The bridge's distant structural copy stays anchored like its deck.
+  if(m==M_landmarkFar)return;
   vec4 v=lavaRead(at);
   bool boxed=s.w==${boxType}.&&batchKind!=3&&batchKind!=8;
   bool level=min(s.x,min(s.y,s.z))<.35*broad;

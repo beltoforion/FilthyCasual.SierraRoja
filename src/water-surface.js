@@ -1,6 +1,7 @@
 // Surface data and one material shared by all water. The terrain and
 // hydrology supply height, depth and current. No colour is assigned by
 // location, water body or distance from a coastline.
+import {surfaceDepthShader} from './surface-depth.js';
 import {tsunamiGrid} from './tsunami-flow.js';
 import {bankReach} from './river-bed.js';
 import {boundaryField} from './water-boundary.js';
@@ -183,6 +184,7 @@ vec4 sampleState(vec2 p){
 
 export const waterFragmentShader=`#version 300 es
 precision highp float;
+${surfaceDepthShader}
 in vec3 where;
 in float mobileShare;
 ${waterStateShader}
@@ -396,5 +398,5 @@ void main(){
   float edge=smoothstep(.001,.055,depth);
   pixel=vec4(colour*edge,alpha*edge);
   thickness=vec4(t*alpha*edge,alpha*edge,.5*alpha*edge,alpha*edge);
-  gl_FragDepth=min(t/2400.,.99999);
+  gl_FragDepth=surfaceDepth(t);
 }`;

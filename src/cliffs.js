@@ -8,11 +8,12 @@
 // two lay-bys with a view and tight bends around the cove.
 //
 // Coordinates along the coast: y, and d = shoreline(y) - x, the distance inland
-// of the waterline. Everything is splats, laid once while the world is built.
+// of the waterline. The wall is a mesh. Loose stones and plants remain splats.
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {shoreline,smooth} from './regions.js';
 import {treeLods} from './foliage.js';
 import {M} from './materials.js';
+import {rockGrid,rockSpan} from './rock-mesh.js';
 import {due} from './engine/steps.js';
 
 export const cliffRoadName='Carretera del Cabo';
@@ -272,7 +273,6 @@ export const cliffPlans=[
 ];
 
 // ---- The rock ----
-const sun=(()=>{const v=[-.32,.82,1.04],n=Math.hypot(...v);return v.map(c=>c/n)})();
 const hardRock=['8b857c','9e978b','76716a','a69e90'].map(rgb),softRock=['a8876a','b69674','8f7059','9d7b5f'].map(rgb);
 const rimSoil=rgb('85796a'),ironBand=rgb('97614a'),wetRock=rgb('403c35'),lichen=rgb('c98d3c'),saltCrust=rgb('d9d4c7');
 // The colour of the rock at a place: its bed, the dark wet foot, salt above it,
@@ -287,21 +287,6 @@ function rockColour(x,y,z,streak=0){
   const spots=Math.sin(x*.83+z*1.27+y*.31)*Math.sin(y*1.07-z*.71+x*.19);
   if(z>5&&spots>.8)c=c.map((v,k)=>v+(lichen[k]-v)*.3*smooth((spots-.8)/.15));
   return shade(c,1-.22*streak);
-}
-// Heights of the patch rows on the wall at y between base and top: the bed
-// boundaries, with beds thicker than 1.3 m split evenly.
-function bedRows(y,base,top){
-  const offset=bedLevel(y,0),rows=[base];
-  let level=Math.floor((base+offset)/beds.period)*beds.period;
-  while(level<top+offset){
-    for(const b of beds.list){
-      const n=Math.ceil(b.thick/1.3);
-      for(let k=1;k<=n;k++){const z=level+b.thick*k/n-offset;if(z>rows.at(-1)+.25&&z<top-.25)rows.push(z)}
-      level+=b.thick;
-    }
-  }
-  rows.push(top);
-  return rows;
 }
 const streakAt=(u,z)=>(.5+.5*Math.sin(u*2.3+3*Math.sin(u*.37)))**8*smooth((z-3)/4);
 // The foot line of the wall, sampled every `step` metres of its length.
@@ -319,8 +304,6 @@ function footStations(step){
   }
   return out;
 }
-const quad=(A,B,C,D)=>({centre:[0,1,2].map(q=>(A[q]+B[q]+C[q]+D[q])*.25),
-  u:[0,1,2].map(q=>(B[q]-A[q]+D[q]-C[q])*.5),v:[0,1,2].map(q=>(C[q]-A[q]+D[q]-B[q])*.5)});
 
 // height(x,y): the finished ground. detail: the rock detail of world.js.
 export function* addCliffRock(land,route,{height,detail}){
@@ -332,56 +315,40 @@ export function* addCliffRock(land,route,{height,detail}){
     const top=height(shoreline(st.y)-foot-back-1,st.y);
     return {c,foot,back,apron,top,base:Math.max(apron-1.2,-.4)};
   }
-  const at=(st,w,z)=>{const i=inset(st.y,z,w.top,w.apron);return [st.x-st.nx*i,st.y-st.ny*i,z,i]};
-  const light=(st,w,z)=>{
-    const slope=(inset(st.y,z+.2,w.top,w.apron)-inset(st.y,z-.2,w.top,w.apron))/.4,n=Math.hypot(1,slope);
-    return .8+.3*((st.nx*sun[0]+st.ny*sun[1])/n+slope/n*sun[2]);
-  };
-  // Distant walls: large splats, shown only from afar (the detail takes over nearby).
-  for(const st of footStations(.9)){
-    if(due())yield;
-    const w=wall(st);
-    if(w.c<.05||w.top-w.apron<2.5)continue;
-    const rows=Math.ceil((w.top-w.base)/.75),dz=(w.top-w.base)/rows,angle=Math.atan2(st.ty,st.tx);
-    let below=null;
-    for(let k=0;k<=rows;k++){if(due())yield;
-      const z=w.base+k*dz,p=at(st,w,z),col=rockColour(p[0],p[1],z,streakAt(st.s,z));
-      land.add(p[0],p[1],z,.58,.22,.5,shade(col,light(st,w,z)*rand(.94,1.06)),angle,.99,8,0,0,far);
-      // Treads of benches and the undersides of overhangs between two rows.
-      if(below&&Math.abs(p[3]-below[3])>.45){
-        const n=Math.floor(Math.abs(p[3]-below[3])/.45),up=p[3]>below[3];
-        for(let j=1;j<=n;j++){
-          const t=j/(n+1),x=below[0]+(p[0]-below[0])*t,y=below[1]+(p[1]-below[1])*t;
-          land.add(x,y,up?below[2]+.1:z-.1,.55,.5,.14,shade(col,up?1.02:.55),angle,.99,8,0,0,far);
-        }
-      }
-      below=p;
-    }
-    // The flat top between the rim and the clifftop ground.
-    const inner=inset(st.y,w.top,w.top,w.apron),outer=w.back+.6;
-    for(let i=inner;i<outer;i+=.7)
-      {if(due())yield;land.add(st.x-st.nx*i,st.y-st.ny*i,w.top+.05,.5,.45,.12,shade(rimSoil,rand(.85,1.05)),angle,.99,8,0,0,far);}
+  // Unroll the face by northing, not arc length. Projecting each column
+  // along its own horizontal normal would fold the mesh over in the cove.
+  // The apron and cap overlap the terrain on both sides of the cutout.
+  const start=518,end=1278,columns=128,rows=192;
+  const bounds=route.coastBounds=new Float32Array(((end-start)*2+1)*4);
+  for(let i=0;i<bounds.length/4;i++){
+    const y=start+i*.5,w=wall({y}),foot=shoreline(y)-w.foot;
+    bounds[4*i]=foot-w.back-.5;bounds[4*i+1]=foot+.35;
   }
-  // Nearby walls: surface samples that the GPU covers with small rock splats.
-  // Their rows follow the beds, so every bed keeps one clean colour band.
-  const stations=footStations(1.6);
-  for(let j=0;j+1<stations.length;j++){
-    if(due())yield;
-    const st=stations[j],next=stations[j+1],w=wall(st),wn=wall(next);
-    if(w.c<.05||w.top-w.apron<2.5)continue;
-    const levels=bedRows(st.y,w.base,w.top),shift=bedLevel(next.y,0)-bedLevel(st.y,0);
-    for(let k=0;k+1<levels.length;k++){if(due())yield;
-      const [z0,z1]=[levels[k],levels[k+1]],n0=clamp(z0-shift,wn.base,wn.top),n1=clamp(z1-shift,wn.base,wn.top);
-      if(n1-n0<.05)continue;
-      const {centre,u,v}=quad(at(st,w,z0),at(next,wn,n0),at(st,w,z1),at(next,wn,n1));
-      const col=rockColour(centre[0],centre[1],(z0+z1)/2,streakAt(st.s+.8,centre[2]));
-      detail.patch(centre,u,v,shade(col,light(st,w,centre[2])),0,near);
-    }
-    const inner=inset(st.y,w.top,w.top,w.apron),outer=w.back+.6,width=outer-inner;
-    if(width>.2){
-      const mid=inner+width*.5,centre=[st.x-st.nx*mid,st.y-st.ny*mid,w.top+.04];
-      detail.patch(centre,[st.tx*1.7,st.ty*1.7,0],[-st.nx*width,-st.ny*width,0],shade(rimSoil,rand(.85,1.05)),0,near);
-    }
+  for(let y0=start-4;y0<end+4;y0+=32){
+    let y,w,foot,left,right,base,rim;
+    rockGrid(route,'coast',columns,rows,(i,j)=>{
+      if(j===0){
+        y=y0+i*.25;w=wall({y});foot=shoreline(y)-w.foot;
+        left=foot-w.back-3.5;right=foot+Math.min(w.foot,2.4);
+        base=inset(y,w.base,w.top,w.apron);
+        rim=inset(y,w.top,w.top,w.apron);
+      }
+      if(j<8){
+        const f=j/8,x=right+(foot-base-right)*f;
+        const z=height(right,y)+(w.base-height(right,y))*f;
+        return [x,y,z-.18*(1-f),pebbles];
+      }
+      if(j>rows-8){
+        const f=(j-rows+8)/8,x=foot-rim+(left-foot+rim)*f;
+        return [x,y,w.top+(height(left,y)-w.top-.18)*f,rimSoil];
+      }
+      const z=w.base+(w.top-w.base)*(j-8)/(rows-16);
+      const depth=inset(y,z,w.top,w.apron);
+      const chip=.115*vnoise(y*2.7,z*2.1+23)+.07*vnoise(y*5,z*5);
+      const x=foot-depth+chip*smooth((z-w.base)/.4)*smooth((w.top-z)/.5);
+      return [x,y,z,rockColour(x,y,z,streakAt(y,z))];
+    });
+    yield;
   }
   // The apron: blocks fallen from the wall, rounded by the surf towards the water;
   // in the cove a beach of pebbles.
@@ -422,11 +389,11 @@ export function* addCliffRock(land,route,{height,detail}){
   for(const [y,d,rx,ry,top,turn] of stacks){
     if(due())yield;
     const cx=shoreline(y)-d;
-    addStack(land,detail,rand,cx,y,rx,ry,top,turn);
+    addStack(route,rand,cx,y,rx,ry,top,turn);
     tops.push({x:cx,y,rx,ry,z:top});
     surfRing(land,rand,cx,y,(rx+ry)*.5+.4);
   }
-  addArch(land,detail,rand,arch);
+  addArch(route,rand,arch);
   for(const [y,d] of [arch.a,arch.b]){if(due())yield;surfRing(land,rand,shoreline(y)-d,y,4.4);}
   for(const [y,d,r,h] of rocks){
     if(due())yield;
@@ -443,7 +410,7 @@ const stacks=[[1032,-17,7.2,5.6,31,.4],[1066,-33,4.6,3.8,22,1.1],[1092,-13,3.2,2
 const arch={a:[952,-20],b:[976,-33],rise:12};
 const rocks=[[945,-9,1.6,1.2],[1003,-24,1.2,.8],[1048,-26,2,1.4],[1080,-20,1.4,1],[1140,-6,1.8,1.1],[870,-8,1.3,.9],[715,-5,1.5,1],[1205,-11,1.7,1.3]];
 
-function addStack(land,detail,rand,cx,cy,rx,ry,top,turn){
+function addStack(route,rand,cx,cy,rx,ry,top,turn){
   const phase=[rand(0,TAU),rand(0,TAU),rand(0,TAU)];
   const radius=a=>rx*ry/Math.hypot(ry*Math.cos(a),rx*Math.sin(a))*(1+.13*Math.sin(3*a+phase[0])+.07*Math.sin(5*a+phase[1])+.04*Math.sin(9*a+phase[2]));
   function point(a,z){
@@ -454,37 +421,20 @@ function addStack(land,detail,rand,cx,cy,rx,ry,top,turn){
     const lean=.05*z+.6*vnoise(cx,z/7);
     return [cx+r*Math.cos(a+turn)+lean*Math.cos(turn*3),cy+r*Math.sin(a+turn)+lean*Math.sin(turn*3),z];
   }
-  const lit=a=>.8+.3*(Math.cos(a+turn)*sun[0]+Math.sin(a+turn)*sun[1]);
-  const mean=(rx+ry)*.5,base=-2;
-  const rows=Math.ceil((top-base)/.75),dz=(top-base)/rows,around=Math.ceil(TAU*mean/.85);
-  for(let k=0;k<=rows;k++)for(let j=0;j<around;j++){
-    const a=TAU*(j+.5*(k%2))/around,z=base+k*dz,p=point(a,z);
-    land.add(p[0],p[1],z,.58,.22,.5,shade(rockColour(p[0],p[1],z),lit(a)*rand(.94,1.06)),a+turn+Math.PI/2,.99,8,0,0,M.mesaFar);
-  }
-  const rowsNear=Math.ceil((top-base)/1.25),dzn=(top-base)/rowsNear,aroundNear=Math.ceil(TAU*mean/1.6);
-  for(let k=0;k<rowsNear;k++)for(let j=0;j<aroundNear;j++){
-    const a0=TAU*j/aroundNear,a1=TAU*(j+1)/aroundNear,z0=base+k*dzn,z1=z0+dzn;
-    const {centre,u,v}=quad(point(a0,z0),point(a1,z0),point(a0,z1),point(a1,z1));
-    detail.patch(centre,u,v,shade(rockColour(...centre),lit((a0+a1)/2)),0,M.sandstoneDetail);
-  }
-  // The flat top, with a little soil.
-  const rings=Math.ceil(mean/1.2),tx=point(0,top)[0]/2+point(Math.PI,top)[0]/2,ty=point(Math.PI/2,top)[1]/2+point(-Math.PI/2,top)[1]/2;
-  for(let k=0;k<rings;k++){
-    const f=(k+.5)/rings,n=Math.max(6,Math.ceil(TAU*mean*f/1.2));
-    for(let j=0;j<n;j++){
-      const a=TAU*(j+.5)/n,edge=point(a,top),b=a+turn;
-      const x=tx+(edge[0]-tx)*f,y=ty+(edge[1]-ty)*f,col=shade(f<.8?dryTop:rockColour(x,y,top),rand(.9,1.05));
-      land.add(x,y,top-.08,.75,.7,.16,col,rand(0,TAU),.99,8,0,0,M.mesaFar);
-      detail.patch([x,y,top-.06],[1.3*Math.cos(b+Math.PI/2),1.3*Math.sin(b+Math.PI/2),0],[1.3*Math.cos(b),1.3*Math.sin(b),0],col,0,M.sandstoneDetail);
-    }
-  }
+  const around=Math.ceil(TAU*Math.max(rx,ry)/.29),rows=Math.ceil((top+2)/.23);
+  const lean=.05*top+.6*vnoise(cx,top/7),tx=cx+lean*Math.cos(turn*3),ty=cy+lean*Math.sin(turn*3);
+  rockGrid(route,'stack',around,rows+8,(i,j)=>{
+    const a=TAU*(i%around)/around,z=-2+(top+2)*Math.min(1,j/rows);
+    const [x,y]=point(a,z),f=Math.max(0,(j-rows)/8);
+    return [x+(tx-x)*f,y+(ty-y)*f,z,f>.2?dryTop:rockColour(x,y,z)];
+  });
 }
 // The arch: two piers joined high up by a slab of hard rock that the sea has
 // hollowed out from below.
-function addArch(land,detail,rand,{a,b,rise}){
+function addArch(route,rand,{a,b,rise}){
   const top=rise+3.2,A=[shoreline(a[0])-a[1],a[0]],B=[shoreline(b[0])-b[1],b[0]];
-  addStack(land,detail,rand,A[0],A[1],4.2,3.6,top,.3);
-  addStack(land,detail,rand,B[0],B[1],3.8,3.2,top-.6,1.2);
+  addStack(route,rand,A[0],A[1],4.2,3.6,top,.3);
+  addStack(route,rand,B[0],B[1],3.8,3.2,top-.6,1.2);
   const span=[B[0]-A[0],B[1]-A[1]],length=Math.hypot(...span),along=span.map(v=>v/length),across=[-along[1],along[0]];
   const width=t=>4.2-.9*Math.sin(Math.PI*t),under=t=>rise*Math.pow(Math.sin(Math.PI*clamp(t,0,1)),.45)-.6;
   const height=t=>top-.6*t-.35*Math.sin(5*t);
@@ -492,41 +442,13 @@ function addArch(land,detail,rand,{a,b,rise}){
     const w=width(t)/2*side*(1-.12*smooth((z-(height(t)-1))/1));
     return [A[0]+span[0]*t+across[0]*w,A[1]+span[1]*t+across[1]*w,z];
   };
-  const far=M.mesaFar,near=M.sandstoneDetail,angle=Math.atan2(along[1],along[0]);
-  const t0=.1,t1=.9,steps=Math.ceil(length*(t1-t0)/.8);
-  for(let i=0;i<=steps;i++){
-    const t=t0+(t1-t0)*i/steps,z0=under(t),z1=height(t);
-    // The sides, the flat top with a little soil and the hollowed underside.
-    for(const side of [-1,1]){
-      const lit=.8+.3*(across[0]*side*sun[0]+across[1]*side*sun[1]);
-      for(let z=z0;z<=z1;z+=.7){const p=point(t,side,z);land.add(...p,.5,.22,.45,shade(rockColour(...p),lit*rand(.94,1.06)),angle,.99,8,0,0,far)}
-    }
-    for(let k=-2;k<=2;k++){
-      const w=width(t)*k/5,x=A[0]+span[0]*t+across[0]*w,y=A[1]+span[1]*t+across[1]*w;
-      land.add(x,y,z1-.05,.5,.5,.14,shade(k===0?dryTop:rockColour(x,y,z1),rand(.9,1.05)),angle,.99,8,0,0,far);
-      land.add(x,y,z0,.5,.5,.14,shade(rockColour(x,y,z0),.5),angle,.99,8,0,0,far);
-    }
-  }
-  const nearSteps=Math.ceil(length*(t1-t0)/1.6);
-  for(let i=0;i<nearSteps;i++){
-    const ta=t0+(t1-t0)*i/nearSteps,tb=t0+(t1-t0)*(i+1)/nearSteps;
-    for(const side of [-1,1]){
-      const lit=.8+.3*(across[0]*side*sun[0]+across[1]*side*sun[1]);
-      const rows=Math.ceil((height(ta)-under(ta))/1.3);
-      for(let k=0;k<rows;k++){
-        const za=under(ta)+(height(ta)-under(ta))*k/rows,zb=under(ta)+(height(ta)-under(ta))*(k+1)/rows;
-        const zc=under(tb)+(height(tb)-under(tb))*k/rows,zd=under(tb)+(height(tb)-under(tb))*(k+1)/rows;
-        const {centre,u,v}=side>0?quad(point(ta,1,za),point(tb,1,zc),point(ta,1,zb),point(tb,1,zd)):quad(point(tb,-1,zc),point(ta,-1,za),point(tb,-1,zd),point(ta,-1,zb));
-        detail.patch(centre,u,v,shade(rockColour(...centre),lit),0,near);
-      }
-    }
-    // Top and underside: across the slab.
-    for(const [z,face] of [[t=>height(t),1],[t=>under(t),-1]]){
-      const P=point(ta,-1,z(ta)),Q=point(tb,-1,z(tb)),R=point(ta,1,z(ta)),S=point(tb,1,z(tb));
-      const {centre,u,v}=face>0?quad(P,Q,R,S):quad(Q,P,S,R);
-      detail.patch(centre,u,v,shade(rockColour(...centre),face>0?1.05:.5),0,near);
-    }
-  }
+  // A closed section around each station follows both soffit and crown.
+  const steps=Math.ceil(length/.25);
+  rockSpan(route,'arch',steps,16,16,(u,side,f)=>{
+    const t=.03+.94*u;
+    const p=point(t,side,under(t)+(height(t)-under(t))*f);
+    return [...p,f===1?dryTop:rockColour(...p)];
+  });
 }
 
 // ---- The surf against the cliff foot ----

@@ -29,8 +29,8 @@
 // detail: the casters show the detail of this distance from the eye or more
 // (uniform lightDetail of the sun view); budget: most splats per refresh, moving
 // casters included; slack, maxAge, live: see above.
-export const sunCascades=[{reach:62,size:2048,ahead:.42,frames:1,detail:45,budget:800000,slack:2.5,maxAge:.5,live:true},
-  {reach:250,size:1024,ahead:.40,frames:6,detail:180,budget:1800000,slack:10,maxAge:2}];
+export const sunCascades=[{reach:62,size:2048,ahead:.42,frames:1,detail:45,budget:800000,slack:4.5,maxAge:.75,live:true},
+  {reach:250,size:1024,ahead:.40,frames:6,detail:180,budget:1800000,slack:15,maxAge:3}];
 export const sunMapUnits=[5,6];
 const empty=60000;
 

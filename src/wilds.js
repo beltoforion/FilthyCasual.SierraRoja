@@ -63,8 +63,11 @@ const recipes={
     small:[['duneGrass',.16,.7,1.3]]},
 };
 // Templates modelled 10 m tall are scaled by their height.
-const tall=new Set(['saguaro','deadTree','acacia','birchGold','birchFlame','cherry','spruce','spruceOld','fir','spruceWorn','spruceYoung','snag','fallenSpruce','cypress','termite','menhir',
-  'pine','umbrella','olive','palm','palmFan','oak','juniper','ocotillo','holmOak','corkOak']);
+const trees=['deadTree','acacia','birchGold','birchFlame','cherry','spruce','spruceOld','fir','spruceWorn','spruceYoung','snag','fallenSpruce','cypress',
+  'pine','umbrella','olive','palm','palmFan','oak','juniper','holmOak','corkOak'];
+const tall=new Set([...trees,'saguaro','ocotillo','termite','menhir']);
+// The shrine and planted palm groups also use this template catalogue.
+export const wildTrees=new Set([...trees,'palmClump','sugi','momiji','momijiRed']);
 // Large elements a car drives through and bends over (where they are smaller than this).
 const pliant={juniper:3.2,spruceYoung:3.2,garrigue:Infinity};
 // Radius of the solid foot as a share of the size, for collisions.

@@ -41,6 +41,9 @@ void main(){
   vec2 span=.25*a+.25*max(a-40.,vec2(0))+.5*max(a-72.,vec2(0));
   vec2 r=max(vec2(0),a-136.)/104.;
   vec2 offset=sign(cell)*(span+r*r*r*(466.+r*r*5400.));
+  // The last few rows span the same horizon as the outer terrain rings.
+  vec2 outer=max(a-232.,vec2(0));
+  offset+=sign(cell)*outer*outer*290.;
   vec2 xy=floor(eye.xy)+offset;
   vec4 state=vec4(0.,-16.,0.,0.);
   float foam=0.;
@@ -81,6 +84,8 @@ void main(){
     // its current through the crossing so foam has no grid-shaped holes.
     state.zw=mobile.zw;
   }
+  // Outside the surveyed shelf the open ocean continues at sea level.
+  if(state.y<=-16.&&xy.x>730.)state=vec4(0.,45.,0.,0.);
   float sigma=clamp(.6+length(offset)*.003,.6,12.);
   vec2 shift;float cap;
   vec4 wind=waveParcel(xy,sigma,shift,cap);

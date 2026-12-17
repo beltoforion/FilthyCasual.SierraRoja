@@ -3,6 +3,7 @@ import {makeCourse,makeLandscape,makeSky,elevation} from '../src/world.js';
 import {createTraffic} from '../src/traffic.js';
 import {shoreline,places,coastRoad} from '../src/regions.js';
 import {wawonaMain,wawonaAccess} from '../src/yosemite-road.js';
+import {grid} from '../src/granite-valley.js';
 import {valleyView} from '../src/yosemite.js';
 import {makeCoverTile,coverLevels} from '../src/ground-cover.js';
 import {resetVehicle,stepVehicle} from '../src/physics.js';
@@ -121,12 +122,16 @@ for(let i=0;i<land.count;i++){
   }
   if(d[k+14]!==49)continue;
   surveySplats++;
-  const x=d[k],y=d[k+1];
-  if(i%257===0&&x> -1300&&x< -940&&y> -1160&&y< -850)
-    assert.ok(Math.abs(d[k+2]+.11-route.surface(x,y))<.20,'Höhe der Gelände-Gaussians weicht von der Fahrphysik ab');
 }
 assert.ok(paintedEdges>36&&paintedDashes>8,'Rand- und Mittelmarkierungen jenseits der Einmündung fehlen');
-assert.ok(surveySplats>150000,'Das Granittal muss im regulären Spiel vorhanden sein');
+assert.equal(surveySplats,0,'Die Granitwand hat keine zweite Oberfläche aus Splats');
+assert.equal(land.valleyHeights.length,grid.width*grid.height);
+for(let j=0;j<grid.height;j+=27)for(let i=0;i<grid.width;i+=25){
+  const x=grid.x+i*grid.step,y=grid.y+j*grid.step;
+  assert.ok(Math.abs(land.valleyHeights[j*grid.width+i]-route.surface(x,y))<.001,'Höhenfeld für Bewuchs stimmt mit der Fahrphysik überein');
+}
+const mesas=route.rockMeshes.filter(m=>m.kind==='mesa');
+assert.ok(mesas.length>0&&mesas.every(m=>m.data.every(Number.isFinite)),'Tafelberge mit gültigen Mesh-Koordinaten');
 
 const hillside=land.forest.trees.filter(t=>t.x>325&&t.x<512&&t.y>355&&t.y<655);
 assert.ok(hillside.length>240&&new Set(hillside.map(t=>t.model)).size>=4,

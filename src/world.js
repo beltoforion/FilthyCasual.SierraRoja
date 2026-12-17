@@ -4,9 +4,10 @@ import {duneField,duneRise,duneSoil} from './dunes.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
 import {graniteTint,rangeHeight} from './granite-range.js';
-import {addGraniteValley,valleyCoverage,valleyTerrain,westernTerrain} from './yosemite.js';
+import {addGraniteValley,valleyCoverage,valleySoil,valleyTerrain,westernTerrain} from './yosemite.js';
 import {makeCrossings} from './road-crossings.js';
 import {makeRoadGrade} from './road-grade.js';
+import {rockGrid} from './rock-mesh.js';
 import {bedding,makeTalus,makeRockDetail} from './geology.js';
 import {circuitToWorld,connections,makePath,inTown,townGravel,shoreline,smooth} from './regions.js';
 import {wawonaAccess,wawonaMain} from './yosemite-road.js';
@@ -537,13 +538,13 @@ export function* landscapeSteps(route){
   // Keep the existing scenery seed independent of the number of paving splats.
   const rand=random(3702546593);
   yield 'Carving rocks and mesas';
+  route.rockMeshes=[];
   const detail=makeRockDetail();land.rockTiles=route.rockTiles=detail.tiles;
   const strata=['ad6849','bc7853','955941','c3865e','b67550','c48b63','a56549','cb8c61'].map(rgb);
   function* mesa(cx,cy,rx,ry,H){
     const phase=Array.from({length:6},()=>rand(0,TAU)),rings=Math.max(20,Math.floor(H/.49));
     const count=Math.max(70,Math.floor((rx+ry)*3.3));
     route.talus.add(cx,cy,elevation(cx,cy),rx,ry,H,phase[0]);
-    const chips=random(Math.round(18015+cx*31+cy*73));
     const cliff=(a,r,h,sx,sy,sz,c)=>land.add(cx+rx*r*cos(a),cy+ry*r*sin(a),
       elevation(cx+rx*r*cos(a),cy+ry*r*sin(a))+h,sx,sy,sz,c,a+pi/2,.99,8,0,0,43);
     // Bedding planes erode in benches. Vertical joints split those benches into
@@ -566,42 +567,22 @@ export function* landscapeSteps(route){
       const wx=x+rx*ledge*ca,wy=y+ry*ledge*sa;
       return [wx,wy,elevation(wx,wy)+z-.42];
     }
-    // Sample one shared, continuous outcrop. Neighbouring coarse centres have
-    // the same rim cross section, even when a bedding plane steps backwards.
-    let lower=Array.from({length:count},(_,j)=>wallPoint(TAU*j/count,0));
-    for(let k=0;k<rings;k++){
-      if(due())yield;
-      const h=k/(rings-1);
-      const upper=k+1<rings?Array.from({length:count},(_,j)=>wallPoint(TAU*j/count,(k+1)/(rings-1))):null;
-      for(let j=0;j<count;j++){
-        const a=TAU*(j+.41*(k%2))/count,r=profile(a,h);
-        const z=wallHeight(a,h),x=cx+rx*r*cos(a),y=cy+ry*r*sin(a);
-        const bed=bedding(x,y,elevation(x,y)+z);
-        const split=(.5+.5*cos(14*a+phase[2]+.22*sin(z*.24)))**15;
-        const slope=(profile(a+.006,h)-profile(a-.006,h))/.012;
-        const gx=(cos(a)+slope/r*sin(a))/rx,gy=(sin(a)-slope/r*cos(a))/ry;
-        const incidence=(-.32*gx+.82*gy)/Math.hypot(gx,gy);
-        const varnish=.12*(.5+.5*cos(9*a+phase[2]+.16*sin(z*.28)))**3;
-        const light=.88+.20*incidence+.10*bed.lip-.26*split-varnish-(bed.base<.23?.125:0)
-          +.045*cos(3.41*z+8.2*a)*sin(2.15*z-11.7*a);
-        if(upper){
-          const n=(j+1)%count,A=lower[j],B=lower[n],C=upper[j],D=upper[n];
-          const center=A.map((v,q)=>(v+B[q]+C[q]+D[q])*.25);
-          const u=A.map((v,q)=>(B[q]-v+D[q]-C[q])*.5),v=A.map((t,q)=>(C[q]-t+D[q]-B[q])*.5);
-          detail.patch(center,u,v,shade(bedding(...center).col,light));
-        }
-        const width=Math.max(.56,pi*(rx+ry)/count*.96);
-        const ledge=bed.lip*.47/Math.min(rx,ry);
-        cliff(a,r+ledge,z-.42,width,width*.64,Math.max(.31,H/rings*.70),
-          shade(bed.col,light*rand(.94,1.05)));
-        if(chips(0,1)<.40){
-          const rad=chips(.11,.35);
-          cliff(a+chips(-.35,.35)*TAU/count,r+ledge+width*.49/Math.min(rx,ry),z-.37+chips(-.20,.20),
-            rad*1.65,rad,rad*chips(.48,1.25),shade(bed.col,light*chips(.63,1.22)));
-        }
+    const rows=Math.ceil(rings/8)*8,cap=Math.ceil(Math.max(rx,ry)/8)*8;
+    rockGrid(route,'mesa',count,rows+cap,(i,j)=>{
+      const a=TAU*(i%count)/count,h=Math.min(1,j/rows);
+      let [x,y,z]=wallPoint(a,h);
+      if(j>rows){
+        const f=1-(j-rows)/cap;
+        x=cx+(x-cx)*f;y=cy+(y-cy)*f;
+        z=elevation(x,y)+H+(summit(a)-H)*smooth(f)-.42;
       }
-      if(upper)lower=upper;
-    }
+      const bed=bedding(x,y,z);
+      const split=(.5+.5*cos(14*a+phase[2]+.22*sin(z*.24)))**15;
+      const varnish=.12*(.5+.5*cos(9*a+phase[2]+.16*sin(z*.28)))**3;
+      return [x,y,z,shade(bed.col,j>rows?1.06:1+.10*bed.lip-.26*split-varnish-(bed.base<.23?.125:0))];
+    });
+    // Preserve the established world seed for rubble, the next mesa and vegetation.
+    for(let i=0;i<rings*count;i++)rand(0,1);
     yield;
     for(let i=0;i<rx*ry*.7;i++){
       const a=rand(0,TAU),r=rand(.96,1.37),s=rand(.22,1.42);
@@ -609,27 +590,7 @@ export function* landscapeSteps(route){
       cliff(a,r,0,s*1.27,s,s*.84,col);detail.clast(x,y,elevation(x,y),1.46*s,1.17*s,s,a,col);
     }
     yield;
-    for(let i=0;i<rx*ry*.8;i++){
-      const a=rand(0,TAU),fraction=Math.sqrt(rand(0,1)),r=fraction*profile(a,1);
-      const h=H+(summit(a)-H)*smooth(fraction);
-      const col=shade(strata[5],rand(.98,1.07));
-      // The top ring meets the wall at its measured elevation.
-      cliff(a,r,h-.54,1.35,1.28,.46,col);
-    }
-    function cap(a,f){
-      const r=f*profile(a,1),x=cx+rx*r*cos(a),y=cy+ry*r*sin(a);
-      return [x,y,elevation(x,y)+H+(summit(a)-H)*smooth(f)-.48];
-    }
-    const topRings=Math.max(4,Math.ceil(Math.max(rx,ry)/1.12));
-    for(let k=0;k<topRings;k++){
-      if(due())yield;
-      const f=(k+.5)/topRings,n=Math.max(8,Math.ceil(count*f*1.35));
-      for(let j=0;j<n;j++){
-        const a=TAU*(j+.5)/n;
-        const p=cap(a,f),l=cap(a-pi/n,f),r=cap(a+pi/n,f),inner=cap(a,f-.5/topRings),outer=cap(a,f+.5/topRings);
-        detail.patch(p,r.map((v,q)=>v-l[q]),outer.map((v,q)=>v-inner[q]),shade(bedding(...p).col,1.06));
-      }
-    }
+    for(let i=0;i<3*Math.ceil(rx*ry*.8);i++)rand(0,1);
   }
   const formations=[[48,67,16,13,28],[57,75,10,9,36],[38,86,8,7,17],[-42,73,18,16,22],
     [-55,83,10,9,32],[-61,86,7,8,39],[-85,69,11,12,16],[-18,183,25,16,24],
@@ -761,7 +722,7 @@ export function* landscapeSteps(route){
     }
   }
   yield 'Raising Valle del Granito';
-  yield* addGraniteValley(land,route.surface,route,detail,groundColor);
+  yield* addGraniteValley(land,route.surface,route,detail);
   yield* addValleyForest(land,route,elevation);
 
   yield 'Building Puerto Sol and the fields';
@@ -783,7 +744,7 @@ export function* landscapeSteps(route){
   yield 'La Grieta';
   yield* addRift(land,route,obstacle,detail);
   yield 'Volcán Tizón';
-  yield* addVolcano(land,route,{height:elevation,tint:(x,y)=>groundTint(x,y,route),detail,obstacle,forest});
+  yield* addVolcano(land,route,{height:elevation,detail,obstacle,forest});
   for(const tile of detail.tiles.values())tile.records=new Float32Array(tile.records);
   // Everything between the authored regions is open country, grown cell by cell.
   yield 'Cacti, cherries and wild flowers';
@@ -853,7 +814,8 @@ export function groundTint(x,y,route){
   if(humus)c=c.map((v,k)=>v+([.40,.34,.25][k]*light-v)*humus*.76);
   // Open country takes the soil of its biome: red sand, pale stone, snow.
   if(route?.wilds)c=route.wilds.soil(x,y,c);
-  c=graniteTint(x,y,c);
+  c=valleySoil(x,y,graniteTint(x,y,c));
+  if(route?.sandstone)c=route.sandstone.domeColour(x,y,c);
   // The autumn wood lies on a floor of fallen leaves.
   c=litterTint(x,y,c,light);
   c=birchTint(x,y,c,light);

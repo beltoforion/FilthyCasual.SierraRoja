@@ -189,8 +189,7 @@ export function valleyTerrain(x,y,original){
   return (w>0?original+w*(sample(dem,x,y)-original):original)+foothills(x,y);
 }
 
-// Smooth value noise in three dimensions. Neighbouring terrain splats share
-// their tone, so the dense survey reads as one surface instead of scales.
+// Smooth value noise for the glacial relief and tributary banks.
 function lattice(i,j,k){
   let h=Math.imul(i,374761393)^Math.imul(j,668265263)^Math.imul(k,1103515245);
   h=Math.imul(h^(h>>>13),1274126177);
@@ -203,92 +202,30 @@ function valueNoise(x,y,z){
     mix(lattice(i,j+1,c),lattice(i+1,j+1,c),u),v);
   return mix(layer(k),layer(k+1),w);
 }
-export const graniteTone=(x,y,z)=>.62*valueNoise(x*.21,y*.21,z*.21)+.38*valueNoise(x*.67+17.3,y*.67,z*.67);
 
-const pale=rgb('dfd5bf'),blue=rgb('858991'),lichen=rgb('9f986b'),floor=rgb('929c58'),gravel=rgb('c5b999'),
-  woods=rgb('515f3b');
+const pale=rgb('dfd5bf'),floor=rgb('929c58'),gravel=rgb('c5b999'),woods=rgb('515f3b');
+// Base pigment of the valley floor. Steep faces get their granite in the
+// terrain material, after the mesh has supplied the actual surface normal.
+export function valleySoil(x,y,outer){
+  const w=valleyCoverage(x,y);
+  if(!w)return outer;
+  const bank=shoreAt(x,y);
+  const bar=bank?bank.gravel*smooth((7+bank.shore)/6)*smooth((2-bank.above)/1.8):0;
+  const debris=clamp(bar+scree(x,y),0,1),cover=valleyTreeCover(x,y);
+  return outer.map((c,i)=>{
+    const turf=floor[i]+(woods[i]-floor[i])*cover;
+    return c+(turf+(gravel[i]-turf)*debris-c)*smooth(w/.84);
+  });
+}
 
-export function* addGraniteValley(land,base,route,detail,groundColor){
+export function* addGraniteValley(land,base,route,detail){
   const rnd=random(583022),pitch=grid.step;
-  const hs=new Float32Array(n);
-  for(let j=0;j<grid.height;j++){if(due())yield;for(let i=0;i<grid.width;i++){
+  // The cover and shadows still sample the height field on the GPU.
+  const hs=land.valleyHeights=new Float32Array(n);
+  for(let j=0;j<grid.height;j++)for(let i=0;i<grid.width;i++){
     if(due())yield;
-    const k=j*grid.width+i;hs[k]=base(grid.x+i*pitch,grid.y+j*pitch);
-  }}
-  land.valleyHeights=hs;
-  // Gradients at the grid points from central differences. Interpolated across
-  // each cell they turn the splats smoothly; the per-cell planes alone left a
-  // facet with its own light on every cell, which read as scales on the cliffs.
-  const W=grid.width,GX=new Float32Array(n),GY=new Float32Array(n);
-  for(let j=0;j<grid.height;j++){if(due())yield;for(let i=0;i<W;i++){
-    if(due())yield;
-    const k=j*W+i,l=Math.max(0,i-1),r=Math.min(W-1,i+1),d=Math.max(0,j-1),t=Math.min(grid.height-1,j+1);
-    GX[k]=(hs[j*W+r]-hs[j*W+l])/((r-l)*pitch);GY[k]=(hs[t*W+i]-hs[d*W+i])/((t-d)*pitch);
-  }}
-  const corner=(A,k,u,v)=>(1-v)*(A[k]+(A[k+1]-A[k])*u)+v*(A[k+W]+(A[k+W+1]-A[k+W])*u);
-  for(let j=1;j<grid.height-1;j++){if(due())yield;for(let i=1;i<grid.width-1;i++){
-    if(due())yield;
-    const k=j*grid.width+i,w=blend[k];
-    if(w<.002)continue;
-    const x=grid.x+i*pitch,y=grid.y+j*pitch;
-    const za=hs[k],zb=hs[k+1],zc=hs[k+grid.width],zd=hs[k+grid.width+1];
-    const near=route.nearest(x,y);
-    const bank=shoreAt(x,y);
-    const bar=bank?bank.gravel*smooth((7+bank.shore)/6)*smooth((2-bank.above)/1.8):0;
-    const debris=scree(x,y),outer=w<1?groundColor(x,y):null;
-    const closeRoad=near.d<7.5;
-    // Subdivide both ways at a sharp lip so wide rims do not project
-    // through the face below it in an oblique view up a tributary.
-    const curvature=4*za-hs[k-W]-hs[k+W]-hs[k-1]-hs[k+1];
-    const lip=Math.abs(curvature)>1.65;
-    const spacing=lip?1.24:1.65,target=closeRoad?3:lip?2:1;
-    // Split only across directions where the surveyed surface actually drops.
-    // Neighbouring Gaussian tips then end at the crest, including grazing views.
-    const nx=Math.min(20,Math.max(target,Math.ceil(Math.max(Math.abs(za-zb),Math.abs(zc-zd))/spacing)));
-    const ny=Math.min(20,Math.max(target,Math.ceil(Math.max(Math.abs(za-zc),Math.abs(zb-zd))/spacing)));
-    const dx=pitch/nx,dy=pitch/ny,canopy=valleyTreeCover(x,y);
-    for(let b=0;b<ny;b++)for(let a=0;a<nx;a++){
-      const u=(a+.5+.18*Math.sin(1.71*k+2.7*a+4.1*b))/nx;
-      const v=(b+.5+.18*Math.sin(2.53*k+4.2*a+2.3*b))/ny,px=x+u*pitch,py=y+v*pitch;
-      const lo=za+(zb-za)*u,hi=zc+(zd-zc)*u,z=base(px,py);
-      const fx=((1-v)*(zb-za)+v*(zd-zc))/pitch,fy=(hi-lo)/pitch;
-      const gx=.35*fx+.65*corner(GX,k,u,v),gy=.35*fy+.65*corner(GY,k,u,v);
-      const slope=Math.hypot(gx,gy),rock=Math.max(smooth((slope-.33)/.86),smooth((z-76)/32));
-      const tone=graniteTone(px,py,z);
-      const strike=px+.265*py+.035*z,cross=py-.17*px;
-      const seam=valueNoise(strike*.084,cross*.071,z*.009);
-      const plates=.24+.39*valueNoise(px*.043,py*.053,z*.072)+.18*seam+.39*(tone-.5);
-      const varnish=smooth((seam-.52)/.36)*smooth((z-23)/26);
-      const crack=smooth(1-Math.abs(valueNoise(strike*.196,cross*.12,z*.023)-.45)/.065);
-      const quartz=smooth(1-Math.abs(valueNoise(strike*.055,cross*.064,z*.18)-.35)/.057);
-      // Curvature darkens hollows and picks out fresh pale lips on broken faces.
-      const bend=curvature/Math.hypot(1,slope);
-      const weathering=clamp(bend*.24,-.31,.13);
-      const grain=(.98+.16*(valueNoise(px*1.7,py*1.7,z*1.7)-.5)+rnd(-.012,.012))*(1+rock*(weathering+.13*quartz-.21*varnish-.26*crack));
-
-      const col=pale.map((p,c)=>{
-        const mineral=blue[c]+(p-blue[c])*plates+.13*(lichen[c]-p)*Math.sin(.19*px+py*.12);
-        const turf=floor[c]+(woods[c]-floor[c])*canopy;
-        const soil=turf+(gravel[c]-turf)*clamp((bar+debris)*(.62+.84*tone),0,1);
-        const local=soil+(mineral-soil)*rock;
-        return outer?outer[c]+(local-outer[c])*smooth(w/.84):local;
-      });
-      // SVD of the two tangent vectors (dx,0,gx*dx) and (0,dy,gy*dy).
-      // Isotropic expansion in the steepest direction would enlarge the smaller footprint.
-      const aa=dx*dx*(1+gx*gx),bb=dx*dy*gx*gy,cc=dy*dy*(1+gy*gy);
-      const theta=.5*Math.atan2(2*bb,aa-cc),long2=.5*(aa+cc+Math.hypot(aa-cc,2*bb));
-      const short2=dx*dx*dy*dy*(1+slope*slope)/long2;
-      const lx=dx*Math.cos(theta),ly=dy*Math.sin(theta);
-      const angle=slope>.0001?Math.atan2(gy,gx)+Math.atan2(ly*gx-lx*gy,(lx*gx+ly*gy)*Math.hypot(1,slope)):theta;
-      const verge=closeRoad?smooth((route.nearest(px,py).d-3.68)/.80):1;
-      // The dense interior remains optically solid along the data feather:
-      // its actual height is already smoothly joined to the neighbouring terrain.
-      const density=.997*smooth(w/.24);
-      const pigment=shade(col,grain);
-      land.add(px,py,z-.11-(1-verge)*.14,.96*Math.sqrt(long2),.96*Math.sqrt(short2),.075,pigment,
-        angle,density,2,gx,gy,49);
-    }
-  }}
+    hs[j*grid.width+i]=base(grid.x+i*pitch,grid.y+j*pitch);
+  }
   // Small patches of standing white water where the steep tributaries
   // tumble over ledges. Material 42 is the foam at the base of a fall.
   const spray=random(8847),white=rgb('d9e8ea');

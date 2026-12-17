@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,elevation} from '../src/world.js';
 import {wildCell} from '../src/wilds.js';
+import {treeModels} from '../src/tree-lod.js';
 import {inFarmland} from '../src/farmland.js';
 import {mesaValley} from '../src/mesa-habitat.js';
 import {inValley} from '../src/yosemite.js';
@@ -12,6 +13,18 @@ import {resetVehicle,stepVehicle} from '../src/physics.js';
 const route=makeCourse(),land=makeLandscape(route),wilds=route.wilds;
 assert.ok(wilds,'die Welt hat eine Wildnis');
 const models=land.forest.models;
+// Include trees even if their first instance is planted off the course or
+// will be generated in a wild cell later. Never simplify neighbouring rocks.
+const ids=treeModels(land.forest,wilds);
+for(const name of ['pine','umbrella','olive','palm','palmFan','palmClump','oak','juniper','acacia','deadTree',
+  'birchGold','birchFlame','cherry','spruce','fir','spruceYoung','spruceOld','spruceWorn','snag','fallenSpruce',
+  'cypress','sugi','momiji','momijiRed','holmOak','corkOak']){
+  assert.ok(wilds.models[name]?.every(id=>ids.has(id)),name);
+}
+for(const name of ['saguaro','cholla','garrigue','boulderRed','outcropSnow','termite','menhir']){
+  assert.ok(wilds.models[name]?.every(id=>!ids.has(id)),name);
+}
+for(const id of ids)assert.ok(models[id].coarse>0&&models[id].coarse<=models[id].cloud.count);
 // Side roads and tracks lead into the open country: it keeps clear of their carriageway only.
 let nearRoad=0;
 let elements=0,cells=0,filled=0;

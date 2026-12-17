@@ -22,8 +22,6 @@
 // pine grove round the road and the road itself are in the way of the lava.
 import {smooth} from './regions.js';
 import {rgb,shade,random,TAU} from './cloud.js';
-import {M} from './materials.js';
-import {landmarkLayer} from './suspension-bridge.js';
 import {visitorCover,visitorClearing,addVisitorCentre} from './buildings/visitor-centre.js';
 import {due} from './engine/steps.js';
 
@@ -199,58 +197,10 @@ export function volcanoTint(x,y,c,light=1){
 }
 export const volcanoZone={key:'volcano',name:S.name,type:S.type,color:S.color,test:inVolcano};
 
-// ---- The far copy and the rock of the crater ----
-// The mountain is drawn in full only within 550 m, as all land is. Beyond that a coarse
-// copy of its cone stands in (material landmarkFar, the renderer fades it in from 430 m
-// and keeps it to 1600 m), so that it is seen from the roads all round and from the town.
-// height: the world's elevation; tint(x,y): the colour of the ground there.
-export function* addVolcano(land,route,{height,tint,detail,obstacle,forest}){
+// The terrain mesh carries the cone at every distance. Only the rocks
+// on its surface, the trees and the visitor centre need separate models.
+export function* addVolcano(land,route,{height,detail,obstacle,forest}){
   const rand=random(90211);
-  // The far copy: rings of broad flat splats over the whole mountain down to the plain.
-  // Beyond 550 m the world draws no land from the ground, so without them the forested
-  // old edifice would be missing and the bare cone would float over the treeline.
-  // Rings every 5 m of splats 5.5 m apart, staggered: so dense that they cover the cone
-  // fully (between sparser rings what stands behind the summit, the column or its glow,
-  // showed through as bands). On the forested edifice, where nothing glows behind, rings
-  // every 7 m of splats 7.5 m apart, lifted to the height of the canopy and in its colours.
-  for(let r=6;r<S.foot+40;){
-    if(due())yield;
-    const forested=r>S.brk-40,step=forested?7:5,n=Math.max(6,Math.round(TAU*r/(forested?7.5:5.5)));
-    for(let k=0;k<n;k++){if(due())yield;
-      // (Each a little off its ring, so that the rings do not show as lines.)
-      const a=(k+.5*(Math.round(r/step)%2)+rand(-.25,.25))/n*TAU,rr=r+rand(-1.5,1.5),x=S.x+rr*Math.cos(a),y=S.y+rr*Math.sin(a);
-      const bare=volcanoBare(x,y),wood=volcanoWoods(x,y);
-      // The copy ends in the land round about: towards the foot ever fewer splats, sunk into it.
-      const fade=1-smooth((rr-S.foot+30)/60);
-      if(rand(0,1)>fade)continue;
-      const z=height(x,y),g=[(height(x+2,y)-height(x-2,y))/4,(height(x,y+2)-height(x,y-2))/4];
-      const size=(forested?7.4:5.6)+.008*r;
-      // Gullies a little darker, ridges a little lighter: from afar their shading reads.
-      const hollow=(height(x+6,y)+height(x-6,y)+height(x,y+6)+height(x,y-6)-4*z)/36;
-      const shade=(1-Math.max(-.25,Math.min(.25,hollow*2.2)))*(1-.25*wood*rand(0,1));
-      // The forest: dark pine green over the ground's colour, standing as high as the crowns.
-      const col=tint(x,y).map((c,i)=>(c+(canopy[i]-c)*Math.min(1,wood*1.3))*shade);
-      // (Flat where the forest is thin, thick only where it closes: render.js draws the flat ones
-      // exactly, so that smoke in front of the cone does not show their rings as scales.)
-      land.add(x,y,z-.3+9*wood*(1-bare)-1.5*(1-fade),size*Math.hypot(1,g[0],g[1]),size,.5+2.5*wood**3,col,Math.atan2(g[1],g[0]),.98,landmarkLayer,g[0],g[1],M.landmarkFar);
-    }
-    r+=step;
-  }
-  // A skirt of the land round the mountain, out to 260 m beyond its foot, in the colours of
-  // the ground and its forest, ever thinner outwards: seen from the ground beyond 550 m the
-  // world draws no land, and without it the mountain stood on a band of haze over the treeline.
-  // (Sunk a little into the ground: where the world's land is drawn too, that wins.)
-  for(let r=S.foot+40;r<S.foot+260;r+=10){
-    if(due())yield;
-    const n=Math.round(TAU*r/10),thin=(r-S.foot-40)/220;
-    for(let k=0;k<n;k++){if(due())yield;
-      if(rand(0,1)<thin*thin)continue;
-      const a=(k+rand(-.3,.3))/n*TAU,rr=r+rand(-3,3),x=S.x+rr*Math.cos(a),y=S.y+rr*Math.sin(a);
-      const z=height(x,y),g=[(height(x+4,y)-height(x-4,y))/8,(height(x,y+4)-height(x,y-4))/8];
-      const col=tint(x,y).map((c,i)=>(c+(canopy[i]-c)*.55)*rand(.85,1.05));
-      land.add(x,y,z-.6,9.5*Math.hypot(1,g[0],g[1]),9.5,.4,col,Math.atan2(g[1],g[0]),.98*(1-.5*thin),landmarkLayer,g[0],g[1],M.landmarkFar);
-    }
-  }
   plantEdifice(route,{height,obstacle,forest});
   // Rock of the crater walls: banks of dark lava and red scoria, in layers.
   const basalt=rgb('2e2a29'),redScoria=rgb('6b3a2a'),grey=rgb('4a4440');
@@ -282,7 +232,6 @@ export function* addVolcano(land,route,{height,tint,detail,obstacle,forest}){
 // the lower flanks and thinning to single pioneer pines and junipers up to the bare cone
 // (volcanoWoods). Pines are woodland trees: the fire burns them (fire-world.js) and the
 // lava buries them like any other tree.
-const canopy=rgb('2f3d28');
 function plantEdifice(route,{height,obstacle,forest}){
   const rand=random(77031),idx=forest.index;
   for(let gy=S.y-woodsReach;gy<S.y+woodsReach;gy+=9)for(let gx=S.x-woodsReach;gx<S.x+woodsReach;gx+=9){

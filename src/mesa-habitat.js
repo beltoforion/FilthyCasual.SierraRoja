@@ -130,7 +130,8 @@ function plantModel(kind,seed){
   const coarse=c.count;
   for(const [xyz,sx,sy,sz,col,a] of surface)c.add(...xyz,sx,sy,sz,col,a,.98);
   for(const [a,b,width,col,thick] of fine)c.stroke(a,b,width,col,.96,0,thick);
-  return {cloud:c,coarse};
+  // Tall scrub and cacti share the tree instance list.
+  return {cloud:c,coarse,tree:false};
 }
 
 export function* addMesaHabitat(forest,route,slopes){

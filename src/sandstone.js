@@ -4,14 +4,14 @@
 // hoodoos, a balanced rock, rimrock ledges, fallen blocks, rubble and drifted
 // sand fill the desert around it.
 //
-// Every rock face is a grid of surface samples on the rock detail tiles
-// (geology.js makeRockDetail): near the camera the GPU grows the small Gaussians
-// of each sample, coarse stand-ins (mesaFar) carry the rock into the distance.
+// Walls, pinnacles and arches are indexed meshes. The loose blocks and
+// debris under them keep their rock detail tiles (geology.js).
 // Low slickrock, the debris at the foot of the walls and the drifts belong to the
 // ground: they raise route.surface through the talus hook, so the car drives
 // over them. Walls, towers and blocks are obstacles.
 import {clamp,random,rgb,shade,TAU} from './cloud.js';
 import {smooth} from './regions.js';
+import {rockGrid,rockSpan} from './rock-mesh.js';
 import {bedding} from './geology.js';
 import {M} from './materials.js';
 import {due} from './engine/steps.js';
@@ -310,7 +310,7 @@ export function* addSandstone(land,route,{height,detail}){
     route.talus.add(b.x,b.y,height(b.x,b.y),b.rx*(b.kind==='spire'?1.25:1),b.ry*(b.kind==='spire'?1.25:1),b.h*(b.kind==='spire'?.8:1),b.phase[0]);}
 
   // ---- Surfaces.
-  let patches=0,material=M.sandstoneDetail;
+  let patches=0;
   function quad(A,B,C,D,hint,paint,far){
     const center=[0,1,2].map(k=>(A[k]+B[k]+C[k]+D[k])*.25);
     let u=[0,1,2].map(k=>(B[k]-A[k]+D[k]-C[k])*.5);
@@ -319,7 +319,7 @@ export function* addSandstone(land,route,{height,detail}){
     if(len<.02)return;
     if(dot(n,hint)<0){u=u.map(q=>-q);n=n.map(q=>-q)}
     const nn=n.map(q=>q/len),col=paint(center,nn);
-    detail.patch(center,u,v,col,0,material);patches++;
+    detail.patch(center,u,v,col,0,M.sandstoneDetail);patches++;
     if(far){
       const lu=Math.hypot(...u),lv=Math.hypot(...v);
       if(Math.abs(nn[2])>.8)land.add(...center,lu*1.25,lv*1.25,.35,col,Math.atan2(u[1],u[0]),.99,8,-nn[0]/nn[2],-nn[1]/nn[2],43);
@@ -337,7 +337,7 @@ export function* addSandstone(land,route,{height,detail}){
     mean/=n;
     const memo=new Map();
     const base=(u,side)=>{
-      const key=u*2+side;let g=memo.get(key);
+      const key=side<0?-u-1:u;let g=memo.get(key);
       if(g===undefined){const p=path.at(u),w=b.halfAt(u,0);g=ground(p.x+side*p.nx*w,p.y+side*p.ny*w)-.7;memo.set(key,g)}
       return g;
     };
@@ -357,82 +357,28 @@ export function* addSandstone(land,route,{height,detail}){
       }
       return Math.max(.35,w);
     }
-    function point(side,u,z){
-      const p=path.at(u),g=base(u,side),w=width(side,u,z,g);
-      // Bedding ledges: the harder beds stand out of the wall.
-      const lip=b.flat?0:bedding(p.x,p.y,z).lip*.32;
-      return [p.x+side*p.nx*(w+lip),p.y+side*p.ny*(w+lip),z];
-    }
-    const steps=Math.ceil(L/1.0),du=L/steps;
-    let zmin=Infinity,zmax=-Infinity;
-    for(let i=0;i<=steps;i++){if(due())yield;const u=i*du;zmin=Math.min(zmin,base(u,1),base(u,-1));zmax=Math.max(zmax,top(u))}
-    const rings=Math.max(3,Math.ceil((zmax-zmin)/.8));
-    const level=(u,side,t)=>{const g=base(u,side);return g+(top(u)-g)*t};
-    const inWindow=(u,z)=>{
-      if(!win)return false;
-      const p=path.at(u),h=z-ground(p.x,p.y);
-      return ((u-win.u)/win.a)**2+((h-win.h)/win.b)**2<1;
-    };
-    for(const side of [-1,1]){if(due())yield;
-      for(let i=0;i<steps;i++){if(due())yield;
-        const u=i*du,u2=u+du;
-        for(let j=0;j<rings;j++){if(due())yield;
-          const t1=j/rings,t2=(j+1)/rings;
-          const A=point(side,u,level(u,side,t1)),B=point(side,u2,level(u2,side,t1));
-          const C=point(side,u,level(u,side,t2)),D=point(side,u2,level(u2,side,t2));
-          const zc=(A[2]+D[2])*.5;
-          if(inWindow(u+du/2,zc))continue;
-          const p=path.at(u+du/2),zt=top(u+du/2),g=base(u+du/2,side)+.7;
-          const ctx={along:u+side*.37*L,below:zt-zc,above:zc-g};
-          quad(A,B,C,D,[side*p.nx,side*p.ny,0],(c,nn)=>redRock(...c,nn,ctx,f),j%2===0&&i%2===0);
+    // At a window, two spans meet everywhere except the opening. The
+    // opening's floor and ceiling follow the very same elliptical cut.
+    const steps=Math.ceil(L/.45),high=b.flat?16:40;
+    for(const lower of win?[false,true]:[false]){
+      rockSpan(route,'fin',steps,high,8,(t,side,h)=>{
+        const u=L*t,p=path.at(u),sign=side<0?-1:1,zt=top(u);
+        let bottom=base(u,sign)-.5,roof=zt;
+        if(win){
+          const mid=ground(p.x,p.y)+win.h;
+          const opening=win.b*Math.sqrt(Math.max(0,1-((u-win.u)/win.a)**2));
+          if(lower)roof=mid-opening;else bottom=mid+opening;
         }
-      }
-    }
-    // The blunt noses at both ends.
-    for(const [u,dir] of [[0,-1],[L,1]]){if(due())yield;
-      const p=path.at(u);
-      for(let j=0;j<rings;j++){if(due())yield;
-        const t1=j/rings,t2=(j+1)/rings;
-        const A=point(1,u,level(u,1,t1)),B=point(-1,u,level(u,-1,t1)),C=point(1,u,level(u,1,t2)),D=point(-1,u,level(u,-1,t2));
-        const k=Math.max(1,Math.ceil(Math.hypot(A[0]-B[0],A[1]-B[1])/1.1));
-        const l=(P,Q,t)=>P.map((v,q)=>v+(Q[q]-v)*t);
-        for(let m=0;m<k;m++){if(due())yield;
-          const a=l(A,B,m/k),bb=l(A,B,(m+1)/k),c=l(C,D,m/k),d=l(C,D,(m+1)/k),zc=(a[2]+d[2])*.5;
-          const ctx={along:u+3*m,below:top(u)-zc,above:zc-base(u,1)-.7};
-          // A rounded nose: the middle of the end face bulges out a little.
-          const bulge=.45*Math.sin(Math.PI*(m+.5)/k);
-          const push=P=>[P[0]+dir*p.tx*bulge,P[1]+dir*p.ty*bulge,P[2]];
-          quad(push(a),push(bb),push(c),push(d),[dir*p.tx,dir*p.ty,0],(cc,nn)=>redRock(...cc,nn,ctx,f),j%2===0&&m%2===0);
-        }
-      }
-    }
-    // The crest: a strip across the rounded top.
-    for(let i=0;i<steps;i++){if(due())yield;
-      const u=i*du,u2=u+du,a1=point(1,u,top(u)),b1=point(-1,u,top(u)),a2=point(1,u2,top(u2)),b2=point(-1,u2,top(u2));
-      const span=Math.hypot(a1[0]-b1[0],a1[1]-b1[1]),k=Math.max(1,Math.ceil(span/1.2));
-      const at=(P,Q,s)=>{const crown=(b.flat?.08:.22)*Math.min(span,3)*(1-(2*s-1)**2);return [P[0]+(Q[0]-P[0])*s,P[1]+(Q[1]-P[1])*s,P[2]+(Q[2]-P[2])*s+crown]};
-      for(let m=0;m<k;m++){if(due())yield;
-        const A=at(a1,b1,m/k),B=at(a2,b2,m/k),C=at(a1,b1,(m+1)/k),D=at(a2,b2,(m+1)/k);
-        const ctx={along:u,below:0,above:9};
-        quad(A,B,C,D,[0,0,1],(c,nn)=>redRock(...c,nn,ctx,f),m%2===0&&i%2===0);
-      }
-    }
-    // The window: its soffit, sill and jambs run through the fin.
-    if(win){
-      const steps=Math.ceil(TAU*Math.sqrt((win.a**2+win.b**2)/2)/.8);
-      const p0=path.at(win.u),hole=[p0.x,p0.y,ground(p0.x,p0.y)+win.h];
-      const rim=s=>{const a=TAU*s/steps,u=win.u+win.a*Math.cos(a),p=path.at(u);return [u,ground(p.x,p.y)+win.h+win.b*Math.sin(a)]};
-      for(let s=0;s<steps;s++){if(due())yield;
-        const [ua,za]=rim(s),[ub,zb]=rim(s+1);
-        const A=point(1,ua,za),B=point(1,ub,zb),C=point(-1,ua,za),D=point(-1,ub,zb);
-        for(let m=0;m<3;m++){if(due())yield;
-          const l=(P,Q,t)=>P.map((v,k)=>v+(Q[k]-v)*t);
-          const a=l(A,C,m/3),bb=l(B,D,m/3),c=l(A,C,(m+1)/3),d=l(B,D,(m+1)/3);
-          const centre=[(a[0]+d[0])/2,(a[1]+d[1])/2,(a[2]+d[2])/2];
-          const ctx={along:ua,below:top(ua)-za,above:za-ground(p0.x,p0.y)};
-          quad(a,bb,c,d,sub(hole,centre),(cc,nn)=>shade(redRock(...cc,nn,ctx,f),nn[2]<-.3?.78:.9),false);
-        }
-      }
+        const z=bottom+h*(roof-bottom);
+        const lip=b.flat?0:bedding(p.x,p.y,z).lip*.32;
+        const w=(width(sign,u,z,base(u,sign))+lip)*smooth(Math.min(u,L-u)/1.1);
+        const x=p.x+p.nx*w*side,y=p.y+p.ny*w*side;
+        const crown=h===1&&!lower?(b.flat?.12:.42)*(1-side*side):0;
+        const ctx={along:u+side*.37*L,below:zt-z,above:z-base(u,sign)-.7};
+        return [x,y,z+crown,redRock(x,y,z,[0,0,crown>0?1:0],ctx,f)];
+      });
+      patches+=steps*2*(high+8);
+      yield;
     }
     // Contact: the car meets the foot of the wall.
     for(let u=0;u<=L;u+=1.5){if(due())yield;
@@ -459,7 +405,6 @@ export function* addSandstone(land,route,{height,detail}){
     // shape(a,s): horizontal radius factor and height fraction at the profile parameter s.
     let shape,rings,paint=redRock,capDome=0;
     // Slickrock takes the sparse, irregular joints of the granite detail.
-    material=kind==='beehive'?M.graniteDetail:M.sandstoneDetail;
     if(kind==='beehive'){
       paint=slickRock;rings=Math.ceil(Math.max(H,Math.max(b.rx,b.ry))*1.4/.8);
       shape=(a,s)=>{const th=s*Math.PI/2*.94;return [Math.cos(th)**.8*(1+.05*Math.sin(4*a+s*3+b.phase[3])),Math.sin(th)/Math.sin(Math.PI/2*.94)]};
@@ -500,40 +445,29 @@ export function* addSandstone(land,route,{height,detail}){
       const lip=kind==='butte'||kind==='spire'?bedding(x,y,z).lip*.28:0;
       return [x+lip*Math.cos(a),y+lip*Math.sin(a),z];
     }
-    let grid=[];
-    for(let j=0;j<=rings;j++){if(due())yield;const row=[];for(let i=0;i<=count;i++){if(due())yield;row.push(point(TAU*(i%count)/count,j/rings));}grid.push(row)}
-    for(let j=0;j<rings;j++){if(due())yield;for(let i=0;i<count;i++){if(due())yield;
-      const A=grid[j][i],B=grid[j][i+1],C=grid[j+1][i],D=grid[j+1][i+1],a=TAU*(i+.5)/count;
-      const zcen=(A[2]+D[2])*.5,ctx={along:a*Math.max(b.rx,b.ry),below:zc+summit(a)-zcen,above:zcen-baseOf(a)-.7};
-      quad(A,B,C,D,[Math.cos(a),Math.sin(a),0],(c,nn)=>paint(...c,nn,ctx,f),j%2===0&&i%2===0);
-    }}
-    // The top: rings closing towards the middle, slightly domed.
-    const top=grid[rings],cx=top.reduce((s,p)=>s+p[0],0)/(count+1),cy=top.reduce((s,p)=>s+p[1],0)/(count+1);
-    const rmax=Math.max(...top.map(p=>Math.hypot(p[0]-cx,p[1]-cy)));
-    if(rmax>.3){
-      const capRings=Math.max(1,Math.ceil(rmax/1.1));
-      const capPoint=(i,q)=>{const p=top[i%count];const lift=capDome*rmax*(1-q*q)*.6+(kind==='butte'?.25*(1-q):0);
-        return [cx+(p[0]-cx)*q,cy+(p[1]-cy)*q,p[2]+(zc+H-p[2])*(1-q)*.3+lift]};
-      // Inner rings take every second or fourth rim point: the samples keep their size.
-      for(let m=0;m<capRings;m++){if(due())yield;for(let i=0,stride=Math.max(1,2**Math.floor(Math.log2(capRings/(m+1))));i<count;i+=stride){if(due())yield;
-        const q1=(m+1)/capRings,q0=m/capRings,i2=Math.min(count,i+stride);
-        const A=capPoint(i,q1),B=capPoint(i2,q1),C=capPoint(i,q0),D=capPoint(i2,q0);
-        const ctx={along:i,below:0,above:H};
-        quad(A,B,C,D,[0,0,1],(c,nn)=>paint(...c,nn,ctx,f),m%2===0&&i%2===0);
-      }}
-    }
-    // The balanced rock: a boulder of the hard cap bed resting on the pedestal.
+    const rows=Math.ceil(rings/8)*8,cap=8*Math.ceil(Math.max(b.rx,b.ry)/8);
+    const around=Math.max(24,Math.ceil(count/8)*8);
+    rockGrid(route,'tower',around,rows+cap,(i,j)=>{
+      const a=TAU*(i%around)/around,t=Math.min(1,j/rows);
+      let [x,y,z]=point(a,t);
+      if(j>rows){
+        const q=1-(j-rows)/cap;
+        const lift=capDome*Math.max(b.rx,b.ry)*(1-q*q)*.6+(kind==='butte'?.25*(1-q):0);
+        x=b.x+(x-b.x)*q;y=b.y+(y-b.y)*q;z=zc+H+(z-zc-H)*q+lift;
+      }
+      const ctx={along:a*Math.max(b.rx,b.ry),below:Math.max(0,zc+summit(a)-z),above:z-baseOf(a)-.7};
+      return [x,y,z,paint(x,y,z,[0,0,j>rows?1:0],ctx,f)];
+    });
+    patches+=around*(rows+cap);
+    // The balanced rock of hard sandstone rests on the pedestal.
     if(kind==='pedestal'){
-      const R=3.1,zb=zc+summit(0)-.35,steps=Math.ceil(TAU*R/.6),rs=10;
-      const ball=(a,s)=>{const th=s*Math.PI,k=Math.sin(th)*(1+.06*Math.sin(3*a+1)+.04*Math.sin(5*a));
-        return [b.x+.4+R*1.15*k*Math.cos(a),b.y-.2+R*.95*k*Math.sin(a),zb+R*.78*(1-Math.cos(th))]};
+      const R=3.1,zb=zc+summit(0)-.35;
       const g2={...f,cap:0,varnish:1.2,tint:[.92,.86,.84]};
-      for(let j=0;j<rs;j++){if(due())yield;for(let i=0;i<steps;i++){if(due())yield;
-        const a=TAU*i/steps,a2=TAU*(i+1)/steps;
-        const A=ball(a,j/rs),B=ball(a2,j/rs),C=ball(a,(j+1)/rs),D=ball(a2,(j+1)/rs);
-        const mid=[b.x+.4,b.y-.2,zb+R*.78];
-        quad(A,B,C,D,sub([(A[0]+D[0])/2,(A[1]+D[1])/2,(A[2]+D[2])/2],mid),(c,nn)=>redRock(...c,nn,{along:i,below:9*(j/rs),above:9},g2),j%2===0&&i%2===0);
-      }}
+      rockGrid(route,'tower',48,24,(i,j)=>{
+        const a=TAU*i/48,th=Math.PI*j/24,k=Math.sin(th)*(1+.06*Math.sin(3*a+1)+.04*Math.sin(5*a));
+        const x=b.x+.4+R*1.15*k*Math.cos(a),y=b.y-.2+R*.95*k*Math.sin(a),z=zb+R*.78*(1-Math.cos(th));
+        return [x,y,z,redRock(x,y,z,[0,0,-Math.cos(th)],{along:i,below:9*j/24,above:9},g2)];
+      });
       route.archShadows.push({x:b.x+.4,y:b.y-.2,z:zb,rx:3,ry:2.6,h:R*1.5});
     }
     for(let i=0;i<24;i++){if(due())yield;
@@ -548,7 +482,6 @@ export function* addSandstone(land,route,{height,detail}){
   const stats={};
   const count=(kind,from)=>{stats[kind]=(stats[kind]??0)+patches-from};
   for(const b of bodies){if(due())yield;const from=patches;yield* (b.path?buildFin:buildTower)(b);count(b.kind,from)}
-  material=M.sandstoneDetail;
   let from=patches;
 
   // ---- Slickrock skin over the drivable domes, with potholes on their backs.
@@ -560,7 +493,7 @@ export function* addSandstone(land,route,{height,detail}){
       const a=skinRand(0,TAU),r=skinRand(0,.45);
       holes.push([cx+rx*r*Math.cos(a),cy+ry*r*Math.sin(a),skinRand(.6,1.7)]);
     }
-    const f={seed:cx*.13+cy*.07,rand:skinRand};
+
     const step=1.05;
     for(let y=cy-ry*1.15;y<=cy+ry*1.15;y+=step){if(due())yield;for(let x=cx-rx*1.15;x<=cx+rx*1.15;x+=step){if(due())yield;
       const k=cell(x,y);
@@ -568,11 +501,8 @@ export function* addSandstone(land,route,{height,detail}){
       const d=domeRise[k];
       // A ragged rim where the rock dips under the sand.
       if(d<.12+.22*(.5+.5*Math.sin(.9*x+.6*y)*Math.sin(.5*y-.7*x)))continue;
-      const z=ground(x,y),gx=(ground(x+.5,y)-ground(x-.5,y)),gy=(ground(x,y+.5)-ground(x,y-.5));
-      const centre=[x,y,z+.04],u=[step,0,gx*step],v=[0,step,gy*step],nn=cross(u,v),l=Math.hypot(...nn);
-      const col=slickRock(x,y,z,nn.map(q=>q/l),{above:d},f);
-      detail.patch(centre,u,v,col,0,M.graniteDetail);patches++;
-      if(Math.round((x-cx)/step)%2===0&&Math.round((y-cy)/step)%2===0)land.add(...centre,step*1.3,step*1.3,.3,col,0,.99,8,gx,gy,43);
+      // Colour is sampled by the moving mesh. Preserve the seed of the sand.
+      skinRand(0,1);
       bare[k]=1;
     }}
     // Potholes: dark, weathered hollows with sand in the bottom.
@@ -776,6 +706,12 @@ export function* addSandstone(land,route,{height,detail}){
     solidAt:(x,y)=>{const k=cell(x,y);return k>=0&&solid[k]===1},
     gate,
     rockDistance:near,ownRise,
+    domeColour(x,y,soil){
+      const h=sample(domeRise,x,y);
+      if(h<=.1)return soil;
+      const col=slickRock(x,y,ground(x,y),[0,0,1],{above:h},{seed:11,rand:()=>1});
+      return mix(soil,col,smooth((h-.1)/.4));
+    },
     plant
   };
   route.sandstone=sandstone;

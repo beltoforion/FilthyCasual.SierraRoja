@@ -1,5 +1,6 @@
 import {makeSkyBackground} from './sky-background.js';
 import {makeTerrainMesh} from './terrain-mesh.js';
+import {treeModels,treeStorage,makeTreeLevels,treeRanges,treeBucket} from './tree-lod.js';
 import {spanCapacity} from './road-crossings.js';
 import {riftShader} from './rift.js';
 import {makeFloodFeed,bedDeclarations,moveBed,rainNear} from './tsunami-render.js';
@@ -21,7 +22,6 @@ import {healShader,healTimes} from './heal.js';
 import {fireShader,makeFireFeed,fireUnit,fireGlowUnit} from './fire-shader.js';
 import {lavaShader,lavaFragmentShader,makeLavaFeed,lavaUnit,lavaGlowUnit,riftUnit} from './lava-shader.js';
 import {eruptionPoolLimit} from './eruption-pool.js';
-import {volcanoSite} from './volcano.js';
 import {firePoolLimit} from './fire-pool.js';
 import {assembleShader} from './assemble.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
@@ -60,7 +60,7 @@ import {makeTerrainShadow,terrainShadowGLSL,terrainShadowUnit} from './terrain-s
 import {connectSunShadow} from './sun-shadow.js';
 import {makeGodrayFeed,godrayVisibility} from './godrays.js';
 import {contentDetailShader} from './realism-detail.js';
-import {makeFarLand,makeAirView,farReach} from './far-land.js';
+import {makeFarCanopy,makeAirView,farReach} from './far-land.js';
 import {makeCloudFloor,cloudFloorGLSL} from './cloud-floor.js';
 import {shoreline} from './regions.js';
 import {duneGrid,duneHeights} from './dunes.js';
@@ -357,7 +357,7 @@ flat out vec2 duneSlope;
 uniform int duneOffset;
 
 ${carShadow}
-// The metric height field is shared with the suspension and terrain Gaussians.
+// The metric height field is shared with the suspension and the ground cover.
 const vec2 surveyStart=vec2(${surveyGrid.x.toFixed(1)},${surveyGrid.y.toFixed(1)});
 const ivec2 surveyShape=ivec2(${surveyGrid.width},${surveyGrid.height});
 const float surveyStep=${surveyGrid.step};
@@ -799,9 +799,6 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   if(batchKind==11&&firstTree==1)modelIndex=modelLength-1-modelIndex;
   ivec2 coverXY=ivec2(0);
   if(batchKind==-1)modelIndex=groundIndex(instance);
-  // The inner fringe of the crown lattice overlaps the opaque terrain
-  // mesh. Read just its crown records for the depth-tested transition.
-  if(batchKind==0&&firstTree==-1)modelIndex=instance+1+instance/2;
   if(farBatch>1)modelIndex*=farBatch;
   if(batchKind==-2){
     int level=firstTree;
@@ -866,7 +863,7 @@ ${compact?`  if(batchKind<=0||batchKind==4||batchKind==7){
 `:`  // Tyre tracks press the ground splats near the camera: soil and sand sink into
   // ruts and grass is flattened. Paved splats only lose their snow (light hook).
   if(tracksNear&&!rigid&&(batchKind==-1||batchKind==-2||batchKind==4||batchKind==7||surface.a==float(M_ground)
-      ||surface.a==float(M_grass)||surface.a==float(M_duneSand)||surface.a==float(M_roadVerge)||surface.a==float(M_valleyTerrain)
+      ||surface.a==float(M_grass)||surface.a==float(M_duneSand)||surface.a==float(M_roadVerge)
       ||surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint))&&distance(p.xy,eye.xy)<70.){
     trackPress=trackDepth(p.xy);
     bool paved=surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint)||pavedGrain;
@@ -1246,10 +1243,6 @@ ${compact?'  }\n':''}  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
       color=mix(color,color*vec3(.86,.87,.94),shelter);
     }
   }
-  if(surface.a==float(M_valleyTerrain)){
-    vec3 n=rotateQ(vec3(0,0,1),q);
-    color*=.72+.35*max(0.,dot(n,sunDirection));
-  }
   if(int(surface.a)==M_waterfallRivulet){
     float cycle=fract(seconds*1.14+fract(surface.a));
     p.xyz-=rotateQ(vec3(0,0,(cycle-.5)*3.1),q);
@@ -1304,7 +1297,7 @@ visibility:`  if(s.w==4.){
     ||int(surface.a)==M_wheelDust&&float(firstSplat+modelIndex)>=fireSplats.x&&float(firstSplat+modelIndex)<fireSplats.y))visible=false;
   // The earth is one-sided. A camera below an extrapolated tangent would
   // otherwise see its broad underside as a floating ellipse against the sky.
-  if((s.w==3.||surface.a==float(M_valleyTerrain))&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
+  if(s.w==3.&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
   if(pass==5&&surface.a!=float(M_asphalt))visible=false;
   // Water, spray, mist, light and dust cast no sun shadow.
   if(pass==6){
@@ -1420,9 +1413,7 @@ axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]
     s.xyz=vec3(l0,l1,l2);ax=e0*l0;ay=e1*l1;az=e2*l2;
   }`,
 medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke or cloud.
-  thick=((s.w==3.||surfaceType==M_valleyTerrain)&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;
-  // Dense survey samples integrate the subpixel filter in optical depth.
-  coverageThroughPath=surfaceType==M_valleyTerrain&&pass==0;`,
+  thick=(s.w==3.&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;`,
 // Determine the most visible face of each modeled box.
 shape:primitiveShader.shape,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
@@ -1433,13 +1424,6 @@ ${compact?'  if(batchKind==0||batchKind==5){\n':''}  // The harbour's broad plat
   // are sorted by its depth, and its rim must not stand before the kerb stones.)
   if((surfaceType==M_masonryStone&&max(s.y,s.z)>.56&&harbourRegion(world.xy))||(surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)
     ||(surfaceType==M_asphalt&&max(s.x,s.y)>.12&&harbourRegion(world.xy)))exact=1;
-  // So do the broad flat splats of the far copy on the volcano's bare cone and thin forest, up to
-  // its foot (volcano.js; not the thick ones of its closed forest, which would read as single puffs; those on a
-  // lava field lie with its surface, lava-shader.js): at their middle's depth, rings 5 m apart on
-  // its slopes stood some metres before or behind one another, each pixel took the colour of the
-  // nearest middle, and any smoke in front of the cone showed that as silver scales (its share of
-  // the colour went with the cone's splats' depths and opacities).
-  else if(surfaceType==M_landmarkFar&&min(s.x,min(s.y,s.z))<.15*max(s.x,max(s.y,s.z))&&length(world.xy-vec2(${volcanoSite.x.toFixed(1)},${volcanoSite.y.toFixed(1)}))<${(volcanoSite.foot-20).toFixed(1)})exact=1;
   // (The plates of the industrial yard, industry-yard.js, are solid in the same way.)
   bool yardPlate=world.x>296.&&world.x<413.&&world.y> -203.&&world.y< -99.;
   if(!box&&surfaceType==M_masonryStone)shapeStone(fract(surface.a)+(harbourRegion(world.xy)||yardPlate?2.:0.),a,b,yy,l,m,reach,slope,local);
@@ -1549,7 +1533,7 @@ ${compactLight}`:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mount
   bool soft=vehicle||batchKind==4||batchKind==8||surfaceType==M_grass||surfaceType==M_leafSpray||surfaceType==M_coniferMass
     ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage||(surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown)
     ||(surfaceType>=M_cornCrown&&surfaceType<=M_cornDetail);
-  bool ownLight=liquid||surfaceType==M_duneSand||surfaceType==M_valleyTerrain;
+  bool ownLight=liquid||surfaceType==M_duneSand;
   // The ground's own splats (terrain, gravel, soil, verges, roads) make up one level surface:
   // single tilted grains would light up as specks against a low sun.
   bool level=batchKind<0||batchKind==7||surfaceType==M_ground||surfaceType==M_roadVerge||pavedSplat;
@@ -1561,7 +1545,7 @@ ${compactLight}`:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mount
   }
   // Wet roads: darker, with the sky, the sun and lamps mirrored (added after the weather below).
   float mirror=0.;vec3 sheen=vec3(0);
-  float paved=pavedSplat?1.:(surfaceType==M_ground||surfaceType==M_roadVerge||surfaceType==M_valleyTerrain||surfaceType==M_duneSand||batchKind==7)
+  float paved=pavedSplat?1.:(surfaceType==M_ground||surfaceType==M_roadVerge||surfaceType==M_duneSand||batchKind==7)
     ?(world.x>290.&&world.x<544.&&abs(world.y)<124.?.7:.3):0.;
   groundWet=litSwitch.z;
   if(showers.w>0.&&!sky&&batchKind!=6&&batchKind!=10){
@@ -1795,7 +1779,7 @@ ${houseLightHook.shade}  vec3 viewDir=normalize(delta);
       else pigment.rgb+=color*harbourIllumination(world)*dark*mix(.3,.55,storm.x)*(surfaceType==M_harbour?harbourLit(surface.a):1.);
     }
   }
-${houseLightHook.glow}  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_valleyTerrain||surfaceType==M_mountainRoadPaint||batchKind==7)
+${houseLightHook.glow}  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_mountainRoadPaint||batchKind==7)
       &&(pass==0||pass==2||pass==3)){
     vec3 bounced=roadVehicleLight(world);
     float exposure=night?1.:mix(.047,.37,storm.x);
@@ -2063,7 +2047,7 @@ function makeEngine(canvas,options){
       // smoke of fire and volcano) is the cloud layer after the volume: depth-tested softly
       // against the land, near and far, and hazed by its own distance (engine/pipeline.js).
       stages:[{name:'sky',mode:'backdrop',occluding:false},
-        // Far land first, then the near land over it, back to front.
+        // The animated ground during assembly, then the solid terrain.
         {name:'background',mode:'backdrop'},{name:'terrain',mode:'surface'},
         {name:'groundDepth',mode:'depth'},{name:'pavement',mode:'blend'},
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
@@ -2204,20 +2188,15 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Behind everything: the window of the tyre tracks from before a healing wave (heal.js).
   const trackOldOffset=showerSkyAt*4+Math.ceil((showerSky?.count??0)*4/2048)*2048;
   const renderer=options.engine??makeEngine(canvas,options);
-  // Behind that, in whole rows: the far ground of the view from the air (far-land.js).
-  const farLand=route?makeFarLand(route):null,farStart=Math.ceil((trackOldOffset+trackTexels)/2048)*2048;
-  let farEnd=farStart;
-  // Two areas for each: the lattice shown, and the one being written as the eye moves on.
-  for(const l of farLand?.levels??[]){
-    l.areas=[farEnd/2048,farEnd/2048+l.rows];farEnd+=2*l.rows*2048;
-    l.batch={first:0,count:l.count,kind:0,length:1,firstTree:0,fade:l.fade,coarse:0,air:1};
-  }
-  const farBatches=farLand?farLand.levels.map(l=>l.batch).reverse():[],noBatches=[];
-  const farUpload=(l,area,row,rows,data)=>store.uploadRows(l.areas[area]+row,rows,data);
-  // Last of all: the fire's pool of flame, spark and smoke splats (fire-pool.js), rewritten every frame,
+  // Double-buffer the distant vegetation while the next strips are filled.
+  const canopy=route?makeFarCanopy(route):null,farStart=Math.ceil((trackOldOffset+trackTexels)/2048);
+  const farEnd=(farStart+2*(canopy?.rows??0))*2048,noBatches=[];
+  const farUpload=(area,row,rows,data)=>store.uploadRows(farStart+area*canopy.rows+row,rows,data);
+  // The fire's pool of flame, spark and smoke splats (fire-pool.js), rewritten every frame,
   // and behind it the eruption's (eruption-pool.js), which the shader treats alike.
   const fireOffset=Math.ceil(farEnd/2048)*2048,eruptionOffset=fireOffset+firePoolLimit*4;
-  renderer.allocate(eruptionOffset+eruptionPoolLimit*4);
+  const treeStart=eruptionOffset/4+eruptionPoolLimit,treeIds=treeModels(forest,wilds);
+  renderer.allocate((treeStart+treeIds.size*treeStorage)*4);
   const {gl,store,pipeline}=renderer,splats=renderer.shader;
   const trackWindow=makeTrackWindow(store,trackOffset,trackOldOffset);
   const textureBytes=store.bytes;
@@ -2244,6 +2223,13 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   models.forEach((m,i)=>{
     if(m.snowMarks)for(let n=0;n<m.cloud.count;n++){const mark=m.cloud.data[15*n+11];if(mark===9||mark===10)texture[(modelAt[i]+n)*16+7]=mark}
   });
+  const treeLevels=[];
+  let treeAt=treeStart;
+  for(const id of treeIds){
+    if(due())yield;
+    treeLevels[id]=makeTreeLevels(texture,modelAt[id],models[id],treeAt);
+    treeAt+=treeStorage;
+  }
   yield;
   for(const g of rockTiles)texture.set(g.records,g.first*16);
   const groups=makeCellGroups(),group=groups.add;
@@ -2288,11 +2274,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // level holds only splats the shader hides beyond 42 m.
   function templateExtent(m){
     const packed=m.cloud.packed,data=packed??m.cloud.data,step=packed?16:15,axes=packed?4:3,material=packed?15:14;
-    let low=Infinity,high=-Infinity,fromOrigin=0;
+    let low=Infinity,high=-Infinity,fromOrigin=0,horizontal=0;
     for(let i=0;i<m.cloud.count;i++){
       const k=i*step,reach=2.8*Math.max(data[k+axes],data[k+axes+1],data[k+axes+2]);
       low=Math.min(low,data[k+2]-reach);high=Math.max(high,data[k+2]+reach);
       fromOrigin=Math.max(fromOrigin,Math.hypot(data[k],data[k+1],data[k+2])+reach);
+      horizontal=Math.max(horizontal,Math.hypot(data[k],data[k+1]));
     }
     const centre=(low+high)/2;
     let fromCentre=0,fineFades=true;
@@ -2301,7 +2288,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       fromCentre=Math.max(fromCentre,Math.hypot(data[k],data[k+1],data[k+2]-centre)+reach);
       if(i>=(m.medium??m.cloud.count)&&data[k+material]!==M.barkGrain&&data[k+material]!==M.nearFoliage&&data[k+material]!==M.looseStraw)fineFades=false;
     }
-    return {centre,fromCentre,fromOrigin,fineFades};
+    return {centre,fromCentre,fromOrigin,horizontal,fineFades};
   }
   const extents=new Map();
   let treeSplats=0;
@@ -2344,7 +2331,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   yield;
   // Each frame keeps the instances in view, at their own detail level, and
   // draws one batch per kind, template and level.
-  const chosen=makeInstanceSelector(Math.max(1,instanceTotal),10*models.length);
+  const treeFirst=10*models.length;
+  const chosen=makeInstanceSelector(Math.max(1,instanceTotal),treeFirst+9*models.length);
   const chosenRecords=new Float32Array(chosenRows*2048*4),chosenFirst=(chosenOffset*4-4*poseOffset)/instanceFloats;
   // The same for the casters of each light map.
   const casterChoice=sunCascades.map((_,k)=>({selector:makeInstanceSelector(Math.max(1,instanceTotal),9*models.length),
@@ -2642,6 +2630,14 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     for(const kind of [5,3,8])for(let b=0;b<bucketSpan.length;b++){
       const g=bucketSpan[b-b%3],count=selector.count(b);
       if(!count||g.kind!==kind)continue;
+      // Trees occupy the first three buckets per model. Keep the detailed
+      // silhouette near the car and use the merged crown in the far map.
+      const levels=kind===3&&treeLevels[Math.floor(b/3)];
+      if(levels){
+        const level=levels[near?(b%3===2?2:1):3];
+        push(level.first,level.count*count,kind,level.count,first+selector.first(b),level.coarse);
+        continue;
+      }
       const n=b%3===0?g.fine:b%3===1?g.medium:g.coarse;
       push(g.first,n*count,g.kind,n,first+selector.first(b),g.coarse);
     }
@@ -2703,7 +2699,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     let landLow=landBelow;
     if(route)for(const [dx,dy] of lowRing)landLow=Math.min(landLow,route.surface(cam.eye[0]+dx,cam.eye[1]+dy));
     const aloft=route?lift+Math.max(0,landBelow-landLow):0;
-    // The land itself (the far lattices) is drawn to the horizon at every height. Its trees and
+    // The terrain mesh reaches the horizon at every height. Its trees and
     // houses as coarse copies are detail by distance: near the ground the full world reaches 550 m
     // and the land's tint stands for woods and towns beyond (those copies cost some 2.5 ms there and
     // are mostly hidden by the near land); from 18 m up (the gate, far-land.js) their reach grows.
@@ -2761,20 +2757,24 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(terrainShadow)terrainShadow.uniforms(splats,terrainOn);
     const terrain={first:0,count:ground.count,kind:-1,length:1,firstTree:0};
     const tileSeen=(x,y,z,r)=>tileVisible(cam,hf,vf,x,y,z,r);
-    // The ground cover from the air goes by the distance on the map, so the land under a high eye
-    // keeps its speckle. Of the nearest level the stalks and pebbles go first (30 to 60 m up), then
-    // the dark bases of its tufts (110 to 190 m). The farther levels take over from the eye outward with more tufts in
-    // each cell, scattered evenly, and reach further.
+    // The mesh carries the distant ground. Blades and gravel stay close to the camera.
     const stalksOff=unit((lift-30)/30),basesOff=unit((lift-110)/80),high=unit((lift-40)/200),more=unit((lift-60)/50),baseStride=6;
     splats.uniform4f('coverAir',1-stalksOff,1+.3*high,1-basesOff,more);
     for(let level=0;level<levels.length;level++){
+      // Only the splat terrain fallback needs the ground cells in the mirror.
+      if(mesh&&(frame.rear||lift>=130||level>1))break;
       const l=levels[level],size=l.ring.size,f=l.air;
       f.set(l.fade);
       if(level===1){f[0]*=1-basesOff;f[1]*=1-basesOff;f[2]+=75*high;f[3]+=30*high}
       if(level===2){f[0]+=140*high;f[1]+=125*high;f[2]+=110*high;f[3]+=30*high}
+      if(mesh){
+        const scale=1-unit((lift-70)/60);
+        f[0]*=scale;f[1]*=scale;
+        f[2]=(level===0?85:105)*scale;f[3]=130*scale;
+      }
       // The nearest level without its stalks: the base of each tuft, a sixth of its splats. The
       // farther levels with four and three times their tufts.
-      const stride=level===0&&stalksOff>=1?baseStride:1,per=level===0?l.samples/stride:more>0?l.samples*(level===1?4:3):l.samples;
+      const stride=level===0&&stalksOff>=1?baseStride:1,per=level===0?l.samples/stride:!mesh&&more>0?l.samples*(level===1?4:3):l.samples;
       l.ring.forEach(cam.eye,{near:f[0],far:f[3],height:elevation,visible:tileSeen},tile=>{
         const first=l.start+tile.slot*64;
         const cells=l.cells,at=tile.slot*256;
@@ -2787,6 +2787,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           }
           if(!tile.reused)loadedCover+=l.tileCount;
         }
+        if(frame.rear)return;
         const inland=shoreline(tile.y)-tile.x>size+12;
         if(level===0&&basesOff>=1&&inland)return;
         const bases=stride>1&&inland?stride:1;
@@ -2841,7 +2842,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     }
     // The far view: beyond 550 m every farStride-th splat of a group, grown to match; lamps all.
     if(farOn)for(const g of nearby.land){
-      if(g.layer===12||(g.layer===10&&!night))continue;
+      if(g.layer<8||g.layer===12||(g.layer===10&&!night))continue;
       const d=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1]);
       if(d+g.r<farFade[0]||d-g.r>farFade[3]||!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r))continue;
       const stride=g.layer===10?1:farStride;
@@ -2881,6 +2882,23 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // not sent at all. The group still decides as before what may be drawn.
     chosen.begin();
     const larger=Math.max(1,settings.size);
+    const occluded=mesh&&drawTerrain.occlusion(cam.eye,groundEye,lift);
+    function hiddenTree(t,e){
+      if(!occluded||!treeLevels[t.model])return false;
+      const radius=e.fromCentre*t.scale*larger+2;
+      return occluded(t.x,t.y,t.z+e.centre*t.scale+radius,radius);
+    }
+    const fades=frame.rear?treeRanges.mirror:treeRanges[settings.quality]??treeRanges.hoch;
+    // Both sides of the 550 m boundary use the same last level. Fade it
+    // just once, at the end of the visible range for the current altitude.
+    const horizon=farOn?[fades[4][0],fades[4][1],farFade[2],farFade[3]]:fades[4];
+    function keepTree(t,e,d,index){
+      // The fade uses the splat centre, not its footprint. Keep both
+      // templates while any part of the crown can be in the handover.
+      const pad=Math.min(10,e.horizontal*t.scale*1.1);
+      const bucket=treeBucket(fades,d,pad);
+      chosen.keep(treeFirst+9*t.model+(frame.rear?Math.max(2,bucket):bucket),index);
+    }
     for(const g of nearby.trees)if(seen(g)){
       const reach=distanceTo(Math.max(0,distanceTo(g.x-cam.eye[0],g.y-cam.eye[1])-g.r),lift)*tier.lod;
       if(g.kind===8&&reach>212)continue;
@@ -2894,8 +2912,13 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           ?sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2)
           :sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+2);
         if(!visible)continue;
+        if(g.kind===3&&hiddenTree(t,e))continue;
         if(t.sweepable&&route.hydrology?.earth?.sample(t.x,t.y,1)>.5)continue;
         if(t.bank&&instanceRecords[(g.firstTree+i)*instanceFloats+3]<.002)continue;
+        if(g.kind===3&&treeLevels[t.model]){
+          keepTree(t,e,distance,g.firstTree+i);
+          continue;
+        }
         const own=d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0;
         chosen.keep(g.bucket+Math.max(groupLevel,own),g.firstTree+i);
       }
@@ -2912,6 +2935,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         const t=members[i],flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]);
         if(distanceTo(flat,lift)<550||flat>farFade[3])continue;
         if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+2))continue;
+        if(g.kind===3&&treeLevels[model]){
+          if(!hiddenTree(t,e))chosen.keep(treeFirst+9*model+8,g.firstTree+i);
+          continue;
+        }
         chosen.keep(farFirst+model,g.firstTree+i);
       }
     }
@@ -2938,6 +2965,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         for(let i=0;i<c.big.length;i++){
           const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]),d=distanceTo(flat,lift)*tier.lod;
           if(flat>wildReach||!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*larger+2))continue;
+          if(hiddenTree(t,e))continue;
+          if(treeLevels[t.model]){
+            const distance=distanceTo(flat,lift);
+            if(distance<horizon[3])keepTree(t,e,distance,base+i);
+            continue;
+          }
           chosen.keep(g.bucket+(d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0),base+i);
         }
         if(tile.distance<212/tier.lod+wildCell*.71)for(let i=0;i<c.small.length;i++){
@@ -2962,6 +2995,19 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     }
     const kept=chosen.finish(instanceRecords,chosenRecords);
     if(kept)store.uploadRows(chosenOffset/2048,Math.ceil(2*kept/2048),chosenRecords);
+    // Consecutive buckets overlap at each handover. Their shared instance
+    // records are drawn once per level with complementary distance fades.
+    for(const id of treeIds){
+      const start=treeFirst+9*id;
+      for(let i=0;i<5;i++){
+        const b=start+2*i;
+        const count=chosen.count(b)+(i>0?chosen.count(b-1):0)+(i<4?chosen.count(b+1):0);
+        if(!count)continue;
+        const level=treeLevels[id][i];
+        batches.push({first:level.first,count:level.count*count,kind:3,length:level.count,
+          firstTree:chosenFirst+chosen.first(i?b-1:b),coarse:level.coarse,fade:i===4?horizon:fades[i],air:1});
+      }
+    }
     for(let b=0;b<bucketSpan.length;b++){
       const g=bucketSpan[b-b%3],count=chosen.count(b);
       if(!count)continue;
@@ -3096,22 +3142,13 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // rejects stale slots and cells outside the active ring or camera frustum.
     const groundTiles=levels.slice(0,2).map((l,level)=>({first:l.start,count:64*l.side*l.side,
       kind:-2,length:1,firstTree:level})).reverse();
-    // The far ground (far-land.js) follows the eye like the near lattice, at every height of the eye.
-    const farGround=farOn?farBatches:noBatches;
-    if(farLand)farLand.levels.forEach((l,k)=>{
-      if(!frame.rear)farLand.advance(k,groundEye[0],groundEye[1],farUpload,farOn);
-      l.batch.first=l.areas[l.shown]*512;
-    });
-    if(mesh&&farOn&&farLand){
-      const l=farLand.levels[0];
-      // Ring order places the inner square last. Cover the mesh corners
-      // and the snap margin without resubmitting the outer lattice.
-      const cells=(2*Math.ceil(880/l.step))**2;
-      details.push({...l.batch,first:l.batch.first+l.count-cells*l.per,
-        count:cells*l.crowns,firstTree:-1,fade:[482,545,705,870]});
+    if(canopy&&farOn&&splatsOn){
+      if(!frame.rear)canopy.advance(groundEye[0],groundEye[1],farUpload);
+      details.push({first:(farStart+canopy.shown*canopy.rows)*512,count:canopy.count,
+        kind:0,length:1,firstTree:0,fade:canopy.fade,air:1});
     }
     const soilBatches=mesh?[]:[terrain,...groundTiles];
-    const all=[...farGround,...soilBatches,...survey,...pavement,...details,...batches];
+    const all=[...soilBatches,...survey,...pavement,...details,...batches];
     farKinds.fill(0);
     for(const b of all)farKinds[b.kind+3]+=b.count;
     meta.kinds=farKinds;
@@ -3251,14 +3288,14 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const skyBatches=skyStart?[{drawSurface:()=>drawSky(cam,hf,vf,lit)}]:[];
     const content={
       sky:[{pass:0,batches:skyBatches}],
-      terrain:mesh?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift,groundEye)}]}]:[],
+      terrain:drawTerrain?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift,groundEye)}]}]:[],
       water:[{pass:0,batches:waterBatches}],
     };
     if(splatsOn){
       skyBatches.push(dome);
       if(!layered)skyBatches.push(...cellSky,...cloudBatches,...aloftBatches);
       Object.assign(content,{
-        background:[{pass:0,batches:[...farGround,...soilBatches]}],
+        background:[{pass:0,batches:soilBatches}],
         groundDepth:[{pass:4,batches:soilBatches},{pass:1,batches:survey}],
         pavement:[{pass:0,batches:[...survey,...pavement]}],
         // Opaque asphalt also owns depth. A neighbouring rock seen through the

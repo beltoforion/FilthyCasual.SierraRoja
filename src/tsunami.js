@@ -188,7 +188,7 @@ export function makeWaterSystem(route){
     // The driving surface includes talus, but many cliff faces and mesa
     // tops are built separately. Use the actual rock patches for the bed.
     const rock=field().fill(-Infinity);
-    yield* surveyRock(route.rockTiles,tsunamiGrid,rock);
+    yield* surveyRock(route.rockTiles,tsunamiGrid,rock,route.rockMeshes);
     for(let j=0;j<ny;j++){
       const y=y0+j*dx;
       for(let i=0;i<nx;i++){

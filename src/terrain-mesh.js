@@ -13,8 +13,12 @@ import {lavaUnit,riftUnit,lavaReliefShader,lavaPlateShader} from './lava-shader.
 import {riftProfileShader} from './rift.js';
 import {fireUnit} from './fire-shader.js';
 import {fireCell} from './fire.js';
+import {prepareRocks,rockShader} from './rock-mesh.js';
+import {surfaceDepthShader} from './surface-depth.js';
+import {valleyCoverage} from './yosemite.js';
+import {rangeHeight} from './granite-range.js';
 
-export const meshSteps=[.25,.5,1,2,4,8,16];
+export const meshSteps=[.25,.5,1,2,4,8,16,32,64,128,256,512];
 export const radius=48;
 const side=2*radius+1,pitch=side+2,meshUnit=26;
 
@@ -85,7 +89,9 @@ function sampler(route){
       bits=256*bits+Math.round(255*Math.min(1,Math.max(0,v)));
     }
     out[k+2]=bits;
-    out[k+3]=near.road?.lane?.dirt??0;
+    // The low bit holds the road material. The next eight hold granite coverage.
+    const granite=Math.max(valleyCoverage(x,y),Math.min(1,(rangeHeight(x,y)-28)/64));
+    out[k+3]=2*Math.round(255*granite)+(near.road?.lane?.dirt??0);
   };
 }
 
@@ -96,6 +102,8 @@ precision highp int;
 uniform highp sampler2DArray cloud;
 uniform int cloudRows;
 uniform vec3 eye,forwardDir;
+uniform int rockMode;
+uniform highp sampler2D terrain;
 uniform highp sampler2D lavaMap;
 uniform vec4 lavaArea,lavaRect;
 uniform vec2 rift;
@@ -107,7 +115,11 @@ vec2 lavaUV(vec2 xy){return (xy-lavaArea.xy)*lavaArea.z/vec2(textureSize(lavaMap
 `;
 const vertex=`#version 300 es
 ${common}
-uniform highp sampler2D terrain,fireMap;
+uniform highp sampler2D fireMap;
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 pigment;
+layout(location=2) in vec3 rockNormal;
+out float geology;
 uniform vec4 grid,fireArea;
 uniform vec3 rightDir,upDir;
 uniform vec2 zoom,gridEye;
@@ -118,7 +130,18 @@ ${healShader}
 ${lavaReliefShader}
 ${impactFieldShader}
 vec4 readCell(ivec2 cell){return texelFetch(terrain,cell+ivec2(1,1+int(grid.w)),0);}
+vec4 project(vec3 p){
+  vec3 delta=p-eye;
+  float d=dot(delta,forwardDir);
+  return vec4(vec2(dot(delta,rightDir),dot(delta,upDir))*zoom,d-.12,d);
+}
 void main(){
+  if(rockMode!=0){
+    where=position;soil=pigment;normal=rockNormal;road=vec2(32.,0.);
+    changes=vec3(0,0,1);geology=0.;
+    gl_Position=project(where);
+    return;
+  }
   ivec2 ij=ivec2(gl_VertexID%${side},gl_VertexID/${side});
   vec2 xy=grid.xy+(vec2(ij)-${radius}.)*grid.z;
   // Collapse the odd rows and columns onto the coarser grid before
@@ -129,7 +152,8 @@ void main(){
   vec4 a=readCell(ij),b=readCell(parent);
   xy-=vec2(ij-parent)*grid.z*blend;
   float z=mix(a.x,b.x,blend);
-  road=mix(a.yw,b.yw,blend);
+  road=vec2(mix(a.y,b.y,blend),mix(mod(a.w,2.),mod(b.w,2.),blend));
+  geology=mix(floor(a.w*.5),floor(b.w*.5),blend)/255.;
   vec3 divs=vec3(1.,256.,65536.);
   soil=mix(mod(floor(a.z/divs),256.),mod(floor(b.z/divs),256.),blend)/255.;
   ivec2 e=ivec2(1,0);
@@ -169,9 +193,7 @@ void main(){
   if(impactCore>.4)road.x=8.;
   normal=normalize(vec3(-slope-impactSlope,1));
   where=vec3(xy,z);
-  vec3 delta=where-eye;
-  float d=dot(delta,forwardDir);
-  gl_Position=vec4(vec2(dot(delta,rightDir),dot(delta,upDir))*zoom,d-.12,d);
+  gl_Position=project(where);
 }`;
 
 const fragment=`#version 300 es
@@ -179,6 +201,16 @@ ${common}
 ${bedDeclarations}
 in vec3 where,soil,normal,changes;
 in vec2 road;
+in float geology;
+uniform float distantOnly;
+uniform bool hasCliff;
+${surfaceDepthShader}
+${rockShader}
+// The coast strip supplies both the apron and the rim inside this opening.
+// The height field's collision ramp must never protrude through the rock.
+vec2 coastBounds(int i){
+  return texelFetch(terrain,ivec2(i%${pitch},${pitch*meshSteps.length}+i/${pitch}),0).xy;
+}
 uniform vec3 sunDirection,litSky,litSun,litGround,horizon,car,heading;
 uniform vec4 weather;
 uniform float lamps,storm;
@@ -244,11 +276,21 @@ void main(){
   vec3 ray=where-eye;
   float d=dot(ray,forwardDir);
   vec2 xy=where.xy;
-  float grain=max(.0001,length(fwidth(xy)));
-  float mask=1.-smoothstep(-.05-grain*.35,.05+grain*.35,road.x);
-  float fine=noiseAt(xy*42.)*(1.-smoothstep(.016,.09,grain));
-  float grit=noiseAt(xy*9.)*(1.-smoothstep(.08,.38,grain));
-  float patches=noiseAt(xy*.54)+noiseAt(xy*.12);
+  vec3 footprint=fwidth(where);
+  vec3 face=normalize(cross(dFdx(where),dFdy(where)));
+  if(rockMode==0&&hasCliff&&xy.y>518.&&xy.y<1278.&&xy.x>550.&&xy.x<730.&&d<1600.){
+    float t=(xy.y-518.)*2.;
+    vec2 ends=mix(coastBounds(int(t)),coastBounds(int(t)+1),fract(t));
+    if(xy.x>ends.x&&xy.x<ends.y)discard;
+  }
+  float grain=max(.0001,length(footprint.xy));
+  float mask=(1.-smoothstep(320.,510.,d))*(1.-smoothstep(-.05-grain*.35,.05+grain*.35,road.x));
+  float fine=0.,grit=0.,patches=0.;
+  if(rockMode==0&&d<510.){
+    fine=noiseAt(xy*42.)*(1.-smoothstep(.016,.09,grain));
+    grit=noiseAt(xy*9.)*(1.-smoothstep(.08,.38,grain));
+    patches=(noiseAt(xy*.54)+noiseAt(xy*.12))*(1.-smoothstep(320.,510.,d));
+  }
   float asphalt=mask*(1.-road.y);
   vec3 lane=mix(vec3(.384,.365,.357),vec3(.58,.50,.40),road.y);
   vec3 tint=mix(soil,lane,mask)*(1.+(.085-.055*asphalt)*patches+.11*grit+.18*fine);
@@ -263,9 +305,11 @@ void main(){
     tint*=1.-.29*smoothstep(.01,.12,rut)*(1.-asphalt);
     if(snow>0.)snow*=exp(-9.*trackBlend(trackQuad(c,1,trackOffset),fract(g))/255.);
   }
-  vec3 face=normalize(cross(dFdx(where),dFdy(where)));
-  if(face.z<0.)face=-face;
-  vec3 n=normalize(mix(normal,face,.06+.66*mask));
+  if(rockMode==0&&face.z<0.)face=-face;
+  vec3 smoothNormal=dot(normal,face)<0.?-normal:normal;
+  vec3 n=rockMode==0?normalize(mix(normal,face,.06+.66*mask)):normalize(mix(smoothNormal,face,.24));
+  float rock=rockMode!=0?1.:geology*max(1.-smoothstep(.62,.95,n.z),smoothstep(74.,111.,where.z))*(1.-mask);
+  if(rock>.001)rockSurface(where,max(.001,length(footprint)),rock,tint,n);
   vec3 emission=vec3(0);
   if(lavaArea.z>0.||rift.x>0.)emission=basalt(where,face,grain,tint,n,asphalt,snow);
   // Resolve the thin paint in world space even on coarse terrain triangles.
@@ -299,19 +343,62 @@ void main(){
   float lamp=lamps*smoothstep(.78,.97,dot(normalize(front),heading))*(1.-smoothstep(5.,52.,length(front)));
   tint+=vec3(.54,.47,.36)*lamp*(weather.w>.5?.7:.08);
   tint+=emission;
-  float fade=1.-smoothstep(540.,716.,max(abs(ray.x),abs(ray.y)));
+  float fade=distantOnly<0.?1.:distantOnly*smoothstep(430.,520.,length(ray.xy));
   if(fade<=0.)discard;
   pixel=vec4(tint*fade,fade);
   thickness=vec4(d*fade,fade,direct*fade,fade);
   // A small depth allowance keeps the painted lines and contact decals
   // on the triangles even at grazing angles. Water shares this depth scale.
-  gl_FragDepth=min((d+.035+.002*d)/2400.,.99999);
+  gl_FragDepth=surfaceDepth(rockMode==0?d+.035+.002*min(120.,d):d);
 }`;
 
 
+// A row across a hill is an occluder only when the entire projected
+// bounding box lies below it. Use the unmorphed part of each resident
+// ring (outside the hole at 24, before the edge morph at 36 cells).
+export function terrainOcclusion(rings,eye,gridEye,lift,earth=null){
+  const active=rings.filter(r=>r.step>=1&&r.step<=8&&lift<=120*r.step&&
+    r.cx===2*Math.floor(gridEye[0]/(2*r.step))&&r.cy===2*Math.floor(gridEye[1]/(2*r.step)));
+  return (x,y,top,width)=>{
+    const dx=x-eye[0],dy=y-eye[1],acrossX=Math.abs(dx)>Math.abs(dy);
+    const along=acrossX?dx:dy,side=acrossX?dy:dx,d=Math.abs(along),dz=top-eye[2];
+    if(d<width+25)return false;
+    const sign=along<0?-1:1;
+    for(let i=active.length-1;i>=0;i--){
+      const r=active[i],step=r.step;
+      const plane=((acrossX?r.cx:r.cy)+sign*28)*step;
+      const distance=sign*(plane-eye[acrossX?0:1]);
+      if(distance<2||distance>=d-width)continue;
+      const near=distance/(d-width),far=distance/(d+width);
+      // Even at rest the water simulation owns a bed texture. Natural
+      // erosion can lower it by up to 1.6 m (tsunami.js).
+      const z=eye[2]+dz*(dz>0?near:far)+2;
+      const offset=eye[acrossX?1:0]/step-(acrossX?r.cy:r.cx);
+      const a=Math.floor(offset+(side-width)*(side<width?near:far)/step);
+      const b=Math.ceil(offset+(side+width)*(side>-width?near:far)/step);
+      if(a< -33||b>33)continue;
+      const row=radius+1+sign*28,first=radius+1+a;
+      let k=4*(acrossX?first*pitch+row:row*pitch+first);
+      const stride=acrossX?4*pitch:4;
+      let j=a;
+      for(;j<=b&&r.data[k]>z;j++,k+=stride){
+        // A road cut can open a gap. Only look up its height where the
+        // original ground would actually block the line of sight.
+        if(earth){
+          const cross=((acrossX?r.cy:r.cx)+j)*step;
+          if(r.data[k]+earth.sample(acrossX?plane:cross,acrossX?cross:plane)<=z)break;
+        }
+      }
+      if(j>b)return true;
+    }
+    return false;
+  };
+}
+
 export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   const program=compileProgram(gl,vertex,fragment,'Terrain mesh');
-  const u=uniformLocations(gl,program,'terrain grid gridEye eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea lavaRect rift riftMap fireMap fireArea');
+  const u=uniformLocations(gl,program,'terrain rockMode rockNoise hasCliff distantOnly grid gridEye eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea lavaRect rift riftMap fireMap fireArea');
+  const rocks=prepareRocks(gl,route);
   const rings=meshSteps.map(terrainLevel),sample=sampler(route);
   const patterns=Array.from({length:5},(_,which)=>{
     const vao=gl.createVertexArray(),indices=terrainIndices(which);
@@ -324,13 +411,25 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   const texture=gl.createTexture();
   gl.activeTexture(gl.TEXTURE0+meshUnit);
   gl.bindTexture(gl.TEXTURE_2D,texture);
-  gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,pitch,pitch*rings.length);
+  const coastRows=Math.ceil((route.coastBounds?.length??0)/(4*pitch));
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,pitch,pitch*rings.length+coastRows);
+  if(coastRows){
+    const bounds=new Float32Array(4*pitch*coastRows);
+    bounds.set(route.coastBounds);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,pitch*rings.length,pitch,coastRows,gl.RGBA,gl.FLOAT,bounds);
+  }
   for(const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,gl.NEAREST);
   gl.activeTexture(gl.TEXTURE0);
   // Both views use the same clipmap. Its seams must morph around the
   // sampling centre even when the mirror projects from a different eye.
-  return (cam,w,h,lit,settings,night,vehicle,tracks,seconds,lift,gridEye=cam.eye)=>{
+  const draw=(cam,w,h,lit,settings,night,vehicle,tracks,seconds,lift,gridEye=cam.eye)=>{
+    const distantOnly=route.assemble?.active?route.assemble.sky:settings.terrain==='splats'?1:-1;
+    if(distantOnly===0)return;
     useProgram(gl,program);
+    rocks.bind(u);
+    gl.uniform1i(u.hasCliff,coastRows?1:0);
+    gl.uniform1i(u.rockMode,0);
+    gl.uniform1f(u.distantOnly,distantOnly);
     gl.activeTexture(gl.TEXTURE0+meshUnit);
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.uniform1i(u.terrain,meshUnit);
@@ -371,6 +470,7 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
     let inner=null;
     for(let i=0;i<rings.length;i++){
       const ring=rings[i];
+      if(distantOnly>=0&&ring.step<8)continue;
       if(i<rings.length-1&&lift>120*ring.step)continue;
       if(ring.update(gridEye[0],gridEye[1],sample))
         gl.texSubImage2D(gl.TEXTURE_2D,0,0,i*pitch,pitch,pitch,gl.RGBA,gl.FLOAT,ring.data);
@@ -380,7 +480,15 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
       gl.drawElements(gl.TRIANGLES,pattern.count,gl.UNSIGNED_SHORT,0);
       inner=ring;
     }
+    rocks.draw(u,cam,scale*h/w,scale,h);
     gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);
   };
+  // The CPU samples do not contain the displacements applied in the vertex shader.
+  draw.occlusion=(eye,gridEye,lift)=>{
+    if(route.impacts?.impacts?.length||route.lava?.opened||route.heal?.active)return null;
+    const earth=route.tsunami?.earth;
+    return terrainOcclusion(rings,eye,gridEye,lift,earth?.tiles.size?earth:null);
+  };
+  return draw;
 }

@@ -1,4 +1,5 @@
 import {clamp,random,rgb,shade,TAU} from './cloud.js';
+import {rockSpan} from './rock-mesh.js';
 import {smooth} from './regions.js';
 
 // A regional stratigraphic column in metres. Bedding dips across the entire
@@ -58,7 +59,16 @@ export function makeRockDetail(){
 
 // Project solid cliff and cap samples onto a coarser height field. Ignore
 // loose rubble and keep the footprint local to the centre of each cell.
-export function* surveyRock(tiles,{x0,y0,dx,nx,ny},top){
+export function* surveyRock(tiles,{x0,y0,dx,nx,ny},top,meshes=[]){
+  for(const {data} of meshes){
+    for(let k=0;k<data.length;k+=6){
+      const u=(data[k]-x0)/dx,v=(data[k+1]-y0)/dx;
+      const i=Math.round(u),j=Math.round(v);
+      if(i<0||i>=nx||j<0||j>=ny||Math.abs(i-u)>.2||Math.abs(j-v)>.2)continue;
+      top[i+j*nx]=Math.max(top[i+j*nx],data[k+2]);
+    }
+    yield;
+  }
   let batch=0;
   for(const {records,small} of tiles?.values()??[]){
     if(small)continue;
@@ -119,32 +129,17 @@ export function addArch(cloud,route,height){
     const depth=2.25+1.35*Math.sin(.18*u+.5)**2+3.1*Math.exp(-h*.17);
     return [depth+relief(u,h),1.1*Math.sin(u*.21)+u*.14];
   }
-  function stone(u,y,h,sx,sy,sz,light,a=0){
-    const x=ax+u,wy=ay+y,z=az+h,b=bedding(x,wy,z);
+  rockSpan(route,'redArch',224,72,32,(t,side,f)=>{
+    const u=-20+62*t,x=ax+u,[roof,soffit]=profile(u);
+    const bottom=soffit>0?soffit:height(x,ay)-az-1;
+    const h=bottom+f*Math.max(0,roof-bottom),z=az+h;
+    const [depth,skew]=section(u,h);
+    const y=ay+skew+side*(depth+.31*bedding(x,ay,z).lip);
+    const bed=bedding(x,y,z);
     const cracks=(.5+.5*Math.cos(u*1.26+.43*Math.sin(h*.36)))**14;
-    const grain=.075*Math.sin(u*4.8+h*3.1+y*.66)*Math.sin(h*2.9-y*2.1);
     const varnish=.11*cracks+.105*(.5+.5*Math.sin(u*.62+h*.11))*Math.exp(-((h-11)**2)/45);
-    light=clamp(light+grain-varnish,.49,1.30);
-    cloud.add(x,wy,z,sx,sy,sz,shade(b.col,light*(b.base<.19?.83:1)*rnd(.965,1.04)),a,.987,8,0,0,32);
-  }
-  for(let u=-24;u<42;u+=.30){
-    const [roof,soffit]=profile(u);
-    const ground=height(ax+u,ay)-az-.55,bottom=soffit>0?soffit:ground;
-    if(roof<bottom)continue;
-    for(let h=bottom;h<=roof+.10;h+=.28){
-      const [d,skew]=section(u,h);
-      const lip=bedding(ax+u,ay,az+h).lip;
-      for(const side of [-1,1]){
-        const reliefShade=(section(u+.12,h)[0]-section(u-.12,h)[0])/.24;
-        stone(u,skew+side*(d+.31*lip),h,.37,.31,.25,.90+.105*side+.185*reliefShade+.055*lip);
-      }
-    }
-    for(const [h,face] of [[roof,1],[bottom,-1]]){
-      if(face<0&&soffit<=0)continue;
-      const [d,skew]=section(u,h);
-      for(let v=-d;v<=d;v+=.34)stone(u,v+skew,h+.11*Math.sin(2.2*v+.33*u),.36,.40,.25,face>0?1.13:.64);
-    }
-  }
+    return [x,y,z,shade(bed.col,(1-varnish)*(bed.base<.19?.83:1))];
+  });
   route.archShadows=[
     {x:ax-13,y:ay,z:az,rx:4.7,ry:3.3,h:18},{x:ax+15,y:ay+1,z:az,rx:8,ry:4,h:19},
     {x:ax,y:ay,z:az+14,rx:11.5,ry:3,h:5}

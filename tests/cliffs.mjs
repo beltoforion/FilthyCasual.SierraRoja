@@ -64,15 +64,27 @@ for(let y=600;y<=1240;y+=10){
 assert.ok(tall>=40&&highest<=60,`hohe Klippen: ${tall} Schnitte, höchste ${highest.toFixed(1)} m`);
 // The rock reaches the top of the walls, and the sea stacks stand offshore.
 let rockTop=0,stacks=0,surf=0;
+let previous=null;
+for(const mesh of route.rockMeshes){
+  const {kind,data,cols,rows}=mesh;
+  if(kind==='coast'){
+    if(previous)for(let j=0;j<=rows;j++){
+      const left=6*j*(cols+1),right=left+6*cols;
+      assert.deepEqual(data.subarray(left,left+6),previous.subarray(right,right+6),'Naht zwischen den Felswänden');
+    }
+    previous=data;
+  }
+  for(let k=0;k<data.length;k+=6){
+    const x=data[k],y=data[k+1],z=data[k+2];
+    if(kind==='coast'&&y>=990&&y<=1010)rockTop=Math.max(rockTop,z);
+    if(kind==='stack'&&y>=1000&&y<=1100&&shoreline(y)-x<-8&&z>15)stacks++;
+  }
+}
+assert.ok(route.rockMeshes.some(m=>m.kind==='arch'),'Felsbogen als Mesh');
 for(let i=0;i<land.count;i++){
   const k=15*i,d=land.data,y=d[k+1];
-  if(y<990||y>1010||Math.floor(d[k+14])!==M.mesaFar)continue;
-  rockTop=Math.max(rockTop,d[k+2]);
-}
-for(let i=0;i<land.count;i++){
-  const k=15*i,d=land.data,y=d[k+1],x=d[k];
   if(y<1000||y>1100)continue;
-  if(Math.floor(d[k+14])===M.mesaFar&&shoreline(y)-x<-8&&d[k+2]>15)stacks++;
+  if(Math.floor(d[k+14])===M.mesaFar)assert.ok(d[k+2]<10,'Keine Fernkopie der Steilwand');
   if(Math.floor(d[k+14])===M.cliffSurf)surf++;
 }
 assert.ok(rockTop>45,'Fels bis '+rockTop.toFixed(1)+' m');

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {makeLighting,hazeShader,hazeHeight,mist} from '../src/lighting.js';
-import {farLattices} from '../src/far-land.js';
+import {meshSteps,radius} from '../src/terrain-mesh.js';
 
 const source=name=>readFileSync(new URL(`../src/${name}`,import.meta.url),'utf8');
 const render=source('render.js'),pipeline=source('engine/pipeline.js'),supercell=source('supercell.js');
@@ -36,9 +36,7 @@ assert.ok(!/farView\.y>8/.test(render),'kein Sturm-Sonderfall nach der Augenhöh
 assert.ok(!/mix\(color,vec3\(\.\d+\),\.61\)|\.57\)/.test(render),'keine Nebel-Faktoren für Meer und Kiefern');
 
 // The world reaches the horizon at every height: the far land is not cut by its alpha, nor sunk.
-const outer=farLattices.at(-1);
-assert.ok(outer.side*outer.step/2>=20000,`die äußere Ferne reicht über 20 km (${outer.side*outer.step/2} m)`);
-assert.ok(outer.fade[2]>=1e6,'die äußere Ferne wird nicht ausgeblendet');
+assert.ok((radius-2)*meshSteps.at(-1)>=20000,'Das Gelände reicht selbst vor dem Weiterschalten über 20 km');
 assert.ok(!/smoothstep\(3500\.,3800\./.test(render),'kein Alpha-Schnitt des fernen Landes bei 3,5 km');
 assert.ok(!/smoothstep\(2600\.?,5200/.test(render),'das ferne Land sinkt nicht auf Meereshöhe');
 assert.ok(!/sceneDepth[^\n]*550\./.test(pipeline)&&pipeline.includes('60000.'),'was nicht gezeichnet ist, liegt hinter allem, nicht bei 550 m');
