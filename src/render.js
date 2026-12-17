@@ -86,8 +86,8 @@ const coverStarts=coverLevels.map((_,level)=>groundLattice.side**2+
   coverLevels.slice(0,level).reduce((sum,l)=>sum+64*l.side*l.side,0));
 const groundGridShader=compact=>`
 const int groundSide=${groundLattice.side};
-const float groundStep=${groundLattice.step.toFixed(1)},groundSnap=${groundLattice.snap.toFixed(1)};
-vec2 groundOffset(vec2 eyeXY){return (groundSnap/groundStep)*floor(eyeXY/groundSnap+.5);}
+const float groundStep=${groundLattice.step.toFixed(1)};
+uniform vec2 groundOffset;
 const ivec3 coverSides=ivec3(${coverLevels.map(l=>l.side)});
 const ivec3 coverStarts=ivec3(${coverStarts});
 const vec3 coverSteps=vec3(${coverLevels.map(l=>l.step.toFixed(1))});
@@ -790,7 +790,7 @@ ivec2 ringCell(int instance,int width){
 }
 int groundIndex(int instance){
   int width=groundSide;ivec2 cell=ringCell(instance,width);
-  ivec2 eyeCell=ivec2(floor(eye.xy/groundStep+.5)-groundOffset(eye.xy));
+  ivec2 eyeCell=ivec2(floor(eye.xy/groundStep+.5)-groundOffset);
   cell=(cell+eyeCell+width+width/2)%width;
   return cell.y*width+cell.x;
 }${primitiveShader.declarations}`,
@@ -833,7 +833,7 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(any(greaterThan(abs(p.xy-(vec2(coverXY)+.5)*spacing),vec2(.01)))){
       gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=1.;return;
     }
-    vec2 grid=p.xy/groundStep-groundOffset(eye.xy)+float(groundSide/2);
+    vec2 grid=p.xy/groundStep-groundOffset+float(groundSide/2);
     ivec2 ij=clamp(ivec2(floor(grid+.5)),ivec2(0),ivec2(groundSide-1));
     ivec3 source=groundTexel(ij.x+groundSide*ij.y);
     surface=texelFetch(cloud,source+ivec3(3,0,0),0);
@@ -1913,7 +1913,7 @@ float groundHeight(ivec2 cell){
   return texelFetch(cloud,ivec3((4*i)%2048,i/512,0),0).z;
 }
 vec3 coarseGroundProfile(vec2 xy){
-  vec2 grid=xy/groundStep-groundOffset(eye.xy)+float(groundSide/2);
+  vec2 grid=xy/groundStep-groundOffset+float(groundSide/2);
   ivec2 cell=clamp(ivec2(floor(grid)),ivec2(0),ivec2(groundSide-2));
   vec2 f=clamp(grid-vec2(cell),0.,1.);
   float a=groundHeight(cell),b=groundHeight(cell+ivec2(1,0));
@@ -2528,7 +2528,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const mainGroups=nearbyGroups(),rearGroups=nearbyGroups();
   let groundX=0,groundY=0,loadedCover=0;
   // The eye's height above the ground (far-land.js) and what follows from it this frame.
-  const airView=makeAirView();
+  const airView=makeAirView(),rearAirView=makeAirView();
   let lodLift=0;
   const farFade=[520,550,farReach[0],farReach[1]],farSpan=new Array(models.length);
   // Of a group of the land every farStride-th splat is drawn in the far view; a tree keeps about 40.
@@ -2691,7 +2691,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       landBelow=route.surface(cam.eye[0],cam.eye[1]);
       if(vehicle&&Math.hypot(vehicle.x-cam.eye[0],vehicle.y-cam.eye[1])<80)landBelow=Math.max(landBelow,route.surface(vehicle.x,vehicle.y));
     }
-    const air=airView.update(cam.eye,landBelow,began);
+    const air=(frame.rear?rearAirView:airView).update(cam.eye,landBelow,began);
     // The far view (far-land.js) is drawn at every height of the eye, to the horizon; the bench
     // may switch it off for a comparison (splatBench.farView(0)).
     const farOn=!!route&&(settings.farView??1)>0,lift=lodLift=route?air.lift:0;
@@ -2726,7 +2726,11 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     if(spanCount)add(spansAt,spanCount);
     floodFeed.bind();
     gl.activeTexture(gl.TEXTURE0);store.bind();
-    const snap=groundLattice.snap,cx=Math.round(cam.eye[0]/snap)*snap,cy=Math.round(cam.eye[1]/snap)*snap;
+    // The two views share the terrain samples, horizon and GPU buffers.
+    // Moving their centre back and forth resamples thousands of cells twice.
+    const groundEye=frame.groundEye??cam.eye,snap=groundLattice.snap;
+    const cx=Math.round(groundEye[0]/snap)*snap,cy=Math.round(groundEye[1]/snap)*snap;
+    splats.uniform2f('groundOffset',cx/groundLattice.step,cy/groundLattice.step);
     if(route&&(cx!==groundX||cy!==groundY)){pack(makeGround(cx,cy,route),0,3);upload(0,ground.count);groundX=cx;groundY=cy}
     // The sun and how much of its own shadow it casts: none at night, in a storm or snowfall,
     // and fading under the anvil of the supercell, whose gloom hides the sun (supercell.js).
@@ -2753,7 +2757,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const mesh=drawTerrain&&settings.terrain!=='splats'&&!route.assemble?.active;
     const realismSwitches=settings.realism;
     const terrainOn=!!terrainShadow&&realismSwitches.terrainShadows>0&&sunStrength>.02;
-    if(terrainOn)terrainShadow.update(groundX,groundY,sun,cam.eye[2]);
+    if(terrainOn)terrainShadow.update(groundX,groundY,sun,groundEye[2]);
     if(terrainShadow)terrainShadow.uniforms(splats,terrainOn);
     const terrain={first:0,count:ground.count,kind:-1,length:1,firstTree:0};
     const tileSeen=(x,y,z,r)=>tileVisible(cam,hf,vf,x,y,z,r);
@@ -3095,7 +3099,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // The far ground (far-land.js) follows the eye like the near lattice, at every height of the eye.
     const farGround=farOn?farBatches:noBatches;
     if(farLand)farLand.levels.forEach((l,k)=>{
-      farLand.advance(k,cam.eye[0],cam.eye[1],farUpload,farOn);
+      if(!frame.rear)farLand.advance(k,groundEye[0],groundEye[1],farUpload,farOn);
       l.batch.first=l.areas[l.shown]*512;
     });
     if(mesh&&farOn&&farLand){
@@ -3113,7 +3117,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     meta.kinds=farKinds;
     meta.total=baseCount+loadedCover+(cellShown?supercell.count:0);meta.submitted=sky.count+[...cellSky,...all].reduce((n,b)=>n+b.count,0);
     const sunAt=sunlightAt(cam);
-    const godrays=floating&&tier.shafts?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began,
+    const godrays=!frame.rear&&floating&&tier.shafts?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began,
       showers:showerPower?{unit:showerUnit,place:showerPlace,deck:showerDeck}:null,cloudBase:cloudFloor.at(cam.eye[0],cam.eye[1])}):null;
     if(godrays&&tier.godrays)Object.assign(godrays,tier.godrays);
     splats.uniform1f('godrayShafts',godrays?1:0);
@@ -3247,7 +3251,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const skyBatches=skyStart?[{drawSurface:()=>drawSky(cam,hf,vf,lit)}]:[];
     const content={
       sky:[{pass:0,batches:skyBatches}],
-      terrain:mesh?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift)}]}]:[],
+      terrain:mesh?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift,groundEye)}]}]:[],
       water:[{pass:0,batches:waterBatches}],
     };
     if(splatsOn){
@@ -3282,7 +3286,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         // share in the colour of the hour, else it darkens by the fixed tint.
         stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12],
         shadowLight:lit.switches[0]>0&&!night?{sky:lit.skyLight,sun:lit.sunLight}:null},
-      sunMap:mapOn?sunMap:null,godrays:frame.rear?null:godrays,
+      sunMap:mapOn?sunMap:null,godrays,
       content,volume:splatsOn?batches:noBatches,count:counting,census:frame.census??null});
     // A counter readback from the last enabled frame can arrive after switching off.
     const counted=splatsOn?pipeline.stats.counted:[0,0,0,0];

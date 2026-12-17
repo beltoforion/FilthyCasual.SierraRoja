@@ -200,11 +200,6 @@
         <button id="benchmark-download">Save lap JSON</button>
       </div>
     </div>
-    <details id="benchmark-history" hidden>
-      <summary>Benchmark history (<span id="benchmark-count"></span>)</summary>
-      <button id="benchmark-export">Export JSON</button>
-      <ol id="benchmark-list"></ol>
-    </details>
     <button id="benchmark-open" title="View the performance map from a saved lap">Open lap JSON</button>
     <input id="benchmark-import" type="file" accept=".json,application/json" hidden>
     <small id="benchmark-import-error" role="alert" hidden>Choose a lap JSON with section data for this circuit.</small>
@@ -239,6 +234,11 @@
       <div id="lap-list"></div>
     </div>
   </div>
+  <details id="benchmark-history" hidden>
+    <summary>Benchmark history (<span id="benchmark-count"></span>)</summary>
+    <button id="benchmark-export">Export JSON</button>
+    <ol id="benchmark-list"></ol>
+  </details>
 </dialog>
 <dialog id="world-atlas" ><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="atlas-faults" aria-pressed="false" title="Show the full fissure system">Fissures</button><button id="close-atlas" aria-label="Close world map">×</button></div>
 <svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>

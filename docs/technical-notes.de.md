@@ -460,6 +460,8 @@ Unter **Primitive** gibt es zwei Einstellungen. *Gaussian* ist die Voreinstellun
 
 *Off (no splats)* schaltet sämtliche Splat-Zeichenaufrufe einschließlich Schatten und Rückspiegel ab. Die Simulation, die Vorbereitung der Szene und die separaten Flächen für Himmel, Gelände und Wasser bleiben aktiv. Die Auswahl im F2-Menü gilt sofort und wird nicht gespeichert. „Reset to defaults“ stellt *Gaussian* wieder her.
 
+Der Rückspiegel zeichnet mit eigener Kamera und bis zu 15 Bildern pro Sekunde. Beide Kameras nutzen dasselbe Geländeraster um die Hauptkamera. Dadurch löst der Wechsel zwischen den Kameras keine zusätzlichen Berechnungen oder GPU-Uploads für die Geländestreifen aus.
+
 ### Benchmark im F2-Menü
 
 **Benchmark** startet eine frische Spielwelt mit eigenem temporärem Speicher. Deine laufende Partie pausiert währenddessen. Für die Messung gelten die gewählte Qualität, die Shader-Variante, Splat-Größe und Transparenz, der Modus unter **Primitive** und die Einstellung des Rückspiegels. Für eine normale Vergleichsfahrt **Gaussian** wählen. *Off* dient der Fehlersuche.
@@ -476,7 +478,7 @@ F2 zeigt nach der Fahrt den Gameplay-Score, die mittlere Bildrate, P95, Qualitä
 
 **Performance map** zeigt die 66 Abschnitte des Rundkurses. Die Liste lässt sich nach mittlerer Bildrate, P95, längster Framezeit und Streckenmeter sortieren. Ein Klick auf eine Zeile oder einen farbigen Abschnitt markiert die Position des längsten Frames dort. Die Farben beziehen sich jeweils auf die ausgewählte Messgröße innerhalb der Runde. Die Karte erfasst nur den gefahrenen Rundkurs.
 
-Bei einem Start über `serve.py` liegt jede abgeschlossene Runde als eigene JSON-Datei unter [benchmark/](../benchmark/README.md). **Save lap JSON** lädt die Runde mit den Zeit- und Positionsdaten jedes Frames herunter. **Open lap JSON** öffnet die Karte zu einer solchen Datei. **Benchmark history** hält im Browser die letzten 100 Runden für die jeweilige Spieladresse mit ihren Abschnittswerten bereit. **Export JSON** lädt diese Liste herunter. Die Berichte enthalten auch die Dauer der einzelnen Ladephasen. Das CPU-Modell liefern der lokale Server und die Desktop-App, beim direkten Öffnen der HTML-Datei steht nur die vom Browser gemeldete Zahl logischer Prozessoren zur Verfügung.
+Bei einem Start über `serve.py` liegt jede abgeschlossene Runde als eigene JSON-Datei unter [benchmark/](../benchmark/README.md). **Save lap JSON** lädt die Runde mit den Zeit- und Positionsdaten jedes Frames herunter. **Open lap JSON** öffnet die Karte zu einer solchen Datei. Unter der **Performance map** zeigt **Benchmark history** im Browser die letzten 100 Runden für die jeweilige Spieladresse mit ihren Abschnittswerten an. **Export JSON** lädt diese Liste herunter. Die Berichte enthalten auch die Dauer der einzelnen Ladephasen. Das CPU-Modell liefern der lokale Server und die Desktop-App, beim direkten Öffnen der HTML-Datei steht nur die vom Browser gemeldete Zahl logischer Prozessoren zur Verfügung.
 
 **Save load report** exportiert den letzten abgeschlossenen Lauf unter `report.benchmark`. Das Feld `kind` enthält `gameplay`. Werte aus dem früheren 90-Sekunden-Grafiktest sind damit nicht direkt vergleichbar. Die Bildrate hängt auch von der Bildwiederholfrequenz und der Synchronisation des Browsers ab. Für Vergleiche Fenstergröße und Monitor beibehalten.
 

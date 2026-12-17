@@ -110,7 +110,7 @@ ${common}
 uniform highp sampler2D terrain,fireMap;
 uniform vec4 grid,fireArea;
 uniform vec3 rightDir,upDir;
-uniform vec2 zoom;
+uniform vec2 zoom,gridEye;
 out vec3 where,soil,normal,changes;
 out vec2 road;
 ${bedDeclarations}
@@ -123,7 +123,7 @@ void main(){
   vec2 xy=grid.xy+(vec2(ij)-${radius}.)*grid.z;
   // Collapse the odd rows and columns onto the coarser grid before
   // reaching the boundary. All shared vertices sample identical data.
-  vec2 range=abs(xy-eye.xy)/grid.z;
+  vec2 range=abs(xy-gridEye)/grid.z;
   float blend=smoothstep(${radius-12}.,${radius-2}.,max(range.x,range.y));
   ivec2 parent=ij-(ij&ivec2(1));
   vec4 a=readCell(ij),b=readCell(parent);
@@ -311,7 +311,7 @@ void main(){
 
 export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   const program=compileProgram(gl,vertex,fragment,'Terrain mesh');
-  const u=uniformLocations(gl,program,'terrain grid eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea lavaRect rift riftMap fireMap fireArea');
+  const u=uniformLocations(gl,program,'terrain grid gridEye eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea lavaRect rift riftMap fireMap fireArea');
   const rings=meshSteps.map(terrainLevel),sample=sampler(route);
   const patterns=Array.from({length:5},(_,which)=>{
     const vao=gl.createVertexArray(),indices=terrainIndices(which);
@@ -327,13 +327,16 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,pitch,pitch*rings.length);
   for(const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,gl.NEAREST);
   gl.activeTexture(gl.TEXTURE0);
-  return (cam,w,h,lit,settings,night,vehicle,tracks,seconds,lift)=>{
+  // Both views use the same clipmap. Its seams must morph around the
+  // sampling centre even when the mirror projects from a different eye.
+  return (cam,w,h,lit,settings,night,vehicle,tracks,seconds,lift,gridEye=cam.eye)=>{
     useProgram(gl,program);
     gl.activeTexture(gl.TEXTURE0+meshUnit);
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.uniform1i(u.terrain,meshUnit);
     const scale=1/Math.tan(cam.fov*.5);
     gl.uniform2f(u.zoom,scale*h/w,scale);
+    gl.uniform2f(u.gridEye,gridEye[0],gridEye[1]);
     gl.uniform3fv(u.eye,cam.eye);gl.uniform3fv(u.forwardDir,cam.forward);
     gl.uniform3fv(u.rightDir,cam.right);gl.uniform3fv(u.upDir,cam.up);
     gl.uniform3fv(u.sunDirection,lit.sun);gl.uniform3fv(u.horizon,lit.horizon);
@@ -369,7 +372,7 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
     for(let i=0;i<rings.length;i++){
       const ring=rings[i];
       if(i<rings.length-1&&lift>120*ring.step)continue;
-      if(ring.update(cam.eye[0],cam.eye[1],sample))
+      if(ring.update(gridEye[0],gridEye[1],sample))
         gl.texSubImage2D(gl.TEXTURE_2D,0,0,i*pitch,pitch,pitch,gl.RGBA,gl.FLOAT,ring.data);
       const pattern=patterns[ring.pattern(inner)];
       gl.uniform4f(u.grid,ring.cx*ring.step,ring.cy*ring.step,ring.step,i*pitch);

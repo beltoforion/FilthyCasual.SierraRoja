@@ -63,5 +63,7 @@ export function showLapMap(run,route,map,settings){
     list.scrollTop=0;select(ordered[0],false);
   }
   sort.value='fps';sort.onchange=rank;rank();
-  dialog.showModal();
+  el('benchmark-history').open=false;
+  if(!dialog.open)dialog.showModal();
+  dialog.scrollTop=0;
 }

@@ -52,7 +52,7 @@ try{
   assert.match(names[0],/^splatdrive-benchmark-/);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('iframe').count(),0);
-  assert.equal(await page.locator('#benchmark-history').isVisible(),false);
+  assert.equal(await page.locator('#debug #benchmark-history').count(),0);
   const openLap=data=>page.locator('#benchmark-import').setInputFiles({
     name:'lap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
   await openLap({fps:60,metres:6616});
@@ -122,7 +122,9 @@ try{
   assert.equal(archived[1].displayMode,'fullscreen');
   assert.match(await page.locator('#benchmark-options').textContent(),/Fullscreen/);
   assert.match(await page.locator('#benchmark-system').innerText(),/Shaders · Full/);
-  await page.locator('#benchmark-history summary').click();
+  assert.equal(await page.locator('#benchmark-history').isVisible(),false);
+  await page.locator('#benchmark-show-map').click();
+  await page.locator('#benchmark-map #benchmark-history summary').click();
   const items=page.locator('#benchmark-list li');
   assert.equal(await items.count(),2);
   assert.match(await items.first().innerText(),/950.*Fullscreen.*Mirror off/s);
@@ -134,6 +136,8 @@ try{
   assert.ok(runs.every(r=>r.gpu.renderer==='Test GPU'&&r.cpu.model==='Test CPU'&&r.version>0&&Date.parse(r.date)));
   assert.deepEqual(runs,archived.slice().reverse().map(({frameColumns,frameSamples,...summary})=>summary));
   await items.last().locator('button').click();
+  assert.match(await page.locator('#lap-info').innerText(),/Windowed.*Mirror on/);
+  assert.equal(await items.first().isVisible(),false);
   assert.match(await page.locator('#lap-details').innerText(),/Forest/);
   await page.keyboard.press('Escape');
   await page.evaluate(()=>document.exitFullscreen());

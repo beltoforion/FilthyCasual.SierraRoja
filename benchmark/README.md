@@ -25,4 +25,4 @@ Die Abschnitte sind 100 m lang. Der letzte enthält auch den kurzen Rest bis zum
 
 **Save lap JSON** lädt die vollständige Einzeldatei herunter. Jede Zeile in `frameSamples` enthält die Zeit seit Messbeginn bis zum Frameende in ms, die Framezeit in ms, Streckenmeter und die Weltkoordinaten X und Y in Metern. Die Reihenfolge steht in `frameColumns`. Frame 1 steht in Zeile 0. Die Einzelwerte sind auf zwei Nachkommastellen gerundet, der Score verwendet die volle Genauigkeit.
 
-Für einen Rechnervergleich dieselbe Version, Auflösung und dieselben Grafikoptionen verwenden. Die Ladezeiten und die drei Sekunden Aufwärmzeit zählen separat. **F2 → Benchmark history → Export JSON** enthält die letzten 100 Ergebnisse mit Abschnittswerten. Die Einzelbilder bleiben aus Platzgründen der jeweiligen Rundendatei vorbehalten.
+Für einen Rechnervergleich dieselbe Version, Auflösung und dieselben Grafikoptionen verwenden. Die Ladezeiten und die drei Sekunden Aufwärmzeit zählen separat. **Performance map → Benchmark history → Export JSON** enthält die letzten 100 Ergebnisse mit Abschnittswerten. Die Einzelbilder bleiben aus Platzgründen der jeweiligen Rundendatei vorbehalten.

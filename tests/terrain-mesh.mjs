@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {meshSteps,terrainLevel,terrainIndices,radius} from '../src/terrain-mesh.js';
+import {makeTerrainMesh,meshSteps,terrainLevel,terrainIndices,radius} from '../src/terrain-mesh.js';
+import {fakeGl} from './fake-gl.mjs';
 
 const side=2*radius+1;
 function sample(x,y,data,k){
@@ -36,3 +37,22 @@ centre.update(0,0,sample);
 let calls=0;
 centre.update(.5,0,()=>calls++);
 assert.equal(calls,2*(side+2),'Only two new columns needed');
+
+// The mirror renders first. Only the movement of the main camera should
+// advance the rings, even when the eyes are several metres apart.
+const gl=fakeGl(),route={nearest:()=>({d:20,half:4}),ground:()=>0};
+const draw=makeTerrainMesh(gl,route,{height:1},null,0);
+const lit={levels:[1],switches:[0,0,0],sun:[0,0,1],horizon:[1,1,1],sunLight:[1,1,1],skyLight:[1,1,1],groundLight:[1,1,1]};
+function uploads(mainEye,rear){
+  const eye=rear?[mainEye[0]+5,0,1.35]:mainEye;
+  const cam={eye,fov:.86,forward:[rear?-1:1,0,0],up:[0,0,1],right:[0,1,0]};
+  gl.calls.length=0;
+  draw(cam,rear?320:1500,rear?100:844,lit,{},false,{x:0,y:0,z:0,angle:0},{x:0,y:0,at:-1},0,0,rear?mainEye:undefined);
+  assert.deepEqual(gl.calls.find(c=>c[1]==='eye')[2],eye);
+  assert.deepEqual(gl.calls.find(c=>c[1]==='gridEye').slice(2),mainEye.slice(0,2));
+  return gl.calls.filter(c=>c[0]==='texSubImage2D').length;
+}
+assert.equal(uploads([0,0,2],false),meshSteps.length);
+assert.equal(uploads([0,0,2],true),0);
+assert.equal(uploads([.5,0,2],true),1);
+assert.equal(uploads([.5,0,2],false),0);

@@ -595,7 +595,7 @@ mirrorButton.onclick=()=>{
   setMirror(!mirrorOn);
   try{localStorage.setItem('sierra-rearview',mirrorOn?'1':'0')}catch{}
 };
-function rearView(now,renderer){
+function rearView(now,renderer,mainEye){
   mirror.hidden=!mirrorOn||freeCam.active||travel.active||document.body.classList.contains('clean-view');
   if(mirror.hidden||now-lastMirror<1000/15)return;
   lastMirror=now;
@@ -603,7 +603,7 @@ function rearView(now,renderer){
   const eye=[v.x,v.y,v.z].map((p,i)=>p-f[i+3]*1.4+f[i+6]*(v.flying?2.3:1.35));
   const target=eye.map((p,i)=>p-f[i+3]-.08*f[i+6]);
   const w=Math.min(mirror.width,canvas.width),h=Math.min(mirror.height,canvas.height);
-  renderer.draw(cameraFrame(eye,target,.49,false),v,false,{rear:true,w,h,seconds});
+  renderer.draw(cameraFrame(eye,target,.49,false),v,false,{rear:true,w,h,seconds,groundEye:mainEye});
   mirror.getContext('2d',{alpha:false}).drawImage(canvas,0,canvas.height-h,w,h,0,0,mirror.width,mirror.height);
 }
 function camera(now){
@@ -966,7 +966,7 @@ async function start(){
     renderer.settings.snowCover=route.hydrology.snowAt(cam.eye[0],cam.eye[1]);
     thunder(seconds,cam.eye[0],cam.eye[1],weatherMode==='storm');
     lap('weather');
-    rearView(now,renderer);
+    rearView(now,renderer,cam.eye);
     renderer.draw(cam,vehicle,!el('debug').hidden,{seconds});frames++;drawn=true;
     lap('draw');
     compass.update(bearing(cam.forward[0],cam.forward[1]));
