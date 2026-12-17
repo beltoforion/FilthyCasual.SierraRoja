@@ -14,7 +14,9 @@ export function downloadJSON(name,text){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-const settingsText=r=>levels[r.quality]+' · '+r.width+' × '+r.height+' · Mirror '+(r.mirror?'on':'off')
+const settingsText=r=>levels[r.quality]+' · '+r.width+' × '+r.height
+  +' · '+(r.displayMode==='fullscreen'?'Fullscreen':r.displayMode==='windowed'?'Windowed':'Mode unknown')
+  +' · Mirror '+(r.mirror?'on':'off')
   +(r.primitive==='off'?' · Splats off':'');
 const timingText=r=>r.fps.toFixed(1)+' FPS avg · '+r.p95.toFixed(1)+' ms P95';
 function systemText(run){
@@ -108,13 +110,18 @@ export function bindBenchmark({start,finish,load}){
   const summary=el('benchmark-result'),score=el('benchmark-score'),times=el('benchmark-times'),options=el('benchmark-options');
   const system=el('benchmark-system'),file=el('benchmark-file');
   const localCPU=document.querySelector('meta[name="splatdrive-cpu"]');
-  let frame,began,timeout;
+  // The host window owns fullscreen. The lap iframe always fills its viewport.
+  const fullscreen=matchMedia('(display-mode: fullscreen)');
+  const currentMode=()=>document.fullscreenElement||fullscreen.matches||window.fullScreen===true||
+    document.documentElement.dataset.nativeFullscreen==='true'?'fullscreen':'windowed';
+  let frame,began,timeout,displayMode;
   function stop(result,error){
     if(!frame)return;
+    if(result&&currentMode()!==displayMode){result=null;error='Display mode changed'}
     clearTimeout(timeout);
     frame.remove();frame=null;
     dialog.close();
-    if(result)result={...result,version:programVersion,date:new Date().toISOString(),agent:navigator.userAgent,
+    if(result)result={...result,displayMode,version:programVersion,date:new Date().toISOString(),agent:navigator.userAgent,
       platform:navigator.userAgentData?.platform??navigator.platform,automated:!!navigator.webdriver,
       cpu:{model:localCPU?.content||document.documentElement.dataset.cpu||null,logicalProcessors:navigator.hardwareConcurrency??null},
       load:{game:load,...result.load}};
@@ -136,6 +143,7 @@ export function bindBenchmark({start,finish,load}){
   }
   button.onclick=()=>{
     if(frame)return;
+    displayMode=currentMode();
     began=performance.now();
     start();
     frame=document.createElement('iframe');
@@ -168,6 +176,10 @@ export function bindBenchmark({start,finish,load}){
     if(e.code==='Escape'){e.preventDefault();stop()}
   },true);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop(null,'Tab hidden')});
+  const checkMode=()=>{if(frame&&currentMode()!==displayMode)stop(null,'Display mode changed')};
+  document.addEventListener('fullscreenchange',checkMode);
+  fullscreen.addEventListener('change',checkMode);
+  window.addEventListener('nativefullscreenchange',checkMode);
   window.addEventListener('resize',()=>stop(null,'Window size changed'));
   return dialog;
 }

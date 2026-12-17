@@ -1,2 +1,2 @@
-// sha256: 4b940e4bfdfc2e0316febb0cdeb0e451d3e36553ea6a823b6c07b3c32dd6f461
-export const programVersion=741;
+// sha256: a35bfc5bd2ae4ddb93711045535a4bfd81dce746f3960014620fba0ca04079cc
+export const programVersion=742;

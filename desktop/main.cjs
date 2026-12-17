@@ -79,6 +79,14 @@ app.whenReady().then(async () => {
   win.removeMenu();
   win.on('close', () => { finished = true; });
   const page = win.webContents;
+  // F11 switches the native window independently of the HTML fullscreen API.
+  function syncFullscreen() {
+    page.executeJavaScript(`document.documentElement.dataset.nativeFullscreen = '${win.isFullScreen()}';
+      window.dispatchEvent(new Event('nativefullscreenchange'))`);
+  }
+  win.on('enter-full-screen', syncFullscreen);
+  win.on('leave-full-screen', syncFullscreen);
+  page.on('did-finish-load', syncFullscreen);
   page.on('will-navigate', event => event.preventDefault());
   page.setWindowOpenHandler(({url}) => {
     if (['doi.org', 'creativecommons.org', 'sketchfab.com'].some(host => url.startsWith('https://' + host + '/'))) {
