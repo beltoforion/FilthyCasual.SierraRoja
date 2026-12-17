@@ -3,9 +3,11 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+from html import escape
 from io import BytesIO
 import json
 import os
+import platform
 import re
 import struct
 import tempfile
@@ -24,6 +26,39 @@ PNG_HEADER = b'\x89PNG\r\n\x1a\n'
 PNG_END = bytes.fromhex('0000000049454e44ae426082')
 # The copied screenshot path points here.
 TEMP = Path('/tmp') if os.name == 'posix' else Path(tempfile.gettempdir())
+
+
+def cpu_model():
+    try:
+        if os.name == 'nt':
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
+                return winreg.QueryValueEx(key, 'ProcessorNameString')[0].strip()
+        if platform.system() == 'Linux':
+            with open('/proc/cpuinfo', encoding='utf-8') as info:
+                for line in info:
+                    name, _, value = line.partition(':')
+                    if name.strip() == 'model name':
+                        return value.strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def save_benchmark(report):
+    version = report.get('version')
+    if (report.get('kind') != 'gameplay' or type(version) is not int or not 1 <= version < 10**9
+            or type(report.get('score')) is not int or report['score'] < 0
+            or any(type(report.get(key)) not in (int, float) or not report[key] > 0
+                   for key in ('fps', 'frames', 'duration', 'metres', 'physicsSteps'))):
+        raise ValueError('Invalid benchmark')
+    data = json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False).encode('utf-8') + b'\n'
+    folder = ROOT / 'benchmark'
+    folder.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%SZ')
+    with tempfile.NamedTemporaryFile(dir=folder, prefix=f'{stamp}-v{version}-', suffix='.json', delete=False) as out:
+        out.write(data)
+    return 'benchmark/' + Path(out.name).name
 
 
 def legacy_lock_path(root):
@@ -105,8 +140,7 @@ class GameHandler(SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Private-Network', 'true')
         self.end_headers()
 
-    def start_report(self):
-        """A line of the game's own account of its start (src/start-report.js)."""
+    def save_report(self, benchmark):
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if self.headers.get_content_type() != 'application/json' or not 0 < size <= 65536:
@@ -114,6 +148,15 @@ class GameHandler(SimpleHTTPRequestHandler):
             report = json.loads(self.rfile.read(size))
             if not isinstance(report, dict):
                 raise ValueError('Invalid report')
+            if benchmark:
+                path = save_benchmark(report)
+                payload = json.dumps({'path': path}).encode()
+                self.send_response(201)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             report['time'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
             archive = ROOT / 'screenshots'
             archive.mkdir(parents=True, exist_ok=True)
@@ -127,8 +170,8 @@ class GameHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path == '/api/start-report' and self.allowed():
-            self.start_report()
+        if url.path in ('/api/start-report', '/api/benchmark') and self.allowed():
+            self.save_report(url.path == '/api/benchmark')
             return
         if url.path != '/api/screenshot' or not self.allowed():
             self.send_error(403)
@@ -171,8 +214,11 @@ class GameHandler(SimpleHTTPRequestHandler):
             # Include the number in the first paint, even before main.js loads.
             version = publish(ROOT)
             page = ROOT / ('src/fahrzeug.html' if path == '/src/fahrzeug.html' else 'index.html')
-            content = page.read_text(encoding='utf-8').replace(
-                'data-program-version>…', f'data-program-version>v{version}').encode('utf-8')
+            html = page.read_text(encoding='utf-8').replace(
+                'data-program-version>…', f'data-program-version>v{version}')
+            if path != '/src/fahrzeug.html' and self.allowed():
+                html = html.replace('<head>', f'<head>\n<meta name="splatdrive-cpu" content="{escape(cpu_model())}">', 1)
+            content = html.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(content)))

@@ -24,20 +24,22 @@ assert.ok(uneven.score<smooth.score);
 const route=makeCourse(),start=circuitStart(route);
 const a=benchmarkRandom(),b=benchmarkRandom();
 for(let i=0;i<100;i++)assert.equal(a(),b());
-for(const hz of [30,60]){
+let reference;
+for(const cadence of [[2],[1,1,12,4,3,7,2]]){
   const traffic=createTraffic(route,{random:benchmarkRandom()});
   route.traffic=traffic.cars;
-  const driver=makeCircuitDriver(route),car={};
+  const lap=makeCircuitDriver(route,traffic),car={};
   resetVehicle(car,route,start);
-  assert.equal(driver.progress,0);
-  assert.throws(()=>driver.input({...car,x:car.x+100}),/left the circuit/);
-  const lap=makeCircuitDriver(route);
-  let steps=0;
+  assert.equal(lap.progress,0);
+  assert.equal(lap.warmup,3);
+  let steps=0,frames=0;
   while(lap.progress<1&&steps<120*220){
-    traffic.step(1/hz,car);
-    for(let i=0;i<120/hz;i++){
+    const count=cadence[frames++%cadence.length];
+    for(let i=0;i<count&&lap.progress<1;i++){
       const before=[car.x,car.y,car.angle,car.speed];
-      const input=steps<360?{hand:true}:lap.input(car);
+      const input=lap.input(car);
+      assert.equal(lap.failure,null);
+      assert.equal(input.hand,steps<360||lap.progress===1);
       assert.deepEqual([car.x,car.y,car.angle,car.speed],before);
       stepVehicle(car,input,route,1/120);
       steps++;
@@ -45,7 +47,32 @@ for(const hz of [30,60]){
   }
   assert.ok(traffic.cars.some(c=>c.rolled>1000));
   assert.equal(lap.progress,1);
+  assert.equal(lap.physicsSteps,steps-360);
   assert.ok(Math.hypot(car.x-start.x,car.y-start.y)<5);
   assert.ok(Math.abs(car.distance-route.length)<50);
-  console.log(hz+' Hz, '+steps+' physics steps, '+Math.round(car.distance)+' m');
+  const state=[steps,car.distance,...traffic.cars.map(c=>c.rolled)];
+  if(reference)assert.deepEqual(state,reference);
+  reference=state;
+  console.log(frames+' frames, '+steps+' physics steps, '+Math.round(car.distance)+' m');
+}
+
+// The first grader meets the car in the bend, 1.7 m from the centre line.
+// Cutting inside nudges the car across the opposite lane.
+{
+  const p=route.at(88),car={};
+  resetVehicle(car,route,start);
+  route.traffic=[{x:p.x-1.7*p.nx,y:p.y-1.7*p.ny,z:route.surface(p.x,p.y),height:2.1,sin:p.ny,cos:-p.nx}];
+  let ticks=0;
+  const lap=makeCircuitDriver(route,{step(dt){assert.equal(dt,1/60);ticks++}});
+  for(let n=0;n<120*10;n++){
+    stepVehicle(car,lap.input(car),route,1/120);
+    const centre=route.at(lap.progress*route.length);
+    assert.ok(Math.hypot(car.x-centre.x,car.y-centre.y)<1);
+  }
+  assert.equal(ticks,600);
+  assert.ok(lap.progress*route.length>110);
+  const before=lap.progress;
+  assert.ok(lap.input({...car,x:car.x+100}).hand);
+  assert.match(lap.failure,/left the circuit at \d+%/);
+  assert.equal(lap.progress,before);
 }

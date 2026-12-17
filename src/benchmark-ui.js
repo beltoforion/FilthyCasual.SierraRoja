@@ -1,4 +1,5 @@
-import {warmupSeconds,trafficSeed,makeCircuitDriver,makeLapTimer} from './benchmark.js';
+import {trafficSeed,warmupSeconds,makeCircuitDriver,makeLapTimer} from './benchmark.js';
+import {programVersion} from './version.js';
 
 const el=id=>document.getElementById(id);
 const levels={hoch:'High',mittel:'Medium',niedrig:'Low'};
@@ -7,30 +8,91 @@ export const benchmarkWorld=match&&{quality:match[1],shaders:match[2],mirror:mat
   primitive:match[4],size:Number(match[5])/100,opacity:1-Number(match[6])/100};
 export const benchmarkMessage=message=>parent.postMessage(message,location.protocol==='file:'?'*':location.origin);
 
+export function downloadJSON(name,text){
+  const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),link=document.createElement('a');
+  link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+const settingsText=r=>levels[r.quality]+' · '+r.width+' × '+r.height+' · Mirror '+(r.mirror?'on':'off')
+  +(r.primitive==='off'?' · Splats off':'');
+const timingText=r=>r.fps.toFixed(1)+' FPS avg · '+r.p95.toFixed(1)+' ms P95';
+function systemText(run){
+  const seconds=load=>Number.isFinite(load?.totalMs)?(load.totalMs/1000).toFixed(1)+' s':'–';
+  const shaders=run.compiledShaders==='compact'?(run.shaders==='drive'?'Compact (drive)':'Compact')
+    :run.compiledShaders==='full'?'Full':'Unknown';
+  return 'Load · Game '+seconds(run.load?.game)+' · Benchmark '+seconds(run.load?.benchmark)
+    +'\nShaders · '+shaders
+    +'\nCPU · '+(run.cpu?.model||'Unknown')+' · '+(run.cpu?.logicalProcessors??'–')+' threads'
+    +'\nGPU · '+(run.gpu?.renderer||'Unknown');
+}
+
+async function archiveBenchmark(run,status){
+  status.textContent='Saving to benchmark/…';
+  try{
+    const response=await fetch('/api/benchmark',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(run),keepalive:true});
+    if(!response.ok)throw Error();
+    const {path}=await response.json();
+    status.textContent='Saved · '+path;
+  }catch{status.textContent='Could not save to benchmark/. Use Export JSON.'}
+}
+
+function benchmarkHistory(){
+  const key='splatdrive-benchmarks',panel=el('benchmark-history'),list=el('benchmark-list');
+  let runs=[];
+  try{
+    const saved=JSON.parse(localStorage.getItem(key)??'[]');
+    if(Array.isArray(saved))runs=saved.filter(r=>Number.isFinite(r?.score)&&Number.isFinite(r.fps)&&Number.isFinite(r.p95));
+  }catch{}
+  function show(){
+    panel.hidden=!runs.length;
+    el('benchmark-count').textContent=runs.length;
+    list.replaceChildren();
+    for(const run of runs){
+      const item=document.createElement('li'),date=document.createElement('small');
+      const stats=document.createElement('strong'),options=document.createElement('small');
+      date.textContent=new Date(run.date).toLocaleString()+' · v'+run.version;
+      stats.textContent=run.score+' · '+timingText(run);
+      options.textContent=settingsText(run)+'\n'+systemText(run);
+      item.append(date,stats,options);list.append(item);
+    }
+    list.scrollTop=0;
+  }
+  show();
+  el('benchmark-export').onclick=()=>downloadJSON('splatdrive-benchmarks.json',JSON.stringify(runs,null,2));
+  return run=>{
+    runs.unshift(run);
+    runs.length=Math.min(100,runs.length);
+    try{localStorage.setItem(key,JSON.stringify(runs));el('benchmark-storage').hidden=true}
+    catch{el('benchmark-storage').hidden=false}
+    show();
+  };
+}
+
 // The benchmark runs in the regular game loop. This adapter supplies driver
 // inputs and collects timings without owning a simulation or a renderer.
-export function makeGameplayBenchmark(route,canvas){
-  const driver=makeCircuitDriver(route),tick=makeLapTimer();
-  let measuring=false,lastUpdate=-Infinity,physicsSteps=0;
+export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact}){
+  const driver=makeCircuitDriver(route,traffic),tick=makeLapTimer();
+  let lastUpdate=-Infinity;
   canvas.addEventListener('webglcontextlost',()=>benchmarkMessage({error:'Graphics context lost'}));
   window.addEventListener('error',e=>benchmarkMessage({error:e.message}));
   return {
-    input(vehicle){
-      if(!measuring)return {hand:true,steer:0,gas:false,brake:false};
-      physicsSteps++;
-      return driver.input(vehicle);
-    },
+    input:vehicle=>driver.input(vehicle),
     frame(now,seconds,vehicle){
-      if(seconds>=warmupSeconds)measuring=true;
-      const result=measuring&&tick(now,driver.progress===1);
-      if(result){
-        benchmarkMessage({result:{...result,...benchmarkWorld,kind:'gameplay',width:canvas.width,height:canvas.height,
-          metres:route.length,driven:vehicle.distance,physicsSteps,trafficSeed,traffic:route.traffic.length,weather:route.weather}});
+      if(driver.failure||seconds>360){
+        benchmarkMessage({error:driver.failure??'Lap did not finish'});
         return true;
       }
-      if(seconds>360)throw Error('Lap did not finish');
+      const result=!driver.warmup&&tick(now,driver.progress===1);
+      if(result){
+        benchmarkMessage({result:{...result,...benchmarkWorld,kind:'gameplay',width:canvas.width,height:canvas.height,
+          load:{benchmark:load},gpu,compiledShaders:compact?'compact':'full',warmupSeconds,
+          metres:route.length,driven:vehicle.distance,physicsSteps:driver.physicsSteps,trafficSeed,traffic:route.traffic.length,weather:route.weather}});
+        return true;
+      }
       if(now-lastUpdate>=200){
-        benchmarkMessage({progress:driver.progress,warmup:Math.max(0,Math.ceil(warmupSeconds-seconds))});
+        benchmarkMessage({progress:driver.progress,warmup:driver.warmup});
         lastUpdate=now;
       }
       return false;
@@ -40,24 +102,33 @@ export function makeGameplayBenchmark(route,canvas){
 
 // The parent keeps its own scene paused. A fresh document also resets the
 // renderer's caches and any module-level world generators between runs.
-export function bindBenchmark({start,finish}){
+export function bindBenchmark({start,finish,load}){
+  const save=benchmarkHistory();
   const button=el('benchmark'),dialog=el('benchmark-run'),time=el('benchmark-time'),progress=el('benchmark-progress');
   const summary=el('benchmark-result'),score=el('benchmark-score'),times=el('benchmark-times'),options=el('benchmark-options');
+  const system=el('benchmark-system'),file=el('benchmark-file');
+  const localCPU=document.querySelector('meta[name="splatdrive-cpu"]');
   let frame,began,timeout;
   function stop(result,error){
     if(!frame)return;
     clearTimeout(timeout);
     frame.remove();frame=null;
     dialog.close();
+    if(result)result={...result,version:programVersion,date:new Date().toISOString(),agent:navigator.userAgent,
+      platform:navigator.userAgentData?.platform??navigator.platform,automated:!!navigator.webdriver,
+      cpu:{model:localCPU?.content||document.documentElement.dataset.cpu||null,logicalProcessors:navigator.hardwareConcurrency??null},
+      load:{game:load,...result.load}};
     finish(result,performance.now()-began);
     if(result){
+      save(result);
       score.textContent='Gameplay score '+result.score;
-      times.textContent=result.fps.toFixed(1)+' FPS avg · '+result.p95.toFixed(1)+' ms P95';
-      options.textContent=levels[result.quality]+' · '+result.width+' × '+result.height+' · '+(result.metres/1000).toFixed(2)+' km'
-        +' · Mirror '+(result.mirror?'on':'off')+(result.primitive==='off'?' · Splats off':'');
+      times.textContent=timingText(result);
+      options.textContent=settingsText(result)+' · '+(result.metres/1000).toFixed(2)+' km';
+      system.textContent=systemText(result);
+      if(localCPU)archiveBenchmark(result,file);
       summary.hidden=false;
     }else if(error){
-      score.textContent='Benchmark interrupted';times.textContent=error;options.textContent='';
+      score.textContent='Benchmark interrupted';times.textContent=error;options.textContent=system.textContent=file.textContent='';
       summary.hidden=false;
     }
     button.focus();

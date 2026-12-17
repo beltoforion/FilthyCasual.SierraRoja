@@ -1,5 +1,5 @@
 import {benchmarkRandom,circuitStart} from './benchmark.js';
-import {benchmarkWorld,benchmarkMessage,bindBenchmark,makeGameplayBenchmark} from './benchmark-ui.js';
+import {benchmarkWorld,benchmarkMessage,bindBenchmark,makeGameplayBenchmark,downloadJSON} from './benchmark-ui.js';
 import {makeTimeLapse} from './time-lapse.js';
 import {makeLocations} from './locations.js';
 import {cameraTarget,cameraFrame} from './camera.js';
@@ -676,16 +676,22 @@ const loadingWeights={'Laying out the roads':40,'Paving the roads':1200,'Paving 
   'Sky, car and traffic':700,'Uploading the splats to the GPU':700,'Compiling the shaders':8000,'Drawing the first frame':100};
 const loadingTotal=Object.values(loadingWeights).reduce((a,b)=>a+b,0);
 let loadingDone=0,loadingLabel=null;
+// Both documents measure from navigation until their first visible frame.
+const load={totalMs:0,phases:[]};
+function endLoadingStep(){
+  const now=Math.round(performance.now());
+  load.phases.push({label:loadingLabel??'Page and initial setup',ms:now-load.totalMs});
+  load.totalMs=now;
+}
 const startReport=benchmarkWorld?null:makeStartReport(programVersion);
 // The account as a file (start-report.js text): from the loading screen and from the metrics panel.
 function saveReport(){
-  const url=URL.createObjectURL(new Blob([startReport.text()],{type:'application/json'})),link=document.createElement('a');
-  link.href=url;link.download=`splatdrive-report-v${programVersion}.json`;link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  downloadJSON(`splatdrive-report-v${programVersion}.json`,startReport.text());
 }
 el('loading-report').onclick=el('save-report').onclick=saveReport;
 // Marks the previous step done and shows the next one.
 function showStep(label){
+  endLoadingStep();
   if(benchmarkWorld)benchmarkMessage({label});else startReport.step(label);
   if(loadingLabel)loadingDone+=loadingWeights[loadingLabel]??150;
   loadingLabel=label;
@@ -770,8 +776,12 @@ async function start(){
   const driveFor=driveSeconds(location.search),testDrive=driveFor==null?null:makeTestDrive(route,{seconds:driveFor});
   let shownAt=0,drivePhase=testDrive?'wait':null;
   let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
-  const circuit=benchmarkWorld?makeGameplayBenchmark(route,canvas):null;
+  const circuit=benchmarkWorld?makeGameplayBenchmark(route,canvas,traffic,{load,compact,gpu:{
+    renderer:driver,vendor:gl.getParameter(names?.UNMASKED_VENDOR_WEBGL??gl.VENDOR),
+    webgl:gl.getParameter(gl.VERSION),timerQueries:renderer.timer
+  }}):null;
   const benchmark=benchmarkWorld?null:bindBenchmark({
+    load,
     start(){
       pressed.clear();playground.close();toggleDebug();
       playReport?.send();
@@ -785,6 +795,7 @@ async function start(){
     }
   });
   function finishLoading(){
+    endLoadingStep();
     shown=true;shownAt=performance.now();el('loading').hidden=true;shots.ready();
     el('benchmark').disabled=!!benchmarkWorld;
     intro.open(vehicle);
@@ -841,7 +852,8 @@ async function start(){
       // Other cars heed the plane on the ground and ignore it in the air.
       const wasAloft=vehicle.flying&&vehicle.airborne,wasFlying=vehicle.flying;
       const driver=wasAloft||!travel.claims?nobody:vehicle;
-      traffic.step(dt,driver,freeCam.active?{x:freeCam.eye[0],y:freeCam.eye[1]}:driver);
+      // During a benchmark the circuit driver advances traffic at fixed physics steps.
+      if(!circuit)traffic.step(dt,driver,freeCam.active?{x:freeCam.eye[0],y:freeCam.eye[1]}:driver);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
       waterWeather.storm=weatherMode==='storm';

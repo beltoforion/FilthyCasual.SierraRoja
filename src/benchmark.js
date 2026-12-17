@@ -14,18 +14,32 @@ export function circuitStart(route){
 // Control only the pedals and steering. The game's 120 Hz physics moves the car.
 // Project each short step onto the circuit tangent so crossings and the seam at
 // the finish line cannot snap progress to a different road or back to zero.
-export function makeCircuitDriver(route){
-  let metres=0;
+export function makeCircuitDriver(route,traffic){
+  let metres=0,steps=0,failure=null;
+  const warmup=warmupSeconds*120;
   const parked={gas:false,brake:false,steer:0,hand:true};
   return {
     get progress(){return clamp(metres/route.length,0,1)},
+    get failure(){return failure},
+    get warmup(){return Math.max(0,Math.ceil((warmup-steps)/120))},
+    get physicsSteps(){return Math.max(0,steps-warmup)},
     input(car){
+      if(failure||metres>=route.length)return parked;
+      // Keep traffic in phase with the car, even when a frame covers several
+      // physics steps. Use the same traffic interval as a 60 FPS game.
+      if(steps%2===0)traffic.step(1/60,car);
+      if(steps++<warmup)return parked;
       const p=route.at(metres);
+      const gap=Math.hypot(car.x-p.x,car.y-p.y);
+      if(gap>8||car.recovered||car.afloat){
+        const reason=car.recovered?'Vehicle recovered':car.afloat?'Vehicle afloat':'Car left the circuit';
+        failure=reason+' at '+Math.floor(100*this.progress)+'% ('+Math.round(metres)+' m)';
+        return parked;
+      }
       metres+=(car.y-p.y)*p.nx-(car.x-p.x)*p.ny;
-      if(Math.hypot(car.x-p.x,car.y-p.y)>8||car.recovered||car.afloat)
-        throw Error('Car left the circuit');
       if(metres>=route.length)return parked;
-      const goal=route.at(metres+7+.36*car.speed);
+      // A longer sight line cuts across the grader's lane on the opening bend.
+      const goal=route.at(metres+6+.32*car.speed);
       const turn=Math.atan2(goal.x-car.x,goal.y-car.y)-car.angle;
       // Brake before the tight bends. Allow 12 m/s² lateral acceleration and
       // 9 m/s² braking, leaving 12 m for steering and suspension response.

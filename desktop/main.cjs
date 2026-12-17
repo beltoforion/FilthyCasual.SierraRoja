@@ -28,7 +28,8 @@ function failed(message) {
 
 // Run in the game page. Read the actual scene context, not a second probe
 // context which might run on a different GPU on a hybrid laptop.
-function firstFrame(preferGL) {
+function firstFrame(preferGL, cpu) {
+  document.documentElement.dataset.cpu = cpu;
   const loading = document.getElementById('loading');
   const scene = document.getElementById('scene');
   return new Promise((resolve, reject) => {
@@ -93,7 +94,8 @@ app.whenReady().then(async () => {
   });
   page.on('render-process-gone', (_, details) => failed('Game renderer stopped: ' + details.reason));
   await win.loadFile(path.join(__dirname, 'index.html'), {query:{shaders:'compact'}});
-  const result = await page.executeJavaScript('(' + firstFrame.toString() + ')(' + preferGL + ')');
+  const cpu = require('node:os').cpus()[0]?.model ?? '';
+  const result = await page.executeJavaScript('(' + firstFrame.toString() + ')(' + preferGL + ',' + JSON.stringify(cpu) + ')');
   console.log('Sierra Roja', JSON.stringify(result));
   if (test) {
     if (!result.compact || !result.programs || (preferGL && !/OpenGL/i.test(result.renderer))) {

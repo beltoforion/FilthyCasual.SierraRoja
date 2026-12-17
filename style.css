@@ -153,6 +153,13 @@ dialog{max-width:min(420px,92vw);width:420px;padding:24px;border:1px solid #6468
 #benchmark:disabled{opacity:.5;cursor:wait}
 #benchmark-result{display:grid;gap:4px;padding:9px 10px;background:#ffffff09;border-radius:6px;font:11px var(--mono)}
 #benchmark-score{color:#ffbd94;font-size:15px}
+#benchmark-system,#benchmark-file,#benchmark-list small{white-space:pre-line;overflow-wrap:anywhere;line-height:1.5}
+#benchmark-history{font-size:12px}
+#benchmark-history summary{cursor:pointer;padding:6px 0}
+#benchmark-export{font-size:11px;padding:5px 9px;border:1px solid #697266}
+#benchmark-list{list-style:none;padding:0;margin:6px 0 0;max-height:24vh;overflow:auto;font:11px/1.5 var(--mono)}
+#benchmark-list li{display:grid;padding:6px 0;border-top:1px solid #ffffff24}
+#benchmark-list strong{color:#ffbd94}
 #benchmark-run{margin:auto auto 16px;padding:10px 12px;width:390px;background:#121a19ed;border-radius:12px;font-size:13px}
 #benchmark-run[open]{display:grid;grid-template-columns:1fr 68px;gap:7px 14px;align-items:center}
 #benchmark-run::backdrop{background:transparent;backdrop-filter:none}
