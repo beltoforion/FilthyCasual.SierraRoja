@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import {fakeGl} from './fake-gl.mjs';
-import {compactKey} from '../src/compact-shaders.js';
+import {compactKey,shaderMode} from '../src/compact-shaders.js';
 import {startRenderer} from '../src/render.js';
 import {makeSplatRenderer} from '../src/engine/renderer.js';
 import {standardHooks} from '../src/engine/standard.js';
 import {lookAt} from '../src/engine/camera.js';
+
+for(const platform of ['Windows','Win32','Win64']){
+  assert.equal(shaderMode(null,platform),'compact');
+  assert.equal(shaderMode('first',platform),'compact');
+  assert.equal(shaderMode('drive',platform),'drive');
+  assert.equal(shaderMode('full',platform),'full');
+}
+assert.equal(shaderMode(null,'Linux'),'drive');
+assert.equal(shaderMode('compact','Linux'),'compact');
 
 const sources=gl=>gl.calls.filter(c=>c[0]==='shaderSource'&&c[2].includes('fetchSplat(')).map(c=>c[2]);
 for(const [options,expected] of [[{},true],[{compact:false},false],[{compact:true},true]]){
@@ -46,6 +55,7 @@ for(const [options,expected] of [[{},true],[{compact:false},false],[{compact:tru
   const gl=fakeGl();
   const engine=startRenderer({getContext:()=>gl},{specialize:true,noTimer:true});
   const programs=sources(gl);
+  assert.equal(programs.length,12);
   assert.equal(programs.filter(s=>s.includes('const int pass=1;')&&s.includes('const bool gaussOnly=true;')).length,3);
   assert.ok(programs.every(s=>s.includes('uniform bool countOnly;')));
   engine.prepare([0,2,3,4,5,8].flatMap(batchKind=>[1,2,6].map(pass=>({pass,batchKind,countOnly:false,gaussOnly:true}))));

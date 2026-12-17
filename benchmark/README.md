@@ -15,6 +15,10 @@ Starte das Spiel über `python3 serve.py` und wähle **F2 → Benchmark**. Nach 
 | `frameColumns`, `frameSamples` | Spaltennamen und Messwerte pro Frame in der vollständigen Einzeldatei |
 | `version`, `date`, `platform`, `agent`, `automated` | Spielversion, Zeitpunkt, Plattform, Browserkennung und Hinweis auf Browser-Automatisierung |
 
+## Shader beim Start
+
+`load.game.shaderPrograms` und `load.benchmark.shaderPrograms` enthalten pro Programm den Namen, die Länge des Quelltexts in Zeichen, die Nummer der Gruppe beim Kompilieren, die Wartezeit in Sekunden sowie die Zeitpunkte der Übergabe an den Treiber und der Bereitschaft in Millisekunden seit Seitenstart. Ein noch ausstehender Wert ist `null`. Die Programme können gleichzeitig mit dem Weltaufbau und miteinander übersetzt werden. Ihre Wartezeiten lassen sich deshalb nicht addieren. Die Ladephase **Compiling the shaders** zeigt nur die verbleibende Wartezeit einschließlich der Vorbereitung des ersten Bildes.
+
 ## Langsame Stellen finden
 
 Mit **F2 → Open lap JSON** lässt sich auch die Einzeldatei eines anderen Rechners öffnen. Sie bleibt lokal und wird nur zur Ansicht geladen. Ältere Berichte ohne Abschnittsdaten können keine Karte liefern.

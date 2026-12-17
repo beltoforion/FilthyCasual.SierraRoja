@@ -28,16 +28,16 @@ try{
     return request.fulfill({path:new URL('..'+path,import.meta.url).pathname});
   });
   await page.goto('http://127.0.0.1:8173/');
-  const setup=()=>page.evaluate(async()=>{
+  const setup=shaders=>page.evaluate(async shaders=>{
     const {bindBenchmark}=await import('./src/benchmark-ui.js');
     const debug=document.querySelector('#debug');
     debug.hidden=false;
     document.querySelector('#benchmark').disabled=false;
     window.runs=[];
     const route={length:6616,at:s=>({x:30*Math.sin(s/6616*2*Math.PI),y:30*Math.cos(s/6616*2*Math.PI)})};
-    bindBenchmark({route,map:(x,y)=>[x,-y],load:{totalMs:3400},start(){debug.hidden=true},finish(result){debug.hidden=false;window.runs.push(result)}});
-  });
-  await setup();
+    bindBenchmark({route,shaders,map:(x,y)=>[x,-y],load:{totalMs:3400},start(){debug.hidden=true},finish(result){debug.hidden=false;window.runs.push(result)}});
+  },shaders);
+  await setup('drive');
   const button=page.locator('#benchmark');
   const layout=await page.locator('.debug-actions button').evaluateAll(nodes=>nodes.map(n=>[n.offsetTop,n.scrollWidth<=n.clientWidth]));
   assert.equal(layout.length,3);
@@ -110,8 +110,7 @@ try{
   await button.click();
   await page.setViewportSize({width:800,height:640});
   await page.getByText('Window size changed').waitFor();
-  await page.reload();await setup();
-  await page.evaluate(()=>history.replaceState(null,'','?shaders=full'));
+  await page.reload();await setup('full');
   await page.evaluate(()=>document.documentElement.requestFullscreen());
   await button.click();
   await page.getByText('Ready mittel false').waitFor();
@@ -145,9 +144,9 @@ try{
     document.documentElement.dataset.nativeFullscreen=String(on);
     window.dispatchEvent(new Event('nativefullscreenchange'));
   },on);
+  await page.reload();await setup('compact');
   await nativeFullscreen(true);
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('Storage full')}});
-  await page.evaluate(()=>history.replaceState(null,'','?shaders=compact'));
   await button.click();
   await page.getByText('Ready mittel false').waitFor();
   await complete(900);

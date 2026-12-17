@@ -14,6 +14,7 @@ import {createTraffic} from './traffic.js';
 import {makeTrafficFleet} from './traffic-cars.js';
 import {setupAtlas,drawZones,nearestRoadPoint} from './atlas.js';
 import {zoneText} from './zones.js';
+import {shaderMode} from './compact-shaders.js';
 import {startRenderer,rendererSteps} from './render.js';
 import {runSteps,nextFrame} from './engine/steps.js';
 import {makeCourse,landscapeSteps,makeSky,groundTint} from './world.js';
@@ -735,8 +736,9 @@ async function start(){
   paceCompiles(true);
   // For a measurement: ?fresh links every program anew, past the browser's program cache.
   if(new URLSearchParams(location.search).has('fresh'))freshPrograms(Date.now().toString(36)+Math.random().toString(36).slice(2,8));
-  const shaders=benchmarkWorld?.shaders??new URLSearchParams(location.search).get('shaders');
-  const engine=startRenderer(canvas,{compact:shaders!=='full',specialize:shaders!=='compact'});
+  const requested=new URLSearchParams(location.search).get('shaders');
+  const shaders=benchmarkWorld?.shaders??shaderMode(requested,navigator.userAgentData?.platform||navigator.platform);
+  const engine=startRenderer(canvas,{compact:shaders!=='full',specialize:shaders==='drive'});
   const {gl,compact}=engine;
   const names=gl.getExtension('WEBGL_debug_renderer_info');
   const driver=gl.getParameter(names?.UNMASKED_RENDERER_WEBGL??gl.RENDERER);
@@ -746,7 +748,7 @@ async function start(){
   // (start-report.js progress), so that a start somebody gives up on still tells its driver
   // and which programs were ready when.
   if(startReport){
-    const note=()=>startReport.progress({driver,compact,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
+    const note=()=>startReport.progress({driver,compact,shaders,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
     note();
     const timer=setInterval(()=>{if(el('loading').hidden)clearInterval(timer);else note()},2000);
   }
@@ -769,7 +771,7 @@ async function start(){
   // (render.js prepare).
   await loadingStep('Compiling the shaders');
   renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;
-  await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:shaders==='first'});
+  await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:requested==='first'});
   await loadingStep('Drawing the first frame');
   // The bar goes when the first frame has been drawn and shown, at the start of the next one.
   let drawn=false,shown=false,playReport=null;
@@ -785,7 +787,7 @@ async function start(){
     }
   }):null;
   const benchmark=benchmarkWorld?null:bindBenchmark({
-    load,route,map,
+    load,route,map,shaders,
     start(){
       pressed.clear();playground.close();toggleDebug();
       playReport?.send();
@@ -800,18 +802,21 @@ async function start(){
   });
   function finishLoading(){
     endLoadingStep();
+    // The final loading phase only measures the remaining wait. Shader
+    // compilation already runs while the game builds the world.
+    load.shaderPrograms=linkPrograms(gl);
     shown=true;shownAt=performance.now();el('loading').hidden=true;shots.ready();
     el('benchmark').disabled=!!benchmarkWorld;
     intro.open(vehicle);
     if(startReport){
       // The account of this start for the development server (start-report.js).
       let swarm=null;try{swarm=JSON.parse(el('stage').dataset.intro??'null')}catch{}
-      startReport.shown({driver,compact,
-        batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[],warmUp:renderer.primeFrames??[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
+      startReport.shown({driver,compact,shaders,
+        batches:gl?linkBatches(gl):[],programs:load.shaderPrograms,warmUp:renderer.primeFrames??[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
         splats:renderer.modelCount,quality:renderer.settings.quality,laps,
         weather:weatherMode,time:timeMode,supercell:supercellOn,stormTime:Math.round(stormTime),form:formName?.(formNow?.())??null});
       // From now on the play account: frame intervals, sent every 30 s and when the page goes.
-      let objectsBefore={...objectsMade},programsBefore=gl?linkPrograms(gl).length:0;
+      let objectsBefore={...objectsMade},programsBefore=load.shaderPrograms.length;
       playReport=startReport.play(()=>{
         const made=Object.fromEntries(Object.entries(objectsMade).map(([kind,n])=>[kind,n-(objectsBefore[kind]??0)]).filter(([,n])=>n>0));
         objectsBefore={...objectsMade};

@@ -112,7 +112,7 @@ export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact,zon
 
 // The parent keeps its own scene paused. A fresh document also resets the
 // renderer's caches and any module-level world generators between runs.
-export function bindBenchmark({start,finish,load,route,map}){
+export function bindBenchmark({start,finish,load,route,map,shaders}){
   const openMap=run=>showLapMap(run,route,map,settingsText(run));
   const picker=el('benchmark-import'),invalid=el('benchmark-import-error');
   el('benchmark-open').onclick=()=>picker.click();
@@ -182,8 +182,7 @@ export function bindBenchmark({start,finish,load,route,map}){
     began=performance.now();
     start();
     frame=document.createElement('iframe');
-    const mode=new URLSearchParams(location.search).get('shaders');
-    frame.name=['splatdrive-benchmark',el('quality').value,['full','compact'].includes(mode)?mode:'drive',
+    frame.name=['splatdrive-benchmark',el('quality').value,shaders,
       Number(el('mirror-toggle').getAttribute('aria-pressed')==='true'),el('primitive').value,el('splat-size').value,el('transparency').value].join(':');
     frame.id='benchmark-world';frame.title='Circuit benchmark';
     frame.src='index.html';

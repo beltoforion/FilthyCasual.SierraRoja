@@ -1,3 +1,10 @@
+// Windows browsers normally use ANGLE/D3D11. Avoid compiling the extra
+// Gaussian variants there, as in the desktop app. Explicit choices win.
+export function shaderMode(requested,platform){
+  if(['compact','drive','full'].includes(requested))return requested;
+  return /^win/i.test(platform)?'compact':'drive';
+}
+
 // The D3D11 compiler's cost grows very rapidly with the amount of live code in
 // one program. Share passes (including the debug count), but keep unrelated
 // geometry generators apart. narrow() folds the batchKind guards before ANGLE.
