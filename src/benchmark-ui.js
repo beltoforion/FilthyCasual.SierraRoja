@@ -1,5 +1,6 @@
 import {trafficSeed,warmupSeconds,makeCircuitDriver,makeLapTimer} from './benchmark.js';
 import {programVersion} from './version.js';
+import {showLapMap} from './benchmark-map.js';
 
 const el=id=>document.getElementById(id);
 const levels={hoch:'High',mittel:'Medium',niedrig:'Low'};
@@ -33,14 +34,14 @@ async function archiveBenchmark(run,status){
   status.textContent='Saving to benchmark/…';
   try{
     const response=await fetch('/api/benchmark',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(run),keepalive:true});
+      body:JSON.stringify(run)});
     if(!response.ok)throw Error();
     const {path}=await response.json();
     status.textContent='Saved · '+path;
-  }catch{status.textContent='Could not save to benchmark/. Use Export JSON.'}
+  }catch{status.textContent='Could not save to benchmark/. Use Save lap JSON.'}
 }
 
-function benchmarkHistory(){
+function benchmarkHistory(openMap){
   const key='splatdrive-benchmarks',panel=el('benchmark-history'),list=el('benchmark-list');
   let runs=[];
   try{
@@ -57,7 +58,14 @@ function benchmarkHistory(){
       date.textContent=new Date(run.date).toLocaleString()+' · v'+run.version;
       stats.textContent=run.score+' · '+timingText(run);
       options.textContent=settingsText(run)+'\n'+systemText(run);
-      item.append(date,stats,options);list.append(item);
+      item.append(date,stats,options);
+      if(run.sections?.length){
+        const view=document.createElement('button');
+        view.textContent='View performance map';
+        view.onclick=()=>openMap(run);
+        item.append(view);
+      }
+      list.append(item);
     }
     list.scrollTop=0;
   }
@@ -74,8 +82,8 @@ function benchmarkHistory(){
 
 // The benchmark runs in the regular game loop. This adapter supplies driver
 // inputs and collects timings without owning a simulation or a renderer.
-export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact}){
-  const driver=makeCircuitDriver(route,traffic),tick=makeLapTimer();
+export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact,zoneName}){
+  const driver=makeCircuitDriver(route,traffic),tick=makeLapTimer(route,zoneName);
   let lastUpdate=-Infinity;
   canvas.addEventListener('webglcontextlost',()=>benchmarkMessage({error:'Graphics context lost'}));
   window.addEventListener('error',e=>benchmarkMessage({error:e.message}));
@@ -86,7 +94,7 @@ export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact}){
         benchmarkMessage({error:driver.failure??'Lap did not finish'});
         return true;
       }
-      const result=!driver.warmup&&tick(now,driver.progress===1);
+      const result=!driver.warmup&&tick(now,driver.progress===1,driver.progress*route.length,vehicle);
       if(result){
         benchmarkMessage({result:{...result,...benchmarkWorld,kind:'gameplay',width:canvas.width,height:canvas.height,
           load:{benchmark:load},gpu,compiledShaders:compact?'compact':'full',warmupSeconds,
@@ -104,8 +112,24 @@ export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact}){
 
 // The parent keeps its own scene paused. A fresh document also resets the
 // renderer's caches and any module-level world generators between runs.
-export function bindBenchmark({start,finish,load}){
-  const save=benchmarkHistory();
+export function bindBenchmark({start,finish,load,route,map}){
+  const openMap=run=>showLapMap(run,route,map,settingsText(run));
+  const picker=el('benchmark-import'),invalid=el('benchmark-import-error');
+  el('benchmark-open').onclick=()=>picker.click();
+  picker.onchange=async()=>{
+    const file=picker.files[0];
+    if(!file)return;
+    picker.value='';invalid.hidden=true;
+    try{
+      const run=JSON.parse(await file.text());
+      if(!Number.isFinite(run.fps)||!Number.isFinite(run.metres)||Math.abs(run.metres-route.length)>1||
+        !Array.isArray(run.sections)||!run.sections.length||run.sections.length>Math.ceil(route.length/100)||
+        !run.sections.every(s=>s.from>=0&&s.to<=route.length+1&&s.from<s.to&&
+          [s.from,s.to,s.fps,s.p95,s.longest,s.x,s.y,s.startMs,s.duration].every(Number.isFinite)))throw Error();
+      openMap(run);
+    }catch{invalid.hidden=false}
+  };
+  const save=benchmarkHistory(openMap);
   const button=el('benchmark'),dialog=el('benchmark-run'),time=el('benchmark-time'),progress=el('benchmark-progress');
   const summary=el('benchmark-result'),score=el('benchmark-score'),times=el('benchmark-times'),options=el('benchmark-options');
   const system=el('benchmark-system'),file=el('benchmark-file');
@@ -125,9 +149,19 @@ export function bindBenchmark({start,finish,load}){
       platform:navigator.userAgentData?.platform??navigator.platform,automated:!!navigator.webdriver,
       cpu:{model:localCPU?.content||document.documentElement.dataset.cpu||null,logicalProcessors:navigator.hardwareConcurrency??null},
       load:{game:load,...result.load}};
-    finish(result,performance.now()-began);
+    // Keep the 100-run history and load report small. Full frame samples go
+    // to the per-lap file and are available for direct download after a run.
+    const {frameColumns,frameSamples,...report}=result??{};
+    finish(result?report:result,performance.now()-began);
     if(result){
-      save(result);
+      el('benchmark-analysis').hidden=!result.sections?.length;
+      save(report);
+      if(result.sections?.length){
+        const slow=result.sections.reduce((a,b)=>a.fps<=b.fps?a:b);
+        el('benchmark-worst').textContent='Slowest · '+slow.zone+' · '+slow.from+'–'+Math.round(slow.to)+' m · '+slow.fps.toFixed(1)+' FPS';
+        el('benchmark-show-map').onclick=()=>openMap(report);
+        el('benchmark-download').onclick=()=>downloadJSON('splatdrive-lap-v'+result.version+'.json',JSON.stringify(result,null,2));
+      }
       score.textContent='Gameplay score '+result.score;
       times.textContent=timingText(result);
       options.textContent=settingsText(result)+' · '+(result.metres/1000).toFixed(2)+' km';
@@ -135,6 +169,7 @@ export function bindBenchmark({start,finish,load}){
       if(localCPU)archiveBenchmark(result,file);
       summary.hidden=false;
     }else if(error){
+      el('benchmark-analysis').hidden=true;
       score.textContent='Benchmark interrupted';times.textContent=error;options.textContent=system.textContent=file.textContent='';
       summary.hidden=false;
     }

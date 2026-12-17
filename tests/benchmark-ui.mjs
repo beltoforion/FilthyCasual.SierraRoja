@@ -34,7 +34,8 @@ try{
     debug.hidden=false;
     document.querySelector('#benchmark').disabled=false;
     window.runs=[];
-    bindBenchmark({load:{totalMs:3400},start(){debug.hidden=true},finish(result){debug.hidden=false;window.runs.push(result)}});
+    const route={length:6616,at:s=>({x:30*Math.sin(s/6616*2*Math.PI),y:30*Math.cos(s/6616*2*Math.PI)})};
+    bindBenchmark({route,map:(x,y)=>[x,-y],load:{totalMs:3400},start(){debug.hidden=true},finish(result){debug.hidden=false;window.runs.push(result)}});
   });
   await setup();
   const button=page.locator('#benchmark');
@@ -52,6 +53,10 @@ try{
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('iframe').count(),0);
   assert.equal(await page.locator('#benchmark-history').isVisible(),false);
+  const openLap=data=>page.locator('#benchmark-import').setInputFiles({
+    name:'lap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+  await openLap({fps:60,metres:6616});
+  await page.locator('#benchmark-import-error').waitFor();
   await page.waitForFunction(async()=>!(await indexedDB.databases()).length,null,{timeout:3000});
   await button.click();
   await page.getByText('Ready niedrig true').waitFor();
@@ -63,7 +68,7 @@ try{
     const route={at:y=>({x:0,y,nx:1,ny:0,curvature:0}),traffic:[],weather:'day',length:6616};
     const car={x:0,y:0,angle:0,speed:30,distance:0};
     const lap=makeGameplayBenchmark(route,document.createElement('canvas'),{step(){}},{
-      gpu:{renderer:'Test GPU'},compact:benchmarkWorld.shaders!=='full',load:{totalMs:1200}});
+      zoneName:(_x,y)=>y<100?'Forest':'Desert',gpu:{renderer:'Test GPU'},compact:benchmarkWorld.shaders!=='full',load:{totalMs:1200}});
     for(let i=0;i<360;i++)lap.input(car);
     for(let frame=0;frame<1700;frame++){
       if(lap.frame(frame*(1000/60)*(1000/score),3+frame/60,car))return;
@@ -77,6 +82,26 @@ try{
   assert.match(await page.locator('#benchmark-system').innerText(),/3.4 s.*1.2 s.*Test CPU.*Test GPU/s);
   assert.equal(archived.length,1);
   assert.equal(archived[0].displayMode,'windowed');
+  assert.equal(archived[0].frameSamples.length,archived[0].frames);
+  assert.equal(archived[0].sections.length,66);
+  assert.match(await page.locator('#benchmark-worst').innerText(),/Forest/);
+  await page.locator('#benchmark-show-map').click();
+  assert.equal(await page.locator('#lap-route path').count(),66);
+  assert.match(await page.locator('#lap-details').innerText(),/Forest.*0–100 m/);
+  await page.selectOption('#lap-sort','longest');
+  await page.locator('#lap-list button').nth(1).click();
+  assert.match(await page.locator('#lap-details').innerText(),/Desert.*100–200 m/);
+  await page.locator('#lap-route path').last().evaluate(p=>p.dispatchEvent(new MouseEvent('click')));
+  assert.match(await page.locator('#lap-details').innerText(),/6500–6616 m/);
+  await page.locator('#lap-close').click();
+  const lapFile=page.waitForEvent('download');
+  await page.locator('#benchmark-download').click();
+  assert.deepEqual(JSON.parse(await readFile(await (await lapFile).path(),'utf8')),archived[0]);
+  await openLap(archived[0]);
+  await page.locator('#benchmark-map').waitFor();
+  assert.equal(await page.locator('#benchmark-import-error').isVisible(),false);
+  await page.keyboard.press('Escape');
+  assert.equal(archived.length,1);
   assert.match(await page.locator('#benchmark-options').textContent(),/Windowed/);
   assert.equal(archived[0].compiledShaders,'compact');
   assert.match(await page.locator('#benchmark-system').innerText(),/Compact \(drive\)/);
@@ -107,7 +132,10 @@ try{
   const runs=JSON.parse(await readFile(await (await downloaded).path(),'utf8'));
   assert.deepEqual(runs.map(r=>r.score),[950,1000]);
   assert.ok(runs.every(r=>r.gpu.renderer==='Test GPU'&&r.cpu.model==='Test CPU'&&r.version>0&&Date.parse(r.date)));
-  assert.deepEqual(runs,archived.slice().reverse());
+  assert.deepEqual(runs,archived.slice().reverse().map(({frameColumns,frameSamples,...summary})=>summary));
+  await items.last().locator('button').click();
+  assert.match(await page.locator('#lap-details').innerText(),/Forest/);
+  await page.keyboard.press('Escape');
   await page.evaluate(()=>document.exitFullscreen());
   const nativeFullscreen=on=>page.evaluate(on=>{
     document.documentElement.dataset.nativeFullscreen=String(on);

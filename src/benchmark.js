@@ -66,12 +66,48 @@ export function lapScore(intervals){
 
 // Include the interval after the frame that crossed the finish line. Count
 // actual displayed-frame intervals even when the game caps a simulation step.
-export function makeLapTimer(){
+export function makeLapTimer(route,zoneName){
   let last;
-  const intervals=[];
-  return (now,complete)=>{
-    if(last!==undefined&&now>last)intervals.push(now-last);
+  const intervals=[],samples=[];
+  return (now,complete,metres,car)=>{
+    if(last!==undefined&&now>last){
+      intervals.push(now-last);
+      // At the next animation callback the car is still at the position drawn
+      // in the preceding frame. Keep the full wall time, even after a stall.
+      if(route)samples.push([now-last,metres,car.x,car.y]);
+    }
     last=now;
-    return complete?lapScore(intervals):null;
+    if(!complete)return null;
+    const result=lapScore(intervals);
+    if(route)Object.assign(result,lapProfile(samples,route.length,zoneName));
+    return result;
   };
+}
+
+// Work out names, percentiles and export precision only after the timed lap.
+// Merge a short tail into the last section so it cannot dominate the ranking.
+export function lapProfile(samples,length,zoneName){
+  const count=Math.max(1,Math.round(length/100)),groups=Array.from({length:count},()=>[]);
+  const round=n=>Math.round(n*100)/100;
+  let elapsed=0;
+  const trace=samples.map(([ms,s,x,y],i)=>{
+    const index=clamp(Math.floor(s/100),0,count-1);
+    groups[index].push(i);
+    elapsed+=ms;
+    return [round(elapsed),round(ms),round(s),round(x),round(y)];
+  });
+  const sections=[];
+  for(const [index,indices] of groups.entries()){
+    if(!indices.length)continue;
+    const from=index*100,to=index===count-1?round(length):from+100;
+    const {fps,p95,longest,frames,duration}=lapScore(indices.map(i=>samples[i][0]));
+    const worst=indices.find(i=>samples[i][0]===longest);
+    const distanceToMiddle=i=>Math.abs(samples[i][1]-(from+to)/2);
+    const middle=indices.reduce((a,b)=>distanceToMiddle(a)<distanceToMiddle(b)?a:b);
+    const [,,x,y]=samples[middle];
+    sections.push({from,to,zone:zoneName(x,y),frames,firstFrame:indices[0]+1,startMs:trace[indices[0]-1]?.[0]??0,
+      duration:round(duration),fps:round(fps),p95:round(p95),longest:round(longest),worstFrame:worst+1,
+      x:round(samples[worst][2]),y:round(samples[worst][3])});
+  }
+  return {sections,frameColumns:['elapsedMs','frameMs','metres','x','y'],frameSamples:trace};
 }

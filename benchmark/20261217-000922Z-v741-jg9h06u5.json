@@ -1,0 +1,292 @@
+{
+  "score": 275,
+  "frames": 3361,
+  "duration": 170859.90000000002,
+  "fps": 19.671087247505117,
+  "p95": 100.09999999999127,
+  "longest": 316.5999999999767,
+  "quality": "hoch",
+  "shaders": "drive",
+  "mirror": true,
+  "primitive": "gauss",
+  "size": 0.7,
+  "opacity": 1,
+  "kind": "gameplay",
+  "width": 1500,
+  "height": 844,
+  "load": {
+    "game": {
+      "totalMs": 36495,
+      "phases": [
+        {
+          "label": "Page and initial setup",
+          "ms": 3532
+        },
+        {
+          "label": "Laying out the roads",
+          "ms": 210
+        },
+        {
+          "label": "Paving the roads",
+          "ms": 2096
+        },
+        {
+          "label": "Paving the valley road",
+          "ms": 126
+        },
+        {
+          "label": "Scattering sand and gravel",
+          "ms": 686
+        },
+        {
+          "label": "Carving rocks and mesas",
+          "ms": 1346
+        },
+        {
+          "label": "Distant outcrops",
+          "ms": 679
+        },
+        {
+          "label": "Debris fans",
+          "ms": 50
+        },
+        {
+          "label": "Growing the forests",
+          "ms": 307
+        },
+        {
+          "label": "Raising Valle del Granito",
+          "ms": 3110
+        },
+        {
+          "label": "Building Puerto Sol and the fields",
+          "ms": 214
+        },
+        {
+          "label": "Planting the undergrowth",
+          "ms": 342
+        },
+        {
+          "label": "Pine slope and autumn wood",
+          "ms": 614
+        },
+        {
+          "label": "Fields and morning mist",
+          "ms": 297
+        },
+        {
+          "label": "Carving the sea cliffs",
+          "ms": 405
+        },
+        {
+          "label": "Red rock around the Arco Rojo",
+          "ms": 778
+        },
+        {
+          "label": "La Grieta",
+          "ms": 549
+        },
+        {
+          "label": "Volcán Tizón",
+          "ms": 497
+        },
+        {
+          "label": "Cacti, cherries and wild flowers",
+          "ms": 160
+        },
+        {
+          "label": "The shrine in the cherry valley",
+          "ms": 109
+        },
+        {
+          "label": "Open country",
+          "ms": 22
+        },
+        {
+          "label": "Pines and rails on the clifftop",
+          "ms": 1377
+        },
+        {
+          "label": "Castillo del Espliego",
+          "ms": 695
+        },
+        {
+          "label": "Puerto del Faro",
+          "ms": 1738
+        },
+        {
+          "label": "Rivers and lakes",
+          "ms": 1246
+        },
+        {
+          "label": "Cortijo del Romero",
+          "ms": 1806
+        },
+        {
+          "label": "Sky, car and traffic",
+          "ms": 4392
+        },
+        {
+          "label": "Uploading the splats to the GPU",
+          "ms": 6250
+        },
+        {
+          "label": "Compiling the shaders",
+          "ms": 1349
+        },
+        {
+          "label": "Drawing the first frame",
+          "ms": 1513
+        }
+      ]
+    },
+    "benchmark": {
+      "totalMs": 31804,
+      "phases": [
+        {
+          "label": "Page and initial setup",
+          "ms": 2334
+        },
+        {
+          "label": "Laying out the roads",
+          "ms": 25
+        },
+        {
+          "label": "Paving the roads",
+          "ms": 2101
+        },
+        {
+          "label": "Paving the valley road",
+          "ms": 119
+        },
+        {
+          "label": "Scattering sand and gravel",
+          "ms": 675
+        },
+        {
+          "label": "Carving rocks and mesas",
+          "ms": 1213
+        },
+        {
+          "label": "Distant outcrops",
+          "ms": 662
+        },
+        {
+          "label": "Debris fans",
+          "ms": 48
+        },
+        {
+          "label": "Growing the forests",
+          "ms": 298
+        },
+        {
+          "label": "Raising Valle del Granito",
+          "ms": 3042
+        },
+        {
+          "label": "Building Puerto Sol and the fields",
+          "ms": 214
+        },
+        {
+          "label": "Planting the undergrowth",
+          "ms": 334
+        },
+        {
+          "label": "Pine slope and autumn wood",
+          "ms": 616
+        },
+        {
+          "label": "Fields and morning mist",
+          "ms": 307
+        },
+        {
+          "label": "Carving the sea cliffs",
+          "ms": 409
+        },
+        {
+          "label": "Red rock around the Arco Rojo",
+          "ms": 773
+        },
+        {
+          "label": "La Grieta",
+          "ms": 559
+        },
+        {
+          "label": "Volcán Tizón",
+          "ms": 494
+        },
+        {
+          "label": "Cacti, cherries and wild flowers",
+          "ms": 152
+        },
+        {
+          "label": "The shrine in the cherry valley",
+          "ms": 113
+        },
+        {
+          "label": "Open country",
+          "ms": 21
+        },
+        {
+          "label": "Pines and rails on the clifftop",
+          "ms": 1396
+        },
+        {
+          "label": "Castillo del Espliego",
+          "ms": 640
+        },
+        {
+          "label": "Puerto del Faro",
+          "ms": 1747
+        },
+        {
+          "label": "Rivers and lakes",
+          "ms": 1826
+        },
+        {
+          "label": "Cortijo del Romero",
+          "ms": 1665
+        },
+        {
+          "label": "Sky, car and traffic",
+          "ms": 4521
+        },
+        {
+          "label": "Uploading the splats to the GPU",
+          "ms": 3215
+        },
+        {
+          "label": "Compiling the shaders",
+          "ms": 1305
+        },
+        {
+          "label": "Drawing the first frame",
+          "ms": 980
+        }
+      ]
+    }
+  },
+  "gpu": {
+    "renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4060 Ti/PCIe/SSE2, OpenGL 4.5.0)",
+    "vendor": "Google Inc. (NVIDIA Corporation)",
+    "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "timerQueries": true
+  },
+  "compiledShaders": "compact",
+  "warmupSeconds": 3,
+  "metres": 6615.88252212205,
+  "driven": 6627.576563856925,
+  "physicsSteps": 19731,
+  "trafficSeed": 719,
+  "traffic": 52,
+  "weather": "day",
+  "version": 741,
+  "date": "2026-12-17T00:09:22.836Z",
+  "agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "platform": "Linux",
+  "automated": false,
+  "cpu": {
+    "model": "AMD Ryzen 7 3700X 8-Core Processor",
+    "logicalProcessors": 16
+  }
+}

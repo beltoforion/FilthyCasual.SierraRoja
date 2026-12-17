@@ -194,18 +194,51 @@
       <small id="benchmark-options"></small>
       <small id="benchmark-system"></small>
       <small id="benchmark-file"></small>
+      <div id="benchmark-analysis" hidden>
+        <strong id="benchmark-worst"></strong>
+        <button id="benchmark-show-map">Performance map</button>
+        <button id="benchmark-download">Save lap JSON</button>
+      </div>
     </div>
     <details id="benchmark-history" hidden>
       <summary>Benchmark history (<span id="benchmark-count"></span>)</summary>
       <button id="benchmark-export">Export JSON</button>
       <ol id="benchmark-list"></ol>
     </details>
+    <button id="benchmark-open" title="View the performance map from a saved lap">Open lap JSON</button>
+    <input id="benchmark-import" type="file" accept=".json,application/json" hidden>
+    <small id="benchmark-import-error" role="alert" hidden>Choose a lap JSON with section data for this circuit.</small>
     <small id="benchmark-storage" hidden>Browser storage unavailable. Export results before closing this page.</small>
   </div><dl id="metrics"></dl><small>¹ Sampled on the GPU before the depth test.</small></aside>
 <dialog id="benchmark-run" aria-labelledby="benchmark-title">
   <div><strong id="benchmark-title">Gameplay benchmark</strong><span id="benchmark-time"></span></div>
   <progress id="benchmark-progress" aria-label="Lap progress" max="1" value="0"></progress>
   <button id="benchmark-stop" title="Cancel benchmark (Esc)">Cancel</button>
+</dialog>
+<dialog id="benchmark-map" aria-labelledby="lap-title">
+  <div class="dialog-head"><h2 id="lap-title">Performance map</h2><button id="lap-close" aria-label="Close performance map">×</button></div>
+  <p id="lap-info"></p>
+  <div class="lap-grid">
+    <div>
+      <svg id="lap-map" aria-label="Measured circuit, north up">
+        <use href="#atlas-zones" opacity=".22"/>
+        <use href="#atlas-road" opacity=".5"/>
+        <g id="lap-route"></g>
+        <circle id="lap-pin" r="1.25" fill="#141b19" stroke="white" stroke-width=".55" pointer-events="none"/>
+      </svg>
+      <div class="lap-scale"><span id="lap-slow"></span><i></i><span id="lap-fast"></span></div>
+      <div id="lap-details" aria-live="polite"></div>
+    </div>
+    <div class="lap-ranking">
+      <label>Sort by <select id="lap-sort">
+        <option value="fps">Lowest average FPS</option>
+        <option value="p95">Highest P95</option>
+        <option value="longest">Longest frame</option>
+        <option value="from">Lap distance</option>
+      </select></label>
+      <div id="lap-list"></div>
+    </div>
+  </div>
 </dialog>
 <dialog id="world-atlas" ><div class="dialog-head"><h2>Sierra Roja</h2><span id="track-length"></span><button id="atlas-faults" aria-pressed="false" title="Show the full fissure system">Fissures</button><button id="close-atlas" aria-label="Close world map">×</button></div>
 <svg id="atlas" viewBox="0 0 190 104" aria-label="Zones, road network, destinations and direction of travel"><g id="atlas-zones"></g><path id="atlas-road"/><g id="atlas-zone-labels"></g><g id="atlas-places"></g><g id="atlas-player"/></svg>

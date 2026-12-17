@@ -16,7 +16,8 @@ class BenchmarkTests(unittest.TestCase):
         run = dict(kind='gameplay', version=739, score=1000, fps=60, frames=9800,
                    duration=163333, metres=6616, physicsSteps=19600, mirror=False,
                    cpu={'model': 'Test CPU'}, gpu={'renderer': 'Test GPU'},
-                   load={'game': {'totalMs': 3100}, 'benchmark': {'totalMs': 2300}})
+                   load={'game': {'totalMs': 3100}, 'benchmark': {'totalMs': 2300}},
+                   frameSamples=[[i * 16.67, 16.67, i * .67, 100, -500] for i in range(9800)])
         with TemporaryDirectory() as tmp, patch.object(serve, 'ROOT', Path(tmp)):
             handler = partial(serve.GameHandler, directory=tmp)
             with serve.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:

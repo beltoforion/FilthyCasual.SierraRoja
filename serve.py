@@ -143,7 +143,8 @@ class GameHandler(SimpleHTTPRequestHandler):
     def save_report(self, benchmark):
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if self.headers.get_content_type() != 'application/json' or not 0 < size <= 65536:
+            limit = 8 * 1024 * 1024 if benchmark else 65536
+            if self.headers.get_content_type() != 'application/json' or not 0 < size <= limit:
                 raise ValueError('Invalid report')
             report = json.loads(self.rfile.read(size))
             if not isinstance(report, dict):

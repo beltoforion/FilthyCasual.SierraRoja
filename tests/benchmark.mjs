@@ -19,6 +19,30 @@ assert.equal(uneven.fps,smooth.fps);
 assert.equal(uneven.p95,38);
 assert.ok(uneven.score<smooth.score);
 
+// Position belongs to the displayed frame. A single stall and a sustained
+// slowdown can therefore be distinguished, including the finish interval.
+{
+  const tick=makeLapTimer({length:316},x=>x<100?'Forest':'Desert');
+  let time=0;
+  tick(time,false);
+  const samples=[[10,5],[90,99],[30,100],[30,166],[16,250],[18,316]];
+  let result;
+  for(const [ms,x] of samples)result=tick(time+=ms,x===316,x,{x,y:-x});
+  assert.equal(result.sections.length,3);
+  const [first,second,tail]=result.sections;
+  assert.equal(first.fps,20);
+  assert.equal(first.worstFrame,2);
+  assert.equal(first.p95,90);
+  assert.equal(first.zone,'Forest');
+  assert.equal(second.firstFrame,3);
+  assert.equal(second.startMs,100);
+  assert.equal(second.zone,'Desert');
+  assert.equal(tail.to,316);
+  assert.equal(tail.frames,2);
+  assert.equal(result.sections.reduce((n,s)=>n+s.frames,0),result.frames);
+  assert.deepEqual(result.frameSamples.at(-1),[194,18,316,316,-316]);
+}
+
 // A lap with the real suspension, engine, tyres, collisions and moving traffic.
 // Only the test groups the 120 Hz steps into frames at a chosen cadence.
 const route=makeCourse(),start=circuitStart(route);

@@ -447,6 +447,7 @@ el('full').onclick=async()=>{
   catch{tell('Fullscreen is unavailable')}
 };
 window.addEventListener('keydown',e=>{
+  if(benchmarkMap.open)return;
   if(e.code==='F2'){e.preventDefault();if(!e.repeat)toggleDebug();return}
   if(e.code==='KeyM'&&!dialog.open&&!e.repeat){e.preventDefault();toggleAtlas();return}
   if(atlas.open||dialog.open||e.altKey||e.ctrlKey||e.metaKey)return;
@@ -481,7 +482,7 @@ for(const button of document.querySelectorAll('.touch button')){
 }
 canvas.addEventListener('wheel',e=>{if(mode===1&&!freeCam.active){e.preventDefault();radius=clamp(radius*Math.exp(e.deltaY*.001),3.7,13)}},{passive:false});
 
-const atlas=el('world-atlas');
+const atlas=el('world-atlas'),benchmarkMap=el('benchmark-map');
 function toggleAtlas(){
   pressed.clear();mouseLook.reset();
   if(atlas.open)atlas.close();else atlas.showModal();
@@ -776,12 +777,15 @@ async function start(){
   const driveFor=driveSeconds(location.search),testDrive=driveFor==null?null:makeTestDrive(route,{seconds:driveFor});
   let shownAt=0,drivePhase=testDrive?'wait':null;
   let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
-  const circuit=benchmarkWorld?makeGameplayBenchmark(route,canvas,traffic,{load,compact,gpu:{
-    renderer:driver,vendor:gl.getParameter(names?.UNMASKED_VENDOR_WEBGL??gl.VENDOR),
-    webgl:gl.getParameter(gl.VERSION),timerQueries:renderer.timer
-  }}):null;
+  const circuit=benchmarkWorld?makeGameplayBenchmark(route,canvas,traffic,{
+    load,compact,zoneName:(x,y)=>zoneText(x,y,route.wilds).split(' · ')[0],
+    gpu:{
+      renderer:driver,vendor:gl.getParameter(names?.UNMASKED_VENDOR_WEBGL??gl.VENDOR),
+      webgl:gl.getParameter(gl.VERSION),timerQueries:renderer.timer
+    }
+  }):null;
   const benchmark=benchmarkWorld?null:bindBenchmark({
-    load,
+    load,route,map,
     start(){
       pressed.clear();playground.close();toggleDebug();
       playReport?.send();
@@ -949,7 +953,7 @@ async function start(){
     if(drawn&&!shown&&intro.warm(now))finishLoading();
     const elapsed=circuit&&!drawn?0:Math.max(0,(now-prev)/1000);prev=now;
     let wallDt=Math.min(.1,elapsed),cam;
-    if(!dialog.open&&!atlas.open&&!document.hidden){
+    if(!dialog.open&&!atlas.open&&!benchmarkMap.open&&!document.hidden){
       const tick=dt=>{
         cam=simulate(dt,now,wallDt);
         wallDt=0; // camera controls and the intro run once per displayed frame
