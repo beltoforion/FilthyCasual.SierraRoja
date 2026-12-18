@@ -1,4 +1,3 @@
-import {makeKanaTree} from './kana-tree.js';
 import {Cloud, TAU, random, rgb, shade} from './cloud.js';
 import {makeFanPalm} from './coastal-plants.js';
 import {makeJuniper} from './mediterranean-grove.js';
@@ -185,8 +184,6 @@ export function makeForest() {
   const species=['pine','umbrella','olive','palm'],models=[];
   for(const type of species)for(let variant=0;variant<3;variant++)
     models.push(makeTree(type,517+models.length*1073));
-  const scanIndex=models.length;
-  models.push(makeKanaTree());
   const fanIndex=models.length;
   for(let i=0;i<4;i++)models.push(makeFanPalm(5317+1171*i,i>=2));
   const oakIndex=models.length;
@@ -197,10 +194,10 @@ export function makeForest() {
   function plant(type,x,y,z,height) {
     const variant=Math.floor(rand(0,3));
     const model=type==='palmFan'||type==='palmClump'?fanIndex+(type==='palmClump'?2:0)+variant%2:
-      type==='oak'?oakIndex+variant:type==='juniper'?juniperIndex+variant:type==='scan'?scanIndex:3*species.indexOf(type)+variant;
+      type==='oak'?oakIndex+variant:type==='juniper'?juniperIndex+variant:3*species.indexOf(type)+variant;
     const scale=height/10,angle=rand(0,TAU),c=Math.cos(angle),s=Math.sin(angle);
     const tint=rand(.88,1.10);
-    trees.push({model,x,y,z,scale,c,s,tint:type==='scan'?1:tint});
+    trees.push({model,x,y,z,scale,c,s,tint});
   }
   // Template indices by species, for content that places trees itself.
   const three=first=>[first,first+1,first+2];

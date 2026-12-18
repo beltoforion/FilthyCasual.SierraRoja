@@ -243,10 +243,8 @@ export function* populateZones(cloud,route,height,plant){
       cloud.add(bx+k*.15,by+.23,bz+.82,.13,.07,.17,rgb('9e6d49'));
     }
     for(const side of [-1,1])cloud.add(bx+side*.77,by,bz+.25,.09,.16,.23,iron);
-    plant(i===0&&j===3?'scan':(i+j)%3?'palm':'olive',cx-16.4,cy+15.2,rand(7.5,10.6));
-    // The scan stands on the left corner of the first crossroads from the spawn.
-    const tree=i===1&&j===0?'scan':(i+j)%2?'olive':'umbrella';
-    plant(tree,cx+14.2,cy+15.9,rand(5.8,8.6));
+    plant((i+j)%3?'palm':'olive',cx-16.4,cy+15.2,rand(7.5,10.6));
+    plant((i+j)%2?'olive':'umbrella',cx+14.2,cy+15.9,rand(5.8,8.6));
     addStreetlights(cloud,route,height,i,j,line);
     furnishBlock(cloud,route,height,obstacle,cx,cy,i,j);
   }}

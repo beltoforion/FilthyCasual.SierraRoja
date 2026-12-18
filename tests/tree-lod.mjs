@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import {writeSplat} from '../src/engine/splat-format.js';
 import {M} from '../src/materials.js';
-import {makeKanaTree} from '../src/kana-tree.js';
 import {makeTreeLevels,treeStorage,treeModels,treeRanges,treeBucket} from '../src/tree-lod.js';
 import {terrainOcclusion,terrainLevel} from '../src/terrain-mesh.js';
 
@@ -65,13 +64,6 @@ for(const level of levels){
     assert.equal(tree[k+15],M.oliveCrown);
     assert.ok(tree[k+4]>tree[k+5]&&Math.abs(tree[k+11]-Math.sin(Math.PI/8))<.001);
   }
-}
-const scan=makeKanaTree(),packed=new Float32Array(16*(scan.cloud.count+treeStorage));
-packed.set(scan.cloud.packed);
-const scanLevels=makeTreeLevels(packed,0,scan,scan.cloud.count);
-assert.equal(packed[15],M.farStandIn);
-for(const level of scanLevels.slice(1)){
-  for(let i=level.first;i<level.first+level.count;i++)assert.notEqual(packed[16*i+15],M.farStandIn);
 }
 for(const fades of Object.values(treeRanges)){
   for(let i=0;i<4;i++){

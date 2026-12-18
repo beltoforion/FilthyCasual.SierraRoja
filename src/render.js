@@ -1673,7 +1673,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Extent of a template for culling one instance, and whether its finest
   // level holds only splats the shader hides beyond 42 m.
   function templateExtent(m){
-    const packed=m.cloud.packed,data=packed??m.cloud.data,step=packed?16:15,axes=packed?4:3,material=packed?15:14;
+    const data=m.cloud.data,step=15,axes=3,material=14;
     let low=Infinity,high=-Infinity,fromOrigin=0,horizontal=0;
     for(let i=0;i<m.cloud.count;i++){
       const k=i*step,reach=2.8*Math.max(data[k+axes],data[k+axes+1],data[k+axes+2]);

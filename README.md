@@ -46,4 +46,4 @@ Open [Sierra Roja](http://127.0.0.1:8173/) in a browser with WebGL 2 enabled.
 
 ## Credits
 
-[Tree scan](https://sketchfab.com/3d-models/tree-scaniverse-3d-gaussian-splat-ply-6fa62a71aa184963a5082c4436e07920) by Kana (@kana2205), adapted for two levels of detail. Valley forest cover uses [ESA WorldCover 2021](https://doi.org/10.5281/zenodo.7254221) and the Sentinel-2 annual median. © ESA WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium. Both sources are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Valley forest cover uses [ESA WorldCover 2021](https://doi.org/10.5281/zenodo.7254221) and the Sentinel-2 annual median. © ESA WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium. The forest cover data is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

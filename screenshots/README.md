@@ -75,7 +75,6 @@ Die [Fahrprobe](v8-fahrprobe-raddrehung-und-lenkeinschlag.webp) zeigt die Räder
 | Wawona-Zufahrt | [Fotoreferenz der bereinigten Straße](v133-wawona-einfahrt-fotoreferenz.png) · [Granit und Vegetation im Spiel](v168-wawona-einfahrt-nach-fotoreferenz.png) · [Ostportal](v168-wawona-ostportal-nach-fotoreferenz.png) |
 | Kies auf der Fahrbahn | [Gemeldeter Fehler](v138-wawona-strassenbelag-original.png) · [Gleicher Blick](v168-wawona-strassenbelag-nachher.png) · [Hinfahrt](v168-wawona-strassenbelag-hinfahrt.png) · [Rückfahrt](v168-wawona-strassenbelag-rueckfahrt.png) |
 | Yosemite-Nadelbäume | [Vorher](v156-yosemite-conifer-distance.png) · [Nah-, Mittel- und Fernstufe](v175-yosemite-conifer-distance.png) · [Talwald aus der Haubenkamera](v175-yosemite-valley-forest-hood.png) |
-| Stadtbaum aus dem Originalscan | [Nahansicht vorher](v165-kana-baumscan-nah-vorher.png) · [Nahansicht](v179-kana-baumscan-nah-nachher.png) · [Fahrabstand](v179-kana-baumscan-fahrabstand.png) · [Fernansicht](v179-kana-baumscan-fern.png) |
 | Gewitter an der Küste | [Erster Sturm](v146-storm-coast.png) · [Dunklere Wolkenbasis](v163-storm-coast.png) · [Blitz](v163-storm-coast-lightning.png) |
 | Nächtlicher Stadtverkehr | [Rückleuchten](v165-puerto-sol-nacht-ruecklichter.png) · [Bremslicht](v165-puerto-sol-nacht-bremslicht.png) · [Gegenverkehr](v165-puerto-sol-nacht-gegenverkehr.png) |
 

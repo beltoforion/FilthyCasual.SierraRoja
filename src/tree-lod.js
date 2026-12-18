@@ -78,14 +78,14 @@ function crowns(data,points,limit,wood=false){
     const a=radius((xx+yy+delta)/2),b=radius((xx+yy-delta)/2),c=radius(zz);
     const opacity=Math.min(.99,3*coverage/(a*b+b*c+a*c));
     const axes=[a,b,c],rotation=[Math.cos(half),0,0,Math.sin(half)];
-    const original=data[dominant.i+15],scan=original===M.farStandIn;
+    const original=data[dominant.i+15];
     // Sprays close towards the trunk and overlap in height. Preserve the
     // lighting model of the dominant bough, including pine and olive tints.
-    if(!wood&&!scan){
+    if(!wood){
       position[0]*=.9;position[1]*=.9;
       axes[0]*=1.07;axes[1]*=1.12;axes[2]*=1.2;
     }
-    out.push({position,axes,rotation,colour,opacity,material:wood?M.plain:scan?M.leafSpray:original});
+    out.push({position,axes,rotation,colour,opacity,material:wood?M.plain:original});
   }
   if(points.length)divide(points,Math.min(points.length,limit));
   return out;
@@ -114,9 +114,6 @@ export function makeTreeLevels(data,first,model,at){
       if(index<coarse)retained++;
       const k=16*(first+index),to=16*at++;
       data.copyWithin(to,k,k+16);
-      // The scanned tree's separate stand-in would otherwise stay fully
-      // transparent until 100 m, leaving a gap after the close level.
-      if(data[to+15]===M.farStandIn)data[to+15]=M.plain;
       if(i>=keep){
         // Never lengthen an already long branch, or turn the larger
         // crown masses and autumn leaves into conspicuous disks.
@@ -129,7 +126,7 @@ export function makeTreeLevels(data,first,model,at){
     }
     return {first:start,count:limit,coarse:retained};
   }
-  const mid=model.cloud.packed?thin(coarse,middle,0):thin(model.medium??count,middle,Math.min(coarse,480));
+  const mid=thin(model.medium??count,middle,Math.min(coarse,480));
   const small=thin(coarse,silhouette,0);
   if(coarse<=horizon)return [full,mid,small,small,small];
   // Retain bark separately so a trunk never broadens into the crown.

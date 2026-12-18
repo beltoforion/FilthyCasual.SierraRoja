@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,makeSky,elevation} from '../src/world.js';
 import {createTraffic} from '../src/traffic.js';
-import {shoreline,places,coastRoad} from '../src/regions.js';
+import {shoreline,gridX,gridY,coastRoad} from '../src/regions.js';
 import {wawonaMain,wawonaAccess} from '../src/yosemite-road.js';
 import {grid} from '../src/granite-valley.js';
 import {valleyView} from '../src/yosemite.js';
@@ -153,15 +153,12 @@ for(const t of nearBend){
   const m=land.forest.models[t.model];
   assert.ok(m.coarse>0&&m.coarse<m.cloud.count);
 }
-const scan=land.forest.models.find(m=>m.cloud.packed);
-assert.ok(scan&&scan.coarse>0&&scan.coarse<scan.cloud.count,'Beide Detailstufen des Baumscans fehlen');
-assert.equal(scan.cloud.packed.length,16*scan.cloud.count);
-const scannedTrees=land.forest.trees.filter(t=>land.forest.models[t.model]===scan);
-assert.equal(scannedTrees.length,2);
-const tree=scannedTrees.find(t=>Math.hypot(t.x-406.2,t.y+56.1)<.1),spawn=places[0];
-assert.ok(scannedTrees.some(t=>Math.hypot(t.x-327.6,t.y-87.2)<.1),'Baumscan am nördlichen Kiesplatz fehlt');
-assert.ok(tree.x<spawn.x&&tree.y>spawn.y&&Math.hypot(tree.x-spawn.x,tree.y-spawn.y)<20);
-assert.ok(route.nearest(tree.x,tree.y).d>5&&Math.abs(tree.z-route.surface(tree.x,tree.y))<.001);
+const streetTrees=land.forest.trees.filter(t=>t.x>gridX[0]&&t.x<gridX.at(-1)&&t.y>gridY[0]&&t.y<gridY.at(-1));
+assert.ok(streetTrees.length>0,'Im Stadtgebiet fehlen Straßenbäume');
+for(const t of streetTrees){
+  assert.ok(route.pavementDistance(t.x,t.y)>0&&Math.abs(t.z-route.surface(t.x,t.y))<.001,
+    `Straßenbaum bei ${t.x}, ${t.y} muss abseits der Fahrbahn auf dem Boden stehen`);
+}
 for(let i=0;i<land.count;i++)mats.add(land.data[i*15+14]);
 assert.ok(mats.has(7)&&mats.has(8),'Nebel und bewegte Halme fehlen');
 assert.ok(makeSky().count>6000);
