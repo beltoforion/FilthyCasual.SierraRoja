@@ -38,23 +38,56 @@ function draw(d){
   w.cycle.restoreSnow(w.cycle.snow.slice().fill(.0002));
   const e=d.start('snow',view);
   assert.ok(e&&!e.seeded);
-  assert.equal(d.start('snow',view),null);
   assert.ok(d.start('sand',view));
   run(d,16);
   assert.ok(e.fronts[0].y<e.y-10);
+  const second=d.start('snow',view);
+  assert.ok(second&&Math.hypot(e.x-second.x,e.y-second.y)>=30);
+  assert.ok(d.start('sand',{...view,angle:Math.PI/2}));
+  run(d,4);
+  assert.equal(e.t,2);
+  assert.equal(second.t,.4);
+  assert.ok(second.fronts[0].y<second.y);
+  assert.equal(d.events.size,4);
   assert.ok(draw(d).world.count>0);
   const copy=makeDisasters(route),saved=structuredClone(d.save());
   // Ignore obsolete events in a save while resuming both supported ones.
   saved.events.push({kind:'obsolete'});
   copy.restore(saved);
   assert.deepEqual(copy.save(),d.save());
-  assert.equal(copy.status(),'Avalanche · Sandstorm');
+  assert.equal(copy.status(),'Avalanche ×2 · Sandstorm ×2');
+  assert.ok(draw(copy).world.count>0);
+  run(copy,511);
+  assert.equal(copy.status(),'Sandstorm');
+  assert.equal([...copy.events][0].t,51.5);
   run(copy,540);
   assert.ok(!copy.active);
   route.heal.start(0,0);
   assert.equal(d.active,false);
   assert.equal(d.start('snow',view),null);
   assert.equal(d.start('sand',view),null);
+}
+{
+  const {d}=scenario(),car={...view,vx:0,vy:0,z:60};
+  d.start('sand',view);
+  d.start('sand',{...view,angle:Math.PI});
+  run(d,140,car);
+  assert.equal(d.sandAt(0,0,60),1);
+  assert.equal(d.sandWind(0,0),null);
+  assert.ok(Math.hypot(car.vx,car.vy)<1e-8);
+  assert.ok(d.sandWind(0,240).to[1]<-20);
+  assert.ok(d.sandWind(0,-240).to[1]>20);
+}
+{
+  // More than 2,048 potential particles. Late events must still be visible.
+  const {d}=scenario();
+  for(let i=0;i<10;i++)d.start('sand',view);
+  d.start('snow',view);
+  run(d,12);
+  const batch=draw(d);
+  assert.ok(batch.world.count>0&&batch.world.count+batch.sky.count<=disasterLimit);
+  run(d,135);
+  assert.ok(Math.hypot(...d.sandWind(0,0).to)<=29.000001);
 }
 {
   const {d,w}=scenario();

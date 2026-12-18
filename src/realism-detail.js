@@ -31,7 +31,7 @@ bool foliageMaterial(int m){
 // models also use plain, leaf-coloured strokes for shoots and palm fronds.
 // Classify the original pigment before fire, weather or ash has tinted it.
 bool treeLeaf(int m,vec3 pigment){
-  if(foliageMaterial(m)||(m>=M_cornCrown&&m<=M_cornDetail))return true;
+  if(m==M_shrubBranch||foliageMaterial(m)||(m>=M_cornCrown&&m<=M_cornDetail))return true;
   if(m!=M_plain)return false;
   bool green=pigment.g>pigment.r*1.02&&pigment.g>pigment.b;
   bool pink=pigment.r>.6&&pigment.b>pigment.g*1.05;

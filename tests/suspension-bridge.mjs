@@ -5,6 +5,7 @@
 // crosses it, and the whole stays within its budget of splats.
 import assert from 'node:assert/strict';
 import {makeCourse,elevation} from '../src/world.js';
+import {collectLandBatches} from '../src/far-land.js';
 import {Cloud,random} from '../src/cloud.js';
 import {M} from '../src/materials.js';
 import {greatBridge as G} from '../src/bridges.js';
@@ -84,6 +85,22 @@ for(let i=0;i<N;i++){
   // The wing walls of the abutments reach 25 m to either side; everything else stays by the deck.
   if(u<-12||u>L+12||Math.abs(v)>27||(Math.abs(v)>14&&u>16&&u<L-16))fail('Splat außerhalb des Bauwerks',u,v,s.z);
   if(s.z>plan.towerTop+6)fail('Splat über den Turmspitzen',s.z);
+}
+// The dedicated far model must never spawn a second, enlarged copy.
+{
+  const cam={eye:[0,0,65],forward:[1,0,0],right:[0,1,0],up:[0,0,1]};
+  const group={y:0,z:65,r:10,layer:landmarkLayer,first:17,count:layers.get(landmarkLayer)};
+  for(const farFade of [null,[520,550,900,1150],[520,550,1800,2250]]){
+    for(const x of [530,800,landmarkReach-5,landmarkReach+20]){
+      const volume=[];
+      collectLandBatches([{...group,x}],{cam,hf:.82,vf:.46,lift:53,lod:1,farFade},[],volume);
+      assert.equal(volume.length,x>landmarkReach?0:1);
+      if(volume.length){
+        assert.equal(volume[0].count,group.count);
+        assert.equal(volume[0].air,undefined);
+      }
+    }
+  }
 }
 for(const l of layers.keys())if(![4,6,8,10,12,landmarkLayer].includes(l))fail('Unerwartete Schicht',l);
 if(aviation<4)fail('Flugwarnlichter fehlen',aviation);

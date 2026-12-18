@@ -18,6 +18,10 @@
 // during the wave is new and is stored as ever.
 import {tileSpan} from './tracks.js';
 
+// The event records now hold overlapping waves, storms and eruptions.
+// Static terrain tiles and historic damage are independent of this format.
+const eventFormat=2;
+
 // storm: {time} the storm's clock to store; after ready, memory.stormTime holds the stored one.
 // fire: the fire map (fire.js). Its changed blocks are stored like the storm's, with the fire's
 // clock; all of them are loaded (the map has a fixed size), and a fire that was burning burns on.
@@ -78,8 +82,8 @@ export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,e
     if(impacts&&storm){
       for(const r of damage){
         if(r.key==='recovery')continue;
-        if(r.key==='time'){memory.stormTime=r.t;disasters?.restore(r.disasters)}
-        else if(r.key==='water')tsunami?.restoreWater?.(r);
+        if(r.key==='time'){memory.stormTime=r.t;if(r.format===eventFormat)disasters?.restore(r.disasters)}
+        else if(r.key==='water'){if(r.format===eventFormat)tsunami?.restoreWater?.(r)}
         else if(r.key==='seabed')tsunami?.restoreBed(r.change);
         else impacts.restoreStorm(r);
       }
@@ -95,7 +99,7 @@ export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,e
     }
     if(lava){
       const blocks=await all(db,'lava');
-      for(const r of blocks)lava.restore(r);
+      for(const r of blocks)if(r.format===eventFormat)lava.restore(r);
       if(blocks.length)lava.resume();
       n+=blocks.length;
     }
@@ -123,12 +127,12 @@ export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,e
         const blocks=impacts.takeStorm(),t=storm.time,change=tsunami?.takeBed();
         if(change)blocks.push({key:'seabed',change});
         const water=tsunami?.takeWater?.();
-        if(water)blocks.push({key:'water',...water});
+        if(water)blocks.push({key:'water',format:eventFormat,...water});
         if(impacts.rebuilding?.time)blocks.push({key:'recovery',...impacts.rebuilding.save()});
         if(blocks.length||t!==memory.stormTime||memory.worldTime){
           const store=db.transaction('storm','readwrite').objectStore('storm');
           for(const r of blocks)store.put(r);
-          store.put({key:'time',t,worldTime:memory.worldTime,disasters:disasters?.save()});memory.stormTime=t;
+          store.put({key:'time',format:eventFormat,t,worldTime:memory.worldTime,disasters:disasters?.save()});memory.stormTime=t;
         }
       }
       if(fire){
@@ -143,7 +147,7 @@ export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,e
         const blocks=lava.takeChanges();
         if(blocks.length){
           const store=db.transaction('lava','readwrite').objectStore('lava');
-          for(const r of blocks)if(r.gone)store.delete(r.key);else store.put(r);
+          for(const r of blocks)if(r.gone)store.delete(r.key);else store.put({...r,format:eventFormat});
         }
       }
     }).catch(()=>{});

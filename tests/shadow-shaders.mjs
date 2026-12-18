@@ -6,12 +6,10 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {fakeGl} from './fake-gl.mjs';
-import {buildSplatShader} from '../src/engine/splat-shader.js';
-import {makeShaderFamily} from '../src/engine/shader-family.js';
 import {makePipeline} from '../src/engine/pipeline.js';
 import {makeTerrainShadow} from '../src/terrain-shadow.js';
 import {sunShadowGLSL} from '../src/sun-shadow.js';
-import {splatHooks,startRenderer} from '../src/render.js';
+import {startRenderer} from '../src/render.js';
 
 // Collect sources through the recording stand-in: [vertex, fragment] pairs.
 function pairs(gl){
@@ -20,19 +18,12 @@ function pairs(gl){
   return out;
 }
 const programs=[];
-{ // The game's splat shader: sky, terrain, car, trees and facades in the passes that shade or cast.
-  const gl=fakeGl(),{vertex,fragment}=buildSplatShader(splatHooks);
-  // As engine/renderer.js builds it: gaussOnly every program has, both ways (with and without the boxes' code).
-  const family=makeShaderFamily(gl,vertex,fragment,{pass:'int',countOnly:'bool',gaussOnly:'bool',batchKind:'int'});
-  for(const pass of [0,2,6])for(const batchKind of [-1,1,3,5])for(const gaussOnly of [true,false])family.variant({pass,countOnly:false,gaussOnly,batchKind});
-  programs.push(...pairs(gl).map(p=>['splat',...p]));
-}
-{ // Compact programs share the passes, including the debug counter.
+{ // The production programs share colour, depth, sun view and debug passes.
   const gl=fakeGl();
-  startRenderer({getContext:()=>gl},{compact:true,noTimer:true});
-  const compact=pairs(gl).filter(([vertex])=>vertex.includes('fetchSplat('));
-  assert.equal(compact.length,7);
-  programs.push(...compact.map((p,i)=>['compact '+i,...p]));
+  startRenderer({getContext:()=>gl},{noTimer:true});
+  const splats=pairs(gl).filter(([vertex])=>vertex.includes('fetchSplat('));
+  assert.equal(splats.length,7);
+  programs.push(...splats.map((p,i)=>['splat '+i,...p]));
 }
 { // Composite, occlusion and blur.
   const gl=fakeGl(),pipeline=makePipeline(gl,{stages:[{name:'s',mode:'blend'}],family:{release(){}},noTimer:true});
@@ -53,7 +44,7 @@ ${sunShadowGLSL}
 out vec4 result;
 void main(){result=vec4(sunVisibility(vec3(gl_FragCoord.xy,10.)));}`]);
 assert.ok(programs.length>=12,'Programme gesammelt');
-assert.ok(programs.some(([,v])=>v.includes('const int pass=6;')),'die Sonnensicht ist dabei');
+assert.ok(programs.some(([,v])=>v.includes('uniform int pass;')&&v.includes('if(pass==6)')),'die Sonnensicht ist dabei');
 
 let chromium;
 try{chromium=createRequire(import.meta.url)('playwright-core').chromium}

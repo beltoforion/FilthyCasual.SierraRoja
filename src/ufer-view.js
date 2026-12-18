@@ -17,7 +17,7 @@ const cameras=[
 export async function makeView(canvas,loading){
   await nextFrame();
   paceCompiles(true);
-  const engine=startRenderer(canvas,{compact:true}),route=makeCourse();
+  const engine=startRenderer(canvas),route=makeCourse();
   route.impacts=makeImpactMap(route);
   route.tsunami=route.hydrology=makeWaterSystem(route);
   const vehicle={headlights:false};

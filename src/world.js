@@ -1,11 +1,11 @@
 import {noise} from './biomes.js';
+import {plantable,hardstanding} from './land-surface.js';
 import {ridge,riftTint,addRift} from './rift.js';
 import {duneField,duneRise,duneSoil} from './dunes.js';
 import {addMesaHabitat,mesaErosion,mesaValley} from './mesa-habitat.js';
 import {addValleyForest} from './yosemite-forest.js';
 import {graniteTint,rangeHeight} from './granite-range.js';
 import {addGraniteValley,valleyCoverage,valleySoil,valleyTerrain,westernTerrain} from './yosemite.js';
-import {makeCrossings} from './road-crossings.js';
 import {makeRoadGrade} from './road-grade.js';
 import {rockGrid} from './rock-mesh.js';
 import {bedding,makeTalus,makeRockDetail} from './geology.js';
@@ -37,11 +37,11 @@ import {addSandstone} from './sandstone.js';
 import {addNightStars,addWeatherSky} from './weather.js';
 import {catchmentChannels,surveyStreams,streamRelief,watersRelief,watersCover,watersWet,watersDry,watersBank} from './waters.js';
 import {addInlandWaters} from './riverscape.js';
-import {paseoHeight,paseoPaving} from './promenade-plan.js';
+import {paseoHeight} from './promenade-plan.js';
 import {bridgeGrade,bridgeKeep,makeDecks} from './bridges.js';
 import {volcanoCone,volcanoTint,volcanoAuthored,volcanoWoods,addVolcano} from './volcano.js';
-import {visitorTerrace,visitorPaving} from './buildings/visitor-centre.js';
-import {cortijoTerrace,cortijoCover,cortijoPaving,addCortijo} from './buildings/cortijo.js';
+import {visitorTerrace} from './buildings/visitor-centre.js';
+import {cortijoTerrace,cortijoCover,addCortijo} from './buildings/cortijo.js';
 import {due} from './engine/steps.js';
 
 export const sunlight=[-.32,.82,1.04];
@@ -233,11 +233,6 @@ export function makeCourse() {
   // Union of all carriageways, including narrow lanes during scenery generation.
   // Signed metres from the edge. A plant can root immediately outside it.
   const pavementDistance=(x,y)=>clearance(null,x,y);
-  function plantable(x,y){
-    return pavementDistance(x,y)>0&&harbour.deck(x,y)==null&&decks.height(x,y)==null&&
-      Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y),townscapePaving(x,y),
-        shrine.gravel(x,y),harbour.paving(x,y),castle.paving(x,y))<.5;
-  }
   // While the world is built, the side roads are hidden from nearest(): the scenery
   // grows as before, and clearSideRoads() then takes it off the lanes.
   let lanesHidden=false;
@@ -278,15 +273,10 @@ export function makeCourse() {
   // Bridge decks and landings above the ground (bridges.js); the height a road user stands on.
   const decks=makeDecks();
   const decked=(x,y,near)=>{const z=surface(x,y,near),deck=harbour.deck(x,y)??paseoHeight(x,y,elevation);return deck!=null&&deck>z?deck:z};
-  // yosemitePaved: paved ground off the roads, for the physics, the grass and the fire: the
-  // car park and forecourt of the visitor centre, and the
-  // yard and threshing floor of the Cortijo del Romero.
-  const route={points,length,streams,tributaries:catchmentChannels(),roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,pavementDistance,plantable,talus,obstacles:new Map(),yosemitePaved:(x,y)=>Math.max(visitorPaving(x,y),cortijoPaving(x,y),paseoPaving(x,y)),shrine,castle,harbour,
+  const route={points,length,streams,tributaries:catchmentChannels(),roads:[...roads,...side.decks],nearest,at,surface:decked,ground:surface,clearance,pavementDistance,talus,obstacles:new Map(),
+    plantable:(x,y)=>plantable(route,x,y),hardstanding,shrine,castle,harbour,
     decks,roadHeight:(x,y)=>decks.height(x,y)??decked(x,y),
     hideLanes:hidden=>{lanesHidden=hidden}};
-  route.crossings=makeCrossings(route);
-  const original=decks.height;
-  decks.height=(x,y)=>route.crossings.height(x,y)??original(x,y);
   return route;
 
 }

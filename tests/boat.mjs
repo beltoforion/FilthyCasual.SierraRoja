@@ -423,8 +423,6 @@ for(const land of [0,sportsForm]){
   const {count:n,records}=dust.pack();
   let foam=0,broad=0,streaks=0,sheet=0;
   for(let i=0;i<n;i++){
-    assert.equal(Math.floor(records[16*i+15]),M.wheelDust,'alles aus dem Teilchenvorrat');
-    assert.ok(records[16*i+15]>M.wheelDust,'afloat, alles ist Wasser');
     const over=records[16*i+2]-level(records[16*i],records[16*i+1]);
     // Foam is flat and lies on the water (the ridge of the bow wave a hand above it); drops fly.
     const flat=records[16*i+6]===Math.fround(.012);
@@ -436,7 +434,7 @@ for(const land of [0,sportsForm]){
     if(flat){if(records[16*i+4]>.3){broad++;assert.ok(records[16*i+3]<=.63,'breiter Schaum bleibt durchscheinend')}}
     else{if(records[16*i+3]>.63){assert.ok(records[16*i+5]<=.03,'deckende Gischt ist ein dünner Strich');streaks++}else if(records[16*i+3]>.2)sheet++}
     // (Water in the air is marked apart from foam: the renderer gives it more say, render.js.)
-    assert.equal(records[16*i+15],M.wheelDust+(flat?.5:.75));
+    assert.equal(records[16*i+15],flat?M.wakeFoam:M.wakeSpray);
   }
   assert.ok(foam>200,'Schaum im Kielwasser');
   assert.ok(broad>60,`breite Schaumstücke bilden Rücken und Bahn (${broad})`);
@@ -802,7 +800,7 @@ for(const land of [0,sportsForm]){
         const [u]=bridge.local(c.x,c.y);
         if(u<8||u>bridge.length-8)return;
         over++;slowest=Math.min(slowest,c.speed);
-        if(c.wade>0||c.wading>0||c.afloat)wet++;
+        if(c.wade>0||c.afloat)wet++;
       });
       assert.ok(over>50&&wet===0&&!c.recovered,`über ${bridge.name} bleibt das Auto trocken (${wet} von ${over} Schritten nass)`);
       assert.ok(slowest>8,`und fährt ungebremst (${slowest.toFixed(1)} m/s)`);

@@ -97,7 +97,7 @@ export function makeFineFlow(flow,route,buildings,saved){
       fluxPair(i,r,bed,h,U,V,c,dh,dU,dV,channel,crest);
     }
   }
-  function advance(dt,drag,supply){
+  function* advance(dt,drag,supply){
     let speed=0;
     for(let i=0;i<length;i++){
       const k=owner[i];
@@ -125,6 +125,7 @@ export function makeFineFlow(flow,route,buildings,saved){
         speed=Math.max(speed,Math.max(Math.abs(u[i]),Math.abs(v[i]))+c[i]);
       }
       dt-=sub;
+      if(dt>1e-10)yield;
     }
     for(let i=size;i<length;i++){
       const k=owner[i];depth[k]=h[i];vx[k]=u[i];vy[k]=v[i];

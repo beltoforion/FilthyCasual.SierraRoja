@@ -259,7 +259,7 @@ export function* populateZones(cloud,route,height,plant){
   }}
 
   addMarket(cloud,route,height,obstacle);
-  yield* addOldTownSteps(cloud,route,height,obstacle,facades,redesigned);
+  yield* addOldTownSteps(cloud,route,height,obstacle,redesigned);
   yield* addTownscape(cloud,route,height,facades,obstacle);
 
   // Preserve the scenery seed after retiring the old surf and foam rows.

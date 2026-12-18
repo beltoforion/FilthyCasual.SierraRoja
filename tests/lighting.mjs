@@ -1,7 +1,7 @@
 // Light by the time of day (lighting.js) and the frame's finish: haze in the composite,
 // bloom, tone curve and grade (engine/post.js).
 import assert from 'node:assert/strict';
-import {sunColour,skyIrradiance,clearSky,makeLighting,lightingShader,hazeShader,skyDomeShader,noonElevation} from '../src/lighting.js';
+import {sunColour,skyIrradiance,clearSky,lightingFor,lightingShader,hazeShader,skyDomeShader,noonElevation} from '../src/lighting.js';
 import {makePipeline} from '../src/engine/pipeline.js';
 import {fakeGl} from './fake-gl.mjs';
 
@@ -26,26 +26,24 @@ const near=(a,b,eps=.02)=>a.every((v,i)=>Math.abs(v-b[i])<eps);
 }
 { // Per frame: switches, the one haze for the composite by day and night, the grade per weather.
   const settings={sunAzimuth:290,sunElevation:40,realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1},wetness:null};
-  const lighting=makeLighting();
-  const day=lighting.update(settings,{});
+  const day=lightingFor(settings,{});
   assert.deepEqual(day.switches,[1,1,0,1]);
   assert.equal(day.atmosphere.hazeLevel.length,4);
   assert.ok(day.atmosphere.hazeLevel[2]>day.atmosphere.hazeLevel[0],'Blau wird zuerst gestreut');
-  const night=lighting.update(settings,{night:true});
+  const night=lightingFor(settings,{night:true});
   assert.ok(night.atmosphere,'auch nachts derselbe Dunst im Composite');
   assert.equal(night.switches[1],1);
   assert.deepEqual(night.atmosphere.hazeLevel,day.atmosphere.hazeLevel,'nachts dieselbe Dichte, nur dunkler gefärbt');
   assert.ok(night.grading[0]<day.grading[0],'nachts drückt die Kurve die Schatten kaum');
-  const off=makeLighting().update({...settings,realism:{}},{});
+  const off=lightingFor({...settings,realism:{}},{});
   assert.deepEqual(off.switches,[0,0,0,0]);assert.equal(off.atmosphere,null);
-  const evening=lighting.update({...settings,sunElevation:6},{});
+  const evening=lightingFor({...settings,sunElevation:6},{});
   assert.ok(evening.haze[0]>day.haze[0],'tiefe Sonne: dichterer Dunst');
   assert.ok(evening.sunLight[2]<evening.sunLight[0]*.6,'Abendsonne ist warm');
 }
 { // Time and weather are independent. Low cloud decks still change brightness with the sun.
   for(const sky of [{storm:true},{snowing:true}]){
-    const light=makeLighting();
-    const at=(sunElevation,night=false)=>light.update({sunAzimuth:90,sunElevation,realism:{aerial:1}},{...sky,night});
+    const at=(sunElevation,night=false)=>lightingFor({sunAzimuth:90,sunElevation,realism:{aerial:1}},{...sky,night});
     const day=at(50),morning=at(12),evening=at(4),night=at(50,true);
     assert.ok(day.levels[0]>morning.levels[0]&&morning.levels[0]>evening.levels[0]);
     assert.ok(day.zenith[0]>morning.zenith[0]&&morning.zenith[0]>evening.zenith[0]&&evening.zenith[0]>night.zenith[0]);
@@ -53,16 +51,17 @@ const near=(a,b,eps=.02)=>a.every((v,i)=>Math.abs(v-b[i])<eps);
     assert.deepEqual(at(50).zenith,day.zenith);
   }
 }
-{ // Wet roads: rain wets them within seconds, they dry over minutes; the bench may fix the value.
-  const settings={sunAzimuth:290,sunElevation:40,realism:{wet:1},wetness:null};
-  const lighting=makeLighting();
-  for(let t=0;t<20;t++)lighting.update(settings,{storm:true},1);
-  assert.ok(lighting.wetness>.9,'nach 20 s Regen nass');
-  for(let t=0;t<60;t++)lighting.update(settings,{},1);
-  assert.ok(lighting.wetness>.6&&lighting.wetness<.9,'eine Minute danach noch feucht');
-  for(let t=0;t<900;t++)lighting.update(settings,{},1);
-  assert.ok(lighting.wetness<.01,'nach einer Viertelstunde trocken');
-  assert.equal(lighting.update({...settings,wetness:.4},{}).switches[2],.4);
+{ // Weather frames have no wetness clock. A fixed bench value replaces
+  // the local sample and zero disables the sheen even in a wet column.
+  const settings={sunAzimuth:290,sunElevation:40,realism:{wet:1}};
+  for(const storm of [true,false]){
+    const weather={storm,localWet:true};
+    const film=options=>{const lit=lightingFor({...settings,...options},weather);return [lit.switches[2],lit.levels[3]]};
+    assert.deepEqual(film({}),[0,1]);
+    assert.deepEqual(film({wetness:.4}),[.4,0]);
+    assert.deepEqual(film({wetness:0}),[0,0]);
+    assert.deepEqual(film({realism:{wet:0}}),[0,0]);
+  }
 }
 { // Hook points for the shadow and occlusion terms and the backlight of leaves start neutral.
   assert.match(lightingShader,/float sunShadow=0\.;/);

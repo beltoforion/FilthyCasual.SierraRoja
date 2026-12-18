@@ -109,3 +109,17 @@ function frame(gl,content,volume,extra={}){
   assert.ok(gl.calls.some(c=>c[0]==='texParameteri'&&c[3]==='LINEAR'),'bilinear hochgerechnet');
 }
 console.log('engine-pipeline ok');
+
+{ // Smoke sees the completed background and never participates in surface weights.
+  const gl=fakeGl(),toggles=[];
+  const pipeline=makePipeline(gl,{stages,family:{release(){},uniform1i:(...args)=>toggles.push(args)},noTimer:true});
+  const f=frame(gl,{},[{id:'tree'}],{foreground:[{id:'smoke'}]});
+  pipeline.render(f.spec);
+  assert.deepEqual(f.names(),['tree:1:draw','tree:2:draw','smoke:7:draw']);
+  assert.deepEqual(pipeline.passNames.slice(-2),['composite','foreground']);
+  assert.deepEqual(toggles,[['foregroundLayer',1],['foregroundLayer',0]]);
+  assert.ok(pipeline.deep);
+  assert.deepEqual(gl.calls.filter(c=>c[0]==='blendFunc').at(-1),['blendFunc',gl.ONE,gl.ONE_MINUS_SRC_ALPHA]);
+  pipeline.render(frame(gl,{},[]).spec);
+  assert.ok(!pipeline.deep&&!pipeline.passNames.includes('foreground'));
+}

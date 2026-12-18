@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {quayLights} from '../src/night-scenery.js';
+import {seaScenery} from '../src/scene-shaders.js';
 import {makeCourse,makeLandscape,makeGround,elevation} from '../src/world.js';
 import {resetVehicle,stepVehicle} from '../src/physics.js';
 import {M} from '../src/materials.js';
@@ -7,7 +9,7 @@ import {zoneAt} from '../src/zones.js';
 import {makeCoverTile,coverLevels} from '../src/ground-cover.js';
 import {makeLocations} from '../src/locations.js';
 import {quayLevel,moleLevel,mole,molePath,facePath,pierPath,lighthouseAt,pierHead,moleHeight,jetties,slip,deckAt,partAt,basinInside,
-  harbourShelter,harbourBoats,harbourBuoys,harbourFloats,harbourCode,harbourKinds,quayPoint,basinRim,mouth,harbourShader,harbourBasinShader,harbourLamps,lampShape,hutLamp,wallLamps,harbourLighting,
+  harbourShelter,harbourBoats,harbourBuoys,harbourFloats,harbourCode,harbourKinds,quayPoint,basinRim,mouth,harbourShader,harbourBasinShader,harbourLamps,lampShape,hutLamp,wallLamps,
   harbourBuildings,quayPlan,hauledBoat,harbourStores,harbourPlumes,harbourHazards,harbourArmour} from '../src/harbour.js';
 import {waterFragmentShader} from '../src/water-surface.js';
 import {stoneEdge} from '../src/castle.js';
@@ -51,7 +53,7 @@ for(const b of harbourBoats){
   assert.ok(elevation(b.x,b.y)< -1.5,'und haben Wasser unter dem Kiel');
 }
 assert.ok(harbourBuoys.length>=4);
-assert.ok(harbourShader.includes(`harbourFloats[${harbourFloats.length}]`)&&harbourBasinShader.includes(`harbourRim[${basinRim.length}]`));
+assert.ok(harbourBasinShader.includes(`harbourRim[${basinRim.length}]`));
 
 // ---- Calm water behind the mole, the swell outside ----
 assert.ok(harbourShelter(730,30)>.9,'im Becken ist das Wasser ruhig');
@@ -203,7 +205,6 @@ for(const [x,y,z] of [[lighthouseAt.x-6,lighthouseAt.y,moleLevel],[molePath.at(1
     const strong=harbourPlumes.filter(q=>q.strength>=.85);
     assert.ok(strong.length>=3&&strong.every(q=>q.on==='head'||(q.s+9>80&&q.s+9<155)),'die größten am äußeren Knick und am Kopf');
   }
-  assert.ok(/harbourPlumes\[/.test(harbourShader)&&/float harbourLit\(float code\)/.test(harbourShader),'der Shader kennt die Stellen und dämpft das Lampenlicht auf Gischt');
   assert.ok(litPanes>=8,`warme Fensterscheiben an den Booten (${litPanes})`);
   assert.ok(soft<400,`${soft} weiche Kissen auf dem Pflaster`);
   assert.ok(streaks>=5*harbourLamps.length,'jede Laterne zieht einen Lichtstreifen über das Becken');
@@ -332,10 +333,19 @@ const intoWater=(car,input,seconds)=>{
   const p=quayPoint(34,-6),spot=harbour.rescue({x:p.x,y:p.y,z:-2,angle:0});
   assert.ok(spot&&partAt(spot.x,spot.y),'rescue() setzt zurück auf den Stein');
   assert.equal(harbour.rescue({x:p.x,y:p.y,z:-.2,angle:0}),null,'wer schwimmt, wird nicht geholt');
+  const car={};
+  resetVehicle(car,route,{x:p.x,y:p.y,angle:0});
+  car.boatPause=.6;car.distance=123;
+  stepVehicle(car,idle,route,1/120);
+  assert.equal(car.recovered,'Vehicle recovered to the quay');
+  assert.ok(partAt(car.x,car.y)&&car.z>1&&!car.afloat,'auf dem Kai');
+  assert.deepEqual([car.dryX,car.dryY],[car.x,car.y]);
+  assert.deepEqual([car.wade,car.still,car.groundSpeed,car.distance],[0,null,0,123]);
 }
 
 // ---- Night: lamps on the mole, the head, the quay and the pier light the stone under them ----
-assert.ok(harbourLamps.length>=14&&wallLamps.length>=5&&harbourLighting.includes(`harbourLamps[${harbourLamps.length+wallLamps.length}]`),'jede Laterne leuchtet im Shader');
+assert.ok(harbourLamps.length>=14&&wallLamps.length>=5);
+assert.equal(quayLights().count,3*(harbourLamps.length+wallLamps.length),'jede Laterne hat einen Lichtschein und zwei Lichtflecken');
 assert.ok(harbourShader.includes('harbourDark')&&/storm\.x/.test(harbourShader.slice(harbourShader.indexOf('float harbourDark'),harbourShader.indexOf('float harbourDark')+140)),'die Lampen brennen auch im Gewitter und ab der Dämmerung');
 for(const l of harbourLamps){
   assert.ok(partAt(l.x,l.y),'jede Laterne steht auf dem Hafen');
@@ -458,8 +468,8 @@ assert.ok(count.parked>600,'ein Pritschenwagen und ein Boot auf dem Hänger vor 
   assert.ok(blocked(pickup.x,pickup.y)&&harbourStores.back-harbourStores.halfDepth-1.28-.9>quayPlan.lane[1],'der Pritschenwagen steht hinter der Fahrgasse');
   assert.ok(blocked(cradle.x,cradle.y)&&!blocked(quayPoint(slip.s-1.5,6.4).x,quayPoint(slip.s-1.5,6.4).y),'die Slipanlage bleibt neben dem Slipwagen frei');
 }
-// The shaders: spray keeps out of the picture's surfaces, the basin mirrors the dusk.
-assert.ok(/if\(pass==1\)\{p\.w=0\.;return;\}/.test(harbourShader),'Gischt und Schaum sind keine Oberflächen');
+// Reflections are part of the shared water surface.
+assert.ok(seaScenery.includes('if(kind==2||kind==3)p.w=0.'),'alte Spiegelbilder und Gischt werden ausgeblendet');
 assert.ok(waterFragmentShader.includes('skyDome(R,sun,')&&waterFragmentShader.includes('mirror*fresnel'),'das stille Hafenwasser spiegelt den Abendhimmel');
 assert.ok(count.nearOnly>count.total*.55,'das meiste davon nur in der Nähe');
 console.log(`harbour ok: Mole ${molePath.len.toFixed(0)} m, Leuchtturm ${offshore.toFixed(0)} m vor dem Strand, ${harbourBoats.length} Boote, ${harbourBuoys.length} Bojen; `+

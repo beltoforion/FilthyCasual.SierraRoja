@@ -67,7 +67,7 @@ for(let u=-19;u<=17;u+=2)for(let v=-7;v<=13;v+=2){
   }
   assert.ok(steep<.75,`die Böschungen um das Gelände sind flach genug (${steep.toFixed(2)})`);
 }
-assert.ok(route.yosemitePaved(...siteAt(-5,-27))>.9&&route.yosemitePaved(...siteAt(0,-5))>.9,'Parkplatz und Vorplatz sind befestigt');
+assert.ok(route.hardstanding(...siteAt(-5,-27))>.9&&route.hardstanding(...siteAt(0,-5))>.9,'Parkplatz und Vorplatz sind befestigt');
 console.log('Besucherzentrum: Gelände ok',{lot,upper});
 
 // ---- Reachable by its access road from road 0 ----

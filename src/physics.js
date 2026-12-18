@@ -2,11 +2,11 @@ import {overlapsHeight} from './collision.js';
 import {clamp} from './cloud.js';
 import {shoreline} from './regions.js';
 import {volcanoBare} from './volcano.js';
-import {cliffRescue} from './cliffs.js';
+import {canLand,checkRecovery,lavaRefuge} from './vehicle-recovery.js';
 import {wheelRadius} from './wheels.js';
 import {defaultCar,newCar,placeCar,stepCar} from './vehicle-model.js';
 import {tornadoWind} from './supercell.js';
-import {boatHull,waterDepth,waterLevel,carBottom,stillWater,floatsAt,launchBoat,placeBoat,stepBoat,boatLost,noLanding} from './boat-physics.js';
+import {boatHull,waterDepth,waterLevel,carBottom,stillWater,floatsAt,launchBoat,placeBoat,stepBoat,boatLost} from './boat-physics.js';
 import {newPlaneState,stepPlane,nearestRoad,planeSpec,placePlane,arrivalFlight} from './plane-physics.js';
 
 // The game side of driving: it tells the car model (vehicle-model.js) what
@@ -23,6 +23,12 @@ const terrainOf=(route,dirt=0,car)=>{
   // Bridge decks and landings carry a car that is up on them (bridges.js).
   return {height:route.decks?(x,y)=>route.decks.ground(x,y,land(x,y),car?.z):land,dirt};
 };
+// As at spawn, sample the destination from above so the previous altitude
+// cannot put the car under a deck. Keep the vehicle, its settings and trip.
+function recoverCar(v,route,spot){
+  placeCar(v,spot,terrainOf(route));
+  Object.assign(v,{dryX:spot.x,dryY:spot.y,recovered:spot.message,wade:0,still:null,contact:1});
+}
 export function resetVehicle(v,route,spawn={x:1.75,y:0,angle:0}){
   Object.assign(v,newCar(defaultCar),{distance:0,gear:1,rpm:900,surface:'Asphalt',
     dryX:spawn.x,dryY:spawn.y,recovered:false,
@@ -72,10 +78,7 @@ export function settleBoat(v,route,reset=false){
 function stepAfloat(v,input,road,dt){
   if(road.hydrology&&settleBoat(v,road))return;
   const oldX=v.x,oldY=v.y,oldZ=v.z;
-  // The foot of a sea cliff is no beach: a car there would only be fetched back up.
-  // Harbour walls block landing until floodwater has lifted the keel over them.
-  const landed=stepBoat(v,input,road,dt,b=>!cliffRescue(b.x,b.y,b.z)&&!noLanding(road,b.x,b.y,b.z+boatHull.keel)
-    &&!noLanding(road,b.x+boatHull.bow*Math.sin(b.angle),b.y+boatHull.bow*Math.cos(b.angle),b.z+boatHull.keel));
+  const landed=stepBoat(v,input,road,dt,canLand);
   const [windX,windY]=road.supercell?tornadoWind(v.x,v.y,road.stormFoot??undefined):[0,0];
   v.vx+=windX*dt;v.vy+=windY*dt;
   collideWithScenery(v,road);
@@ -130,21 +133,19 @@ function collideWithScenery(v,route){
 // crust and the cooled field carry the car; on the crust its tyres smoke.
 // Returns whether the car was brought out of the lava.
 const lavaProbe={molten:0,heat:0,rock:0,speed:0,total:0};
-function lavaStep(v,road,dt,oldX,oldY,terrain,fx,fy){
+function lavaStep(v,road,dt,oldX,oldY,fx,fy){
   const lava=road.lava;
   v.lavaHeat=0;v.lavaWall=false;v.onLava=false;
   if(!lava?.map.active)return false;
   const s=lava.stateAt(v.x,v.y,lavaProbe);
   // On lava, molten or cold, the wheels raise no dust (wheel-dust.js): basalt is no soil.
-  v.onLava=s.total>.05&&(!road.hydrology?.earth?.paved(v.x,v.y)||lava.molten(v.x,v.y));
+  v.onLava=s.total>.05;
   v.lavaHeat=v.onLava?Math.max(s.heat,s.molten>0?1:0):0;
   if(lava.molten(v.x,v.y)){
     v.lavaTime=(v.lavaTime??0)+dt;
     if(v.lavaTime<1.2)return false;
-    const spot=lavaRefuge(road,v.x,v.y);
-    placeCar(v,spot,terrain);
-    v.lavaTime=0;v.dryX=spot.x;v.dryY=spot.y;
-    v.recovered='Engulfed by lava: the car is back on the road';
+    recoverCar(v,road,lavaRefuge(road,v.x,v.y));
+    v.lavaTime=0;
     return true;
   }
   v.lavaTime=0;
@@ -171,19 +172,6 @@ export function lavaTyreSmoke(dust,v,dt){
     const a=Math.random()*6.283,r=.6+Math.random()*1.2;
     dust.burst('smoke',v.x+Math.cos(a)*r,v.y+Math.sin(a)*r,v.z+.1,0,0,1.5+Math.random(),[.5,.48,.46],.7,1);
   }
-}
-// The nearest point of a road that no lava covers, facing along the road.
-function lavaRefuge(road,x,y){
-  let best=Infinity,spot={x,y,angle:0};
-  for(const r of road.roads??[]){
-    const pts=r.points;
-    for(let i=0;i+1<pts.length;i++){
-      const [ax,ay]=pts[i],d=(x-ax)**2+(y-ay)**2;
-      if(d>=best||road.lava.height(ax,ay)>.05||road.lava.height(pts[i+1][0],pts[i+1][1])>.05)continue;
-      best=d;spot={x:ax,y:ay,angle:Math.atan2(pts[i+1][0]-ax,pts[i+1][1]-ay)};
-    }
-  }
-  return spot;
 }
 // Advances the player's car by dt seconds on the given road network.
 // The plane's step of the game: the flight (plane-physics.js) and what ends it. A crash
@@ -215,7 +203,7 @@ function stepAloft(v,input,road,dt){
     // On its wheels the plane rolls on the ground the car would drive on.
     const near=road.nearest(v.x,v.y),lane=near.road?.lane;
     const shoulder=clamp(Math.max((near.d+(near.pad||0)-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
-    v.dirt=road.hydrology?.earth?.paved(v.x,v.y)?0:Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
+    v.dirt=Math.max(shoulder,lane?.dirt??0)*(1-(road.hardstanding?.(v.x,v.y)??0));
     v.surface=v.dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';
   }
   const end=stepPlane(v,input,road,dt,seaAt);
@@ -254,8 +242,9 @@ export function stepVehicle(v,input,road,dt){
   const shoulder=clamp(Math.max((near.d+(near.pad||0)-4.1)/1.8,(near.pastEnd||0)/1.4),0,1);
   // The quay and the mole of the harbour are paved wherever the car stands on them (harbour.js).
   const quay=road.harbour?.paved(v.x,v.y);
-  const dirt=quay||road.hydrology?.earth?.paved(v.x,v.y)?0:Math.max(shoulder,lane?.dirt??0)*(1-(road.yosemitePaved?.(v.x,v.y)??0));
-  v.surface=quay?'Pflaster':dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';v.dirt=dirt;
+  const basalt=road.lava?.map.active&&road.lava.map.height(v.x,v.y)>.05;
+  const dirt=basalt?1:quay?0:Math.max(shoulder,lane?.dirt??0)*(1-(road.hardstanding?.(v.x,v.y)??0));
+  v.surface=basalt?'Basalt':quay?'Pflaster':dirt>.5?(lane&&shoulder<.5?lane.label:'Gelände'):'Asphalt';v.dirt=dirt;
   // The scoria of the volcano's bare cone is coarse: a spinning wheel throws a little dark
   // grit, not a cloud (wheel-dust.js).
   v.grit=volcanoBare(v.x,v.y);
@@ -282,13 +271,12 @@ export function stepVehicle(v,input,road,dt){
       }
     }
   }
-  if(lavaStep(v,road,dt,oldX,oldY,terrain,forwardX,forwardY))return;
-  const inland=shoreline(v.y)-v.x;
+  if(lavaStep(v,road,dt,oldX,oldY,forwardX,forwardY))return;
   // In water deeper than its hubs the car floats up and becomes the boat (boat-physics.js):
   // in the sea, the harbour, the river, the lakes; shallower water only drags at the wheels
   // (and so does a brook too narrow for the hull). A car that falls into water floats up too.
   // The depth is the car's own: the water over its wheels, none up on a bridge, a jetty or a
-  // quay, nor in the air over the water (boat-physics.js, waterDepth; so riverscape.js, wading).
+  // quay, nor in the air over the water (boat-physics.js, waterDepth).
   const depth=waterDepth(road,v.x,v.y,carBottom(v));
   v.wade=Math.max(0,depth);v.boatPause=Math.max(0,(v.boatPause??0)-dt);
   v.still=depth>0?stillWater(road,v.x,v.y):null;
@@ -300,37 +288,8 @@ export function stepVehicle(v,input,road,dt){
     const drag=Math.min(.5,1.1*Math.min(1,depth/boatHull.launchDepth)**2*dt);
     v.vx*=1-drag;v.vy*=1-drag;
   }
-  // A car that went over a sea cliff is put back on the cliff road once its wheels are down
-  // on the ground; one that comes down into water deep enough to float in becomes the boat
-  // there before it touches the bottom (above).
-  const rescue=cliffRescue(v.x,v.y,v.z);
-  if(rescue&&!v.airborne&&depth<=boatHull.launchDepth){
-    placeCar(v,rescue,terrain);
-    v.dryX=rescue.x;v.dryY=rescue.y;
-    v.recovered='Vehicle recovered to the cliff road';
-    return;
-  }
-  // A car that went into the castle moat is pulled out onto the lane before the bridge.
-  const pulled=road.castle?.rescue(v);
-  if(pulled){
-    placeCar(v,pulled,terrain);
-    v.dryX=pulled.x;v.dryY=pulled.y;
-    v.recovered='Vehicle recovered from the castle moat';
-    return;
-  }
-  // A car that left the quay, the mole or a jetty for the water is put back on the stone.
-  const fished=road.harbour?.rescue(v);
-  if(fished){
-    placeCar(v,fished,terrain);
-    v.dryX=fished.x;v.dryY=fished.y;
-    v.recovered='Vehicle recovered to the quay';
-    return;
-  }
-  // Inland waters (riverscape.js): drag and the current in the shallows. The car floats up
-  // as the boat in the deep (above), so nothing is fetched back from there.
-  const wet=road.wading?.(v,dt);
-  if(wet?.rescue){v.z=1e6;placeCar(v,wet.rescue,terrain);v.recovered=wet.message;return}
-  if(inland>3&&!rescue&&!wet){v.dryX=v.x;v.dryY=v.y}
+  const recovery=checkRecovery(v,road);
+  if(recovery)return recoverCar(v,road,recovery);
   v.speed=v.vx*forwardX+v.vy*forwardY+0;
   v.groundSpeed=Math.hypot(v.vx,v.vy);
   const engineRPM=()=>Math.abs(v.speed)*60/(2*Math.PI*wheelRadius)*3.95*ratios[v.gear-1];

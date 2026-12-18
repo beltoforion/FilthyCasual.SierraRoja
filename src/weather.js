@@ -1,3 +1,5 @@
+import {M} from './materials.js';
+import {cumulusWind} from './water-air.js';
 import {random,rgb,shade,TAU} from './cloud.js';
 
 export const rainInstances=25*25*14+25*25*9;
@@ -22,7 +24,7 @@ export function addNightStars(sky){
 }
 
 export function addWeatherSky(sky){
-  const rand=random(991635),scud=random(18026),under=rgb('222936'),crown=rgb('515b67'),shaft=rgb('485460');
+  const rand=random(991635),scud=random(18026),under=rgb('222936'),crown=rgb('515b67');
   for(let bank=0;bank<58;bank++){
     const a=rand(0,TAU),r=Math.sqrt(rand(0,1)),x=231*r*Math.cos(a),y=238*r*Math.sin(a);
     const base=46+16*r+rand(-5.4,6.6),size=rand(18,39);
@@ -30,21 +32,15 @@ export function addWeatherSky(sky){
       const dir=rand(0,TAU),s=rand(0,1.15)*size,px=x+Math.cos(dir)*s,py=y+Math.sin(dir)*s;
       const up=rand(0,1),h=22+37*(1-r*r);
       sky.add(px,py,base+h*up,size*rand(.55,1.02),size*rand(.49,.90),7+15*up,
-        shade(up>.58?crown:under,rand(.78,1.08)),dir,rand(.48,.83),1,0,0,80);
+        shade(up>.58?crown:under,rand(.78,1.08)),dir,rand(.48,.83),1,0,0,M.stormCloud);
     }
     // Pendant scud hangs in lobes along the underside of the storm shelf.
-    // Separate shafts descend through irregular gaps in these moving volumes.
     for(let n=0;n<12;n++){
       const along=scud(-1.6,1.6)*size,across=scud(-.43,.43)*size;
       const px=x+.81*along-.58*across,py=y+.58*along+.81*across;
       const weight=.52+.48*Math.cos(along/size),z=base-scud(1.0,8.)*weight;
       sky.add(px,py,z,scud(6,14),scud(5,11),scud(3.2,9.1)*weight,
-        shade(n%4?under:crown,scud(.85,1.16)),.61,scud(.53,.87),1,0,0,80);
-    }
-    if(bank%3!==0)for(let k=0;k<12;k++){
-      const z=rand(14,47);
-      sky.add(x+rand(-15,15),y+rand(-12,12),z,rand(10,21),rand(8,19),rand(21,35),shaft,
-        -.41,.13+.10*(1-r),1,-.28,.07,81);
+        shade(n%4?under:crown,scud(.85,1.16)),.61,scud(.53,.87),1,0,0,M.stormCloud);
     }
   }
   for(const [index,[cx,cy]] of strikeSites.entries()){
@@ -69,15 +65,15 @@ export function addWeatherSky(sky){
 // compass rose in the HUD shows the same wind (compass.js).
 export const rainWind=[8.7,-3.1],snowWind=[1.3,-.6];
 // Drops slant with the cloud wind and fall only in precipitating air columns.
-export const showerRainWind=[5.7,1.76];
+export const showerRainWind=cumulusWind.map(v=>2*v);
 
 export const rainShader=`
 // The eye's own speed through the air (m/s) when it flies (plane.js): rain and snow streak past.
 uniform vec3 planeAir;
 uniform vec3 lightningAnchor;
 uniform bool night;
-// x: how much snow lies (0 bare, 1 fully covered), y: how hard it is snowing now.
-uniform vec2 snow;
+// x: how much snow lies (0 bare, 1 fully covered), y: snowfall, z: precipitation falls as flakes.
+uniform vec3 snow;
 const float cloudPeriod=${cellWidth}.;
 vec3 strikeCenter(){
   const vec2 sites[3]=vec2[3](${strikeSites.map(s=>'vec2('+s.join(',')+')').join(',')});
@@ -85,7 +81,7 @@ vec3 strikeCenter(){
 }
 void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material){
   bool far=id>=8750;int slot=far?id-8750:id;
-  bool flakes=showerEye.w>.5;
+  bool flakes=snow.z>.5;
   float spacing=far?(flakes?3.4:4.7):(flakes?1.25:1.75),vertical=far?(flakes?3.2:5.0):(flakes?1.5:2.5);
   vec3 lattice=vec3(spacing,spacing,vertical);
   // Snow sinks slowly and drifts with the wind; rain falls fast and slanted.
@@ -104,7 +100,13 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float veil=far?smoothstep(12.,20.,d)*(1.-smoothstep(42.,53.,d)):1.-smoothstep(12.5,17.5,d);
   float gust=.73+.27*sin(.030*at.x-.061*at.y+seconds*.78);
   float opacity=veil*(.30+.48*jitter.z)*gust*smoothstep(1.7,3.8,d);
-  if(snow.y<.5)opacity*=fallingRain(at.xy);
+  if(snow.y<.5){
+    opacity*=fallingRain(at.xy);
+    float base=rainBase(at.xy,showerAt(at.xy),storm.x);
+    opacity*=1.-smoothstep(base-10.,base+24.,at.z);
+  }
+  // Fade the vertical ends of the moving detail grid before it recentres.
+  opacity*=1.-smoothstep(far?2.:4.,far?3.:5.,abs(at.z-eye.z)/vertical);
   vec3 cabin=transpose(bodyFrame)*(at-carPos);
   if((abs(cabin.x)<1.02&&abs(cabin.y)<1.58&&cabin.z<1.58&&cabin.z>0.))opacity=0.;
   for(int i=0;i<12;i++){

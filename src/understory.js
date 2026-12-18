@@ -1,4 +1,5 @@
 import {M} from './materials.js';
+import {addShoot} from './shrub.js';
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {groveDensity} from './mediterranean-grove.js';
@@ -31,21 +32,27 @@ function specimen(kind,seed){
       }
     }
   }else if(kind==='shrub'){
+    const shoots=[];
     for(let j=0;j<12;j++){
       const a=j*2.40+rand(-.4,.4),len=rand(.48,1.00),height=rand(.46,1.03);
-      const joint=point(origin,a,len*.40,height*.53);
-      cloud.stroke(origin,joint,.040,bark);
+      const joint=point(origin,a,len*.36,height*.39);
+      cloud.stroke(origin,joint,.032,bark);
+      // Slanting lower sprays close the gap below the two upright tips.
+      const base=j%3!==0;
+      shoots.push([base?origin:joint,a+rand(-.4,.4),len*(base?.86:.54),.18,
+        rand(.09,.24)+(base?.22*height:0),broadleaf[j%3]]);
       for(const side of [-1,1]){
-        const dir=a+side*rand(.30,.73),tip=point(joint,dir,len*.52,height*.45);
-        cloud.stroke(joint,tip,.024,bark);
+        const dir=a+side*rand(.30,.73),tip=point(joint,dir,len*.32,height*.28);
+        cloud.stroke(joint,tip,.018,bark);
         const leaf=broadleaf[(j+(side>0?1:0))%4];
-        cloud.add(...tip,.22,.13,.14,shade(leaf,.88),dir,.77);
-        for(let n=0;n<7;n++){
-          const end=point(tip,dir+rand(-2.2,2.2),rand(.12,.33),rand(-.13,.14));
-          details.push([tip,end,rand(.034,.060),shade(leaf,rand(.78,1.17))]);
-        }
+        cloud.add(...point(tip,dir,.12,.12),.23,.15,.17,shade(leaf,.88),dir,.79,8,0,0,M.farStandIn);
+        shoots.push([tip,dir,rand(.13,.33),rand(.16,.23),height*rand(.30,.55),shade(leaf,rand(.95,1.2))]);
+        shoots.push([tip,dir+side*rand(.87,1.65),rand(.2,.37),.14,rand(.12,.26),shade(leaf,.85)]);
       }
     }
+    const coarse=cloud.count;
+    for(const shoot of shoots)addShoot(cloud,...shoot);
+    return {cloud,coarse};
   }else if(kind==='fern'){
     for(let j=0;j<14;j++){
       const a=j*2.40+rand(-.16,.16),len=rand(.47,1.19),h=rand(.48,.98),root=point(origin,a,.11,0);

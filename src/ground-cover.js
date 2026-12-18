@@ -1,14 +1,10 @@
-import {paseoPaving} from './promenade-plan.js';
+import {bareGround,sweptGround} from './land-surface.js';
 import {duneField,duneCover} from './dunes.js';
 import {mesaCover} from './mesa-habitat.js';
-import {inTown,townGravel} from './regions.js';
 import {slopes,woods} from './world.js';
 import {pinarCover} from './pinar-slope.js';
 import {autumnCover} from './indian-summer.js';
 import {birchFloor} from './birch-swamp.js';
-import {townscapePaving,sweptPaving} from './townscape.js';
-import {cliffBare} from './cliffs.js';
-import {volcanoBare} from './volcano.js';
 
 export const coverLevels=[
   {step:2.5,side:15,samples:60,fade:[0,0,85,130]},
@@ -29,16 +25,16 @@ export function makeCoverTile(tx,ty,level,route){
     const [gx,gy]=banked||route.talus.rise(x,y)>.01
       ?[ground(x+.5,y)-ground(x-.5,y),ground(x,y+.5)-ground(x,y-.5)]
       :slopes(x,y);
-    // Only solid paving is permanent. The shader checks the current
-    // water column for every root, including former ponds and moats.
-    const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y);
-    const floor=birchFloor(x,y),sealed=inTown(x,y)||sweptPaving(x,y)||paseoPaving(x,y);
-    const birch=sealed?4:floor===4?null:floor;
+    // The shader checks the current water column separately for every root.
+    const bare=bareGround(route,x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-bare),autumn=autumnCover(x,y);
+    const floor=birchFloor(x,y),birch=sweptGround(x,y)?4:floor===4?null:floor;
+    const region=aeolian>.02?4+(1-aeolian)*.79+aeolian*duneCover(x,y)
+      :basin>=0?2+basin:Number(y< -405&&x>55&&x<585);
     const z=ground(x,y,near);
     data.set([x,y,z,step,
       gx,gy,Math.min(80,z*10),birch??(autumn>.02?2+Math.min(autumn,.999):Math.max(woods(x,y),pinarCover(x,y))),
       near.pastEnd?-ny:nx,near.pastEnd?nx:ny,Math.min(999,near.d+pad),near.pastEnd?4.42+near.pastEnd:near.offset+Math.sign(near.offset)*pad,
-      Math.max(townGravel(x,y),paved,route.yosemitePaved?.(x,y)??0,route.shrine?.gravel(x,y)??0,cliffBare(x,y),route.castle?.paving(x,y)??0,route.harbour?.paving(x,y)??0,route.rockBare?.(x,y)??0,volcanoBare(x,y)),aeolian>.02?4+(1-aeolian)*.79+aeolian*duneCover(x,y):basin>=0?2+basin:Number(y< -405&&x>55&&x<585),level,Math.max(route.forestFloor?.(x,y)??0,route.wilds?.bare(x,y)??0)],16*(j*8+i));
+      bare,region,level,Math.max(route.forestFloor?.(x,y)??0,route.wilds?.bare(x,y)??0)],16*(j*8+i));
   }
   return data;
 }

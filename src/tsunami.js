@@ -1,7 +1,7 @@
 // Shared water field for weather, sea, channels, flooded terrain and biota.
 // A tsunami changes the open boundary. It never replaces existing storage.
 import {finishSteps} from './engine/steps.js';
-import {floodDepth,incident,makeTsunamiFlow,tsunamiGrid} from './tsunami-flow.js';
+import {floodDepth,incident,pulseEnd,makeTsunamiFlow,tsunamiGrid} from './tsunami-flow.js';
 import {smooth} from './regions.js';
 import {boundaryField,connectedWater,makeWaterSupply,suppliedDepth} from './water-boundary.js';
 import {makeRiverBed} from './river-bed.js';
@@ -12,10 +12,10 @@ import {makeFineFlow} from './fine-flow.js';
 import {makeFloodWalls} from './flood-walls.js';
 import {outsideTemperature} from './temperature.js';
 import {makeWaterCycle} from './water-cycle.js';
-import {makeEarthworks} from './road-works.js';
 import {surveyRock} from './geology.js';
 
 const {nx,ny,x0,y0,dx}=tsunamiGrid,count=nx*ny;
+const crests=[5,15,30,40,50];
 const field=()=>new Float32Array(count);
 const cell=(x,y)=>Math.round((x-x0)/dx)+nx*Math.round((y-y0)/dx);
 function inside(x,y){return x>=x0&&y>=y0&&x<x0+(nx-1)*dx&&y<y0+(ny-1)*dx}
@@ -98,27 +98,39 @@ function surface(flow,level,wet,cliff){
 }
 
 export function makeWaterSystem(route){
-  let flow=null,soil,level,wet,force,previous,cycle,preparing=null,elapsed=0,frame=0,dirty=false;
+  let flow=null,soil,level,wet,force,previous,cycle,preparing=null,elapsed=0,tenths=0,dirty=false;
+  // Only the incoming boundary is superposed. All waves travel, reflect and
+  // erode the bed in the same nonlinear flow, including its fine patches.
+  const pulses=[];
+  let latest=0;
+  function offshore(t){
+    let height=0;
+    for(const p of pulses)height+=p.count*incident(t-p.at/10,p.crest,!!route.townscape);
+    return height;
+  }
+  const interval=()=>tenths-latest<3000||tenths%2 ? .1 : .2;
   let unpublished=false,settling=null,bankWork=null,bankSnapshot=null;
   let pending=null,waterDirty=false,weatherTime=0;
   let bankTime=0,terrain=null,nextImpact=0,lavaRow=0,lavaRows=0;
-  const earth=makeEarthworks(reshape);
-  const precipitationAt=(x,y)=>cycle&&inside(x,y)?rainStrength(cycle.air.rainRate[cycle.air.tiles[cell(x,y)]]):0;
+  const airAt=(field,x,y)=>cycle&&inside(x,y)?cycle.air[field][cycle.air.tiles[cell(x,y)]]:0;
   const snowingAt=(x,y)=>!!cycle&&inside(x,y)&&cycle.snowingAt(cell(x,y));
-  const wave={earth,wetAt,markWaterDirty(){waterDirty=true},grade(cuts){
-    for(const cut of cuts)earth.write(...cut);
-    waterDirty=true;
-  },crest:40,banks:null,active:false,visible:false,cycle:null,marine:null,reserve:null,time:0,version:0,airVersion:0,mix:1,change:null,water:null,last:null,cliff:null,
+  const wave={crest:40,banks:null,active:false,visible:false,cycle:null,marine:null,reserve:null,time:0,version:0,airVersion:0,mix:1,change:null,water:null,last:null,cliff:null,
     get updating(){return settling!==null},
     start,step,seedSlab,pushSlab,levelAt,current,seaOffset,stressAt,baseLevel,waterAt,bedAt,displacement,
-    temperatureAt:(x,y,z,weather)=>outsideTemperature(x,y,z,weather,precipitationAt(x,y)),
+    temperatureAt:(x,y,z,weather)=>outsideTemperature(x,y,z,weather,airAt('cooling',x,y)),
     snowingAt,
     snowAt:(x,y)=>cycle&&inside(x,y)?snowCoverage(sample(cycle.snow,x,y)):0,
-    cloudAt:(x,y)=>cycle&&inside(x,y)?cycle.air.cover(cell(x,y)):0,
-    rainAt:(x,y)=>snowingAt(x,y)?0:precipitationAt(x,y),
+    wetnessAt:(x,y)=>airAt('wetness',x,y),
+    rainAt:(x,y)=>snowingAt(x,y)?0:rainStrength(airAt('rainRate',x,y)),
     dampAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,cycle.soil[cell(x,y)]/.045):0,
     restoreWater(data){
-      if(!flow&&data?.depth?.length===count)pending=data;
+      if(flow||data?.depth?.length!==count||!data.wetness)return;
+      pending=data;
+      if(data.active){
+        wave.active=true;wave.crest=data.crest;
+        tenths=data.tenths;wave.time=tenths/10;latest=data.latest;
+        pulses.push(...data.pulses.map(p=>({...p})));
+      }
     },
     takeWater(){
       finishTick();
@@ -126,29 +138,22 @@ export function makeWaterSystem(route){
       waterDirty=false;
       // IndexedDB clones these typed arrays synchronously on put.
       return {depth:flow.depth,fine:flow.fine?.save(),load:soil.load,vx:wave.active?flow.vx:null,vy:wave.active?flow.vy:null,
-        earth:earth.tiles,bridges:route.crossings?.save(),active:wave.active,crest:wave.crest,frame,bankTime,bankAges:route.bankHabitat?.save(),marshAge:cycle.marshAge,marshStage:cycle.marshStage,
-        snow:cycle.snow,vapour:cycle.air.vapour,cloud:cycle.air.cloud,soil:cycle.soil,wetTime:cycle.wetTime,quietTime:cycle.quietTime};
+        active:wave.active,crest:wave.crest,tenths,latest,pulses:pulses.map(p=>({...p})),bankTime,bankAges:route.bankHabitat?.save(),marshAge:cycle.marshAge,marshStage:cycle.marshStage,
+        snow:cycle.snow,vapour:cycle.air.vapour,cloud:cycle.air.cloud,wetness:cycle.air.wetness,soil:cycle.soil,wetTime:cycle.wetTime,quietTime:cycle.quietTime};
     },
-    height:(x,y)=>wave.change&&inside(x,y)?sample(wave.change,x,y)+earth.sample(x,y):0,
+    height:(x,y)=>wave.change&&inside(x,y)?sample(wave.change,x,y):0,
     beginHeal(){
       unpublished=false;bankWork=bankSnapshot=settling=preparing=flow=soil=level=wet=wave.cliff=force=previous=null;
       cycle=wave.cycle=wave.marine=wave.reserve=pending=terrain=null;
-      earth.restore();route.crossings?.restore();wave.banks=null;bankTime=0;route.bankHabitat?.restore();
+      wave.banks=null;bankTime=0;route.bankHabitat?.restore();
       nextImpact=lavaRow=lavaRows=0;
-      wave.visible=waterDirty=false;weatherTime=elapsed=frame=0;wave.mix=1;
+      wave.visible=waterDirty=false;weatherTime=elapsed=tenths=latest=0;pulses.length=0;wave.mix=1;
       wave.active=false;wave.water=wave.last=wave.change=null;wave.version++;dirty=false;wave.time=0;
     },
     endHeal(){},
     takeBed(){finishTick();if(dirty){dirty=false;return wave.change}},
     restoreBed(bed){
-      if(wave.active||!bed)return;
-      // v619 saved 251 columns with the same eastern edge and row spacing.
-      if(bed.length===251*ny){
-        const expanded=field();
-        for(let j=0;j<ny;j++)expanded.set(bed.subarray(j*251,(j+1)*251),(j+1)*nx-251);
-        bed=expanded;
-      }
-      if(bed.length===count){wave.change=bed;wave.version++}
+      if(!flow&&bed?.length===count){wave.change=bed;wave.version++}
     }
   };
   // Move snow in cell-sized steps with the avalanche. Each transfer
@@ -169,16 +174,24 @@ export function makeWaterSystem(route){
     waterDirty=true;
   }
   function start(crest=40){
-    if(wave.active||pending?.active||route.heal?.active)return false;
-    if(![5,15,30,40,50].includes(crest))return false;
-    finishTick();
-    wave.crest=crest;wave.active=true;wave.time=elapsed=frame=0;
-    if(flow){
-      weatherTime=0;
-      flow.fine=makeFineFlow(flow,route,soil.buildings);
-      flow.time=0;flow.syncDepth();previous.fill(0);force.fill(0);
-      for(const house of soil.buildings)house.stress=0;
-    }else preparing??=survey();
+    if(route.heal?.active||!crests.includes(crest))return false;
+    if(!wave.active){
+      finishTick();
+      wave.active=true;wave.time=elapsed=tenths=0;
+      if(flow){
+        weatherTime=0;
+        flow.fine=makeFineFlow(flow,route,soil.buildings);
+        flow.time=0;flow.syncDepth();previous.fill(0);force.fill(0);
+        for(const house of soil.buildings)house.stress=0;
+      }else preparing??=survey();
+    }
+    // Several clicks during one simulation step need only one boundary term
+    // per preset. Never flush a sliced update or reset an existing current.
+    latest=tenths;wave.crest=crest;
+    const same=pulses.find(p=>p.at===latest&&p.crest===crest);
+    if(same)same.count++;
+    else pulses.push({at:latest,crest,count:1});
+    waterDirty=true;
     return true;
   }
   function baseLevel(x,y){
@@ -191,7 +204,7 @@ export function makeWaterSystem(route){
   }
   function* survey(){
     const initial=field(),permeability=field();
-    terrain=field();earth.restore(pending?.earth);route.crossings?.restore(pending?.bridges);
+    terrain=field();
     const impacts=route.impacts?.impacts??[];
     while(nextImpact<impacts.length&&impacts[nextImpact].settled)nextImpact++;
     const stages=new Map();
@@ -224,7 +237,7 @@ export function makeWaterSystem(route){
         const x=x0+i*dx,k=j*nx+i,near=route.nearest(x,y);
         const floor=route.ground(x,y,near);
         const solid=near.d>near.half+2&&rock[k]>floor+.5;
-        terrain[k]=earth.sample(x,y)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+        terrain[k]=(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
         const z=(solid?rock[k]:floor)+terrain[k];
         ground[k]=z-terrain[k];
         const native=baseLevel(x,y);
@@ -262,7 +275,7 @@ export function makeWaterSystem(route){
     const {channel,marine,reserve}=supply;
     for(let k=0;k<count;k++)ground[k]+=terrain[k]+change[k];
     supply.refresh(ground);
-    flow=makeTsunamiFlow({ground,roughness,channel,barriers:channels.barriers,wave:t=>incident(t,wave.crest,!!route.townscape)});
+    flow=makeTsunamiFlow({ground,roughness,channel,barriers:channels.barriers,wave:offshore});
     for(let k=0;k<count;k++){
       flow.depth[k]=pending?.depth[k]??reserve[k];
       if(!marine[k])reserve[k]=Math.min(reserve[k],flow.depth[k]);
@@ -277,14 +290,13 @@ export function makeWaterSystem(route){
       bankTime=pending.bankTime??0;
       if(pending.marshAge)cycle.marshAge.set(pending.marshAge);
       if(pending.marshStage)cycle.marshStage.set(pending.marshStage);
-      cycle.air.vapour.set(pending.vapour);cycle.air.cloud.set(pending.cloud);
+      for(const key of ['vapour','cloud','wetness'])cycle.air[key].set(pending[key]);
       if(pending.active){
-        wave.crest=pending.crest??40;wave.active=true;frame=pending.frame;
-        flow.time=wave.time=frame<=3000?frame*.1:300+(frame-3000)*.2;
+        flow.time=wave.time;
         flow.vx.set(pending.vx);flow.vy.set(pending.vy);
       }
       pending=null;
-    }
+    }else cycle.air.initialise();
     if(wave.active)flow.fine=makeFineFlow(flow,route,buildings,fine);
     flow.syncDepth();
     wave.change=change;
@@ -362,7 +374,7 @@ export function makeWaterSystem(route){
   // Change the bed under existing water, leaving the column volume alone.
   function reshape(i,j){
     const x=x0+i*dx,y=y0+j*dx,k=i+j*nx;
-    const dz=earth.sample(x,y)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+    const dz=(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
     if(Math.fround(dz)!==terrain[k])cycle?.temperature.invalidate();
     flow.bed[k]+=dz-terrain[k];terrain[k]=dz;
   }
@@ -379,7 +391,6 @@ export function makeWaterSystem(route){
     if(lava.erupting||lava.split>=0||box.flowing)lavaRows=ny;
     // Spread the survey over eight ticks, then finish the last pass.
     if(!lavaRows)return;
-    if(earth.bury(lava))waterDirty=true;
     const left=Math.max(0,Math.floor((box.x0-x0)/dx)),right=Math.min(nx-1,Math.ceil((box.x0+box.n*box.cell-x0)/dx));
     for(let j=lavaRow;j<ny;j+=8){
       if(y0+j*dx<box.y0||y0+j*dx>box.y0+box.rows*box.cell)continue;
@@ -400,16 +411,12 @@ export function makeWaterSystem(route){
   }
   function refineChannels(){
     const box=route.lava?.map?.rect,impacts=route.impacts?.impacts;
-    const changed=earth.tiles.size||impacts?.length||(box&&box[2]>=box[0]);
+    const changed=impacts?.length||(box&&box[2]>=box[0]);
     if(!changed&&!soil.refined)return;
     soil.refined=!!changed;
     soil.channels.refine((x,y,r)=>{
       if(box&&x+r>=box[0]&&x-r<=box[2]&&y+r>=box[1]&&y-r<=box[3])return true;
       if(impacts?.some(p=>Math.abs(p.x-x)<p.r*3+r&&Math.abs(p.y-y)<p.r*3+r))return true;
-      if(earth.tiles.size){
-        const k=cell(x,y);
-        for(let j=-2;j<=1;j++)for(let i=-2;i<=1;i++)if(earth.tiles.has(k+i+j*nx))return true;
-      }
       return false;
     },displacement);
   }
@@ -461,8 +468,7 @@ export function makeWaterSystem(route){
     cycle.exposure(span);
     yield;
     if(changed)update();
-    // Publish the new air map together with the corresponding water
-    // surface and wet times. The GPU packs them in a single upload.
+    // Publish the air map together with the water surface and wet times.
     wave.airVersion++;waterDirty=true;
     if(route.bankHabitat){
       // Probe the same fifth of the roots in smaller, disjoint groups.
@@ -475,18 +481,19 @@ export function makeWaterSystem(route){
   function* waterTick(tick,weather,sliced){
     const fast=wave.active;
     if(fast){
-      unpublished=true;frame++;wave.time=frame<=3000?frame*.1:300+(frame-3000)*.2;
-      flow.step(tick,cycle.snowPresent?cycle.snow:null,wave.reserve);
+      unpublished=true;tenths+=tick*10;wave.time=tenths/10;
+      yield* flow.steps(tick,cycle.snowPresent?cycle.snow:null,wave.reserve);
       yield;
-      if(frame%2===0||tick===.2){moveSediment(flow,soil,.2);dirty=true;yield}
-      if(frame%5===0){damage(tick*5);yield}
+      while(pulses.length&&tenths-pulses[0].at>=pulseEnd*10)pulses.shift();
+      if(tenths%2===0){moveSediment(flow,soil,.2);dirty=true;yield}
+      if(tenths%(tick*50)===0){damage(tick*5);yield}
     }
     weatherTime+=tick;
     if(weatherTime>=1-1e-8){
       const span=weatherTime;weatherTime=0;
       yield* weatherTick(fast,span,weather,sliced);
     }else if(fast){update();waterDirty=true}
-    if(wave.active&&wave.time>=900){wave.active=false;flow.fine=null}
+    if(wave.active&&tenths-latest>=9000){wave.active=false;flow.fine=null}
   }
   function finishTick(){
     if(settling){finishSteps(settling);settling=null}
@@ -520,12 +527,12 @@ export function makeWaterSystem(route){
         if(sliced&&performance.now()>=deadline)break;
         if(settling)continue;
       }
-      const tick=wave.active?(frame<3000?.1:.2):1;
+      const tick=wave.active?interval():1;
       if(elapsed+1e-9<tick)break;
       elapsed-=tick;
       settling=waterTick(tick,{...weather},sliced);
     }
-    wave.mix=wave.active&&!unpublished?Math.min(1,Math.max(0,elapsed/(frame<3000?.1:.2))):1;
+    wave.mix=wave.active&&!unpublished?Math.min(1,Math.max(0,elapsed/interval())):1;
   }
   function seaOffset(x,y){
     if(!flow||!inside(x,y)||!wave.marine[cell(x,y)])return 0;
@@ -545,17 +552,6 @@ export function makeWaterSystem(route){
     if(flood!=null)return flood;
     if(flow&&inside(x,y)&&soil.closed[cell(x,y)])return null;
     return suppliedDepth(route.ground,x,y,wave.banks)>0?seaOffset(x,y):null;
-  }
-  // The tool sees shallow films below the 4 cm draw threshold as well.
-  function wetAt(x,y,z){
-    if(!flow||!inside(x,y))return true;
-    const k=cell(x,y),tile=cycle.air.tiles[k];
-    if(cycle.air.external[tile]>0||cycle.air.rain[tile]>0||cycle.snow[k]>.001)return true;
-    const surface=z??((route.surface??route.ground)(x,y)+displacement(x,y));
-    const level=waterAt(x,y);
-    if(level!=null&&level>=surface)return true;
-    if(sampleWater(x,y,1)>0&&sampleWater(x,y,0)>=surface)return true;
-    return flow.depth[k]>.0001&&flow.depth[k]<.025&&flow.bed[k]+flow.depth[k]>=surface;
   }
   function stressAt(x,y,z){
     if(!cycle||!inside(x,y))return 0;

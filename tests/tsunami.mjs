@@ -15,7 +15,6 @@ const heal=route.heal=makeHealWave([impacts,wave],impacts.reach);
 const x=shoreline(220),flow=[0,0],boat={};
 assert.equal(wave.water,null);
 assert.equal(wave.start(),true);
-assert.equal(wave.start(),false);
 while(!wave.water)wave.step(0);
 assert.equal(wave.levelAt(500,220),null);
 // The weaker wave leaves the western meadows dry on its first pass.
@@ -75,13 +74,6 @@ const bed=wave.takeBed();
 assert.ok(bed.every(Number.isFinite)&&bed.some(h=>h<-.3)&&bed.some(h=>h>.1));
 const restored=makeTsunami(route);restored.restoreBed(bed);
 assert.equal(restored.height(666,220),impacts.height(666,220));
-const oldBed=new Float32Array(251*421);
-oldBed[251*182]=-.75;oldBed[251*182+250]=.5;
-restored.restoreBed(oldBed);
-assert.equal(restored.height(-2640,0),-.75);
-assert.equal(restored.height(1344,0),0);
-assert.equal(restored.height(1352,0),.25);
-assert.equal(restored.height(-2656,0),0);
 heal.start(500,220);assert.equal(wave.start(),false);heal.finish();
 assert.equal(wave.water,null);assert.equal(impacts.height(666,220),0);
 assert.equal(impacts.stormCells,0);
@@ -89,7 +81,6 @@ assert.equal(impacts.stormCells,0);
 // Extra-high preset uses the same gauge and must survive an in-flight save.
 assert.equal(wave.start(100),false);
 assert.equal(wave.start(50),true);
-assert.equal(wave.start(5),false);
 while(!wave.water)wave.step(0);
 let extreme=0;
 for(let i=0;i<850;i++){
@@ -106,3 +97,36 @@ assert.equal(resume.crest,50);
 assert.equal(resume.active,true);
 resume.step(.1);
 assert.ok(resume.water.every(Number.isFinite));
+
+// Start more waves on a running current, even during a sliced update.
+// A click must leave the existing water, velocities and clock intact.
+const first=resume.takeWater();
+const velocity=first.vx.slice(),depth=first.depth.slice(),time=resume.time;
+for(const crest of [15,30,15])assert.equal(resume.start(crest),true);
+assert.equal(resume.time,time);
+const stacked=resume.takeWater();
+assert.equal(stacked.depth,first.depth);
+assert.deepEqual(stacked.depth,depth);
+assert.deepEqual(stacked.vx,velocity);
+assert.deepEqual(stacked.pulses.map(p=>[p.crest,p.count]),[[15,2],[30,1]]);
+resume.step(.1,null,0);
+assert.ok(resume.updating);
+assert.equal(resume.start(5),true);
+assert.ok(resume.updating);
+const next=makeTsunami(route);
+next.restoreWater(structuredClone(resume.takeWater()));
+next.restoreBed(resume.takeBed());
+assert.equal(next.start(5),true);
+while(!next.water)next.step(0);
+assert.equal(next.crest,5);
+assert.equal(next.time,resume.time);
+assert.deepEqual(next.takeWater().pulses.map(p=>p.count),[2,1,2]);
+next.step(23);
+assert.ok(next.water.every(Number.isFinite));
+// The outer 16 cells fade to calm sea for drawing. Probe the actual solver.
+const gauge=nx-1+nx*Math.round((220-y0)/dx);
+const rise=next.takeWater().depth[gauge]-next.reserve[gauge];
+assert.ok(rise>25,'combined incoming wave above still water: '+rise);
+next.beginHeal();next.endHeal();
+assert.equal(next.active,false);
+assert.equal(next.time,0);

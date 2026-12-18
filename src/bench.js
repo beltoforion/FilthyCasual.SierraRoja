@@ -325,7 +325,7 @@ async function drive(x,y,angle,seconds,input,weather='day',view=null){
   eruption.settle(poolSettle,{eye:cam.eye,night:weather==='night',wind:fireGame.wind??[3,1.5]});
   renderer.draw(cam,vehicle,false,{seconds:12});
   lastLook={cam,seconds:12};
-  return {x:vehicle.x,y:vehicle.y,z:vehicle.z,wading:vehicle.wading??0,recovered:vehicle.recovered,lavaWall:!!vehicle.lavaWall,lavaHeat:vehicle.lavaHeat??0,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
+  return {x:vehicle.x,y:vehicle.y,z:vehicle.z,wading:vehicle.wade??0,recovered:vehicle.recovered,lavaWall:!!vehicle.lavaWall,lavaHeat:vehicle.lavaHeat??0,speed:vehicle.speed,surface:vehicle.surface,particles:vehicle.dust.count,spin:[...vehicle.wheels.spin].map(v=>+v.toFixed(2))};
 }
 
 // Films a drive with a fixed clock, frame by frame, so the clip never stutters
@@ -585,13 +585,13 @@ async function fly({x,y,angle=0,form='rally',speed=0,aloft=null,press=[],input={
 
 window.splatBench={
   fissure(seconds,segment){
-    if(eruption.split<0)eruption.startFissure(segment);
+    if(segment||eruption.split<0)eruption.startFissure(segment);
     eruption.advance(seconds);
     return {segment:eruption.segment,front:eruption.front,split:eruption.split,lava:eruption.map.covered};
   },
-  tsunami(seconds,x=698.9,y=220){
-    if(!tsunami.active&&!tsunami.water){
-      if(!tsunami.start())return null;
+  tsunami(seconds,x=698.9,y=220,crest){
+    if(crest!=null||!tsunami.active){
+      if(!tsunami.start(crest))return null;
       while(!tsunami.water)tsunami.step(0);
     }
     tsunami.step(seconds);
@@ -825,9 +825,7 @@ window.splatBench={
   fireBlast:(x,y,r)=>fire.blast(x,y,r),
   // Lightning strikes a place.
   fireStrike:(x,y)=>fire.strike(x,y),
-  clearFire:()=>{healWave.finish();fire.clear();fire.pool.clear();fire.air.soaked=0},
-  // How wet the last thunderstorm has left the land, 0..1 (it dries by itself; here it can be set).
-  fireSoaked(v){if(v!==undefined)fire.air.soaked=v;return fire.air.soaked},
+  clearFire:()=>{healWave.finish();fire.clear();fire.pool.clear()},
   // The storm's clock for the next pictures (storm-track.js): where the tornado is then and,
   // with damage (default), the trail it has laid up to then. Returns its place and the
   // place to watch it from.

@@ -4,6 +4,7 @@
 // authored places are untouched; the interface the boat and the physics use answers.
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,elevation} from '../src/world.js';
+import {resetVehicle,stepVehicle} from '../src/physics.js';
 import {shoreline} from '../src/regions.js';
 import {zones,zoneAt,zoneText} from '../src/zones.js';
 import {atlasFrame} from '../src/atlas.js';
@@ -368,13 +369,19 @@ for(const c of waterPlan.granite){
   assert.equal(built.roadHeight(mx,my),greatBridge.z(greatBridge.length/2));
   assert.equal(built.decks.ground(mx,my,-3,greatBridge.z(250)+.2),greatBridge.z(250),'oben auf der Brücke trägt die Fahrbahn');
   assert.equal(built.decks.ground(mx,my,-3,0),-3,'unter der Brücke gilt der Grund');
-  // The car in the water: slowed in a ford, put back on its bank from the deep.
-  const ford=waterSpots.find(s=>s.kind==='ford'),wading={x:ford.x,y:ford.y,z:elevation(ford.x,ford.y),vx:4,vy:0,dryX:ford.x,dryY:ford.y+20};
-  const shallow=built.wading(wading,.05);
-  assert.ok(!shallow?.rescue&&wading.wading>0&&wading.wading<.4&&Math.hypot(wading.vx,wading.vy)<4,'in der Furt bremst das Wasser, das Auto bleibt');
-  const sunk={x:-560,y:-1190,z:0,vx:2,vy:0,dryX:-553,dryY:-1006},deep=built.wading(sunk,.05);
-  assert.ok(deep?.rescue&&deep.rescue.x===-553&&deep.rescue.y===-1006&&typeof deep.message==='string','aus tiefem Wasser zurück ans Ufer');
-  assert.equal(built.wading({x:416,y:0,z:7,vx:1,vy:0},.05),null,'an Land geschieht nichts');
+  // The playable car wades in the ford and floats on the lake.
+  const ford=waterSpots.find(s=>s.kind==='ford'),car={};
+  resetVehicle(car,built,{x:ford.x,y:ford.y,angle:Math.PI/2});
+  car.vx=4;car.dryY=ford.y+20;
+  stepVehicle(car,{steer:0},built,1/120);
+  assert.ok(!car.afloat&&!car.recovered&&car.wade>.14&&car.wade<.4&&car.groundSpeed<4,'in der Furt bremst das Wasser, das Auto bleibt');
+  assert.equal(car.dryY,ford.y+20,'der Grund der Furt ist kein Rückkehrpunkt');
+  resetVehicle(car,built,{x:-560,y:-1190,angle:0});
+  stepVehicle(car,{steer:0},built,1/120);
+  assert.ok(car.afloat&&!car.recovered,'im tiefen See schwimmt das Fahrzeug als Boot auf');
+  resetVehicle(car,built,{x:416,y:0,angle:0});
+  stepVehicle(car,{steer:0},built,1/120);
+  assert.ok(!car.afloat&&!car.recovered&&car.wade===0,'an Land geschieht nichts');
 }
 
 // ---- 11. One indexed surface, including the open boundary ----

@@ -138,9 +138,8 @@ const cover=s=>s.floors.reduce((z,f)=>z+f.h,0)+(s.roof.type==='terrace'?.95:0);
 // Builds the pilot street. footprints: Map 'i,j' -> {cx,cy,w,d,side} of the old building
 // each row of houses replaces (its middle, its extent across and along the street).
 export function addOldTown(...args){return finishSteps(addOldTownSteps(...args))}
-export function* addOldTownSteps(cloud,route,height,obstacle,facades,footprints){
-  facades.lamps??=[];
-  const env={height,obstacle,shelters:route.rainShelters,lamps:facades.lamps},houses=[];
+export function* addOldTownSteps(cloud,route,height,obstacle,footprints){
+  const env={height,obstacle,shelters:route.rainShelters},houses=[];
   for(const [key,list] of Object.entries(plan)){if(due())yield;
     const p=footprints.get(key);
     if(!p)continue;
@@ -165,6 +164,6 @@ export function* addOldTownSteps(cloud,route,height,obstacle,facades,footprints)
     });
   }
   // footprints: what scenery.js handed over, to build the street again (tests/old-town.mjs).
-  route.oldTown={houses,lamps:facades.lamps,footprints};
+  route.oldTown={houses,footprints};
   return houses;
 }

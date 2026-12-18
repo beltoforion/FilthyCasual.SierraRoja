@@ -1,22 +1,9 @@
 import {makeSnowLight} from './snow-light.js';
 import {noonElevation,sunVector} from './lighting.js';
-import {gloomAt,tornadoSite} from './supercell.js';
-import {airTileSide,mmPerHour,rainStrength} from './water-air.js';
+import {mmPerHour,lapse,seaLevel,cloudShade} from './water-air.js';
 
-// Degrees Celsius. The island compresses the elevation range of a mountain
-// climate into a few hundred metres. Air and sunlit ground are separate.
-const lapse=.035;
-function seaLevel({snow,night,storm,clear},sunHeight){
-  if(snow)return night?-7:-3;
-  if(storm)return night?7:10;
-  return night?5:10+12*sunHeight+(clear?2:0);
-}
-function cloudShade(x,y,foot){
-  return foot?gloomAt(x-foot.x+tornadoSite.x,y-foot.y+tornadoSite.y)*(foot.life??1):0;
-}
-export function outsideTemperature(x,y,z,weather={},rain=0){
-  const sun=Math.max(0,Math.sin((weather.sunElevation??noonElevation)*Math.PI/180));
-  return seaLevel(weather,sun)-lapse*z-5*Math.max(weather.storm?1:rain,cloudShade(x,y,weather.foot));
+export function outsideTemperature(x,y,z,weather={},cooling=0){
+  return seaLevel(weather)-lapse*z-Math.max(cooling,weather.storm?5:5*cloudShade(x,y,weather.foot));
 }
 
 // Only the vent and the existing lists of moving and cooling lava supply
@@ -59,25 +46,21 @@ function makeGroundHeat({nx,ny,x0,y0,dx},lava){
 }
 
 export function makeTemperature(flow,air,lava,route){
-  const {bed,nx,x0,y0,dx}=flow;
+  const {bed}=flow;
   const direct=makeSnowLight(flow,route);
   const ground=makeGroundHeat(flow,lava),{heat}=ground;
-  const shade=new Float32Array(air.rainRate.length),width=Math.ceil(nx/airTileSide);
+  const {shade}=air;
   let base=0,sunlight=0,sx=0,sy=0,sz=0,heatReady=false;
   function* update(weather,pack){
     [sx,sy,sz]=sunVector(weather.sunAzimuth??340,weather.sunElevation??noonElevation);
-    base=seaLevel(weather,Math.max(0,sz));
+    base=seaLevel(weather);
     sunlight=weather.night||weather.snow||weather.storm||sz<=0?0:Math.min(1,4*sz);
-    for(let t=0;t<shade.length;t++){
-      const x=x0+(t%width+.5)*airTileSide*dx,y=y0+(Math.floor(t/width)+.5)*airTileSide*dx;
-      shade[t]=Math.max(rainStrength(air.rainRate[t]),cloudShade(x,y,weather.foot));
-    }
     heatReady=false;
     if(sunlight&&pack)yield* direct.update(sx,sy,sz);
     else sunlight=0;
   }
   // Phase depends on the air alone. Snow can fall onto a hot lava flow.
-  const airAt=k=>base-lapse*bed[k]-5*shade[air.tiles[k]];
+  const airAt=k=>base-lapse*bed[k]-air.cooling[air.tiles[k]];
   function groundTemperature(k){
     if(!heatReady){ground.update();heatReady=true}
     const cloud=shade[air.tiles[k]];

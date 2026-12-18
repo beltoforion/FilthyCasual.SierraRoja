@@ -55,7 +55,7 @@ const heal=route.heal=makeHealWave([water]);
 const v={},spot={x:416,y:0,angle:.5};
 const depth=new Float32Array(nx*ny).fill(3),zero=new Float32Array(nx*ny);
 const air=new Float32Array(Math.ceil(nx/8)*Math.ceil(ny/8));
-water.restoreWater({depth,soil:zero,snow:zero,wetTime:zero,quietTime:zero,vapour:air,cloud:air});
+water.restoreWater({depth,soil:zero,snow:zero,wetTime:zero,quietTime:zero,vapour:air,cloud:air,wetness:air});
 while(!water.water)water.step(0);
 resetBoat(v,route,spot);
 assert.equal(settleBoat(v,route),false);

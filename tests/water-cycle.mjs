@@ -103,6 +103,7 @@ const centre=9*nx+8;
   while(!next.water)next.step(0);
   assert.ok(Math.abs(next.levelAt(0,0)-w.levelAt(0,0))<1e-5);
   assert.equal(next.stressAt(0,0),w.stressAt(0,0));
+  for(const key of ['vapour','cloud','wetness'])assert.deepEqual(next.cycle.air[key],w.cycle.air[key]);
   assert.ok(next.start());
   assert.ok(Math.abs(next.levelAt(0,0)-w.levelAt(0,0))<1e-5);
   // Laguna regression: the two dry corners of a 16 m cell cannot

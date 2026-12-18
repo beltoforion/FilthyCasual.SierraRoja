@@ -18,10 +18,9 @@
 //
 // Only cells with molten lava (and their neighbours) are worked on: the cost of a
 // step follows the flow that is moving, not the field. Cold rock costs nothing.
-// The map has a fixed size: four floats per cell for the GPU (thickness, heat,
-// velocity), a coarse map of 24 m cells for light and distance, and the state on
-// the CPU; any number of eruptions add up in it. The ground under a cell is asked
-// of the world the first time lava comes near a block of cells.
+// Any number of eruptions share one fixed map. Each cell sends four values
+// to the GPU (thickness, heat and horizontal velocity). Ground is sampled
+// when lava first reaches a block of cells.
 //
 // "Reset Environment" (heal.js): the wave heals the map like the others. While it
 // runs the lava stays on the GPU and every splat lets it fade as the front passes;
@@ -29,9 +28,8 @@
 import {healTimes,healKeep} from './heal.js';
 
 // Metres per cell, cells per side of the map, cells per side of a tile sent to the GPU,
-// of a block whose ground is asked at once and of a block stored in the browser, and
-// fine cells per side of a cell of the coarse map.
-export const lavaCell=3,lavaSide=1472,lavaRows=1472,lavaTile=32,groundBlock=16,lavaBlock=64,lavaCoarse=8;
+// of a block whose ground is asked at once and of a block stored in the browser.
+export const lavaCell=3,lavaSide=1472,lavaRows=1472,lavaTile=32,groundBlock=16,lavaBlock=64;
 // Seconds of one step of the flow.
 export const lavaStep=.2;
 // Material of the lava. rho: density [kg/m3]; eta: viscosity at the vent [Pa s] and how
@@ -125,17 +123,16 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
   // Per cell: in the live list, touched this step, cooling, ever covered.
   const flag=new Uint8Array(cells),LIVE=1,TOUCHED=2,COOLING=4,COVERED=8;
   let liveCount=0,touchCount=0,coolCount=0;
-  // Tiles for the GPU, blocks for the store, the coarse map and its rows.
-  const tiles=n/lavaTile,blocks=n/lavaBlock,gn=n/lavaCoarse,gh=rows/lavaCoarse,tileCount=tiles*rows/lavaTile;
+  // Tiles for the GPU, blocks for the store.
+  const tiles=n/lavaTile,blocks=n/lavaBlock,tileCount=tiles*rows/lavaTile;
   // The tiles to send are a queue (first in, first out), so that none waits for ever.
   const gpuDirty=new Uint8Array(tileCount),gpuList=new Int32Array(tileCount),changed=new Set();
-  let gpuCount=0,gpuHead=0,coarseCount=0;
-  const coarseFlag=new Uint8Array(gn*gh),coarseList=new Int32Array(gn*gh);
-  const texels=new Float32Array(cells*4),coarse=new Uint8Array(gn*gh*4);
+  let gpuCount=0,gpuHead=0;
+  const texels=new Float32Array(cells*4);
   // Cells first covered since they were last handed out (for the fire and the buildings).
   const fresh=[];
   let wave=null,clock=0,sinceCool=0,erupted=0,lavaCells=0,rect=[0,0,-1,-1];
-  const map={x0,y0,n,rows,gh,cell,cells,texels,coarse,gn,tiles,base,rock,h,heat,glow,u,v,flush:false,
+  const map={x0,y0,n,rows,cell,cells,texels,tiles,base,rock,h,heat,glow,u,v,flush:false,
     get clock(){return clock},set clock(t){clock=t},
     // Volume poured out in all, molten cells now, cells with lava of any kind.
     get erupted(){return erupted},get flowing(){return liveCount},get cooling(){return coolCount},get covered(){return lavaCells},
@@ -143,7 +140,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
     get rect(){return rect},get healing(){return !!wave},get wave(){return wave},
     // Whether the shader has anything to read, and whether anything glows.
     get active(){return lavaCells>0},get glowing(){return liveCount>0||coolCount>0},
-    bytesGPU:cells*8+gn*gh*4,bytesCPU:cells*(4*15+4*3+1)+cells*16+gn*gh*4};
+    bytesGPU:cells*8,bytesCPU:cells*(4*16+4*3+1)+texels.byteLength};
   const at=(x,y)=>{
     const i=Math.floor((x-x0)/cell),j=Math.floor((y-y0)/cell);
     return i<0||j<0||i>=n||j>=rows?-1:j*n+i;
@@ -161,12 +158,10 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
     }
     return base[c];
   }
-  // A cell changed: for the GPU, the coarse map and the store (look: only what is seen).
+  // A cell changed: for the GPU and the store (look: only what is seen).
   function look(c){
     const i=c%n,j=(c-i)/n,t=Math.floor(j/lavaTile)*tiles+Math.floor(i/lavaTile);
     if(!gpuDirty[t]){gpuDirty[t]=1;gpuList[(gpuHead+gpuCount++)%gpuList.length]=t}
-    const g=Math.floor(j/lavaCoarse)*gn+Math.floor(i/lavaCoarse);
-    if(!coarseFlag[g]){coarseFlag[g]=1;coarseList[coarseCount++]=g}
   }
   function mark(c){
     look(c);
@@ -447,33 +442,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
   // Every tile is to be sent again; flush: the renderer sends the whole map at once.
   function allTiles(whole=false){
     gpuCount=gpuHead=0;for(let t=0;t<tileCount;t++){gpuDirty[t]=1;gpuList[gpuCount++]=t}
-    takeCoarse(true);if(whole)map.flush=true;
-  }
-  // The coarse map (24 m cells): r the glow of molten lava and hot rock, g the share of
-  // the cell under lava, b the mean height of the lava's surface there (metres, 0 to 255: the
-  // light of the lava reaches only so high over it), a the molten share. The coarse cells whose fine cells changed are worked out again; returns
-  // whether any was (force: all of them).
-  function takeCoarse(force=false){
-    if(force){coarseCount=0;for(let g=0;g<gn*gh;g++){coarseFlag[g]=1;coarseList[coarseCount++]=g}}
-    if(!coarseCount)return false;
-    const N=lavaCoarse*lavaCoarse;
-    for(let k=0;k<coarseCount;k++){
-      const g=coarseList[k],gi=g%gn,gj=(g-gi)/gn;
-      coarseFlag[g]=0;
-      let glow=0,lava=0,deep=0,melt=0;
-      for(let j=gj*lavaCoarse;j<(gj+1)*lavaCoarse;j++)for(let c=j*n+gi*lavaCoarse,e=c+lavaCoarse;c<e;c++){
-        const t=rock[c]+h[c];
-        if(t<=0)continue;
-        lava++;deep+=land(c)+t;
-        if(h[c]>0){glow+=map.glow[c]*map.glow[c];melt++}else glow+=.6*heat[c]*heat[c];
-      }
-      const o=4*g;
-      coarse[o]=Math.min(255,Math.round(255*Math.min(1,1.6*glow/N)));
-      coarse[o+1]=Math.round(255*lava/N);coarse[o+2]=Math.min(255,Math.max(0,Math.round(deep/Math.max(1,lava))));
-      coarse[o+3]=Math.round(255*melt/N);
-    }
-    coarseCount=0;
-    return true;
+    if(whole)map.flush=true;
   }
   // ---- The healing wave ----
   function beginHeal(w){endHeal();wave=w;quench()}
@@ -484,23 +453,26 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
     liveCount=0;owed=0;
   }
   // ---- The store ----
-  // The blocks changed since the last call ({key,bi,bj,rock,h,heat} or {key,gone}); during
+  // The blocks changed since the last call ({key,bi,bj,rock,h,heat,covered} or {key,gone}); during
   // the healing wave nothing (the store was emptied when it began).
   function takeChanges(){
     const out=[];
     if(wave){changed.clear();return out}
     for(const b of changed){
       const bi=b%blocks,bj=Math.floor(b/blocks),N=lavaBlock*lavaBlock;
-      const r=new Float32Array(N),m=new Float32Array(N),t=new Float32Array(N);
+      const r=new Float32Array(N),m=new Float32Array(N),t=new Float32Array(N),covered=new Uint8Array(N);
       let any=false;
       for(let q=0;q<lavaBlock;q++)for(let p=0;p<lavaBlock;p++){
         const c=(bj*lavaBlock+q)*n+bi*lavaBlock+p,k=q*lavaBlock+p;
-        if(rock[c]+h[c]<=0)continue;
+        // A cell crossed by a surge may only have a thin film left.
+        // Its first-contact damage must not fire again after reloading.
+        covered[k]=Number(!!(flag[c]&COVERED));
+        if(!covered[k]&&rock[c]+h[c]<=0)continue;
         r[k]=rock[c];m[k]=h[c];t[k]=heat[c];any=true;
       }
-      // Keep block keys relative to the original volcano grid for existing saves.
+      // Block coordinates are relative to the volcano.
       const x=bi-blockX,y=bj-blockY,key=x+','+y;
-      out.push(any?{key,bi:x,bj:y,rock:r,h:m,heat:t}:{key,gone:true});
+      out.push(any?{key,bi:x,bj:y,rock:r,h:m,heat:t,covered}:{key,gone:true});
     }
     changed.clear();
     return out;
@@ -509,12 +481,11 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
   function restore(rec){
     for(let q=0;q<lavaBlock;q++)for(let p=0;p<lavaBlock;p++){
       const k=q*lavaBlock+p;
-      if(!(rec.rock[k]+rec.h[k]>0))continue;
+      if(!rec.covered[k]&&!(rec.rock[k]+rec.h[k]>0))continue;
       const c=((rec.bj+blockY)*lavaBlock+q)*n+(rec.bi+blockX)*lavaBlock+p;
       land(c);
       rock[c]=rec.rock[k];h[c]=rec.h[k];heat[c]=rec.heat[k];glow[c]=h[c]>0?Math.min(heat[c],F.crustHeat*2):0;
-      // Covered as in the flow: where more than a film lies.
-      if(rock[c]+h[c]>.05)cover(c,false);
+      if(rec.covered[k])cover(c,false);
       if(h[c]>0)list(c);
       else if(heat[c]>.004&&!(flag[c]&COOLING)){flag[c]|=COOLING;cooling[coolCount++]=c}
       mark(c);
@@ -584,7 +555,7 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
   function takeSteam(){const out={amount:steamed,cells:steamCells.splice(0)};steamed=contacts=0;return out}
   // The k-th cell with molten lava (k below map.flowing), for the fumes over the flows.
   const liveCell=k=>live[k],coolCell=k=>cooling[k];
-  Object.assign(map,{at,centre,land,liveCell,coolCell,pour,heap,churn,shown,step,advance,height,thickness,stateAt,molten,takeFresh,setWall,takeTiles,allTiles,takeCoarse,
+  Object.assign(map,{at,centre,land,liveCell,coolCell,pour,heap,churn,shown,step,advance,height,thickness,stateAt,molten,takeFresh,setWall,takeTiles,allTiles,
     beginHeal,endHeal,quench,setWater,takeSteam,water,takeChanges,restore,clear,reground,spill,soften});
   return map;
 }

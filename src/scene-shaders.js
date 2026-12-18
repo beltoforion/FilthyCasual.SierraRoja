@@ -1,23 +1,13 @@
 // The D3D11 compiler's cost grows very rapidly with the amount of live code in
 // one program. Share passes (including the debug count), but keep unrelated
 // geometry generators apart. narrow() folds the batchKind guards before ANGLE.
-const groups=[[-3,-2,-1,6],[0],[1],[2,3,5,8],[4],[7,9],[10,11]];
-export function compactKey({batchKind}){
-  return {batchKind:groups.find(g=>g.includes(batchKind))??[batchKind]};
+export const sceneGroups=[[-3,-2,-1,6],[0],[1],[2,3,5,8],[4],[7,9],[10,11]];
+export function sceneKey({batchKind}){
+  return {batchKind:sceneGroups.find(g=>g.includes(batchKind))??[batchKind]};
 }
-
-// Keep the sea's swell, wind waves and the boat in sync. Approximate the
-// sheltered basin so each seaSurface call avoids an inlined polygon walk.
-export const compactBasin=`
-float harbourInside(vec2 p){
-  vec2 d=vec2(48.,70.)-abs(p-vec2(716.,33.));
-  return min(d.x,d.y);
-}
-float harbourShelter(vec2 p){return smoothstep(-8.,1.,harbourInside(p));}
-`;
 
 // Scenery and detached spray remain in the splat pass.
-export const compactSea=`
+export const seaScenery=`
   if(batchKind<=0){
     int mat=int(surface.a);
     // The harbour's mortar beds (+.5) would wash out the joints between nearby stones.
@@ -35,20 +25,21 @@ export const compactSea=`
     }
   }`;
 
-// Use the simulation maps directly. A single sample per effect replaces the
-// detailed deformation, crack, ember and debris calculations of the full path.
-export const compactEvents=`
+// Use the simulation maps directly, with one sample per effect.
+export const sceneEvents=`
   impactPlane=vec3(0);
   vec3 emission=vec3(0);
   if(batchKind<=0||batchKind==3||batchKind==4||batchKind==5||batchKind==7||batchKind==8){
     int mat=int(surface.a);
     if(s.w!=2.&&!noGround(mat)){
       bool placed=batchKind==3||batchKind==5||batchKind==8;
+      bool leaves=mat==M_shrubBranch||(s.w==4.&&mat==M_foliageMass)||(batchKind==3&&treeLeaf(mat,surface.rgb));
       vec2 at=placed?origin.xy:p.xy;
       if(impactAt(at,.35)){
         if(siteCode>0.&&(batchKind==0||batchKind==5))buildSite(p,color,batchKind==5?origin.z+(orientation*p.xyz).z:p.z);
         if(s.w==3.)impactPlane=vec3(impactHeight,impactSlope);
         float fall=max(impactFall,stormWind);
+        if(leaves&&(!placed||mat==M_shrubBranch))s.z*=1.-.94*fall;
         if(placed){
           origin.z+=impactHeight;
           if(batchKind==5){
@@ -61,7 +52,7 @@ export const compactEvents=`
         else{
           p.z+=impactHeight;
           // Storm and surge damage share the structural footprint, so the
-          // walls, windows and roof fall together in the compact passes too.
+          // walls, windows and roof fall together in every pass.
           if(batchKind==0&&impactFloor> -1000.&&impactFall>0.&&
              (mat==M_plain||mat==M_masonryStone||mat==M_houseRoom||mat==M_landmarkFar||
               (mat>=M_streetlampBulb&&mat<=M_aviationLight))){
@@ -72,7 +63,7 @@ export const compactEvents=`
             color=mix(color,vec3(.24,.205,.17),impactFall*.7);
           }
         }
-        if(batchKind==3&&impactScorch>0.&&treeLeaf(mat,surface.rgb))p.w*=1.-smoothstep(.15,.7,impactScorch);
+        if(leaves&&impactScorch>0.)p.w*=1.-smoothstep(.15,.7,impactScorch);
         color*=1.-.65*max(impactScorch,stormScour);
         emission+=vec3(1.,.28,.05)*impactGlow;
       }
@@ -80,52 +71,53 @@ export const compactEvents=`
       if(fireNow.y>.5&&fireRead(at,since,burn,severity,renewed)){
         float keep=fireHealed(at,renewed,0.,1.)*fireRecovery(since,severity,p,s);
         vec4 state=fireCurve(since,burn)*keep;
-        if(batchKind==3&&treeLeaf(mat,surface.rgb))p.w*=1.-keep*smoothstep(.35*burn,burn,since);
+        if(leaves)p.w*=1.-keep*smoothstep(.35*burn,burn,since);
         // Exposed rock takes soot. A burning cell must not light the
         // entire height of a basalt column as a flame.
         bool stone=mat==M_riftWall||mat==M_solidRock;
         color*=1.-(stone?.32:.82)*state.y;
         if(!stone)emission+=fireColour(fract(seconds*.8+dot(p.xy,vec2(.3,.4))))*state.x;
       }
-      // The trench wall stays rooted while the melt rises against it.
-      if(mat!=M_riftWall&&mat!=M_solidRock&&mat!=M_graniteDetail&&mat!=M_sandstoneDetail&&lavaNear(at,1.)){
+      // Only the terrain rises with the flow. Road paint, gravel, plants
+      // and the asphalt depth pass stay on the original ground and are
+      // buried together. Structures keep their anchors as the melt rises.
+      bool terrain=s.w==3.;
+      bool cover=batchKind==3||s.w==4.||batchKind==4||batchKind==7||batchKind==8||
+        mat==M_ground||mat==M_asphalt||mat==M_roadVerge||mat==M_mountainRoadPaint;
+      if((terrain||cover)&&lavaNear(at,1.)){
         vec4 flow=lavaRead(at);
-        float thick=flow.r*lavaKept(at,step(.14,flow.g));
-        float skin=smoothstep(.01,.25,thick);
-        if(batchKind==3&&treeLeaf(mat,surface.rgb))p.w*=1.-skin;
-        if(!placed)p.z+=thick;
-        if(s.w==3.)impactPlane.x+=thick;
-        if(skin>0.){
-          // Cooled clinker has grey faces, rusty weathering and dark joints.
-          // Let incandescent melt show through breaks in the crust.
-          float grain=lavaHash(vec3(floor(at*1.7),.7));
-          float rough=lavaNoise(at*.24)+.42*(grain-.5);
-          vec3 clinker=mix(vec3(.135,.145,.16),vec3(.34,.32,.305),smoothstep(.15,.83,rough));
-          clinker=mix(clinker,vec3(.34,.195,.116),smoothstep(.72,.93,lavaNoise(at*.064))*.72);
-          color=mix(color,clinker,skin);
-          float seam=1.-smoothstep(.02,.16,abs(rough-.56));
-          emission+=lavaGlowColour(flow.g)*flow.g*skin*(.17+.86*seam);
-          if(batchKind==4||batchKind==8)p.w*=1.-skin;
-        }
+        float keep=lavaKept(at,step(.14,flow.g));
+        float skin=lavaCover(flow.r)*keep;
+        if(terrain){
+          // The splat terrain used during world assembly has no mesh fragments.
+          p.z+=flow.r*keep;
+          impactPlane.x+=flow.r*keep;
+          color=mix(color,vec3(.195,.18,.18),skin);
+          emission+=lavaGlowColour(flow.g)*flow.g*skin;
+        }else if(batchKind==3&&!leaves){
+          // A trunk protruding through the crust is charred, still rooted below.
+          color*=1.-.7*skin;
+        }else p.w*=1.-skin;
       }
     }
   }`;
 
-export const compactLight=`
+export const sceneLight=`
   vec3 view=normalize(delta);
   bool lamp=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens
     ||surfaceType==M_headlampReflector||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp
     ||surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow||surfaceType==M_rainDrop
-    ||(surfaceType==M_wheelDust&&surface.r>1.01)||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight);
+    ||glowingParticle(surfaceType)||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight);
   if(sky){
     if(surfaceType==M_plain){if(batchKind==0)color=skyColourAt(view);}
-    else if(surfaceType!=M_sunDisc&&surfaceType!=M_star){
+    else if(surfaceType!=M_sunDisc&&surfaceType!=M_star&&!glowingParticle(surfaceType)){
       if(night)color*=vec3(.04,.05,.07);
       else color=cloudColour(color,.5);
     }
   }else if(!lamp&&batchKind!=6){
     vec3 n=vec3(0,0,1);
-    if(box)n=boxFacing;
+    if(surfaceType==M_shrubBranch)n=normalize(ax+az);
+    else if(box)n=boxFacing;
     else if(batchKind==0||batchKind==5||batchKind==9){
       float flatness;n=splatNormal(ax,ay,az,-delta,flatness);
       if(surfaceType==M_asphalt||surfaceType==M_ground)n=vec3(0,0,1);
@@ -140,8 +132,10 @@ export const compactLight=`
         color*=carShadowAt(world.xy);
         color*=1.-.42*trackPress;
       }
-      if(surfaceType==M_asphalt||pavedGrain){color*=1.-.35*litSwitch.z;localSnow*=.83;}
+      if(surfaceType==M_asphalt||pavedGrain){color*=1.-.35*surfaceWetness(showerAt(world.xy),localSnow,litSwitch.z,litLevel.w);localSnow*=.83;}
     }
+    if(surfaceType==M_shrubBranch)
+      leafLight=contentDetail.x*leafTranslucency(view,normalize(sunDirection),z)*leafGlow(color);
     if(localSnow>0.&&batchKind!=1&&batchKind!=2)
       color=mix(color,vec3(.93,.96,.99),localSnow*clamp(1.8*n.z,0.,.97)*(1.-trackPress));
     if(night)color*=nightLight(n)+.72*streetIllumination(world);
@@ -153,9 +147,8 @@ export const compactLight=`
       float strength=night?.70:mix(.055,.36,storm.x);
       color+=vec3(1.,.94,.76)*strength*beam*exp(-max(0.,r.y)/48.-dot(r.xz,r.xz)/max(1.,.04*r.y*r.y));
     }
-    if(surfaceType==M_houseRoom)houseGlow(surfaceType,surface,color,0.,max(impactRuin,impactFall),true);
+    if(surfaceType==M_houseRoom)houseGlow(surface,color,max(impactRuin,impactFall));
   }
-  if(surfaceType==M_wheelDust)blendWeight=surface.r>1.01?-4.:10.;
   if(surfaceType==M_harbour)blendWeight=harbourWeight(surface.a);
   if(batchKind==11)color=cellColour(surface.rgb,vec3(0));
   pigment.rgb=color+emission+morphGlow;

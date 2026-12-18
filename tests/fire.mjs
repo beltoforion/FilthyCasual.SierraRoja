@@ -2,8 +2,11 @@
 // fuels and weather (fire-world.js), the fixed pool (fire-pool.js), the shader text.
 import assert from 'node:assert/strict';
 import {makeFireMap,calm,fuels,fuelIndex,headRate,windShape,slopeFactor,fireCell,fireBlock,fireCurve,burnOf,burnCode,energies} from '../src/fire.js';
+import {M} from '../src/materials.js';
 import {makeFirePool,firePoolLimit,poolSlots} from '../src/fire-pool.js';
-import {fireShader} from '../src/fire-shader.js';
+import {makeFireFeed} from '../src/fire-shader.js';
+import {sceneEvents} from '../src/scene-shaders.js';
+import {fakeGl} from './fake-gl.mjs';
 import {makeWorldFire,igniters} from '../src/fire-world.js';
 import {makeHealWave} from '../src/heal.js';
 import {makeCourse} from '../src/world.js';
@@ -150,7 +153,7 @@ function extent(map,x,y){
   const big={x0:0,y0:0,nx:1200,ny:1200},w=air({wind:()=>[5,2]});
   const m=makeFireMap(big,()=>fuelIndex.brush);
   const bytes=[m.bytesGPU,m.bytesCPU];
-  assert.equal(m.bytesGPU,1200*1200*4+Math.ceil(1200/8)*Math.ceil(1200/8)*4,'vier Bytes je Zelle und die grobe Karte');
+  assert.equal(m.bytesGPU,1200*1200*4,'vier Bytes je Zelle');
   for(let y=100;y<2300;y+=12)m.ignite(200,y,5,w);
   m.advance(120,w);
   assert.ok(m.burning>10000,'ein riesiges Feuer: '+m.burning+' Zellen brennen');
@@ -237,6 +240,8 @@ function extent(map,x,y){
   const layered=pool.pack([380,380,2],true);
   assert.ok(layered.sky>0&&layered.world<packed.world,'Rauch vor Gelände und Wald zusammen einblenden');
   assert.ok(layered.world+layered.sky<=firePoolLimit);
+  for(let i=0;i<layered.world+layered.sky;i++)
+    assert.equal(layered.records[16*i+15],i<layered.world?M.flameVeil:M.smokeVeil,'Flammen und Rauch haben eigene Materialien');
   assert.ok(packed.world>800,'Flammen, Funken und Rauch am Feuer: '+packed.world);
   assert.ok(packed.world+packed.sky<=firePoolLimit);
   assert.equal(packed.records,records,'immer derselbe Puffer');
@@ -262,7 +267,7 @@ function extent(map,x,y){
   const route=makeCourse(),fire=makeWorldFire(route);
   const game={weather:'day',seconds:12,sunElevation:50,eye:[226,-54,8]};
   const cells=fire.nx*fire.ny;
-  assert.equal(fire.bytesGPU,cells*4+fire.gx*fire.gy*4);
+  assert.equal(fire.bytesGPU,cells*4);
   assert.ok(fire.bytesGPU<16*2**20,'unter 16 MiB auf der Grafikkarte');
   const fuelAt=(x,y)=>fuels[fire.fuelAt(fire.at(x,y))]?.name??'none';
   assert.equal(fuelAt(226,-54),'crop','das Weizenfeld');
@@ -299,9 +304,15 @@ function extent(map,x,y){
   // A meteor's rim and a lightning strike light dry vegetation.
   fire.clear();fire.frame(1/60,game);
   // After the storm the ground stays wet for a while and resists; then it has dried.
-  assert.ok(fire.air.soaked>.5);
+  // The same published film is sampled by the renderer and the fuel.
+  let film=.8;
+  route.hydrology={cycle:{},wetnessAt:x=>x<0?film:0,dampAt:()=>0,rainAt:()=>0,snowAt:()=>0};
+  assert.equal(fire.air.moist(-100,1650),film);
+  assert.ok(fire.air.moist(100,1650)<film);
   assert.equal(fire.lightAhead({x:-100,y:1650,angle:0}),'wet','nach dem Regen ist der Boden noch nass');
-  fire.air.soaked=0;
+  film=0;
+  assert.ok(fire.air.moist(-100,1650)<.1);
+  route.hydrology=null;
   assert.ok(fire.blast(-100,1650,8)>0,'der Kraterrand zündet');
   assert.ok(fire.strike(100,1700)>0,'ein Blitz zündet');
   // Ash dust: on burnt ground the wheels throw grey.
@@ -317,12 +328,20 @@ function extent(map,x,y){
   assert.deepEqual([...fire.air.slope(250,690)],here);
 }
 
-// The shader: the hooks the renderer calls, and nothing that needs a new program.
+// A single cell map supplies both the terrain and the scene. The
+// particle pool supplies the flames and smoke independently.
 {
-  assert.match(fireShader,/void fireSplat\(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 color,vec3 origin\)/);
-  assert.match(fireShader,/vec3 fireLight\(/);
-  assert.match(fireShader,/uniform highp sampler2D fireMap;/);
+  const gl=fakeGl(),map=makeFireMap(box,grass),feed=makeFireFeed(gl,map);
+  feed.bind();
+  assert.equal(feed.bytes,box.nx*box.ny*4);
+  assert.equal(gl.calls.filter(c=>c[0]==='texStorage2D').length,1);
+  map.ignite(401,401,3.2,air());
+  feed.bind();feed.uniforms(gl);
+  assert.ok(gl.calls.some(c=>c[0]==='texSubImage2D'));
+  assert.ok(gl.calls.some(c=>c[1]==='fireNow'&&c[3]===1));
   assert.equal(fireCell,2);
+  assert.match(sceneEvents,/fireRead\(at,since,burn,severity,renewed\)/);
+  assert.match(sceneEvents,/fireRecovery\(since,severity,p,s\)/);
 }
 
 // Round 2: a fire starts in one place and grows; water, wet banks and bare islands; the flames
@@ -371,12 +390,8 @@ function extent(map,x,y){
   assert.ok(far.sky>60,'Rauchsäule am Himmel: '+far.sky);
   const mean=(a,b)=>{let sum=0;for(let k=a;k<b;k++)sum+=far.records[16*k+12];return sum/(b-a)};
   assert.ok(mean(far.world+far.sky-20,far.world+far.sky)>mean(far.world,far.world+20)+.05,'die besonnten Ballen liegen obenauf');
-  for(let k=far.world;k<far.world+far.sky;k++)assert.ok(far.records[16*k+15]%1>.015,'jeder Rauchballen ist als Schleier markiert');
+  for(let k=far.world;k<far.world+far.sky;k++)assert.equal(far.records[16*k+15],M.smokeVeil,'jeder Rauchballen ist als Schleier markiert');
 
-  // The shader: flames are licks that rise from their plant; no beam, no tongue pulsing in place.
-  assert.match(fireShader,/void fireLick\(/);
-  assert.doesNotMatch(fireShader,/fireTongue/);
-  assert.match(fireShader,/float fireSurge\(vec2 at\)/);
   // The key: B (F flies the aeroplane).
   const {readFileSync}=await import('node:fs');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');

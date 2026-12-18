@@ -28,9 +28,12 @@ export function makeWaterCycle(flow,{reserve,marine,permeability,lava,route}){
   function weather(dt,forcing){return finishSteps(weatherSteps(dt,forcing))}
   function* weatherSteps(dt,forcing={}){
     const {storm,night}=forcing;
-    const precipitation=air.advance(dt,forcing);
+    air.advance(dt,forcing);
     const demand=evaporation*dt*(night ? .4 : 1)*(storm ? .08 : 1);
-    if(precipitation||snowPresent)yield* temperature.update(forcing,snowPresent);
+    yield* temperature.update(forcing,snowPresent);
+    // Refresh the open-water fraction during the existing terrain pass.
+    // Flooded valleys cool the next air column even after a channel moves.
+    air.wetCells.fill(0);
     const state={wet:false,packLeft:false,flakes:false};
     // Keep the numeric loop outside the generator. A full-island thaw
     // can pause between strips when the normal frame budget runs out.
@@ -47,6 +50,7 @@ export function makeWaterCycle(flow,{reserve,marine,permeability,lava,route}){
     for(let k=start;k<end;k++){
       const tile=air.tiles[k],input=air.external[tile]+air.rain[tile];
       precipitation+=air.external[tile];
+      if(depth[k]>.025)air.wetCells[tile]++;
       const frozen=input>0&&temperature.airAt(k)<0;
       const loss=frozen?0:demand;
       if(marine[k]){

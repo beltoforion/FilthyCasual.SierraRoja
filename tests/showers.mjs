@@ -4,13 +4,14 @@
 // knows no showers.
 import assert from 'node:assert/strict';
 import {showers,showerCells,showersOn,makeShowerMap,makeShowerFeed,addShowerSky,showerShader,
-  showerPeriod,showerMapSize,dryingTime,trailWetness,showerDeck,rainbowAngle} from '../src/showers.js';
-import {cumulusWind,godrayVisibility} from '../src/godrays.js';
+  showerPeriod,showerMapSize,trailWetness,showerDeck,rainbowAngle} from '../src/showers.js';
+import {godrayVisibility} from '../src/godrays.js';
 import {rainShader,showerRainWind} from '../src/weather.js';
 import {tsunamiGrid} from '../src/tsunami-flow.js';
-import {makeWaterAir,airTileSide} from '../src/water-air.js';
+import {makeWaterAir,airTileSide,cumulusWind,dryingTime} from '../src/water-air.js';
 import {rainNear} from '../src/tsunami-render.js';
-import {lightingShader,hazeShader} from '../src/lighting.js';
+import {sceneLight} from '../src/scene-shaders.js';
+import {hazeShader} from '../src/lighting.js';
 import {M} from '../src/materials.js';
 import {places} from '../src/regions.js';
 
@@ -96,29 +97,31 @@ const map=makeShowerMap();
   assert.ok(further>.1&&further<behind-.25,`450 m dahinter ${further.toFixed(2)}`);
   assert.ok(map.wetness(...at(c.radius+150,0))<.02,'vor dem Schauer trocken');
   assert.ok(map.wetness(...at(-c.radius-150,c.radius+140))<.02,'neben der Spur trocken');
-  // Whether the near drops have to be drawn: only within reach of some rain.
-  assert.ok(map.near(...at(0,0))>.9&&map.near(...at(c.radius+150,0))===0);
 }
-{ // The feed for the shaders: where the map lies, and nothing at the eye without showers.
+{ // The feed for the shaders: where the map lies, even when the clouds are disabled.
   const feed=makeShowerFeed(),place=feed.place(1234.5,1);
   assert.ok(place[0]>=-.5&&place[0]<.5&&place[1]>=-.5&&place[1]<.5&&near(place[2],1/showerPeriod,1e-12)&&place[3]===1);
   // A shader reads the map at xy*z - offset: the shower's middle lands on its texel of time 0.
   const c=showerCells(1234.5)[0],u=c.x*place[2]-place[0],u0=showers[0].x/showerPeriod+.5;
   assert.ok(near(u-Math.floor(u),u0-Math.floor(u0),1e-6));
-  assert.deepEqual(feed.at([c.x,c.y,2],[0,0,1],1234.5,0),[0,0,0,0]);
-  const here=feed.at([c.x,c.y,2],[0,0,1],1234.5,1);
-  assert.ok(here[0]>.95&&here[1]>.99&&here[2]>.99&&here[3]>.95);
+  assert.deepEqual(feed.place(1234.5,0),[...place.slice(0,3),0]);
 }
-{ // The fixed sky splats: rain shafts where it rains, and the rainbow's arc. Built once, the same each time.
+{ // Rain can form anywhere. Coverage comes from the current weather map.
   const collect=()=>{const list=[];return {list,add(...v){list.push(v)}}};
-  const a=collect(),b=collect(),made=addShowerSky(a,map);
-  addShowerSky(b,map);
+  const a=collect(),b=collect(),made=addShowerSky(a);
+  addShowerSky(b);
   assert.deepEqual(a.list,b.list);
-  assert.equal(a.list.length,made.shafts+made.rainbow);
-  assert.ok(made.shafts>800&&made.shafts<4000,`${made.shafts} Regenschleier`);
-  const shafts=a.list.filter(v=>v[12]===M.showerShaft),bow=a.list.filter(v=>v[12]===M.rainbow);
-  assert.equal(shafts.length,made.shafts);assert.equal(bow.length,made.rainbow);
-  for(const v of shafts)assert.ok(map.rain(v[0],v[1])>.18&&v[2]<showerDeck,'Schleier hängen unter der Wolke im Regen');
+  assert.equal(a.list.length,made.shafts+made.bases+made.rainbow);
+  const shafts=a.list.filter(v=>v[12]===M.showerShaft),bases=a.list.filter(v=>v[12]===M.rainCloud);
+  const bow=a.list.filter(v=>v[12]===M.rainbow);
+  assert.equal(shafts.length,2*bases.length);
+  assert.ok(bases.length>0&&bases.some(v=>!map.rain(v[0],v[1])));
+  for(const [i,base] of bases.entries()){
+    const stem=shafts[i*2];
+    assert.deepEqual(stem.slice(0,2),base.slice(0,2));
+    assert.ok(stem[2]<base[2]&&base[2]===showerDeck);
+  }
+  assert.equal(bow.length,made.rainbow);
   // Every splat of the bow stands rainbowAngle (and a little) off the +z axis it is built round.
   for(const v of bow){
     const angle=Math.acos(v[2]/Math.hypot(v[0],v[1],v[2]))*180/Math.PI;
@@ -128,10 +131,10 @@ const map=makeShowerMap();
 { // Only liquid precipitation triggers drops, even at a tile boundary.
   const air=makeWaterAir(tsunamiGrid),{x0,y0,dx}=tsunamiGrid;
   const edge=x0+(airTileSide-.5)*dx;
-  air.cloud.fill(.00999*airTileSide**2);
-  air.vapour.fill(.023*airTileSide**2);
+  // The eastern and northern edge tiles have fewer samples.
+  for(const t of air.tiles){air.cloud[t]+=.00999;air.vapour[t]+=.023}
   air.advance(1,{});
-  assert.ok(air.cover(0)>.83);
+  assert.ok(air.cover[0]>.83);
   assert.equal(rainNear(air,x0,y0),0);
   air.cloud.fill(0);air.vapour.fill(0);
   air.advance(.5,{showers:x=>Number(x<edge)});
@@ -153,12 +156,14 @@ const map=makeShowerMap();
   // ground, the haze and the light shafts read the showers.
   assert.match(showerShader,/vec4 showerAt\(vec2 xy\)/);
   // Incoming shower fronts and condensate from the local water cycle.
-  assert.match(rainShader,/bool flakes=showerEye\.w>\.5/);
-  assert.match(rainShader,/if\(snow\.y<\.5\)opacity\*=fallingRain\(at\.xy\)/);
+  assert.match(rainShader,/bool flakes=snow\.z>\.5/);
+  assert.match(rainShader,/opacity\*=fallingRain\(at\.xy\)/);
+  assert.match(rainShader,/rainBase\(at\.xy/);
+  assert.doesNotMatch(hazeShader,/hazeCloudFloor|rain\s*\+=|float veil=/,'no second rain curtain clipped at the sky');
   assert.ok(near(showerRainWind[0]*cumulusWind[1]-showerRainWind[1]*cumulusWind[0],0,.01),'der Schauerregen fällt mit dem Wolkenwind');
-  assert.match(lightingShader,/float groundWet=0\.;/);
-  assert.match(lightingShader,/float wet=groundWet\*paved;/);
+  assert.match(showerShader,/fixedWet\+localGain\*column\.g/);
+  assert.match(sceneLight,/surfaceWetness\(showerAt\(world\.xy\),localSnow,litSwitch\.z,litLevel\.w\)/);
   assert.match(hazeShader,/uniform vec4 hazeShowers;/);
-  assert.match(godrayVisibility,/uniform vec4 godrayShowers;/);
+  assert.match(godrayVisibility,/uniform vec4 showers;/);
 }
 console.log(`showers ok (${showers.length} Schauer, Durchmesser ${showers.map(c=>Math.round(2*c.radius)).join(', ')} m)`);

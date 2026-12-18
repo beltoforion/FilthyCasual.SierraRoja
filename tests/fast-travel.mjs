@@ -298,7 +298,7 @@ function smoothRun(log,dt=1/120){
   // (The dust is the plane's or the car's, both only while no journey runs.)
   for(const part of ['if(driving)tracks.roll(vehicle,snowCover);','if(driving){if(vehicle.flying)wheelDust.emitPlane(vehicle,dt,snowCover);else wheelDust.emit(vehicle,dt,snowCover)}',
     'const driver=wasAloft||!travel.claims?nobody:vehicle;',
-    'if(!circuit)traffic.step(dt,driver,freeCam.active?{x:freeCam.eye[0],y:freeCam.eye[1]}:driver);','wheelDust.clear();tracks.clearPath();','travel.go(atStorm(p),vehicle);'])assert.ok(main.includes(part),part);
+    'if(!circuit)traffic.step(dt,driver);','wheelDust.clear();tracks.clearPath();','travel.go(atStorm(p),vehicle);'])assert.ok(main.includes(part),part);
   // The plane travels as the plane and arrives flying, over the point clicked on the map too.
   for(const part of ['planeTrip()?arriveFlying(vehicle,route,','body:form=>form===plane.form?planeBody:null','vehicle.planeShare=planeTrip()?1:plane.share()'])
     assert.ok(main.includes(part),part);

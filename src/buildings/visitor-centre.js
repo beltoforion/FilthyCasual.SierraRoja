@@ -19,7 +19,7 @@
 // whole (eruption.js, meteor.js fell), a meteor or the tornado as well, and the healing wave
 // raises it again; the lava store brings it down again after a reload. Walls, posts, cars and
 // trees stop the car (obstacles); the car park is paved for the physics and grows no grass
-// (visitorPaving, as route.yosemitePaved).
+// (visitorPaving, as route.hardstanding).
 //
 // The ground: visitorTerrace levels a rectangle of the fan in two terraces, the car park and,
 // 0.96 m higher behind the retaining wall, the forecourt, the building and its terrace; its

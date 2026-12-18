@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {makeEruption} from '../src/eruption.js';
-import {chooseRun,fractures,tindars,vent,legacyRun,ridge,makeFaults} from '../src/rift.js';
+import {chooseRun,fractures,tindars,vent,ridge,makeFaults} from '../src/rift.js';
 import {random} from '../src/cloud.js';
 
 const rng=random(247),pick=()=>rng(0,1),seen=new Set(),lengths=new Set();
@@ -55,6 +55,4 @@ assert.deepEqual(copy.segment,a);assert.equal(copy.faults.data.findIndex((v,i)=>
 assert.equal(copy.map.covered,e.map.covered);
 assert.equal(copy.displacement(...xy(b)),e.displacement(...xy(b)));
 copy.clear();assert.equal(copy.displacement(...xy(a)),0);
-copy.restore({key:'state',split:-1,front:762,t:-1});
-assert.deepEqual(copy.segment,legacyRun);assert.ok(copy.displacement(...xy(legacyRun))>6);
-console.log('Different faults, reactivation, local heat, save, reset and legacy save verified.');
+console.log('Different faults, reactivation, local heat, save and reset verified.');

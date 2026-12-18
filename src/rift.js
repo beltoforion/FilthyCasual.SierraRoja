@@ -71,14 +71,14 @@ function footprint(run){
   return [...cells.values()].filter(c=>c.depth>0).sort((a,b)=>a.along-b.along);
 }
 export function makeFaults(){
-  let data=null,version=0,run=null,cells=[],first=0;
-  let dirty=null;
-  function paint(next,front,hot){
+  let data=null,version=0,dirty=null;
+  // Concurrent opening fronts each scan their own footprint just once.
+  const opening=new Map();
+  function paint(run,front,hot){
     data??=new Uint8Array(fieldSize*fieldSize*4);
-    if(run!==next||!hot||front<cells[first]?.along){
-      if(run!==next)cells=footprint(next);
-      run=next;first=0;
-    }
+    const cursor=opening.get(run)??{cells:footprint(run),first:0};
+    const cells=cursor.cells;
+    let first=hot?cursor.first:0;
     let left=fieldSize,bottom=fieldSize,right=-1,top=-1;
     for(let i=first;i<cells.length;i++){
       const {along,k,depth,core}=cells[i];
@@ -89,11 +89,13 @@ export function makeFaults(){
       if(cut>data[k+2]||(cut===data[k+2]&&cut&&Math.round(255*f)>data[k])){
         data[k]=Math.round(255*f);data[k+1]=Math.round(255*core);data[k+2]=cut;
       }
-      data[k+3]=hot?Math.round(f*255):0;
+      data[k+3]=hot?Math.max(data[k+3],Math.round(f*255)):0;
       const a=k/4%fieldSize,b=Math.floor(k/4/fieldSize);
       left=Math.min(left,a);bottom=Math.min(bottom,b);right=Math.max(right,a);top=Math.max(top,b);
     }
-    if(!hot)first=0;
+    if(!hot)opening.clear(); // Surviving fronts will repaint any intersections.
+    else if(front>=run.length+12)opening.delete(run);
+    else{cursor.first=first;opening.set(run,cursor)}
     if(right<left)return;
     version++;
     if(dirty){left=Math.min(left,dirty.left);bottom=Math.min(bottom,dirty.bottom);right=Math.max(right,dirty.right);top=Math.max(top,dirty.top)}
@@ -108,7 +110,7 @@ export function makeFaults(){
   return {paint,drop:(x,y)=>16*sample(x,y,2),heat:(x,y)=>sample(x,y,3),
     get version(){return version},get data(){return data},
     changes(){const r=dirty;dirty=null;return r},
-    clear(){data=null;cells=[];run=dirty=null;first=0;version++}};
+    clear(){data=dirty=null;opening.clear();version++}};
 }
 export const riftProfileShader=`
 uniform highp sampler2D riftMap;

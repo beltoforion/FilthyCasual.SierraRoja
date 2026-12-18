@@ -1,3 +1,5 @@
+import {M} from './materials.js';
+import {addShoot} from './shrub.js';
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {smooth} from './regions.js';
 import {due} from './engine/steps.js';
@@ -35,23 +37,29 @@ function plantModel(kind,seed){
   const c=new Cloud(512),rand=random(seed),fine=[],surface=[];
   const twig=(a,b,w,col,r=w)=>fine.push([a,b,w,col,r]);
   if(kind==='brush'){
+    const shoots=[];
     for(let arm=0;arm<12;arm++){
       const a=arm*2.39+rand(-.31,.31),radius=rand(.38,1.08),h=rand(.68,1.39);
-      const fork=at(root,a,.30*radius,.44*h);
-      c.stroke(root,fork,.047,wood);
+      const fork=at(root,a,.30*radius,.33*h);
+      c.stroke(root,fork,.034,wood);
+      // The dry centre remains visible between outward fans of sage.
+      const base=arm%3!==0;
+      shoots.push([base?root:fork,a+rand(-.3,.3),radius*(base?.77:.47),.17,
+        (base?.31:.12)*h,shade(sage[arm%4],.73)]);
       for(const wing of [-1,1]){
-        const dir=a+wing*rand(.24,.69),tip=at(fork,dir,.64*radius,.48*h);
-        c.stroke(fork,tip,.027,wood);
-        for(let k=0;k<4;k++){
-          const b=at(tip,dir+rand(-1.6,1.6),rand(.12,.27),rand(-.05,.18));
-          c.stroke(tip,b,.071,sage[(arm+k)%4],.86,0,.052);
-          for(let j=0;j<3;j++){
-            const l=at(b,dir+rand(-2,2),rand(.045,.15),rand(-.043,.08));
-            twig(b,l,.022,sage[(arm+j+1)%4],.014);
-          }
+        const dir=a+wing*rand(.24,.69),tip=at(fork,dir,.39*radius,.33*h);
+        c.stroke(fork,tip,.019,wood);
+        const leaf=sage[(arm+(wing>0?1:0))%4];
+        c.add(...at(tip,dir,.15,.2*h),.24,.15,.21*h,leaf,dir,.82,8,0,0,M.farStandIn);
+        for(const side of [-1,0,1]){
+          const reach=side?rand(.24,.42):rand(.13,.23),rise=h*(side?rand(.17,.33):rand(.36,.52));
+          shoots.push([tip,dir+side*rand(.65,1.1),reach,rand(.12,.18),rise,shade(leaf,rand(.8,1.19))]);
         }
       }
     }
+    const coarse=c.count;
+    for(const shoot of shoots)addShoot(c,...shoot);
+    return {cloud:c,coarse,tree:false};
   }else if(kind==='yucca'){
     const trunk=rand(.21,.49),crown=[0,0,trunk];
     c.stroke(root,crown,.11,rgb('80684e'));

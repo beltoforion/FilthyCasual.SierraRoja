@@ -8,14 +8,12 @@ import {mapBox} from './meteor.js';
 import {zoneAt} from './zones.js';
 import {fieldAt} from './farmland.js';
 import {suppliedDepth} from './water-boundary.js';
-import {townGravel} from './regions.js';
+import {bareGround} from './land-surface.js';
 import {slopes} from './world.js';
-import {townscapePaving} from './townscape.js';
-import {cliffBare} from './cliffs.js';
 import {duneCover} from './dunes.js';
 import {windAt,bearing,bearingName} from './compass.js';
 import {lightning} from './weather.js';
-import {dryingTime} from './showers.js';
+import {showersOn} from './showers.js';
 import {trackCell,trackTile} from './tracks.js';
 import {volcanoFloorMoisture} from './volcano.js';
 
@@ -76,9 +74,7 @@ export function worldFuel(route,tracks=null){
     return flat/(n*n);
   }
   return function fuelOf(x,y){
-    if(route.pavementDistance(x,y)<=0)return 0;
-    if(Math.max(townGravel(x,y),townscapePaving(x,y),route.yosemitePaved?.(x,y)??0,route.shrine?.gravel(x,y)??0,cliffBare(x,y),
-      route.castle?.paving(x,y)??0,route.rockBare?.(x,y)??0)>.5)return 0;
+    if(route.pavementDistance(x,y)<=0||bareGround(route,x,y)>=.5)return 0;
     if(underRoof(x,y))return 0;
     const w=route.hydrology;
     let reeds=false;
@@ -127,8 +123,8 @@ export const igniters={...energies,lightning:1.2,lava:Infinity,bomb:.6};
 export function makeFireWeather(route){
   // wind: a wind given from outside ([x,y] m/s) in place of the weather's (bench, tests).
   const state={weather:'day',supercell:false,foot:null,seconds:0,showers:null,showersOn:true,wind:null};
-  // How wet the land is after a thunderstorm (dries like the roads, showers.js).
-  let soaked=0;
+  // Static previews have a prescribed front but no simulation clock.
+  const preview=()=>showersOn(state.weather,state.showersOn)?state.showers:null;
   // The fire asks wind and slope for every burning cell. Both are kept per patch of land
   // (16 m for the wind, for a second; 4 m for the slope, for good) in tables of fixed
   // size, and handed out in one array each: nothing is built per cell.
@@ -152,20 +148,14 @@ export function makeFireWeather(route){
     // or a soil damp of its own (soilMoisture). Every ignition is measured against it by its
     // energy (fire.js, energies; igniters below).
     moist(x,y){
-      if(state.weather==='storm')return 1;
-      if(route.hydrology?.waterAt?submerged(route.hydrology,x,y):route.hydrology?.levelAt(x,y)!=null)return 1;
-      let m=Math.max(.8*soaked,soilMoisture(x,y),route.hydrology?.dampAt(x,y)??0);
-      const map=state.showers;
-      if(map&&state.showersOn&&(state.weather==='day'||state.weather==='night'))
-        m=Math.max(m,map.rain(x,y,state.seconds),.75*map.wetness(x,y,state.seconds));
-      return Math.min(1,m);
+      const water=route.hydrology;
+      if(water?.waterAt?submerged(water,x,y):water?.levelAt?.(x,y)!=null)return 1;
+      const film=water?.cycle?water.wetnessAt(x,y):state.weather==='storm'?1:preview()?.wetness(x,y,state.seconds)??0;
+      return Math.max(film,soilMoisture(x,y),water?.dampAt(x,y)??0);
     },
     rainAt(x,y){
-      if(route.hydrology?.snowingAt?.(x,y))return 0;
-      if(state.weather==='storm')return 1;
-      const map=state.showers;
-      const local=map&&state.showersOn&&(state.weather==='day'||state.weather==='night')?map.rain(x,y,state.seconds):0;
-      return Math.max(local,route.hydrology?.rainAt(x,y)??0);
+      if(route.hydrology?.cycle)return route.hydrology.rainAt(x,y);
+      return state.weather==='storm'?1:preview()?.rain(x,y,state.seconds)??0;
     },
     slope(x,y){
       const i=Math.floor(x/4),j=Math.floor(y/4),key=(i&0xFFFF)<<16|j&0xFFFF,slot=(Math.imul(i,73856093)^Math.imul(j,19349663))&(slots-1);
@@ -180,7 +170,6 @@ export function makeFireWeather(route){
       now+=game.weather!==state.weather||!!game.supercell!==!!state.supercell||game.wind!==undefined&&game.wind!==state.wind?2+dt:dt;
       Object.assign(state,game);
       const storm=state.weather==='storm';
-      soaked=storm?Math.min(1,soaked+dt/25):soaked*Math.exp(-dt/dryingTime);
       weather.rain=storm?1:0;
       weather.snow=game.snowCover??0;
       // A dry sunny afternoon burns best; the night air is damp, a thunderstorm's more so.
@@ -188,7 +177,7 @@ export function makeFireWeather(route){
       weather.dry=storm||state.weather==='snow'?.5:game.night||state.weather==='night'?.6:.72+.28*sun;
       return weather;
     },
-    get soaked(){return soaked},set soaked(v){soaked=v},state};
+    state};
   return weather;
 }
 

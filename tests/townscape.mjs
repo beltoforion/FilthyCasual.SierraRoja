@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape} from '../src/world.js';
 import {M} from '../src/materials.js';
+import {collectLandBatches} from '../src/far-land.js';
 import {officeStorey} from '../src/town-templates.js';
 
 const route=makeCourse(),land=makeLandscape(route);
@@ -17,6 +18,33 @@ assert.ok(towers.length>=6,'Hochhäuser');
 const ground=b=>route.surface((b.x0+b.x1)/2,(b.y0+b.y1)/2);
 assert.ok(towers.some(b=>b.top-ground(b)>20*officeStorey),'ein Turm mit 20 Geschossen');
 assert.ok(towers.every(b=>b.top-ground(b)>8*officeStorey),'jeder Turm hat mindestens 8 Geschosse');
+
+// A roof used to be replaced by every eighth box, scaled up by sqrt(8).
+// It must stay complete, including where both scenery ranges overlap.
+{
+  const cam={eye:[0,0,70],forward:[1,0,0],right:[0,1,0],up:[0,0,1]};
+  const view={cam,hf:1,vf:.5,lift:51,lod:1,farFade:[520,550,900,1150]};
+  for(const x of [100,515,535,550,575,950]){
+    const roof={x,y:0,z:58,r:12,layer:8,first:105,count:37,boxes:true};
+    const volume=[];
+    const fade=collectLandBatches([roof,{...roof,layer:12},{...roof,layer:15}],view,[],volume);
+    const shell=volume.filter(b=>b.fade===fade);
+    assert.equal(shell.length,1);
+    assert.equal(shell[0].first,roof.first);
+    assert.equal(shell[0].count,roof.count);
+    assert.equal(shell[0].air,1,'no skipping or scaling of roof boxes');
+    assert.ok(fade[1]<=0);
+    assert.deepEqual(fade.slice(2),view.farFade.slice(2));
+    assert.equal(volume.length,x===100?2:1,'interiors and fine details stay local');
+  }
+  const group={x:690,y:0,z:58,r:12,layer:8,first:1,count:37};
+  const volume=[];
+  collectLandBatches([group],view,[],volume);
+  assert.equal(volume[0].air,8,'soft scenery still uses the cheaper far view');
+  const nearOnly=[];
+  collectLandBatches([{...group,boxes:true}],{...view,farFade:null},[],nearOnly);
+  assert.equal(nearOnly.length,0);
+}
 
 // Nothing stands on a road: the outline keeps clear of every carriageway.
 const obstacleNear=(x,y)=>{

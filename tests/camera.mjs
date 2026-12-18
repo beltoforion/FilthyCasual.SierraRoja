@@ -6,8 +6,12 @@ import {cameraTarget,cameraFrame} from '../src/camera.js';
 
 const route=makeCourse();
 const {locations,photoLocations}=makeLocations(route);
-assert.equal(locations.length,18,'Fünf Orte aus places, Valle del Granito, Schrein, Herbstwald, Steilküste, Burg, Birkenmoor, Tornado, Hafen, See, Hängebrücke, Vulkan, Besucherzentrum und Cortijo');
-assert.equal(photoLocations.size,61,'Fotostationen, darunter #cortijo und #cortijo-noche');
+assert.equal(locations.length,19,'Reiseziele auf der Weltkarte');
+assert.equal(photoLocations.size,67,'Fotostationen');
+for(const key of ['#promenade','#helados','#cafe-clara','#surf','#seebruecke','#cortijo','#cortijo-noche'])
+  assert.ok(photoLocations.has(key),key);
+const {x,y,angle}=locations.find(p=>p.name==='La Grieta');
+assert.deepEqual(photoLocations.get('#spalte'),{x,y,angle},'La Grieta hat denselben Blickwinkel bei Reise und Foto');
 for(const place of [...locations,...photoLocations.values()])
   for(const key of ['x','y','angle'])assert.ok(Number.isFinite(place[key]),key);
 assert.equal(photoLocations.get('#gewitter').weather,'storm');

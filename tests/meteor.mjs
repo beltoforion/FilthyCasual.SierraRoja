@@ -1,9 +1,8 @@
 // Meteor craters: the profile, the world-wide impact map the shader and the
 // physics read, the car in the bowl, and restoring craters from the stored list.
 import assert from 'node:assert/strict';
-import {craterShape,craterReach,makeImpactMap,makeMeteors,fallTime,impactCell,impactShader} from '../src/meteor.js';
-import {lavaShader} from '../src/lava-shader.js';
-import {fireShader} from '../src/fire-shader.js';
+import {craterShape,craterReach,makeImpactMap,makeMeteors,fallTime,impactCell,recentLimit,settleAge} from '../src/meteor.js';
+import {sceneEvents} from '../src/scene-shaders.js';
 import {materials,M} from '../src/materials.js';
 import {makeCourse} from '../src/world.js';
 import {stepVehicle,resetVehicle} from '../src/physics.js';
@@ -25,14 +24,29 @@ import {makeWheelDust} from '../src/wheel-dust.js';
 {
   const glsl=materials.glsl(),body=glsl.match(/bool noGround\(int m\)\{\s*return ([^;]*);/);
   assert.ok(body,'die Gruppe „kein Boden“ steht bei den Materialien');
-  const noGround=new Function('m',`return ${body[1].replace(/M_(\w+)/g,(_,n)=>{assert.ok(n in M,n);return M[n]})};`);
+  const particle=glsl.match(/bool isParticle\(int m\)\{return ([^;]*);/);
+  const expr=body[1].replace('isParticle(m)',`(${particle[1]})`);
+  const noGround=new Function('m',`return ${expr.replace(/M_(\w+)/g,(_,n)=>{assert.ok(n in M,n);return M[n]})};`);
   for(const name of ['seaWater','seaFoam','surfFoam','cliffSurf','pondWater','pondRipple','moatWater','inlandWater',
-    'waterfallRivulet','waterfallSpray','waterfallSheet','wheelDust','mistBank','rainDrop'])assert.ok(noGround(M[name]),`${name} ist kein Boden`);
+    'waterfallRivulet','waterfallSpray','waterfallSheet','wheelDust','wakeFoam','wakeSpray','meteorFire','airDebris','smokeVeil','flameVeil','mistBank','rainDrop'])assert.ok(noGround(M[name]),`${name} ist kein Boden`);
   for(const name of ['ground','asphalt','plain','masonryStone','pineCrown','solidRock','harbour','houseRoom'])assert.ok(!noGround(M[name]),`${name} ist Boden oder steht darauf`);
-  for(const [name,shader] of [['Meteor',impactShader],['Lava',lavaShader],['Feuer',fireShader]]){
-    assert.match(shader,/if\(noGround\(m\)/,`${name} fragt die gemeinsame Gruppe`);
-    assert.doesNotMatch(shader,/m==M_(seaWater|moatWater|inlandWater|cliffSurf|rainDrop)/,`${name} führt keine eigene Wasserliste`);
-  }
+  const guard=sceneEvents.indexOf('!noGround(mat)');
+  assert.ok(guard>=0);
+  for(const call of ['impactAt(','lavaRead(','fireRead('])
+    assert.ok(sceneEvents.indexOf(call)>guard,call+' checks the shared material group');
+  assert.doesNotMatch(sceneEvents,/mat==M_(seaWater|moatWater|inlandWater|cliffSurf|rainDrop)/);
+}
+
+// The red channel is free to carry any intensity, independently of particle type.
+{
+  const dust=makeWheelDust(()=>[.6,.5,.4]);
+  dust.burst('dust',0,0,2,0,0,0,[2,1,1]);
+  dust.burst('fire',0,0,2,0,0,0,[.4,.2,.1]);
+  dust.step(.1);
+  const {count,records}=dust.pack();
+  assert.equal(count,2);
+  assert.equal(records[15],M.wheelDust);
+  assert.equal(records[31],M.meteorFire);
 }
 
 const route=makeCourse();
@@ -67,6 +81,28 @@ assert.equal(map.height(250,0),0,'ohne Einschlag bleibt der Boden');
   map.clear();
 }
 
+// More flights than shader slots. All land on time, even while previous shocks are active.
+{
+  const meteors=makeMeteors(route,makeWheelDust(()=>[.6,.5,.4]),map);
+  const hits=Array.from({length:recentLimit+3},(_,n)=>[240-80*n,2]);
+  for(const [x,y] of hits)assert.equal(meteors.dropAt(x,y,0),true);
+  assert.equal(map.recent().length,hits.length);
+  assert.equal(map.takeNew().length,hits.length);
+  meteors.step(.1,fallTime-.01);
+  const particles={count:8,records:new Float32Array(16*8)};
+  assert.equal(meteors.pack(particles).count,8,'auch bei vielen Meteoren bleibt der Partikelpuffer begrenzt');
+  for(const [x,y] of hits)assert.equal(map.height(x,y),0,'vor der Landung entsteht kein Krater');
+  meteors.step(.5,fallTime+.49);
+  assert.equal(map.uniforms(map.time).recent.length,4*recentLimit);
+  for(const [x,y] of hits)assert.ok(map.height(x,y)<-1.5,'alle Meteore schlagen ein');
+  assert.equal(meteors.dropAt(240,150,map.time),true,'ein weiterer Start während der Druckwellen');
+  assert.equal(map.height(240,150),0);
+  meteors.step(5,map.time+fallTime+settleAge+.1);
+  assert.ok(map.height(240,150)<-1.5);
+  assert.equal(map.recent().length,0);
+  map.clear();map.time=0;
+}
+
 // Physics: the car feels the crater only after the impact, and can drive into the bowl.
 {
   const dust=makeWheelDust(()=>[.6,.5,.4]),meteors=makeMeteors(route,dust,map);
@@ -82,7 +118,7 @@ assert.equal(map.height(250,0),0,'ohne Einschlag bleibt der Boden');
       const {count,records}=meteors.pack(full);
       assert.equal(count,2048);
       const head=16*(count-6);
-      assert.equal(records[head+15],M.wheelDust);
+      assert.equal(records[head+15],M.meteorFire);
       assert.ok(records[head+3]>.9&&records[head+12]>1);
       assert.ok(records[head+2]<records[16*(count-1)+2]);
     }

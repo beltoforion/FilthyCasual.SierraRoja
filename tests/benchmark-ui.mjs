@@ -28,16 +28,16 @@ try{
     return request.fulfill({path:new URL('..'+path,import.meta.url).pathname});
   });
   await page.goto('http://127.0.0.1:8173/');
-  const setup=shaders=>page.evaluate(async shaders=>{
+  const setup=()=>page.evaluate(async()=>{
     const {bindBenchmark}=await import('./src/benchmark-ui.js');
     const debug=document.querySelector('#debug');
     debug.hidden=false;
     document.querySelector('#benchmark').disabled=false;
     window.runs=[];
     const route={length:6616,at:s=>({x:30*Math.sin(s/6616*2*Math.PI),y:30*Math.cos(s/6616*2*Math.PI)})};
-    bindBenchmark({route,shaders,map:(x,y)=>[x,-y],load:{totalMs:3400},start(){debug.hidden=true},finish(result){debug.hidden=false;window.runs.push(result)}});
-  },shaders);
-  await setup('compact');
+    bindBenchmark({route,map:(x,y)=>[x,-y],load:{totalMs:3400},start(){debug.hidden=true},finish(result){debug.hidden=false;window.runs.push(result)}});
+  });
+  await setup();
   const button=page.locator('#benchmark');
   const layout=await page.locator('.debug-actions button').evaluateAll(nodes=>nodes.map(n=>[n.offsetTop,n.scrollWidth<=n.clientWidth]));
   assert.equal(layout.length,3);
@@ -64,11 +64,11 @@ try{
   await page.frames()[1].evaluate(()=>parent.postMessage({progress:.5},location.origin));
   await page.waitForFunction(()=>document.querySelector('#benchmark-progress').value===.5);
   const complete=score=>page.frames()[1].evaluate(async score=>{
-    const {makeGameplayBenchmark,benchmarkWorld}=await import('./src/benchmark-ui.js');
+    const {makeGameplayBenchmark}=await import('./src/benchmark-ui.js');
     const route={at:y=>({x:0,y,nx:1,ny:0,curvature:0}),traffic:[],weather:'day',length:6616};
     const car={x:0,y:0,angle:0,speed:30,distance:0};
     const lap=makeGameplayBenchmark(route,document.createElement('canvas'),{step(){}},{
-      zoneName:(_x,y)=>y<100?'Forest':'Desert',gpu:{renderer:'Test GPU'},compact:benchmarkWorld.shaders!=='full',load:{totalMs:1200}});
+      zoneName:(_x,y)=>y<100?'Forest':'Desert',gpu:{renderer:'Test GPU'},load:{totalMs:1200}});
     for(let i=0;i<360;i++)lap.input(car);
     for(let frame=0;frame<1700;frame++){
       if(lap.frame(frame*(1000/60)*(1000/score),3+frame/60,car))return;
@@ -82,6 +82,11 @@ try{
   assert.match(await page.locator('#benchmark-system').innerText(),/3.4 s.*1.2 s.*Test CPU.*Test GPU/s);
   assert.equal(archived.length,1);
   assert.equal(archived[0].displayMode,'windowed');
+  assert.equal(archived[0].quality,'niedrig');
+  assert.equal(archived[0].mirror,true);
+  assert.equal(archived[0].primitive,'gauss');
+  assert.equal(archived[0].size,.7);
+  assert.equal(archived[0].opacity,1);
   assert.equal(archived[0].frameSamples.length,archived[0].frames);
   assert.equal(archived[0].sections.length,66);
   assert.match(await page.locator('#benchmark-worst').innerText(),/Forest/);
@@ -103,25 +108,20 @@ try{
   await page.keyboard.press('Escape');
   assert.equal(archived.length,1);
   assert.match(await page.locator('#benchmark-options').textContent(),/Windowed/);
-  assert.equal(archived[0].compiledShaders,'compact');
-  assert.equal(archived[0].shaders,'compact');
-  assert.match(await page.locator('#benchmark-system').innerText(),/Shaders · Compact\n/);
   assert.match(await page.locator('#benchmark-options').textContent(),/Low.*6.62 km/);
   assert.equal(await page.evaluate(()=>window.runs[1].score),1000);
   await button.click();
   await page.setViewportSize({width:800,height:640});
   await page.getByText('Window size changed').waitFor();
-  await page.reload();await setup('full');
+  await page.reload();await setup();
   await page.evaluate(()=>document.documentElement.requestFullscreen());
   await button.click();
   await page.getByText('Ready mittel false').waitFor();
   await complete(950);
   await page.getByText('Gameplay score 950').waitFor();
   await page.getByText('Saved · benchmark/test.json').waitFor();
-  assert.equal(archived[1].compiledShaders,'full');
   assert.equal(archived[1].displayMode,'fullscreen');
   assert.match(await page.locator('#benchmark-options').textContent(),/Fullscreen/);
-  assert.match(await page.locator('#benchmark-system').innerText(),/Shaders · Full/);
   assert.equal(await page.locator('#benchmark-history').isVisible(),false);
   await page.locator('#benchmark-show-map').click();
   await page.locator('#benchmark-map #benchmark-history summary').click();
@@ -145,15 +145,14 @@ try{
     document.documentElement.dataset.nativeFullscreen=String(on);
     window.dispatchEvent(new Event('nativefullscreenchange'));
   },on);
-  await page.reload();await setup('compact');
+  await page.reload();await setup();
   await nativeFullscreen(true);
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('Storage full')}});
   await button.click();
   await page.getByText('Ready mittel false').waitFor();
   await complete(900);
   await page.locator('#benchmark-storage').waitFor();
-  await page.waitForFunction(()=>window.runs.at(-1)?.shaders==='compact');
-  assert.equal(await page.evaluate(()=>window.runs.at(-1).compiledShaders),'compact');
+  await page.waitForFunction(()=>window.runs.at(-1)?.score===900);
   assert.equal(await page.evaluate(()=>window.runs.at(-1).displayMode),'fullscreen');
   await button.click();
   await page.getByText('Ready mittel false').waitFor();

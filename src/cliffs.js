@@ -13,6 +13,7 @@ import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {shoreline,smooth} from './regions.js';
 import {treeLods} from './foliage.js';
 import {M} from './materials.js';
+import {addShoot} from './shrub.js';
 import {rockGrid,rockSpan} from './rock-mesh.js';
 import {due} from './engine/steps.js';
 
@@ -481,39 +482,6 @@ function addCliffSurf(land,rand){
     for(let k=0;k<2;k++)land.add(coast+rand(1,22),y+rand(-.25,.25),.05,rand(.2,.5),rand(.6,1.6),.04,shade(foam,rand(.9,1)),rand(-.4,.4),.75,6,0,0,surfCode(2,rand(0,1)));
   }
 }
-// Vertex stage, after seaLightShader (sea.js): moves a cliffSurf splat with the
-// waves. The bore of each swell wave reaches the cliff when the swash would run
-// up a beach: it piles up on the apron and the wall and drains back (kind 0),
-// throws spray up the rock (1) and leaves lace that drifts out to sea (2).
-export const cliffSurfShader=`
-void placeCliffSurf(inout vec4 p,inout vec4 s,vec4 q,float code){
-  float kind=floor(code*3.),seed=fract(code*3.)/.9,rough=seaRough();
-  vec3 wash=swash(p.y);
-  float strength=wash.y/mix(${(4).toFixed(1)},${(8).toFixed(1)},rough),run=clamp(wash.x/max(wash.y,.01),0.,1.);
-  if(kind<1.){
-    float yaw=2.*atan(q.w,q.x);
-    vec2 inward=vec2(sin(yaw),-cos(yaw));
-    p.xy+=inward*(.4+1.4*seed)*run;
-    p.z=.12+mix(.9,2.8,rough)*strength*(.45+.55*seed)*run*run;
-    p.w*=smoothstep(.03,.25,run)*(.6+.4*seed);
-    s.xyz*=1.+.9*run;
-  }else if(kind<2.){
-    float t=fract(wash.z+.04*seed)/.3;
-    if(t>=1.){p.w=0.;return;}
-    p.z+=mix(1.8,7.5,rough)*strength*(.3+.7*seed)*sin(3.1416*min(1.,t*1.1));
-    p.xy+=vec2(1.5*(seed-.35),.8*(fract(seed*7.3)-.5))*t;
-    s.xyz*=1.+3.*t;
-    p.w*=.85*(1.-t)*(1.-t)*smoothstep(0.,.08,t);
-  }else{
-    vec2 shift;float whitecap;
-    vec4 sea=seaSurface(p.xy,.6,shift,whitecap);
-    float age=fract(wash.z-.15);
-    p.x+=5.*age*(.4+seed);
-    p.xyz=vec3(p.xy+shift,sea.x+.05);
-    p.w*=smoothstep(0.,.12,age)*(1.-smoothstep(.5,.9,age))*(.5+.5*seed);
-  }
-}`;
-
 // ---- Clifftop life, rails and walls ----
 // The strip from the road to the sea, where the cliffs bring their own plants.
 function seaward(x,y,margin=3.2){
@@ -558,13 +526,16 @@ function template(seed,far,near){
 // Lentisk: a dense, dark, wind-shorn cushion.
 const lentisk=seed=>template(seed,(cloud,rand)=>{
   const leaf=['47532d','56633a','3c4627'].map(rgb);
-  for(let i=0;i<5;i++){const a=i*TAU/5;cloud.add(Math.cos(a)*.45,Math.sin(a)*.4,.3,.55,.5,.32,shade(leaf[i%3],rand(.85,1.05)),a,.9)}
-  cloud.add(0,0,.45,.6,.55,.3,leaf[0],0,.92);
+  for(let i=0;i<5;i++){const a=i*TAU/5;cloud.add(Math.cos(a)*.45,Math.sin(a)*.4,.3,.55,.5,.32,shade(leaf[i%3],rand(.85,1.05)),a,.9,8,0,0,M.farStandIn)}
+  cloud.add(0,0,.45,.6,.55,.3,leaf[0],0,.92,8,0,0,M.farStandIn);
 },(cloud,rand)=>{
   const leaf=['4e5b31','5f6d3c','3f4a29','6b7442'].map(rgb);
-  for(let i=0;i<90;i++){
-    const a=rand(0,TAU),u=rand(.15,1),r=Math.sqrt(u)*.95,z=.62*Math.sqrt(Math.max(0,1-r*r))+rand(-.04,.06);
-    cloud.add(Math.cos(a)*r,Math.sin(a)*r*.88,z,rand(.09,.16),rand(.07,.12),.06,shade(leaf[i%4],rand(.8,1.18)),rand(0,TAU),.95);
+  for(let i=0;i<46;i++){
+    const a=i*2.4+rand(-.35,.35),r=.95*Math.sqrt((i+.5)/46);
+    const h=.68*Math.sqrt(1-r*r)+rand(-.05,.08);
+    const x=Math.cos(a)*r,y=Math.sin(a)*r*.86;
+    addShoot(cloud,[.28*x,.28*y,0],Math.atan2(y,x),.72*Math.hypot(x,y),rand(.22,.37),h,
+      shade(leaf[i%4],rand(.8,1.18)));
   }
 });
 // Broom: green switches with yellow flowers.

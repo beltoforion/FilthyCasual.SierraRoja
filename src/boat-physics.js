@@ -105,7 +105,7 @@ export function waterDepth(route,x,y,bottom=-Infinity){
   }
   return waterLevel(route,x,y)-Math.max(groundOf(route)(x,y),bottom);
 }
-// The plane a car's wheels stand on: its underside for the water (waterDepth, route.wading).
+// The plane a car's wheels stand on: its underside for the water (waterDepth).
 export const carBottom=v=>v.z-(v.spec?.ride??0);
 // Require both draught and room around the hull at every launch.
 export function floatsAt(route,x,y,depth=waterDepth(route,x,y)){
@@ -361,7 +361,7 @@ export function stepBoat(v,input,route,dt,canLand=()=>true){
     }
     v.yawRate*=Math.exp(-5*aground*dt);
     const uphill=slope>1e-4?(v.vx*gx+v.vy*gy)/slope:0;
-    const beach=slope<.45&&canLand(v);
+    const beach=slope<.45&&canLand(v,route);
     // With way on, the hull runs up the beach and the wheels take over; so they do when
     // the throttle stays open aground.
     v.landHold=aground>.25&&want>0?(v.landHold??0)+dt:0;

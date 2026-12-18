@@ -67,7 +67,7 @@ export function scatterTile(route,ix,iy,data){
 }
 
 // Expand a group once as its tile enters a band. Ordinary splat records
-// (type 4) already support a distance fade in both renderers.
+// (type 4) share the cover fade for each band.
 function expand(groups,count,from,pieces,out){
   const piece=new Float32Array(15);
   let written=0;
@@ -76,6 +76,19 @@ function expand(groups,count,from,pieces,out){
     const dx=groups[i+8],dy=groups[i+9],rand=random(groups[i+12]+from*317);
     for(let k=from;k<from+pieces;k++){
       const a=groups[i+10]+k*2.39996+rand(0,.42),c=Math.cos(a),s=Math.sin(a),pick=rand(0,1);
+      if(!rock&&from>0){
+        // Six scaffold shoots and twelve shorter side shoots. All start
+        // at the same root so the simulation can move the plant as a unit.
+        const outer=k>=10,spread=outer?.48+.44*pick:.12+.51*pick;
+        piece[0]=groups[i];piece[1]=groups[i+1];piece[2]=groups[i+2]-.035;
+        piece[3]=w*spread;piece[4]=w*rand(.25,.42);
+        piece[5]=Math.max(.14*h,h*(1.12-.60*spread)*rand(.78,1.19)+piece[3]*(dx*c+dy*s));
+        const tone=rand(.72,1.23);
+        for(let j=0;j<3;j++)piece[6+j]=groups[i+4+j]*tone;
+        piece[9]=a;piece[10]=.99;piece[12]=piece[13]=0;
+        packSplat(out,written++,piece,0,4,M.shrubBranch);
+        continue;
+      }
       let r,d,z,tone,tilt;
       if(rock){
         r=k===0?.58:k<4?.27+.18*pick:k<10?.12+.14*pick:.035+.09*pick;
@@ -83,16 +96,16 @@ function expand(groups,count,from,pieces,out){
         z=r*h*.35;tilt=pick-.5;tone=rand(.72,1.20);
         piece[3]=r*w;piece[4]=r*w*rand(.56,.94);piece[5]=r*h*.81;
       }else{
-        r=k===0?.49:k<4?.34:k<10?.19:.09;
-        d=w*(k===0?0:k<4?.38:k<10?.32+.34*pick:.28+.52*pick);
-        z=h*(k===0?.26:k<4?.25+.17*pick:rand(.27,.70));
-        tilt=k<10?.35:.85;tone=k===0?.62:rand(.79,1.29);
-        piece[3]=w*r*(k<10?1:2);piece[4]=w*r*.74;piece[5]=h*r*.84;
+        r=k===0?.42:.31;
+        d=w*(k===0?0:.38);
+        z=h*(k===0?.26:.25+.17*pick);
+        tilt=.35;tone=k===0?.62:rand(.79,1.29);
+        piece[3]=w*r;piece[4]=w*r*.74;piece[5]=h*r*.84;
       }
       piece[0]=groups[i]+c*d;piece[1]=groups[i+1]+s*d;piece[2]=groups[i+2]+d*(dx*c+dy*s)+z;
       for(let j=0;j<3;j++)piece[6+j]=groups[i+4+j]*tone;
       piece[9]=a;piece[10]=rock?.99:.91;piece[12]=dx+c*tilt;piece[13]=dy+s*tilt;
-      packSplat(out,written++,piece,0,4,rock?M.plain:M.grass);
+      packSplat(out,written++,piece,0,4,rock?M.plain:M.foliageMass);
     }
   }
   return written;
@@ -108,7 +121,7 @@ export function makeGroundScatter(route,start){
     end+=width*width*capacity*pieces;
     return {width,from,pieces,reach,first,slots:[],fade:[0,0,0,0]};
   }
-  const bands=[band(side,0,4,380),band(9,4,6,158),band(5,10,12,63)];
+  const bands=[band(side,0,4,380),band(6,4,6,98),band(4,10,12,46)];
   return {end,get total(){return total},
     draw(eye,visible,lod,store,batches,lift){
       for(const b of bands){

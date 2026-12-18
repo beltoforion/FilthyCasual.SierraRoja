@@ -143,23 +143,6 @@ void boatStow(inout vec3 p,inout vec4 q,inout vec3 s,float opacity,float stow){
   q=vec4(r.x*q.x-dot(r.yzw,q.yzw),r.x*q.yzw+q.x*r.yzw+cross(r.yzw,q.yzw));
 }`;
 
-// ---- lights ----------------------------------------------------------------------
-// At night the boat's lamps light the boat (render.js adds this to what the lamps' own
-// splats show). boatWash: the light a splat of the boat at p (boat coordinates) receives.
-const sternLight=[0,-2.47-.16*.66,deckZ(0,-2.47)+.985*.66+.02];
-export const boatLightShader=`
-vec3 boatWash(vec3 p){
-  vec3 d=p-vec3(sign(p.x)*${sideLight(1)[0].toFixed(3)},${sideLight(1)[1].toFixed(3)},${sideLight(1)[2].toFixed(3)});
-  vec3 wash=(p.x<0.?vec3(1.,.10,.05):vec3(.06,1.,.36))*.9*exp(-dot(d,d)/.05);
-  d=p-${glsl(sternLight)};
-  wash+=vec3(1.,.93,.80)*.42*exp(-dot(d,d)/.55);
-  d=p-${glsl(boatLamp)};
-  wash+=vec3(1.,.945,.84)*.5*smoothstep(-.02,.12,d.y)*exp(-dot(d.xz,d.xz)/.30-d.y*.8);
-  d=p-vec3(-.30,.50,.98);
-  wash+=vec3(.91,.66,.31)*.36*exp(-dot(d,d)/.10);
-  return wash;
-}`;
-
 // ---- the change -------------------------------------------------------------------
 // The seam of the change runs from `bow` to `stern`; the car reaches from `nose` to `tail`.
 // While the seam is ahead of the car's nose the boat's bow slides out of the bumper (and

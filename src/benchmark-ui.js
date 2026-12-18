@@ -4,9 +4,9 @@ import {showLapMap} from './benchmark-map.js';
 
 const el=id=>document.getElementById(id);
 const levels={hoch:'High',mittel:'Medium',niedrig:'Low'};
-const match=window!==parent&&/^splatdrive-benchmark:(hoch|mittel|niedrig):(full|compact):(0|1):(gauss|off):(\d+):(\d+)$/.exec(window.name);
-export const benchmarkWorld=match&&{quality:match[1],shaders:match[2],mirror:match[3]==='1',
-  primitive:match[4],size:Number(match[5])/100,opacity:1-Number(match[6])/100};
+const match=window!==parent&&/^splatdrive-benchmark:(hoch|mittel|niedrig):(0|1):(gauss|off):(\d+):(\d+)$/.exec(window.name);
+export const benchmarkWorld=match&&{quality:match[1],mirror:match[2]==='1',
+  primitive:match[3],size:Number(match[4])/100,opacity:1-Number(match[5])/100};
 export const benchmarkMessage=message=>parent.postMessage(message,location.protocol==='file:'?'*':location.origin);
 
 export function downloadJSON(name,text){
@@ -22,11 +22,7 @@ const settingsText=r=>levels[r.quality]+' · '+r.width+' × '+r.height
 const timingText=r=>r.fps.toFixed(1)+' FPS avg · '+r.p95.toFixed(1)+' ms P95';
 function systemText(run){
   const seconds=load=>Number.isFinite(load?.totalMs)?(load.totalMs/1000).toFixed(1)+' s':'–';
-  // Preserve the label on older runs in local history.
-  const shaders=run.compiledShaders==='compact'?(run.shaders==='drive'?'Compact (drive)':'Compact')
-    :run.compiledShaders==='full'?'Full':'Unknown';
   return 'Load · Game '+seconds(run.load?.game)+' · Benchmark '+seconds(run.load?.benchmark)
-    +'\nShaders · '+shaders
     +'\nCPU · '+(run.cpu?.model||'Unknown')+' · '+(run.cpu?.logicalProcessors??'–')+' threads'
     +'\nGPU · '+(run.gpu?.renderer||'Unknown');
 }
@@ -83,7 +79,7 @@ function benchmarkHistory(openMap){
 
 // The benchmark runs in the regular game loop. This adapter supplies driver
 // inputs and collects timings without owning a simulation or a renderer.
-export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact,zoneName}){
+export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,zoneName}){
   const driver=makeCircuitDriver(route,traffic),tick=makeLapTimer(route,zoneName);
   let lastUpdate=-Infinity;
   canvas.addEventListener('webglcontextlost',()=>benchmarkMessage({error:'Graphics context lost'}));
@@ -98,7 +94,7 @@ export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact,zon
       const result=!driver.warmup&&tick(now,driver.progress===1,driver.progress*route.length,vehicle);
       if(result){
         benchmarkMessage({result:{...result,...benchmarkWorld,kind:'gameplay',width:canvas.width,height:canvas.height,
-          load:{benchmark:load},gpu,compiledShaders:compact?'compact':'full',warmupSeconds,
+          load:{benchmark:load},gpu,warmupSeconds,
           metres:route.length,driven:vehicle.distance,physicsSteps:driver.physicsSteps,trafficSeed,traffic:route.traffic.length,weather:route.weather}});
         return true;
       }
@@ -113,7 +109,7 @@ export function makeGameplayBenchmark(route,canvas,traffic,{load,gpu,compact,zon
 
 // The parent keeps its own scene paused. A fresh document also resets the
 // renderer's caches and any module-level world generators between runs.
-export function bindBenchmark({start,finish,load,route,map,shaders}){
+export function bindBenchmark({start,finish,load,route,map}){
   const openMap=run=>showLapMap(run,route,map,settingsText(run));
   const picker=el('benchmark-import'),invalid=el('benchmark-import-error');
   el('benchmark-open').onclick=()=>picker.click();
@@ -183,7 +179,7 @@ export function bindBenchmark({start,finish,load,route,map,shaders}){
     began=performance.now();
     start();
     frame=document.createElement('iframe');
-    frame.name=['splatdrive-benchmark',el('quality').value,shaders,
+    frame.name=['splatdrive-benchmark',el('quality').value,
       Number(el('mirror-toggle').getAttribute('aria-pressed')==='true'),el('primitive').value,el('splat-size').value,el('transparency').value].join(':');
     frame.id='benchmark-world';frame.title='Circuit benchmark';
     frame.src='index.html';

@@ -1,24 +1,27 @@
 import assert from 'node:assert/strict';
 import {fakeGl} from './fake-gl.mjs';
-import {compactKey} from '../src/compact-shaders.js';
+import {sceneKey} from '../src/scene-shaders.js';
 import {startRenderer} from '../src/render.js';
 import {makeSplatRenderer} from '../src/engine/renderer.js';
 import {standardHooks} from '../src/engine/standard.js';
 import {lookAt} from '../src/engine/camera.js';
 
 const sources=gl=>gl.calls.filter(c=>c[0]==='shaderSource'&&c[2].includes('fetchSplat(')).map(c=>c[2]);
-for(const [options,expected] of [[{},true],[{compact:false},false],[{compact:true},true]]){
+{
   const gl=fakeGl();
-  const engine=startRenderer({getContext:()=>gl},{noTimer:true,...options});
-  assert.equal(engine.compact,expected);
-  assert.equal(sources(gl).length,expected?7:22);
-  if(expected){
-    for(const text of sources(gl))for(const name of ['int pass','bool countOnly','bool gaussOnly','int batchKind'])
-      assert.ok(text.includes('uniform '+name+';'));
-    // All kinds, even a new combination of pass and shape, reuse the prepared programs.
-    engine.prepare(Array.from({length:15},(_,i)=>({batchKind:i-3,pass:6,countOnly:false,gaussOnly:true})));
-    assert.equal(sources(gl).length,7);
+  const engine=startRenderer({getContext:()=>gl},{noTimer:true});
+  assert.equal(sources(gl).length,7);
+  for(const text of sources(gl)){
+    assert.doesNotMatch(text,/fireSplats|(?:surface|albedo)\.r[><=]+1\.01/);
+    assert.ok(text.includes('surfaceType==M_wakeSpray?7.'));
+    assert.ok(text.includes('surfaceType==M_smokeVeil)blendWeight=-3.25;'));
+    assert.ok(text.includes('surfaceType==M_flameVeil)blendWeight=-4.;'));
   }
+  for(const text of sources(gl))for(const name of ['int pass','bool countOnly','bool gaussOnly','int batchKind'])
+    assert.ok(text.includes('uniform '+name+';'));
+  // All kinds, even a new combination of pass and shape, reuse the prepared programs.
+  engine.prepare(Array.from({length:15},(_,i)=>({batchKind:i-3,pass:6,countOnly:false,gaussOnly:true})));
+  assert.equal(sources(gl).length,7);
 }
 
 // Two batches draw reference depth, colour and counter with one program. The
@@ -26,7 +29,7 @@ for(const [options,expected] of [[{},true],[{compact:false},false],[{compact:tru
 {
   const gl=fakeGl(),canvas={clientWidth:100,clientHeight:50,getContext:()=>gl};
   const r=makeSplatRenderer(canvas,{hooks:standardHooks,switches:{batchKind:'int'},capacity:16,noTimer:true,
-    programKey:compactKey,shareCount:true});
+    programKey:sceneKey,shareCount:true});
   r.store.commit();
   const camera=lookAt([0,-10,0],[0,0,0],1);
   const volume=[3,5].map((batchKind,i)=>({first:2*i,count:2,switches:{batchKind,gaussOnly:i===0}}));
@@ -40,4 +43,4 @@ for(const [options,expected] of [[{},true],[{compact:false},false],[{compact:tru
   assert.deepEqual(values('gaussOnly'),[1,0,1,0,1,0,1,0,1,0]);
 }
 
-console.log('Kompakte Shader und gemeinsame Durchgänge geprüft');
+console.log('Szenen-Shader und gemeinsame Durchgänge geprüft');

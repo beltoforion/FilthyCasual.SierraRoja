@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {rockIndices,rockSpan,prepareRocks} from '../src/rock-mesh.js';
+import {alpineCover} from '../src/wilds.js';
 import {makeFarCanopy} from '../src/far-land.js';
 import {M} from '../src/materials.js';
 import {fakeGl} from './fake-gl.mjs';
@@ -32,10 +33,28 @@ const [{data,cols,rows}]=route.rockMeshes;
 const width=(cols+1)*6;
 assert.deepEqual(data.slice(0,width),data.slice(-width));
 const gl=fakeGl(),rocks=prepareRocks(gl,route);
+// Both volumes are built once. Wrapping must not introduce a stronger
+// change in shade or normal than moving by a texel within the rock.
+const volumes=gl.calls.filter(c=>c[0]==='texImage3D');
+assert.equal(volumes.length,2);
+assert.equal(gl.calls.filter(c=>c[0]==='generateMipmap').length,2);
+const joints=volumes[1].at(-1);
+assert.equal(joints.length,4*64**3);
+for(const stride of [4,4*64,4*64*64]){
+  let seam=0,inside=0;
+  for(let i=0;i<joints.length;i++){
+    if((Math.floor(i/stride)%64)===63)seam+=Math.abs(joints[i]-joints[i-63*stride]);
+    else inside+=Math.abs(joints[i]-joints[i+stride]);
+  }
+  assert.ok(inside>0&&seam<1.3*inside/63);
+}
 function count(x,forward){
   gl.calls.length=0;
   rocks.draw({rockMode:'mode'},{eye:[x,0,3],forward:[forward,0,0],right:[0,1,0],up:[0,0,1]},1,2,700);
-  return gl.calls.find(c=>c[0]==='drawElements')?.[2]??0;
+  const calls=gl.calls.filter(c=>c[0]==='drawElements');
+  assert.ok(calls.length<=1,'one draw at most per visible outcrop');
+  assert.ok(!gl.calls.some(c=>c[0]==='texImage3D'));
+  return calls[0]?.[2]??0;
 }
 assert.equal(count(-40,-1),0);
 assert.equal(count(-40,1),6*rows*cols);
@@ -48,6 +67,7 @@ far.advance(-1000,-100,(_slot,_row,_rows,records)=>{
   for(let k=0;k<records.length;k+=16)if(records[k+3]){
     assert.equal(records[k+15],M.foliageMass);
     assert.ok(records[k+2]>42);
+    assert.ok(alpineCover(records[k],records[k+1])<1);
     crowns++;
   }
 });

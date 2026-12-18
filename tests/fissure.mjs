@@ -27,7 +27,7 @@ assert.ok(route.nearest(spot.x,spot.y).d<.1);
 for(const [x,y] of [lane.points[0],lane.points.at(-1)])
   assert.ok(route.roads[0].segments.some(s=>Math.hypot(s.x-x,s.y-y)<s.len+.01));
 assert.ok(Math.hypot(fissure.from[0]-fissure.to[0],fissure.from[1]-fissure.to[1])>=700);
-assert.equal(e.startFissure(legacyRun),true);assert.equal(e.startFissure(),'erupting');
+assert.equal(e.startFissure(legacyRun),true);
 e.advance(8);assert.ok(e.front>0&&e.front<500);
 e.advance(85);assert.equal(e.erupting,false);assert.equal(e.time,-1);
 assert.equal(e.height(volcanoSite.x,volcanoSite.y),0);

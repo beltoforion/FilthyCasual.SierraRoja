@@ -1,15 +1,12 @@
-import {makeRoadService} from './road-works.js';
 import {clamp} from './cloud.js';
-import {makeTrafficModel,trafficTypeNames,trafficHeights,graderAxles} from './traffic-cars.js';
+import {makeTrafficModel,trafficTypeNames,trafficHeights,trafficLimit} from './traffic-cars.js';
 import {makeNetwork} from './traffic-routes.js';
 import {makeJunctions} from './traffic-town.js';
 import {bridgeDeck} from './bridges.js';
 
 export function createTraffic(route,{random=Math.random}={}){
   const cars=[];
-  // A finished deck already has an absolute height. Add deposit thickness
-  // only to the terrain carrying the approaches.
-  const road=(x,y)=>route.decks?.height(x,y)??((route.roadHeight??route.surface)(x,y)
+  const road=(x,y)=>route.decks?.height(x,y)??(route.surface(x,y)
     +(route.hydrology?.height?.(x,y)??0)+(route.lava?.map.active?route.lava.height(x,y):0));
   function depth(x,y){
     const w=route.hydrology,z=w?.waterAt?w.waterAt(x,y):w?.levelAt(x,y);
@@ -18,7 +15,6 @@ export function createTraffic(route,{random=Math.random}={}){
   function blocked(x,y){
     return depth(x,y)>.12||(route.lava?.map.active&&route.lava.molten(x,y));
   }
-  const rough=(x,y)=>route.lava.height(x,y)>.2&&!route.hydrology?.earth?.paved(x,y);
   const shut=(x,y)=>bridgeDeck(x,y)!==null&&route.decks?.height(x,y)===null||
     route.lava?.opened&&route.lava.displacement(x,y)>.6&&route.lava.height(x,y)<-.6;
   const network=makeNetwork(route.roads,(x,y)=>blocked(x,y)||shut(x,y),random);
@@ -33,36 +29,26 @@ export function createTraffic(route,{random=Math.random}={}){
       if(!starts.includes(e)&&!starts.includes(e.reverse))starts.push(e);
     }
   }
-  const town=route.roads.slice(1,11);
-  seed(available.filter(e=>town.includes(e.road)),14);
-  seed(available.filter(e=>!town.includes(e.road)),34);
+  const town=route.roads.slice(1,11),townCars=14;
+  seed(available.filter(e=>town.includes(e.road)),townCars);
+  seed(available.filter(e=>!town.includes(e.road)),trafficLimit-townCars);
   for(const [i,e] of starts.entries()){
     const path=network.drive(e),cruise=town.includes(e.road)?7+i%4:12+i%5;
-    path.shut=shut;
-    const car={path,dir:1,s:0,cruise,speed:cruise,braking:false,rolled:0,steer:0,type:i*5%trafficTypeNames.length,
+    const car={path,s:0,cruise,speed:cruise,braking:false,rolled:0,steer:0,type:i*5%trafficTypeNames.length,
       get destination(){return path.goal},get arrivals(){return path.arrivals}};
     car.height=trafficHeights[car.type];cars.push(car);
   }
-  // Sample heading across the wheelbase. Ordinary routes already follow
-  // the driving lane. Only work vehicles need a lateral offset.
+  // The route follows the driving lane. Sample heading across the wheelbase.
   function place(car){
-    const h=1.2;
-    const p=car.path.at(car.s),back=car.path.at(car.s-h),front=car.path.at(car.s+h);
-    const tx=front.x-back.x,ty=front.y-back.y,len=Math.hypot(tx,ty)||1,nx=ty/len,ny=-tx/len;
-    car.angle=Math.atan2(car.dir*tx,car.dir*ty);
-    const offset=car.service?Math.min(1.7,Math.max(0,(car.path.lane?.half??car.path.halfWidth??4.42)-1.2)):0;
-    car.x=p.x+nx*car.dir*offset;car.y=p.y+ny*car.dir*offset;
-    // On a bridge the road is its deck (bridges.js).
+    const p=car.path.at(car.s),back=car.path.at(car.s-1.2),front=car.path.at(car.s+1.2);
+    car.angle=Math.atan2(front.x-back.x,front.y-back.y);
+    car.x=p.x;car.y=p.y;
     car.sin=Math.sin(car.angle);car.cos=Math.cos(car.angle);
-    // The grader straddles the work face. Fit its chassis to both axles.
-    const [frontY,rearY]=car.service?graderAxles:[1,0];
-    const rearZ=road(car.x+rearY*car.sin,car.y+rearY*car.cos);
-    const dz=(road(car.x+frontY*car.sin,car.y+frontY*car.cos)-rearZ)/(frontY-rearY);
-    car.z=rearZ-rearY*dz;
+    car.z=road(p.x,p.y);
+    const dz=road(p.x+car.sin,p.y+car.cos)-car.z;
     car.cp=1/Math.hypot(1,dz);car.sp=car.cp*dz;
   }
   cars.forEach(place);
-  const service=makeRoadService(route,cars,place,trafficTypeNames.length);
   // A queue can be overtaken by a flood from either direction. Check
   // under the car every step and survey the braking distance in slices.
   function floodLimit(car,dt,agents){
@@ -95,37 +81,34 @@ export function createTraffic(route,{random=Math.random}={}){
     }else car.survey-=dt;
     return Math.sqrt(12*Math.max(0,car.flood-car.s-9));
   }
-  function step(dt,player,observer=player){
-    network.step(dt);service.update(dt,observer);
+  function step(dt,player){
+    network.step(dt);
     const agents=[...cars,player];
-    for(const car of cars)car.path.plan?.(car.s);
+    for(const car of cars)car.path.plan(car.s);
     reserve(cars,player,dt);
     for(const [i,car] of cars.entries()){
-      let target=car.working?2.8:car.cruise;
+      let target=car.cruise;
       const junction=car.junction;
       if(junction){
         target=Math.min(target,10);
         if(junction.owner!==car&&car.range>8.5)target=Math.min(target,Math.sqrt(10*Math.max(0,car.range-11)));
       }
       // Look far enough ahead to slow down for a corner in time.
-      const look=car.path.at(car.s+car.dir*(6+1.3*car.speed));
-      if(car.path.crawl?.(car.x,car.y))target=Math.min(target,2.4);
-      else if(car.path.crawl?.(look.x,look.y))target=Math.min(target,5);
+      const look=car.path.at(car.s+6+1.3*car.speed);
+      if(car.path.crawl(car.x,car.y))target=Math.min(target,2.4);
+      else if(car.path.crawl(look.x,look.y))target=Math.min(target,5);
       if(car.path.closedExit)target=Math.min(target,Math.sqrt(10*Math.max(0,car.path.stop-car.s)));
-      if(car.path.shut?.(look.x,look.y)||car.path.shut?.(car.x,car.y))target=0;
-      if(!car.service)target=Math.min(target,floodLimit(car,dt,agents));
-      else if(depth(look.x,look.y)>.28){
-        target=car.span?Math.min(target,Math.max(0,(car.landing-car.s)*car.dir-2)):0;
-      }
+      if(shut(look.x,look.y)||shut(car.x,car.y))target=0;
+      target=Math.min(target,floodLimit(car,dt,agents));
       // Lava (eruption.js): the cars stop before molten lava (one that the lava has reached
       // drives on out of it) and crawl over the cooled field.
       const lava=route.lava?.map.active?route.lava:null;
       if(lava){
         if(lava.molten(look.x,look.y)&&!lava.molten(car.x,car.y))target=0;
-        else if(rough(look.x,look.y)||rough(car.x,car.y))target=Math.min(target,3.2);
+        else if(lava.height(look.x,look.y)>.2||lava.height(car.x,car.y)>.2)target=Math.min(target,3.2);
       }
       if(Math.abs(Math.sin(car.angle)*look.nx-Math.cos(car.angle)*(-look.ny))>.24)target=Math.min(target,5);
-      const turning=car.path.turning?.(car.s);
+      const turning=car.path.turning(car.s);
       for(const [j,other] of agents.entries()){
         if(j===i)continue;
         const x=other.x-car.x,y=other.y-car.y,dist=Math.hypot(x,y);
@@ -155,7 +138,7 @@ export function createTraffic(route,{random=Math.random}={}){
     }
     for(const car of cars){
       const before=car.angle,ds=car.speed*dt;
-      car.s+=ds*car.dir;place(car);
+      car.s+=ds;place(car);
       // The wheels roll with the distance and steer with the bend of the path.
       car.rolled+=ds;
       const turn=Math.atan2(Math.sin(car.angle-before),Math.cos(car.angle-before));

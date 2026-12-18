@@ -9,25 +9,22 @@ export const dustLimit=2048;
 const DUST=0,CLOD=1,SMOKE=2,SNOW=3,FIRE=4,SPRAY=5,FOAM=6,WASH=7,PLUME=8;
 // Per kind: life [s], size at birth and at the end [m], opacity, drag [1/s], lift [m/s²].
 const kinds=[
-  {life:[2.6,4.4],size:[.45,3.0],alpha:.27,drag:1.6,lift:.30},
-  {life:[.45,.85],size:[.045,.045],alpha:.95,drag:.25,lift:-9.81},
-  {life:[2.4,4.0],size:[.35,2.6],alpha:.25,drag:1.3,lift:.55},
-  {life:[.8,1.5],size:[.07,.55],alpha:.62,drag:1.6,lift:-3.8},
-  // Fire of a meteor: short-lived and glowing (a colour above 1 is drawn unlit).
-  {life:[.35,.8],size:[.5,1.3],alpha:.30,drag:2.2,lift:1.5},
+  {material:M.wheelDust,life:[2.6,4.4],size:[.45,3.0],alpha:.27,drag:1.6,lift:.30},
+  {material:M.wheelDust,life:[.45,.85],size:[.045,.045],alpha:.95,drag:.25,lift:-9.81},
+  {material:M.wheelDust,life:[2.4,4.0],size:[.35,2.6],alpha:.25,drag:1.3,lift:.55},
+  {material:M.wheelDust,life:[.8,1.5],size:[.07,.55],alpha:.62,drag:1.6,lift:-3.8},
+  // Fire of a meteor: short-lived and glowing.
+  {material:M.meteorFire,life:[.35,.8],size:[.5,1.3],alpha:.30,drag:2.2,lift:1.5},
   // Water, all in small pieces (none longer than a hand and a half): drops drawn out
   // along their flight, flecks of foam that lie on the surface, drawn out along the way
   // they were laid, and the fine white of aerated water that hangs low for a moment.
-  {life:[.4,.75],size:[.011,.016],alpha:.55,drag:.4,lift:-9.81},
-  {life:[1.9,2.5],size:[.020,.034],alpha:.72,drag:0,lift:0},
-  {life:[.3,.6],size:[.055,.12],alpha:.30,drag:1.5,lift:-5},
+  {material:M.wakeSpray,life:[.4,.75],size:[.011,.016],alpha:.55,drag:.4,lift:-9.81},
+  {material:M.wakeFoam,life:[1.9,2.5],size:[.020,.034],alpha:.72,drag:0,lift:0},
+  {material:M.wakeSpray,life:[.3,.6],size:[.055,.12],alpha:.30,drag:1.5,lift:-5},
   // The plane's dust (emitPlane): small puffs, dense when fresh, low over the ground.
-  {life:[1.2,2.1],size:[.3,.85],alpha:.34,drag:2.0,lift:.16},
+  {material:M.wheelDust,life:[1.2,2.1],size:[.3,.85],alpha:.34,drag:2.0,lift:.16},
 ];
-// Material of foam on the water: the fraction tells the shader it is no dust cloud.
-// (Water in the air is marked apart from foam on the water: the renderer gives it more say
-// against the hull behind it, see render.js.)
-const waterMaterial=M.wheelDust+.5,airMaterial=M.wheelDust+.75,white=[.894,.953,.965],foamWhite=[.933,.969,.965],sandy=[.79,.71,.54];
+const white=[.894,.953,.965],foamWhite=[.933,.969,.965],sandy=[.79,.71,.54];
 const kindNames={dust:DUST,clod:CLOD,smoke:SMOKE,snow:SNOW,fire:FIRE};
 const wind=[.45,-.18];
 
@@ -36,7 +33,7 @@ export function makeWheelDust(groundColour,seed=1){
   const n=dustLimit;
   const pos=new Float32Array(3*n),vel=new Float32Array(3*n),colour=new Float32Array(3*n);
   const age=new Float32Array(n),life=new Float32Array(n),size=new Float32Array(2*n),alpha=new Float32Array(n),floor=new Float32Array(n);
-  const kind=new Uint8Array(n);
+  const kind=new Uint8Array(n),wheelCloud=new Uint8Array(n);
   // Water pieces: how many times longer than wide, and the way they lie (radians from +x;
   // NaN: along their flight).
   const stretch=new Float32Array(n).fill(1),turn=new Float32Array(n);
@@ -50,7 +47,7 @@ export function makeWheelDust(groundColour,seed=1){
   function spawn(type,x,y,z,vx,vy,vz,rgb,strength,scale=1,long=1,lie=NaN,lasting=1,cap=1){
     const i=next;next=(next+1)%n;
     const k=kinds[type];
-    stretch[i]=long;turn[i]=lie;
+    wheelCloud[i]=0;stretch[i]=long;turn[i]=lie;
     pos[3*i]=x;pos[3*i+1]=y;pos[3*i+2]=z;
     vel[3*i]=vx+driftX;vel[3*i+1]=vy+driftY;vel[3*i+2]=vz;
     colour.set(rgb,3*i);
@@ -65,16 +62,16 @@ export function makeWheelDust(groundColour,seed=1){
   // Emits for every wheel in contact with the ground, from its slip, its spin and the speed.
   function emit(car,dt,snowCover=0){
     if(!(dt>0))return;
-    // In water (riverscape.js: car.wading is its depth) the wheels throw spray instead of dust.
+    // In water (physics.js: car.wade is its depth) the wheels throw spray instead of dust.
     // On lava (car.onLava, physics.js) nothing: no dust, no clods, no tyre smoke of spin (its
     // heat makes its own, lavaTyreSmoke). On the coarse scoria of the volcano (car.grit) the
     // spin throws only a little dark grit.
     const lava=!!car.onLava,grit=car.grit??0;
-    const f=car.frame,{wheels}=car.spec,wade=Math.min(1,(car.wading??0)/.25),loose=lava?0:(car.dirt??0)*(1-wade);
+    const f=car.frame,{wheels}=car.spec,wade=Math.min(1,(car.wade??0)/.25),loose=lava?0:(car.dirt??0)*(1-wade);
     const right=[f[0],f[1]],forward=[f[3],f[4]];
     for(let i=0;i<wheels.length;i++){
       const x=car.x+right[0]*wheels[i].x+forward[0]*wheels[i].y,y=car.y+right[1]*wheels[i].x+forward[1]*wheels[i].y;
-      const z=car.ground[i]+(car.wading??0);
+      const z=car.ground[i]+(car.wade??0);
       // The contact point's own velocity, from its last position.
       const wx=primed?(x-last[3*i])/dt:car.vx,wy=primed?(y-last[3*i+1])/dt:car.vy;
       last[3*i]=x;last[3*i+1]=y;last[3*i+2]=z;
@@ -107,7 +104,9 @@ export function makeWheelDust(groundColour,seed=1){
           else rgb=ground.map(c=>c*(.58+.2*grit)+.36*(1-grit));
           // Some puffs are darker, coarse soil; others fine and pale.
           const b=type===DUST?(rand()<.3?rand(.72,.86):rand(.95,1.12)):rand(.9,1.08);
+          const slot=next;
           spawn(type,x+rand(-.15,.15),y+rand(-.15,.15),z+(type===CLOD?.18:.25),vx,vy,vz,rgb.map(c=>Math.min(1,c*b)),strength);
+          wheelCloud[slot]=type===SMOKE||type===DUST;
         }
         carry[4*i+type]=due;
       }
@@ -340,18 +339,22 @@ export function makeWheelDust(groundColour,seed=1){
 
   // Writes the live particles as splat records (centre+opacity, half axes, rotation, colour+material).
   function pack(){
-    let count=0;
+    // A contiguous prefix can blend over the finished landscape in one draw.
+    // The rest (spray, clods, meteors) stays in the scene volume.
+    let clouds=0;
+    for(let i=0;i<n;i++)if(wheelCloud[i]&&age[i]<life[i])clouds++;
+    let count=clouds,cloud=0;
     for(let i=0;i<n;i++){
       if(age[i]>=life[i])continue;
       const t=age[i]/life[i],grown=1-(1-t)*(1-t);
       const r=size[2*i]+(size[2*i+1]-size[2*i])*grown;
       const plume=kind[i]===PLUME,fadeIn=Math.min(1,age[i]/(kind[i]>=SPRAY?.03:.09)),fade=(1-t)**(kind[i]===SPRAY||kind[i]===WASH?.6:plume?1.1:1.6);
-      const o=16*count++;
+      const o=16*(wheelCloud[i]?cloud++:count++);
       records[o]=pos[3*i];records[o+1]=pos[3*i+1];records[o+2]=pos[3*i+2]+(kind[i]===DUST||kind[i]===SMOKE||plume?r*.35:0);
       // Fire cools from white-hot to dull red as it dies.
       const cool=kind[i]===FIRE?1-.6*t:1;
       records[o+3]=alpha[i]*fadeIn*fade;
-      const water=kind[i]>=SPRAY&&!plume;
+      const material=kinds[kind[i]].material,water=material===M.wakeFoam||material===M.wakeSpray;
       records[o+4]=r;records[o+5]=r;records[o+6]=kind[i]===FOAM?.012:r*(kind[i]===DUST||plume?.7:.85);records[o+7]=0;
       records[o+8]=1;records[o+9]=0;records[o+10]=0;records[o+11]=0;
       // Drops and mist are small; foam on the water lies in soft pieces up to a metre long.
@@ -370,9 +373,10 @@ export function makeWheelDust(groundColour,seed=1){
           }
         }
       }
-      records[o+12]=colour[3*i]*cool;records[o+13]=colour[3*i+1]*cool*cool;records[o+14]=colour[3*i+2]*cool*cool;records[o+15]=water?(kind[i]===FOAM?waterMaterial:airMaterial):M.wheelDust;
+      records[o+12]=colour[3*i]*cool;records[o+13]=colour[3*i+1]*cool*cool;records[o+14]=colour[3*i+2]*cool*cool;
+      records[o+15]=material;
     }
-    return {count,records};
+    return {count,clouds,records};
   }
   // Particles of other effects (a meteor): kind by name, size times `scale`.
   const burst=(name,x,y,z,vx,vy,vz,rgb,strength=1,scale=1)=>spawn(kindNames[name],x,y,z,vx,vy,vz,rgb,strength,scale);

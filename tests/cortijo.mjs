@@ -64,7 +64,7 @@ console.log('Cortijo: gebaut ok',{splats:farm.splats,olives:farm.olives});
 for(let x=-1904;x<=-1870;x+=4)for(let y=-998;y<=-964;y+=4)
   // (where the field track comes in, its grade may lift the yard by a few centimetres)
   assert.ok(Math.abs(elevation(x,y)-farm.level)<.12,`der Hof ist eben (${x}, ${y}: ${elevation(x,y).toFixed(2)} statt ${farm.level})`);
-assert.ok(route.yosemitePaved(-1886,-980)>.9&&route.yosemitePaved(farm.era.x,farm.era.y)>.9,'Hof und Tenne sind festgetreten');
+assert.ok(route.hardstanding(-1886,-980)>.9&&route.hardstanding(farm.era.x,farm.era.y)>.9,'Hof und Tenne sind festgetreten');
 assert.ok(!forest.trees.some(t=>cortijoCover(t.x,t.y)>=.5&&!(t.x>farm.grove.x0-1&&t.x<farm.grove.x1+1&&t.y>farm.grove.y0-1&&t.y<farm.grove.y1+1)),'auf dem Hof steht kein Baum außer den Oliven des Hains');
 console.log('Cortijo: Gelände ok');
 

@@ -173,16 +173,6 @@ void placeMoatWater(vec4 p,vec3 data,float bank,inout vec3 color){
   color=mix(color,vec3(.58,.64,.68)*(.88+.12*snowNoise(p.xy*.7)),pondIce());
 }`;
 
-// The mortar bed behind the stones (masonryBed): near by it is lime grey in the
-// shade of the recessed joints and has little say against the stones in front of
-// it; from afar, where the stones (layer 12) are not drawn, it is the wall itself.
-export const masonryBedShader=`
-void masonryBed(float z,inout vec3 color,inout float weight){
-  float near=1.-smoothstep(45.,125.,z),lime=dot(color,vec3(.3,.59,.11));
-  color=mix(color,vec3(1.03,1.01,.95)*lime*.9,.7*near);
-  weight=mix(1.,.05,near);
-}`;
-
 // A castle stone (masonryStone) is a flat rectangle with rounded corners in the
 // plane of its splat, not an ellipse: its Gaussian is wide (the rectangle's edge
 // lies at stoneEdge sigma) and cut to the rectangle, so neighbouring stones meet

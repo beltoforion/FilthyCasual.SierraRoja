@@ -4,7 +4,7 @@
 // haze, not at an edge.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {makeLighting,hazeShader,hazeHeight,mist} from '../src/lighting.js';
+import {lightingFor,hazeShader,hazeHeight,mist} from '../src/lighting.js';
 import {airBatches,makeAirSort,weatherPatches} from '../src/atmosphere.js';
 import {M} from '../src/materials.js';
 import {meshSteps,radius} from '../src/terrain-mesh.js';
@@ -21,9 +21,9 @@ for(const name of ['hazeAir','cellToward','farHaze','layerHaze','airHaze','airSh
   assert.ok(!render.includes(name)&&!pipeline.includes(name)&&!hazeShader.includes(name),`${name} ist fort`);
 
 // Day, storm, snow and night: the same model, only its parameters differ.
-const lighting=makeLighting(),settings={sunAzimuth:290,sunElevation:40,realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1},wetness:null};
-const day=lighting.update(settings,{}),night=lighting.update(settings,{night:true});
-const storm=lighting.update(settings,{storm:true}),snow=lighting.update(settings,{snowing:true});
+const settings={sunAzimuth:290,sunElevation:40,realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1},wetness:null};
+const day=lightingFor(settings,{}),night=lightingFor(settings,{night:true});
+const storm=lightingFor(settings,{storm:true}),snow=lightingFor(settings,{snowing:true});
 for(const [name,f] of [['Tag',day],['Nacht',night],['Gewitter',storm],['Schnee',snow]]){
   assert.ok(f.atmosphere,`${name}: Dunst im Composite`);
   assert.equal(f.atmosphere.hazeLevel[3],hazeHeight,`${name}: dieselbe Höhe, über die der Dunst dünner wird`);
@@ -46,7 +46,7 @@ assert.ok(!/sceneDepth[^\n]*550\./.test(pipeline)&&pipeline.includes('60000.'),'
 // The storm is a cloud of the layer: no ridge, no split, no haze of its own.
 for(const name of ['makeHorizon','cellSplit','cellRidge','14000.'])assert.ok(!supercell.includes(name),`Superzelle ohne ${name}`);
 assert.match(render,/clouds:layered\?\[\{pass:7,batches:airborne\}\]/,'eine gemeinsame Schicht für alle Wetterquellen');
-assert.doesNotMatch(source('compact-shaders.js')+render,/cellGloomAt\(world\.xy\)|cellGloom\(pigment/,'keine separate Abdunklung von Straßen-Splats');
+assert.doesNotMatch(source('scene-shaders.js')+render,/cellGloomAt\(world\.xy\)|cellGloom\(pigment/,'keine separate Abdunklung von Straßen-Splats');
 assert.match(hazeShader,/transmittance\*=mix\(vec3\(1\),hazeGloomTone/,'derselbe Schatten auf Mesh und Splats');
 
 // Smoke behind and ahead of a cloud, with a rotating storm between them.

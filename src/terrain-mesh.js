@@ -1,10 +1,10 @@
 // A geometry clipmap. Each square advances by pairs of cells, so the
 // finer square always fits exactly into a hole on the next coarser grid.
 // Only the two entering strips need new terrain samples on a normal move.
+import {weatherMapShader,showerUnit} from './showers.js';
 import {groundTint} from './world.js';
 import {compileProgram,useProgram,uniformLocations} from './engine/gl.js';
 import {bedDeclarations,bedUnit} from './tsunami-render.js';
-import {tsunamiGrid} from './tsunami-flow.js';
 import {terrainShadowGLSL,terrainShadowUnit} from './terrain-shadow.js';
 import {impactFieldShader} from './meteor.js';
 import {healShader,healTimes} from './heal.js';
@@ -16,11 +16,12 @@ import {fireCell} from './fire.js';
 import {prepareRocks,rockShader} from './rock-mesh.js';
 import {surfaceDepthShader} from './surface-depth.js';
 import {valleyCoverage} from './yosemite.js';
+import {volcanoSite} from './volcano.js';
 import {rangeHeight} from './granite-range.js';
 
 export const meshSteps=[.25,.5,1,2,4,8,16,32,64,128,256,512];
-export const radius=48;
-const side=2*radius+1,pitch=side+2,meshUnit=26;
+export const radius=64;
+const side=2*radius+1,pitch=side+2,meshUnit=26,roadUnit=29;
 
 // Case zero is a full centre. The other four index buffers differ only
 // in the position of the cutout (one coarse cell in either dimension).
@@ -63,6 +64,38 @@ export function terrainLevel(step){
     pattern(inner){return inner?1+inner.cx/2-cx+2*(inner.cy/2-cy):0}};
 }
 
+// Beyond the inner rings a road can fall entirely between two vertices.
+// Bake coverage once, with a clear border for sampling outside the map.
+export function roadMask(roads=[]){
+  const paths=roads.filter(r=>!r.lane?.deck&&r.segments?.length);
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const path of paths)for(const {x,y,dx,dy} of path.segments){
+    x0=Math.min(x0,x,x+dx);x1=Math.max(x1,x,x+dx);
+    y0=Math.min(y0,y,y+dy);y1=Math.max(y1,y,y+dy);
+  }
+  if(!paths.length)return {width:2,height:2,box:[0,0,1,1],data:new Uint8Array(8)};
+  x0-=16;y0-=16;
+  const step=Math.max(2,(x1+16-x0)/2048,(y1+16-y0)/2048);
+  const width=2*Math.ceil((x1+16-x0)/(2*step)),height=Math.ceil((y1+16-y0)/step);
+  const data=new Uint8Array(width*height*2);
+  for(const path of paths){
+    const half=path.lane?.half??path.halfWidth??4.42,pad=half+step,dirt=path.lane?.dirt??0;
+    for(const {x,y,dx,dy} of path.segments){
+      const inv=1/(dx*dx+dy*dy||1);
+      const left=Math.floor((Math.min(x,x+dx)-pad-x0)/step),right=Math.floor((Math.max(x,x+dx)+pad-x0)/step);
+      const bottom=Math.floor((Math.min(y,y+dy)-pad-y0)/step),top=Math.floor((Math.max(y,y+dy)+pad-y0)/step);
+      for(let j=bottom;j<=top;j++)for(let i=left;i<=right;i++){
+        const u=x0+(i+.5)*step-x,v=y0+(j+.5)*step-y;
+        const t=Math.max(0,Math.min(1,(u*dx+v*dy)*inv));
+        const coverage=.5+(half-Math.hypot(u-t*dx,v-t*dy))/step;
+        const k=2*(j*width+i),value=Math.round(255*Math.min(1,coverage));
+        if(value>data[k]){data[k]=value;data[k+1]=Math.round(dirt*value)}
+      }
+    }
+  }
+  return {width,height,box:[x0,y0,1/(step*width),1/(step*height)],data};
+}
+
 // Soil hues change on a broader scale than the height and road profile.
 // Reuse four-metre pigment samples in the fine rings.
 function sampler(route){
@@ -95,7 +128,6 @@ function sampler(route){
   };
 }
 
-const {x0,y0,dx,nx,ny}=tsunamiGrid;
 const common=`
 precision highp float;
 precision highp int;
@@ -160,14 +192,9 @@ void main(){
   soil=mix(mod(floor(a.z/divs),256.),mod(floor(b.z/divs),256.),blend)/255.;
   ivec2 e=ivec2(1,0);
   vec2 slope=vec2(readCell(ij+e).x-readCell(ij-e).x,readCell(ij+e.yx).x-readCell(ij-e.yx).x)/(2.*grid.z);
-  vec2 uv=(xy-vec2(${x0}.,${y0}.))/${dx}.;
-  float sediment=0.,pack=bedMoved?0.:weather.z;
-  if(bedMoved&&all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(${nx-1}.,${ny-1}.)))){
-    vec4 patchInfo=bedPatch(uv);
-    vec3 land=bedSurface(uv,patchInfo);
-    z+=land.x;sediment=land.y;pack=land.z;
-    if(patchInfo.y>0.)sediment*=1.-smoothstep(.0,.5,-road.x);
-  }
+  vec4 water=waterField(xy);
+  float sediment=water.r,pack=bedMoved?water.a:weather.z;
+  z+=sediment;
   impactAt(xy,.35);
   z+=impactHeight;
   float keep=healWave.z<0.?1.:healKeep(healAge(xy),${healTimes.ground.toFixed(2)});
@@ -200,12 +227,13 @@ void main(){
 
 const fragment=`#version 300 es
 ${common}
-${bedDeclarations}
 in vec3 where,soil,normal;
 in vec4 changes;
 in vec2 road;
 in float geology;
 uniform float distantOnly;
+uniform highp sampler2D roadMap;
+uniform vec4 roadBox;
 uniform bool hasCliff;
 ${surfaceDepthShader}
 ${rockShader}
@@ -215,7 +243,8 @@ vec2 coastBounds(int i){
   return texelFetch(terrain,ivec2(i%${pitch},${pitch*meshSteps.length}+i/${pitch}),0).xy;
 }
 uniform vec3 sunDirection,litSky,litSun,litGround,horizon,car,heading;
-uniform float lamps,storm;
+uniform float lamps,storm,wetGain;
+${weatherMapShader}
 uniform vec2 trackWindow;
 uniform int trackOffset;
 layout(location=0) out vec4 pixel;
@@ -240,7 +269,7 @@ vec3 basalt(vec3 at,vec3 face,float grain,inout vec3 tint,inout vec3 n,inout flo
   vec4 fault=riftProfile(xy,rift.x);
   vec4 flow=overLava(xy)?textureLod(lavaMap,lavaUV(xy),0.):vec4(0);
   if(max(flow.r,fault.z)<=.01)return vec3(0);
-  float cover=changes.z*max(smoothstep(.02,.16,flow.r+.09*noiseAt(xy*1.6)),smoothstep(.15,1.,fault.z));
+  float cover=changes.z*max(lavaCover(flow.r),smoothstep(.15,1.,fault.z));
   float heat=changes.z*max(flow.g,rift.y*fault.w*fault.y);
   vec2 p=xy;
   if(face.z<.55)p=vec2(abs(face.x)>abs(face.y)?xy.y:xy.x,at.z);
@@ -286,20 +315,24 @@ void main(){
     if(xy.x>ends.x&&xy.x<ends.y)discard;
   }
   float grain=max(.0001,length(footprint.xy));
-  float mask=(1.-smoothstep(320.,510.,d))*(1.-smoothstep(-.05-grain*.35,.05+grain*.35,road.x));
+  float mask=0.,dirt=road.y;
   float fine=0.,grit=0.,patches=0.;
-  if(rockMode==0&&d<510.){
-    fine=noiseAt(xy*42.)*(1.-smoothstep(.016,.09,grain));
-    grit=noiseAt(xy*9.)*(1.-smoothstep(.08,.38,grain));
-    patches=(noiseAt(xy*.54)+noiseAt(xy*.12))*(1.-smoothstep(320.,510.,d));
+  if(rockMode==0){
+    vec2 paved=texture(roadMap,(xy-roadBox.xy)*roadBox.zw).rg;
+    float outer=smoothstep(165.,320.,length(ray.xy));
+    mask=mix(1.-smoothstep(-.05-grain*.35,.05+grain*.35,road.x),paved.r,outer);
+    dirt=mix(dirt,paved.g/max(.001,paved.r),outer);
+    if(grain<.09)fine=noiseAt(xy*42.)*(1.-smoothstep(.016,.09,grain));
+    if(grain<.38)grit=noiseAt(xy*9.)*(1.-smoothstep(.08,.38,grain));
+    patches=noiseAt(xy*.54)*(1.-smoothstep(.7,2.,grain))+noiseAt(xy*.12)*(1.-smoothstep(3.,9.,grain));
   }
-  float asphalt=mask*(1.-road.y);
-  vec3 lane=mix(vec3(.384,.365,.357),vec3(.58,.50,.40),road.y);
+  float asphalt=mask*(1.-dirt);
+  vec3 lane=mix(vec3(.384,.365,.357),vec3(.58,.50,.40),dirt);
   vec3 tint=mix(soil,lane,mask)*(1.+(.085-.055*asphalt)*patches+.11*grit+.18*fine);
   tint=mix(tint,vec3(.39,.30,.21),.68*smoothstep(.015,.3,changes.x));
   tint*=1.-.32*smoothstep(.03,.6,-changes.x);
   tint*=1.-.69*changes.y;
-  float snow=changes.w,wet=weather.y;
+  float snow=changes.w;
   if(trackOffset>=0&&d<74.){
     vec2 g=xy/${trackCell}-.5;
     ivec2 c=ivec2(floor(g));
@@ -310,36 +343,41 @@ void main(){
   if(rockMode==0&&face.z<0.)face=-face;
   vec3 smoothNormal=dot(normal,face)<0.?-normal:normal;
   vec3 n=rockMode==0?normalize(mix(normal,face,.06+.66*mask)):normalize(mix(smoothNormal,face,.24));
+  if(rockMode==0){
+    // Filter the soil at the pixel footprint. The same patches remain visible
+    // when the camera moves from the ground to the outer terrain rings.
+    float span=length(footprint);
+    vec4 bed=mineral(where,.033,span);
+    vec4 rubble=mineral(where+5.*bed.xyz,.29,span);
+    float openLand=(1.-mask)*smoothstep(12.,110.,length(ray));
+    tint*=1.+openLand*(.29*bed.x+.35*rubble.y+vec3(.10,.03,-.08)*bed.y);
+    n=normalize(n+openLand*.26*rubble.xyz);
+    // Scoria gullies fan out from the crater. Sampling along the radial
+    // direction keeps the streaks continuous across the entire cone.
+    vec2 delta=xy-vec2(${volcanoSite.x}.,${volcanoSite.y}.);
+    float radius=length(delta);
+    float cone=1.-smoothstep(${volcanoSite.brk-50}.,${volcanoSite.brk+20}.,radius);
+    if(cone>0.){
+      vec2 radial=delta/max(1.,radius);
+      vec3 channel=vec3(155.*radial,radius*.14)+bed.xyz*3.;
+      vec4 run=mineral(channel,.18,span*155./max(40.,radius));
+      float ridge=run.x+.34*rubble.z+.22*bed.y;
+      tint*=1.+cone*(.85*ridge+.26*rubble.x);
+      tint+=cone*smoothstep(-.19,.24,run.y+bed.w)*vec3(.108,.047,.015);
+      n=normalize(n+cone*(.54*run.z*vec3(-radial.y,radial.x,0)+.38*rubble.yzx));
+    }
+  }
   float rock=rockMode!=0?1.:geology*max(1.-smoothstep(.62,.95,n.z),smoothstep(74.,111.,where.z))*(1.-mask);
   if(rock>.001)rockSurface(where,max(.001,length(footprint)),rock,tint,n);
   vec3 emission=vec3(0);
   if(lavaArea.z>0.||rift.x>0.)emission=basalt(where,face,grain,tint,n,asphalt,snow);
-  // Resolve the thin paint in world space even on coarse terrain triangles.
-  if(bedMoved&&overLava(xy)){
-    vec2 uv=(xy-vec2(${x0}.,${y0}.))/${dx}.;
-    if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(${nx-1}.,${ny-1}.)))){
-      vec3 work=roadWork(uv,bedPatch(uv));
-      if(work.x>1.){
-        float across=abs(work.y),aa=clamp(.42*grain,.014,.38);
-        float seal=smoothstep(1.,1.45,work.x)*(1.-smoothstep(work.x-aa,work.x+aa,across));
-        float edge=1.-smoothstep(.085-aa,.085+aa,abs(across-(work.x-.24)));
-        float dash=(1.-smoothstep(.095-aa,.095+aa,across))*smoothstep(.04,.19,work.z);
-        vec3 fresh=vec3(.285,.286,.29)*(1.+.04*patches+.14*grit+.18*fine);
-        fresh=mix(fresh,vec3(.92,.9,.82),edge);
-        fresh=mix(fresh,vec3(1.,.74,.18),dash);
-        tint=mix(tint,fresh,seal);
-        n=normalize(mix(n,face,seal));
-        emission*=1.-seal;
-        asphalt=mix(asphalt,1.,seal);
-      }
-    }
-  }
   tint=mix(tint,vec3(.93,.96,.99),snow*smoothstep(.08,.58,n.z)*(1.-.19*asphalt));
   float direct=max(0.,dot(n,sunDirection))*(1.-terrainShade(where));
   vec3 light=mix(litGround,litSky,.5+.5*n.z)+litSun*direct;
   tint*=weather.w>0.?vec3(.13,.17,.22)*(.65+.35*direct):pow(max(vec3(.001),light/max(.01,weather.x)),vec3(1./2.2));
   tint=mix(tint,mix(tint,vec3(dot(tint,vec3(.27,.58,.15))),.35)*vec3(.36,.405,.46),storm);
   float fresnel=pow(1.-clamp(dot(n,-normalize(ray)),0.,1.),4.);
+  float wet=surfaceWetness(showerAt(xy),snow,weather.y,wetGain);
   tint=mix(tint*(1.-.22*wet),horizon,wet*fresnel*(.09+.37*asphalt));
   vec3 front=where-car;
   float lamp=lamps*smoothstep(.78,.97,dot(normalize(front),heading))*(1.-smoothstep(5.,52.,length(front)));
@@ -358,7 +396,7 @@ void main(){
 // A row across a hill is an occluder only when the entire projected
 // bounding box lies below it. Use the unmorphed part of each resident
 // ring (outside the hole at 24, before the edge morph at 36 cells).
-export function terrainOcclusion(rings,eye,gridEye,lift,earth=null){
+export function terrainOcclusion(rings,eye,gridEye,lift){
   const active=rings.filter(r=>r.step>=1&&r.step<=8&&lift<=120*r.step&&
     r.cx===2*Math.floor(gridEye[0]/(2*r.step))&&r.cy===2*Math.floor(gridEye[1]/(2*r.step)));
   return (x,y,top,width)=>{
@@ -383,14 +421,7 @@ export function terrainOcclusion(rings,eye,gridEye,lift,earth=null){
       let k=4*(acrossX?first*pitch+row:row*pitch+first);
       const stride=acrossX?4*pitch:4;
       let j=a;
-      for(;j<=b&&r.data[k]>z;j++,k+=stride){
-        // A road cut can open a gap. Only look up its height where the
-        // original ground would actually block the line of sight.
-        if(earth){
-          const cross=((acrossX?r.cy:r.cx)+j)*step;
-          if(r.data[k]+earth.sample(acrossX?plane:cross,acrossX?cross:plane)<=z)break;
-        }
-      }
+      while(j<=b&&r.data[k]>z){j++;k+=stride}
       if(j>b)return true;
     }
     return false;
@@ -399,7 +430,7 @@ export function terrainOcclusion(rings,eye,gridEye,lift,earth=null){
 
 export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   const program=compileProgram(gl,vertex,fragment,'Terrain mesh');
-  const u=uniformLocations(gl,program,'terrain rockMode rockNoise hasCliff distantOnly grid gridEye eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea lavaRect rift riftMap fireMap fireArea');
+  const u=uniformLocations(gl,program,'terrain roadMap roadBox rockMode rockNoise rockJoints hasCliff distantOnly grid gridEye eye forwardDir upDir rightDir zoom litSun litSky litGround horizon sunDirection car heading lamps storm weather wetGain showerMap showers trackWindow trackOffset cloud cloudRows bedChange bedMoved terrainHorizon terrainHorizonArea terrainHorizonBase impactBox impactRows impactOffset impactRecent[0] impactFelled[0] healWave lavaMap lavaArea lavaRect rift riftMap fireMap fireArea');
   const rocks=prepareRocks(gl,route);
   const rings=meshSteps.map(terrainLevel),sample=sampler(route);
   const patterns=Array.from({length:5},(_,which)=>{
@@ -410,6 +441,14 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
     return {vao,count:indices.length};
   });
   gl.bindVertexArray(null);
+  const roads=roadMask(route.roads),roadMap=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0+roadUnit);
+  gl.bindTexture(gl.TEXTURE_2D,roadMap);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,roads.width,roads.height,0,gl.RG,gl.UNSIGNED_BYTE,roads.data);
+  for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  const roadBox=roads.box;
   const texture=gl.createTexture();
   gl.activeTexture(gl.TEXTURE0+meshUnit);
   gl.bindTexture(gl.TEXTURE_2D,texture);
@@ -424,11 +463,15 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   gl.activeTexture(gl.TEXTURE0);
   // Both views use the same clipmap. Its seams must morph around the
   // sampling centre even when the mirror projects from a different eye.
-  const draw=(cam,w,h,lit,settings,night,vehicle,tracks,seconds,lift,gridEye=cam.eye)=>{
+  const draw=(cam,w,h,lit,settings,night,vehicle,tracks,seconds,lift,gridEye=cam.eye,showerPlace)=>{
     const distantOnly=route.assemble?.active?route.assemble.sky:settings.terrain==='splats'?1:-1;
     if(distantOnly===0)return;
     useProgram(gl,program);
     rocks.bind(u);
+    gl.activeTexture(gl.TEXTURE0+roadUnit);
+    gl.bindTexture(gl.TEXTURE_2D,roadMap);
+    gl.uniform1i(u.roadMap,roadUnit);
+    gl.uniform4fv(u.roadBox,roadBox);
     gl.uniform1i(u.hasCliff,coastRows?1:0);
     gl.uniform1i(u.rockMode,0);
     gl.uniform1f(u.distantOnly,distantOnly);
@@ -442,6 +485,9 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
     gl.uniform3fv(u.rightDir,cam.right);gl.uniform3fv(u.upDir,cam.up);
     gl.uniform3fv(u.sunDirection,lit.sun);gl.uniform3fv(u.horizon,lit.horizon);
     gl.uniform3fv(u.litSun,lit.sunLight);gl.uniform3fv(u.litSky,lit.skyLight);gl.uniform3fv(u.litGround,lit.groundLight);
+    gl.uniform1i(u.showerMap,showerUnit);
+    gl.uniform4fv(u.showers,showerPlace);
+    gl.uniform1f(u.wetGain,lit.levels[3]);
     gl.uniform4f(u.weather,lit.levels[0],lit.switches[2],settings.snowCover??0,Number(night));
     gl.uniform3f(u.car,vehicle.x,vehicle.y,vehicle.z);
     gl.uniform3f(u.heading,Math.sin(vehicle.angle),Math.cos(vehicle.angle),0);
@@ -489,8 +535,7 @@ export function makeTerrainMesh(gl,route,store,shadow,impactOffset){
   // The CPU samples do not contain the displacements applied in the vertex shader.
   draw.occlusion=(eye,gridEye,lift)=>{
     if(route.impacts?.impacts?.length||route.lava?.opened||route.heal?.active)return null;
-    const earth=route.tsunami?.earth;
-    return terrainOcclusion(rings,eye,gridEye,lift,earth?.tiles.size?earth:null);
+    return terrainOcclusion(rings,eye,gridEye,lift);
   };
   return draw;
 }

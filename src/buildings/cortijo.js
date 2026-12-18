@@ -97,7 +97,7 @@ export function* addCortijo(land,route,{height,obstacle,forest}){
   // Nothing of the forest stands on the farm; the crops in its fields stay.
   const site=t=>cortijoCover(t.x,t.y)>=.5;
   forest.fell(route.obstacles,site,{under:t=>site(t)&&!fieldAt(t.x,t.y),solids:site});
-  const env={height,obstacle,shelters:route.rainShelters,lamps:[]},houses=[];
+  const env={height,obstacle,shelters:route.rainShelters},houses=[];
   // ---- The buildings -------------------------------------------------------------------
   // The house on the north side of the yard, its front to the south.
   houses.push(buildHouse(land,{id:'cortijo-casa',at:[-1902,-962],angle:0,width:17,depth:8.2,bays:5,seed:4101,

@@ -1,7 +1,7 @@
 // The sea's swell: where it breaks, that its crests run towards the beach, and how
 // far the run-up can reach.
 import assert from 'node:assert/strict';
-import {sea,swellAmplitude,swellPhase,crestOffshore,swash,seaSurfaceShader,seaLightShader} from '../src/sea.js';
+import {sea,swellAmplitude,swellPhase,crestOffshore,swash,waveForcingShader,seaLightShader} from '../src/sea.js';
 
 // The outermost place where the biggest waves of a group break.
 const breakLine=rough=>{let d=400;while(d>0&&swellAmplitude(d,1,rough).breaking<.5)d-=.5;return d};
@@ -25,6 +25,6 @@ for(const rough of [0,1])for(let y=-900;y<=800;y+=97)for(let t=0;t<40;t+=1.3){
 }
 // The shader mirrors these numbers.
 for(const n of [sea.floorSlope,...sea.period.map(v=>v.toFixed(2)),...sea.swell.map(v=>v.toFixed(2))])
-  assert.ok(seaSurfaceShader.includes(String(n)),`GLSL kennt ${n}`);
+  assert.ok(waveForcingShader.includes(String(n)),`GLSL kennt ${n}`);
 for(const n of sea.reach.map(v=>v.toFixed(1)))assert.ok(seaLightShader.includes(n),`GLSL kennt ${n}`);
 console.log(`Wellen ok: brechen bei ${calm} m, im Gewitter bei ${storm} m; Auflauf bis ${sea.reach[1]} m`);

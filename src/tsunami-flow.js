@@ -3,18 +3,20 @@
 // deposition. Moving it lifts the free surface by the same amount at fixed h.
 // Leave more than a kilometre of outflow beyond the westernmost road.
 // Keep the incident boundary at x=1360 and the original cell alignment.
+import {finishSteps} from './engine/steps.js';
+
 export const tsunamiGrid=Object.freeze({x0:-4480,y0:-2912,dx:16,nx:366,ny:421});
 export const floodDepth=.04;
 const g=9.81,dry=.015;
 export {g as gravity,dry};
-const peakTime=23,pulseEnd=70;
+const peakTime=23;
+export const pulseEnd=70;
 
 // Calibrated against the Costa Clara gauge at y=220 on the unmodified bed.
-// The previous 40 m and 100 m forcings are retained for resuming old saves.
-const offshore={5:2.142,15:9.21,30:21.65,40:31.37,50:42.72,100:97.45};
+const offshore={5:2.142,15:9.21,30:21.65,40:31.37,50:42.72};
 // Puerto Sol and the breakwaters reflect part of the wave back towards
 // the gauge. Calibrate the offshore forcing separately for a built coast.
-const builtCoast={5:2.31,15:9.1,30:20.02,40:28.58,50:38.65,100:97.45};
+const builtCoast={5:2.31,15:9.1,30:20.02,40:28.58,50:38.65};
 export function incident(t,crest=40,built=false){
   if(t<=0||t>=pulseEnd)return 0;
   const phase=t<peakTime?t/peakTime:(pulseEnd-t)/(pulseEnd-peakTime);
@@ -76,7 +78,7 @@ export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,
     }
   }
 
-  const state={...grid,fine:null,barriers,bed,depth,vx,vy,time:0,step,syncDepth};
+  const state={...grid,fine:null,barriers,bed,depth,vx,vy,time:0,step,steps,syncDepth};
   // Resynchronise wave speed after precipitation or a quiet runoff step.
   function syncDepth(){
     state.fine?.sync();
@@ -86,11 +88,13 @@ export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,
       maxSpeed=Math.max(maxSpeed,Math.max(Math.abs(vx[k]),Math.abs(vy[k]))+c[k]);
     }
   }
-  function advance(dt,snow,reserve){
+  function* advance(dt,snow,reserve){
     const fine=state.fine,base=fine?.base;
     dh.fill(0);du.fill(0);dv.fill(0);
     faces(nx,ny,1,bed,depth,vx,vy,c,dh,du,dv,channel,barriers?.east,base);
+    yield;
     faces(nx,ny,nx,bed,depth,vy,vx,c,dh,dv,du,channel,barriers?.north,base);
+    yield;
     const pulse=wave(state.time+.5*dt);
     for(let k=nx-1;k<N;k+=nx){
       // Prescribe the incoming Riemann invariant only. The outgoing one
@@ -136,7 +140,8 @@ export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,
       maxSpeed=Math.max(maxSpeed,Math.max(Math.abs(vx[k]),Math.abs(vy[k]))+c[k]);
     }
     if(fine){
-      fine.advance(dt,drag,channel);
+      yield;
+      yield* fine.advance(dt,drag,channel);
       // Restrict after the substeps, including coarse interface cells.
       let melt=false;
       for(let i=0;i<fine.owner.length;i+=i<fine.size?16:1){
@@ -152,10 +157,15 @@ export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,
     state.time+=dt;
   }
   function step(seconds,snow,reserve){
+    finishSteps(steps(seconds,snow,reserve));
+  }
+  // Strong overlapping surges can require several Courant steps. Give the
+  // renderer a chance to run between flux passes, keeping the same solution.
+  function* steps(seconds,snow,reserve){
     // Both dimensions advance together. The maximum outward flux per cell
     // is bounded by 2*h*maxSpeed, so keep the Courant number below 1/2.
     const until=state.time+seconds;
-    while(until-state.time>1e-10)advance(Math.min(until-state.time,.44*dx/maxSpeed),snow,reserve);
+    while(until-state.time>1e-10)yield* advance(Math.min(until-state.time,.44*dx/maxSpeed),snow,reserve);
   }
   return state;
 }

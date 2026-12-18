@@ -57,7 +57,7 @@
 // light beyond the haze's own (no light counted twice). All of it lies before post.js,
 // so bloom and the tone curve see the shafts.
 import {compileProgram,useProgram,uniformLocations,targetTexture,framebuffer} from './gl.js';
-import {countBins,layerDepthUnit} from './splat-shader.js';
+import {countBins,layerDepthUnit,passes as splatPasses} from './splat-shader.js';
 import {makePost} from './post.js';
 import {sunMapGLSL} from './shadow-map.js';
 import {makeGodrays,godrayComposite} from './godrays.js';
@@ -65,7 +65,7 @@ import {makeGodrays,godrayComposite} from './godrays.js';
 // Shader pass numbers of the volume; a game picks its own numbers for stages.
 export const passes={referenceDepth:1,accumulation:2,opaque:3};
 // Texture units of the layer's colour, cover and scene depth in the composite (beyond those of the game).
-export const layerUnits=[18,19,22];
+export const layerUnits=[18,19,layerDepthUnit];
 
 const screenVertex=`#version 300 es
 void main(){
@@ -677,7 +677,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     // The stages' depth target exists only while a pass reads it.
     const shafted=!!(shafts&&frame.godrays);
     const layerGroups=floating&&layerStage?content[layerStage.name]:null,layered=!!layerGroups?.some(g=>g.batches.length);
-    const deepFrame=occluding||stageShadow>0||!!air||shafted||layered;
+    const foreground=floating&&frame.foreground?.length;
+    const deepFrame=occluding||stageShadow>0||!!air||shafted||layered||!!foreground;
     if(deepFrame)deepen();else release();
     passNames.length=0;
     const profiling=!!frame.profile;
@@ -790,6 +791,19 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
         gl.uniform1f(samplers.godraySky,frame.godrays?.sky??1);gl.uniform1f(samplers.godrayReach,frame.godrays?.reach?.[0]??520);
       }
       gl.drawArrays(gl.TRIANGLES,0,3);
+      // Near translucent puffs attenuate the completed scene, including the
+      // sky. Reuse the layer shader at full resolution and both depth maps.
+      if(foreground){
+        phase('foreground');passNames.push('foreground');
+        gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);
+        gl.activeTexture(gl.TEXTURE0+layerDepthUnit);gl.bindTexture(gl.TEXTURE_2D,deep.stage);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        family.uniform1i('foregroundLayer',1);
+        for(const b of frame.foreground)draw(b,splatPasses.layer,false);
+        family.uniform1i('foregroundLayer',0);
+        family.release();gl.disable(gl.BLEND);
+      }
       if(finished){phase('post');passNames.push('post');post.finish(look)}
     }else{
       phase('opaque');passNames.push('opaque');

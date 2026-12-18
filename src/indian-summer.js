@@ -616,8 +616,7 @@ export function* addIndianSummer(land,route,slopes,obstacle){
     for(let k=0;k<8;k++){if(due())yield;wood=Math.max(wood,autumnCover(x+22*Math.cos(k*TAU/8),y+22*Math.sin(k*TAU/8)),autumnCover(x+11*Math.cos(k*TAU/8),y+11*Math.sin(k*TAU/8)));}
     if(wood<.08)continue;
     const s=near.segment,a=Math.atan2(s.dy,s.dx),[gx,gy]=slopes(x,y);
-    if(edge<=0)(route.roadLitter??=[]).push({x,y});
-    under.push({model:index.verge,sweepable:true,x,y,z:route.surface(x,y,near),scale:size,c:Math.cos(a),s:Math.sin(a),tint:rand(.85,1.1),
+    under.push({model:index.verge,x,y,z:route.surface(x,y,near),scale:size,c:Math.cos(a),s:Math.sin(a),tint:rand(.85,1.1),
       grade:Math.round(clamp(gx,-1.27,1.27)*100)+128+256*(Math.round(clamp(gy,-1.27,1.27)*100)+128)});
   }
   // The track: two bare ruts of packed earth, leaves between and beside them.

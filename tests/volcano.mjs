@@ -11,7 +11,9 @@ import {makeEruption,effusionRate,fissureRate,eruptionCourse} from '../src/erupt
 import {woods} from '../src/world.js';
 import {pondAt} from '../src/birch-swamp.js';
 import {makeEruptionPool,eruptionPoolLimit} from '../src/eruption-pool.js';
-import {lavaShader,lavaFragmentShader} from '../src/lava-shader.js';
+import {lavaShader,lavaPlateShader,makeLavaFeed} from '../src/lava-shader.js';
+import {sceneEvents} from '../src/scene-shaders.js';
+import {fakeGl} from './fake-gl.mjs';
 import {makeCourse,makeLandscape} from '../src/world.js';
 import {makeImpactMap} from '../src/meteor.js';
 import {makeWorldFire} from '../src/fire-world.js';
@@ -117,7 +119,7 @@ const sum=a=>a.reduce((s,v)=>s+v,0);
   // The fissure erupts in a curtain of fire, 10 to 40 m high, with black jets as it opens;
   // steam where lava meets water climbs some hundred metres and is gone, it does not lie flat.
   const mouths=[[1000,0,50],[1010,8,50],[1020,16,50]];
-  const quiet={...e,fountain:0,plume:0,fissure:{mouths,strength:1,jets:true},steam:[[1000,-350,20,1]]};
+  const quiet={...e,fountain:0,plume:0,fissures:[{mouths,strength:1,jets:true}],steam:[[1000,-350,20,1]]};
   let curtain=0,jet=0,steamTop=0,upright=0;
   for(let k=0;k<20*15;k++){
     pool.step(1/15,quiet);
@@ -223,7 +225,7 @@ const centre=route.visitorCentre.parts;
 assert.ok(centre.length>=3&&centre.every(b=>Math.hypot((b[0]+b[2])/2+975,(b[1]+b[3])/2+145)<40&&route.rainShelters.includes(b)),'das Besucherzentrum am Fuß des Vulkans steht im Weg der Lava');
 let eruption=route.lava=makeEruption(route,{fire});
 assert.equal(eruption.buildings.length>=3,true,'die Gebäude im Bereich der Lava halten sie auf');
-assert.equal(eruption.start(),true);assert.equal(eruption.start(),'erupting');
+assert.equal(eruption.start(),true);
 eruption.advance(200);
 assert.ok(eruption.map.flowing>500,'die Lava fließt');
 {
@@ -242,7 +244,16 @@ assert.equal(eruption.erupting,false,'der Ausbruch ist vorbei');
 assert.equal(eruption.map.flowing,0,'die Ströme sind zum Stehen gekommen');
 assert.ok(eruption.longest>300,`die Lava ist ${Math.round(eruption.longest)} m weit geflossen`);
 let roadCovered=0;
-for(const road of route.roads)for(const [x,y] of road.points)if(eruption.height(x,y)>.5)roadCovered++;
+for(const road of route.roads)for(const [x,y] of road.points)if(eruption.height(x,y)>.5){
+  if(!roadCovered){
+    const car={};
+    resetVehicle(car,route,{x,y,angle:0});
+    stepVehicle(car,{},route,1/120);
+    assert.equal(car.surface,'Basalt');
+    assert.equal(car.dirt,1,'no asphalt grip on buried roads');
+  }
+  roadCovered++;
+}
 assert.ok(roadCovered>5,`die Lava begräbt die Straße (${roadCovered} Punkte)`);
 assert.ok(eruption.buildings.filter(b=>b.down).length>=3,'das Besucherzentrum ist eingestürzt');
 for(const b of centre)assert.ok(route.impacts.collapsed((b[0]+b[2])/2,(b[1]+b[3])/2)&&route.impacts.clears((b[0]+b[2])/2,(b[1]+b[3])/2),'das Gebäude ist eingestürzt, seine Mauern halten nichts mehr auf');
@@ -359,15 +370,18 @@ console.log('Vulkan: Speicher und Heilungswelle ok');
 
 // ---- The shader reads the map only where there is lava; the button ----
 {
-  assert.match(lavaShader,/if\(lavaNow\.x<\.5\)return;/,'ohne Lava liest kein Splat die Karte');
-  assert.match(lavaShader,/if\(!lavaNear\(at,/,'außerhalb des Rechtecks mit Lava liest kein Splat die Karte');
-  assert.ok(lavaShader.indexOf('lavaNear(at,')<lavaShader.indexOf('lavaRead(at)'));
-  assert.match(lavaShader,/m==M_pondWater\|\|m==M_pondRipple\)\{[^}]*lavaNear\(p\.xy,3\.\)&&lavaRead\(p\.xy\)\.r>\.45\)p\.w=0\./,'ein Teich, den die Lava gefüllt hat, hat kein Wasser mehr');
+  const gl=fakeGl(),map=makeLavaMap({x0:-300,y0:-300,n:256},slope()),feed=makeLavaFeed(gl,{map});
+  feed.bind();feed.uniforms(gl);
+  assert.equal(feed.bytes,map.cells*8+4,'one half-float RGBA map and an empty rift texture');
+  assert.equal(gl.calls.filter(c=>c[0]==='texStorage2D').length,2,'flow and rift maps');
+  assert.ok(gl.calls.some(c=>c[1]==='lavaActive'&&c[2]===0));
+  assert.match(lavaShader,/return lavaActive>\.5&&xy\.x>lavaRect/);
+  const guard=sceneEvents.indexOf('lavaNear(at,');
+  assert.ok(guard>=0&&sceneEvents.indexOf('lavaRead(at)')>guard);
+  assert.match(lavaPlateShader,/vec2 lavaPlates\(vec2 xy\)/);
   assert.match(readFileSync('src/eruption.js','utf8'),/fire\.ignite\(x,y,1\+1\.5\*Math\.min\(1,s\),fire\.air,\.15,fire\.igniters\?\.bomb\)/,'Bomben entzünden, worauf sie fallen, mit ihrer Energie');
   assert.match(readFileSync('src/eruption.js','utf8'),/s<\.2\|\|flight>15/,'nur große, kurz geflogene Bomben zünden');
   assert.doesNotMatch(readFileSync('src/eruption.js','utf8'),/moist:/,'keine eigene Feuchte für Lava und Bomben');
-  assert.match(lavaShader,/uniform vec4 lavaAsh;/,'die Ascheschicht kommt aus dem Shader, ohne Karte');
-  assert.match(lavaFragmentShader,/vec3 lavaTint\(vec3 tint\)/);
   const html=readFileSync('index.html','utf8'),main=readFileSync('src/main.js','utf8');
   assert.match(html,/<button id="volcano" data-key="KeyK"/,'der Knopf mit der Taste K');
   assert.match(html,/Volcanic eruption<\/dt><dd><kbd>K<\/kbd>/);

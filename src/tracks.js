@@ -208,18 +208,6 @@ export function makeTracks(){
     }
     return cells;
   }
-  function sweepRoad(p,half){
-    const r=half+1;
-    for(let ix=Math.floor((p.x-r)/trackCell);ix*trackCell<p.x+r;ix++)
-      for(let iy=Math.floor((p.y-r)/trackCell);iy*trackCell<p.y+r;iy++){
-        const x=(ix+.5)*trackCell-p.x,y=(iy+.5)*trackCell-p.y;
-        if(Math.abs(x*p.nx+y*p.ny)>half||Math.abs(y*p.nx-x*p.ny)>.6)continue;
-        const tx=Math.floor(ix/trackTile),ty=Math.floor(iy/trackTile),k=key(tx,ty),t=tiles.get(k);
-        if(!t)continue;
-        const n=(iy-ty*trackTile)*trackTile+ix-tx*trackTile;
-        if(t.bend[n]||t.data[n]){t.bend[n]=t.dir[n]=t.data[n]=0;touch(k,t)}
-      }
-  }
   function clearAll(){
     for(const k of tiles.keys()){dirty.add(k);changed.add(k)}
     tiles.clear();time=0;sweepTiles=null;vehicles.clear();endHeal();
@@ -234,7 +222,7 @@ export function makeTracks(){
   }
   // The wave is over: the old tiles are gone.
   function endHeal(){old.clear()}
-  return {sweepRoad,recover,roll,rollTraffic,fill,melt,scour,tiles,dirty,takeChanges,restore,release,clearAll,beginHeal,endHeal,old,
+  return {recover,roll,rollTraffic,fill,melt,scour,tiles,dirty,takeChanges,restore,release,clearAll,beginHeal,endHeal,old,
     // Counts the healing waves, so the GPU window knows which old tiles it holds.
     get healing(){return healing},
     tileAt:(tx,ty)=>tiles.get(key(tx,ty)),oldAt:(tx,ty)=>old.get(key(tx,ty)),clearPath:()=>vehicles.delete('player')};
@@ -281,25 +269,6 @@ export function makeTrackWindow(store,offset,oldOffset=-1){
 // GLSL: how deep the tracks are at a place (0 none, 1 worn in), smoothed between
 // cells, and how far plants rooted at a place are bent over, and towards where.
 export const trackShader=`
-// For the fragment shader (trackFragmentShader): the plane a splat of bare ground lies in
-// (its normal, and the plane's distance from the eye along it), and the factor that turns
-// the splat's lit colour into that of the worn earth of a track (a: 0 no vehicle has passed
-// over the splat, else 1 plus the share of the tracks from before a healing wave it keeps).
-// trackTone.a: how strongly the ground's own ruts show (snow covers them); trackSnow: what
-// turns the colour of the snow on the splat into that of a lane the wheels have packed (a: 1 if snow lies);
-// trackKeep: the share of the tracks from before a healing wave that is still there.
-flat out vec4 trackPlane;
-flat out vec4 trackTone;
-flat out vec4 trackSnow;
-flat out float trackKeep;
-bool trackSurface=false;
-float trackOldKeep=0.;
-// The colour a track wears the ground down to: the earth beneath, a little of the
-// ground's own brightness in it; sand stays sand.
-vec3 trackEarth(vec3 c,bool sandy){
-  vec3 local=dot(c,vec3(.30,.55,.15))*vec3(1.16,.98,.76);
-  return mix(vec3(.36,.29,.20),local,sandy?.85:.45);
-}
 uniform vec2 trackWindow;
 uniform int trackOffset;
 uniform bool tracksNear;
@@ -317,19 +286,6 @@ float trackTexelAt(ivec2 c,int layer,int offset){
 }
 float trackLayerAt(ivec2 c,int layer){return trackTexelAt(c,layer,trackOffset);}
 float trackCellAt(ivec2 c){return trackLayerAt(c,0);}
-// Whether a vehicle has passed anywhere within reach of a place (its body's sweep counts,
-// which is wider than the ruts, so five samples find it).
-bool trackPassed(vec2 xy,float reach,bool inSnow){
-  ivec2 c=ivec2(floor(xy/${trackCell})),d=ivec2(max(1.,round(reach/${trackCell})));
-  float sum=trackCellAt(c)+trackCellAt(c+ivec2(d.x,0))+trackCellAt(c-ivec2(d.x,0))+trackCellAt(c+ivec2(0,d.y))+trackCellAt(c-ivec2(0,d.y));
-  // On the roads only the snow keeps tracks, and its lanes are narrow: look closer too.
-  if(inSnow){
-    ivec2 h=max(d/2,ivec2(1));
-    sum+=trackLayerAt(c,1)+trackLayerAt(c+ivec2(d.x,0),1)+trackLayerAt(c-ivec2(d.x,0),1)+trackLayerAt(c+ivec2(0,d.y),1)+trackLayerAt(c-ivec2(0,d.y),1)
-      +trackLayerAt(c+ivec2(h.x,h.y),1)+trackLayerAt(c-ivec2(h.x,h.y),1)+trackLayerAt(c+ivec2(h.x,-h.y),1)+trackLayerAt(c+ivec2(-h.x,h.y),1);
-  }
-  return sum>0.;
-}
 float trackPressAt(ivec2 c,int layer,int offset){return layer==0?mod(trackTexelAt(c,0,offset),256.)/255.:trackTexelAt(c,1,offset)/255.;}
 float trackWindowDepth(vec2 xy,int layer,int offset){
   vec2 g=xy/${trackCell}-.5;
@@ -353,7 +309,6 @@ float trackLayerDepth(vec2 xy,int layer){
 }
 // How deep the ruts in the ground are, and how far the snow is pushed aside.
 float trackDepth(vec2 xy){return trackLayerDepth(xy,0);}
-float snowTrackDepth(vec2 xy){return trackLayerDepth(xy,1);}
 // x: how far bent (0 upright, 1 flat), y: the direction it lies towards (radians from +X).
 vec2 trackBend(vec2 xy){
   ivec2 c=ivec2(floor(xy/${trackCell}));
@@ -393,11 +348,7 @@ mat3 bendOver(float angle,float heading){
   return c*mat3(1.)+s*cross+(1.-c)*outerProduct(k,k);
 }`;
 
-// GLSL of the fragment shader: the tracks on the ground are drawn per pixel, so a rut is
-// a continuous band however large the splats of the ground are. The first pass leaves a
-// dark imprint with the tyre's tread; each further pass widens it and wears the ground down
-// to the same pale earth, until the ruts of a field track remain. In lying snow the wheels
-// leave two clean lanes of packed snow, down to the ground where the snow is thin.
+// Bilinear samples of packed ruts and snow for the terrain mesh.
 export const trackSamples=`float trackCellFragment(ivec2 c,int layer,int offset){
   ivec2 tile=ivec2(floor(vec2(c)/${trackTile}.));
   ivec2 t=tile-ivec2(trackWindow);
@@ -413,53 +364,3 @@ vec4 trackQuad(ivec2 c,int layer,int offset){
 }
 float trackBlend(vec4 v,vec2 f){return mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y);}
 `;
-export const trackFragmentShader=`
-uniform vec2 trackWindow;
-uniform int trackOffset,trackOldOffset;
-flat in vec4 trackPlane;
-flat in vec4 trackTone;
-flat in vec4 trackSnow;
-flat in float trackKeep;
-${trackSamples}vec3 trackTint(vec3 tint){
-  vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
-  float facing=dot(trackPlane.xyz,ray);
-  if(abs(facing)<.003)return tint;
-  float along=trackPlane.w/facing;
-  if(along<=0.)return tint;
-  vec2 xy=eye.xy+along*ray.xy,g=xy/${trackCell}-.5,f=fract(g);
-  ivec2 c=ivec2(floor(g));
-  vec3 to=tint;
-  if(trackTone.a>0.){
-    vec4 v=trackQuad(c,0,trackOffset);
-    float depth=trackBlend(mod(v,256.),f)/255.;
-    if(trackKeep>0.)depth=min(1.,depth+trackKeep*trackBlend(mod(trackQuad(c,0,trackOldOffset),256.),f)/255.);
-    if(depth>=.004){
-      // rut: where a tyre has run at all; worn: how far the passes have worn the ground down.
-      float rut=smoothstep(.008,.095,depth)*trackTone.a,worn=smoothstep(.16,.72,depth);
-      // The tread: bars across the direction the car went (the nearest cell knows it), fine
-      // enough to show only close by, and gone once the rut is worn smooth.
-      float nearest=f.x<.5?(f.y<.5?v.x:v.z):(f.y<.5?v.y:v.w);
-      float heading=floor(nearest/65536.)*${(2*Math.PI/256).toFixed(8)};
-      vec2 way=vec2(cos(heading),sin(heading));
-      float u=dot(xy,way),w=dot(xy,vec2(-way.y,way.x));
-      float grain=along/(focal*max(.12,abs(facing)));
-      float tread=(.5+.5*sin(u*62.8+2.2*sin(w*31.4)))*(1.-smoothstep(.006,.022,grain))*step(256.,nearest);
-      // Fresh: dark, pressed, moist. Worn: the common pale earth, the same on every splat.
-      vec3 earth=trackTone.rgb*mix(.70,1.04,worn);
-      to*=mix(vec3(1),earth,rut*(.60+.36*worn));
-      to*=1.-.20*rut*(1.-rut)*4.*(1.-.45*worn);
-      to*=1.-.20*tread*rut*(1.-.85*worn);
-    }
-  }
-  if(trackSnow.a>0.){
-    float depth=trackBlend(trackQuad(c,1,trackOffset),f)/255.;
-    if(trackKeep>0.)depth=min(1.,depth+trackKeep*trackBlend(trackQuad(c,1,trackOldOffset),f)/255.);
-    if(depth>=.004){
-      // The first pass already packs the snow; the lane's rim lies in its own shade.
-      float pushed=1.-exp(-9.*depth);
-      to*=mix(vec3(1),trackSnow.rgb,pushed);
-      to*=1.-.16*4.*pushed*(1.-pushed);
-    }
-  }
-  return to;
-}`;

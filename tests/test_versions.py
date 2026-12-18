@@ -23,7 +23,7 @@ except ImportError:
 
 class VersionTests(unittest.TestCase):
     def test_version_in_initial_html(self):
-        for path in ('/?shaders=full', '/index.html', '/src/fahrzeug.html'):
+        for path in ('/?firstFrame', '/index.html', '/src/fahrzeug.html'):
             with self.subTest(path=path), patch.object(serve, 'publish', return_value=1234):
                 handler = Mock(path=path)
                 with serve.GameHandler.send_head(handler) as stream:

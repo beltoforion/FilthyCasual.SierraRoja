@@ -76,7 +76,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     gl.drawArraysInstanced(counting?gl.POINTS:gl.TRIANGLE_STRIP,0,counting?1:4,batch.count);
   }
 
-  // frame: {camera:{eye,forward,right,up,fov}, width?, height?, clear?, content?, volume?,
+  // frame: {camera:{eye,forward,right,up,fov}, width?, height?, clear?, content?, volume?, foreground?,
   //   style?:{opacity,size}, now?, profile?, count?,
   //   post?:{grade,bloom,exposure,occlusion,atmosphere,stageShadow,shadowTint},
   //   sunMap? (shadow-map.js: drawn before the stages),
@@ -93,7 +93,7 @@ export function makeSplatRenderer(canvas,{hooks={},switches={},stages=[],capacit
     shader.uniform2f('viewport',width,height);shader.uniform1f('focal',height/(2*Math.tan(camera.fov/2)));
     shader.uniform1i('cloudRows',store.height);shader.uniform1i('nearestSurface',3);shader.uniform1i('layerDepth',layerDepthUnit);
     shader.uniform2f('splatStyle',style.opacity,style.size);
-    pipeline.render({width,height,rear:frame.rear,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],
+    pipeline.render({width,height,rear:frame.rear,clear:frame.clear??[0,0,0],content:frame.content??{},volume:frame.volume??[],foreground:frame.foreground,
       now:frame.now??performance.now(),profile:frame.profile,count:frame.count??null,draw,sunMap:frame.sunMap??null,census:frame.census??null,
       post:frame.post&&{...frame.post,camera,focal:focal(height)},godrays:frame.godrays&&{...frame.godrays,camera,focal:focal(height)}});
   }

@@ -128,7 +128,7 @@ export function* addRoadsideLandscape(forest,route,{slopes,obstacle}){
     const near=route.nearest(x,y),gap=route.pavementDistance(x,y);
     if(gap<=(small?0:radius))return;
     if(watersWet(x,y)||inFarmland(x,y)||duneField(x,y)>0||
-      route.yosemitePaved(x,y)||visitorClearing(x,y)>0||route.sandstone.solidAt(x,y))return;
+      route.hardstanding(x,y)||visitorClearing(x,y)>0||route.sandstone.solidAt(x,y))return;
     if(occupied(route,x,y,small?.35:rock?radius:Math.max(1.7,size*.26)))return;
     const z=route.surface(x,y,near);
     if(z<1.6)return;

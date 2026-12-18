@@ -4,6 +4,7 @@
 // A template lists its far silhouette first (`coarse` splats), then the detail
 // that is only drawn nearby.
 import {M} from './materials.js';
+import {addShoot} from './shrub.js';
 import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
 import {autumnBirch} from './indian-summer.js';
@@ -452,13 +453,13 @@ function dryShrub(seed,palette){
   return template(seed,(cloud,rand)=>{
     for(let i=0;i<4;i++){
       const a=rand(0,TAU),r=rand(0,.28);
-      cloud.add(Math.cos(a)*r,Math.sin(a)*r,.30+rand(0,.2),.28,.24,.20,shade(palette[i%palette.length],rand(.82,1.05)),a,.72);
+      cloud.add(Math.cos(a)*r,Math.sin(a)*r,.30+rand(0,.2),.28,.24,.20,shade(palette[i%palette.length],rand(.82,1.05)),a,.72,8,0,0,M.farStandIn);
     }
   },(cloud,rand)=>{
     for(let i=0;i<24;i++){
-      const a=rand(0,TAU),tip=[Math.cos(a)*rand(.2,.62),Math.sin(a)*rand(.2,.62),rand(.25,.8)];
-      cloud.stroke([0,0,.02],tip,.016,shade(palette[(i+1)%palette.length],rand(.7,1.1)),.93);
-      if(i%2)cloud.add(...tip,.07,.05,.045,shade(palette[i%palette.length],rand(.9,1.2)),a,.92);
+      const a=i*2.4+rand(-.38,.38),r=rand(.12,.62);
+      const h=rand(.43,.88)*(1-.54*r);
+      addShoot(cloud,[0,0,0],a,r,rand(.084,.18),h,shade(palette[i%palette.length],rand(.77,1.17)));
     }
   });
 }
@@ -481,15 +482,16 @@ function lavender(seed){
   const leaf=rgb('7d8a72'),bloom=colours(['7b5fb0','8f73c9','6a4fa0','9c84d4']);
   return template(seed,(cloud,rand)=>{
     // A dense, darker cushion, not a pale card on the ground.
-    cloud.add(0,0,.22,.27,.25,.2,shade(leaf,.72),0,.92);
+    cloud.add(0,0,.22,.27,.25,.2,shade(leaf,.72),0,.92,8,0,0,M.farStandIn);
     for(let i=0;i<4;i++){
       const a=i*TAU/4+rand(-.3,.3);
-      cloud.add(Math.cos(a)*.17,Math.sin(a)*.17,.46,.21,.19,.13,shade(bloom[i%4],rand(.92,1.08)),a,.82);
+      cloud.add(Math.cos(a)*.17,Math.sin(a)*.17,.46,.21,.19,.13,shade(bloom[i%4],rand(.92,1.08)),a,.82,8,0,0,M.farStandIn);
     }
   },(cloud,rand)=>{
     for(let i=0;i<30;i++){
-      const a=rand(0,TAU),r=rand(.03,.33),foot=[Math.cos(a)*r,Math.sin(a)*r,.28],tip=polar(foot,a,.07+r*.3,rand(.22,.36));
-      cloud.stroke(foot,tip,.012,leaf,.9);
+      const a=rand(0,TAU),r=rand(.03,.33),foot=polar([0,0,0],a,.33*r);
+      const reach=.07+r,h=rand(.5,.64),tip=polar(foot,a,reach,h);
+      addShoot(cloud,foot,a,reach,.067,h,leaf);
       cloud.add(...tip,.022,.022,.06,shade(bloom[i%4],rand(.88,1.15)),a,.95);
     }
   });

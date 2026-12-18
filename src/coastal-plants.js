@@ -1,3 +1,5 @@
+import {M} from './materials.js';
+import {addShoot} from './shrub.js';
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
 import {coastRoad,shoreline} from './regions.js';
 import {treeLods} from './foliage.js';
@@ -55,16 +57,24 @@ export function makeFanPalm(seed,clump){
 function dunePlant(kind,seed){
   const rand=random(seed),cloud=new Cloud(420),fine=[],origin=[0,0,0];
   if(kind===0){ // Wind-pruned saltbush with small glaucous leaves.
+    const shoots=[],wind=rand(0,TAU);
     for(let i=0;i<19;i++){
-      const a=i*2.40+rand(-.4,.4),len=rand(.26,1.0),tip=point(origin,a,len,rand(.24,.73));
-      cloud.stroke([0,0,.07],tip,.027,bark);
-      for(let k=0;k<4;k++){
-        const twig=point(tip,a+k*1.52,rand(.08,.27),rand(.02,.23));
-        const col=shade(rgb(i%3?'788464':'606f4f'),rand(.83,1.14));
-        cloud.add(...twig,.21,.128,.120,col,a+k,.87);
-        for(let l=0;l<5;l++){const p=point(twig,l*2.4,rand(.04,.18),rand(-.04,.12));fine.push([p,point(p,l*2.4,.075,.035),.025,col])}
+      const a=i*2.40+rand(-.4,.4),len=rand(.26,1),h=rand(.24,.73);
+      const joint=point(origin,a,len*.54,h*.48),lean=a+.44*Math.sin(wind-a);
+      cloud.stroke(origin,joint,.022,bark);
+      const col=shade(rgb(i%3?'788464':'606f4f'),rand(.83,1.14));
+      cloud.add(...point(joint,lean,len*.28,h*.29),.24,.16,.13,col,lean,.83,8,0,0,M.farStandIn);
+      // Each fan has two low spreading shoots and a taller centre.
+      for(const side of [-1,0,1]){
+        const reach=len*(side?.60:.35)+rand(.05,.18),rise=h*(side?.37:.69);
+        const base=side===-1&&i%2===0;
+        shoots.push([base?origin:joint,lean+side*rand(.48,1.04),reach+(base?.39*len:0),
+          rand(.17,.24),rise+(base?.20*h:0),shade(col,side?.89:1.13)]);
       }
     }
+    const coarse=cloud.count;
+    for(const shoot of shoots)addShoot(cloud,...shoot);
+    return {cloud,coarse};
   }else if(kind===1){ // Agave rosette: thick leaf bases taper into separate tips.
     for(let i=0;i<31;i++){
       const t=i/31,a=i*2.4+rand(-.12,.12),len=.17+.66*t,c=shade(rgb(i%3?'66846c':'809382'),rand(.83,1.13));

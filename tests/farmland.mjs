@@ -59,7 +59,8 @@ for(const p of plants){
   const f=fieldAt(p.x,p.y);
   assert.ok(f,`Pflanze außerhalb der Felder bei ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`);
   perField.set(f,perField.get(f)+1);
-  assert.ok(route.nearest(p.x,p.y).d>=6.5,'Pflanze auf der Straße');
+  // Narrow lanes and main roads share the same rule at the pavement edge.
+  assert.ok(route.pavementDistance(p.x,p.y)>0,`Pflanze auf der Straße bei ${p.x}, ${p.y}`);
   assert.ok(!inTown(p.x,p.y),'Pflanze in der Stadt');
   assert.ok(land.forest.models[p.model]?.crop,'Vorlage fehlt');
   assert.ok(Math.abs(p.c*p.c+p.s*p.s-1)<1e-9&&p.scale>.6&&p.scale<1.3&&Number.isFinite(p.grade));

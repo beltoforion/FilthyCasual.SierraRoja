@@ -21,6 +21,7 @@
 //               It may set `shapeExtent.w`, a value the fragment hook receives per shape
 //   exactness   may override `exact` (0 linear footprint, 1 ray-exact,
 //               2 ray-exact with the surface check of the fragment hook)
+//   projection  may set exact=-1 and project a textured quad in camera or light space
 //   light       colour passes only: fog, weather and lamps on `pigment`; may set
 //               `blendWeight` (default 1), which scales the splat's share of the
 //               colour in the volume against surfaces near it; may set `stageShade`
@@ -84,6 +85,7 @@ precision highp int;
 uniform highp sampler2DArray cloud;
 uniform int cloudRows, firstSplat;
 uniform vec2 splatStyle;
+uniform bool foregroundLayer;
 uniform vec3 eye, rightDir, upDir, forwardDir;
 uniform vec2 viewport;
 uniform float focal;
@@ -140,6 +142,8 @@ ${hook('source')}
   float z=dot(delta,forwardDir);viewDepth=z;
   vec2 side=vec2(dot(delta,rightDir),dot(delta,upDir)), halfFov=viewport/(2.*focal);
   float bound=2.8*max(s.x,max(s.y,s.z));
+  // Fade near puffs before projection, avoiding huge quads at the eye.
+  if(pass==7&&foregroundLayer)p.w*=smoothstep(2.,6.5,z);
   bool visible=true;
 ${hook('visibility')}
   vec3 lightPlace=vec3(0);
@@ -276,6 +280,7 @@ ${hook('exactness')}
     if(box)inverseAxes=inverse(mat3(ax,ay,az)*shapeSize);
     rayOrigin=inverseAxes*(-delta);rayDirection=inverseAxes*ray;
   }
+${hook('projection')}
   // Depth-only passes consume Gaussian density and projected depth. Their colour
   // output is masked, so the compiler may drop every colour computation above.
   if(pass==1||pass==4||pass==5||pass==6){pigment=vec4(0.,0.,0.,p.w);return;}
@@ -303,6 +308,7 @@ uniform vec2 viewport;
 uniform float focal;
 uniform highp sampler2DArray cloud;
 uniform vec2 splatStyle;
+uniform bool foregroundLayer;
 uniform highp sampler2D nearestSurface;
 uniform highp sampler2D layerDepth;
 uniform int cloudRows;
@@ -366,7 +372,7 @@ ${hook('surfaceCheck')}
   }
   float radial=exp(-.5*r);
   float alpha=radial*pigment.a;
-  if(exact>2)alpha*=cover;
+  alpha*=cover;
   if(opticalPath>0.){
     float extinction=-log(max(.002,1.-pigment.a));
     alpha=1.-exp(-extinction*opticalPath*radial);
@@ -377,8 +383,13 @@ ${hook('fragmentTint')}
   gl_FragDepth=clamp(depth/2400.,0.,1.);
   thickness=vec4(0);
   if(pass==7){
-    float scene=texelFetch(layerDepth,ivec2(gl_FragCoord.xy),0).r;
-    alpha*=smoothstep(0.,layerSoft,scene-depth);
+    ivec2 at=ivec2(gl_FragCoord.xy);
+    vec2 scene=texelFetch(layerDepth,at,0).rg;
+    if(foregroundLayer){
+      float solid=texelFetch(nearestSurface,at,0).r*2400.;
+      float ground=scene.g>.5?scene.r/scene.g:60000.;
+      alpha*=smoothstep(-layerSoft,layerSoft,min(solid,ground)-depth);
+    }else alpha*=smoothstep(0.,layerSoft,scene.r-depth);
   }
   if(pass==0||pass==7){
     pixel=vec4(tint*alpha,alpha);

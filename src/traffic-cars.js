@@ -177,23 +177,8 @@ const specs=[
       }
     }},
 ];
-// Utility chassis with a hydraulic blade, hopper and chevrons.
-const orange=rgb('ff8211');
-const grader={...specs.find(s=>s.name==='pickup'),name:'grader',extra({box,rod,fine,far}){
-  const pitch=fine?.052:far?.2:.105;
-  box(-.79,.79,-2.31,-.54,.66,1.26,orange,pitch);
-  box(-.72,.72,-2.23,-.62,1.24,1.33,col.dark,pitch);
-  box(-.54,.54,-.27,.03,1.61,1.68,col.dark,pitch);
-  for(const sign of [-1,1]){
-    box(sign*.39-.14,sign*.39+.14,-.24,.02,1.69,1.84,rgb('ffbc27'),pitch);
-    rod([sign*.4,2.1,.55],[sign*.85,2.7,.28],.065,col.steel);
-    for(let i=0;i<4;i++)rod([sign*i*.17,-2.34,1.22],[sign*(i+1)*.17,-2.34,.99],.052,i%2?col.white:col.tailCore);
-  }
-  box(-1.15,1.15,2.58,2.75,.09,.63,orange,pitch);
-  rod([-1.16,2.76,.09],[1.16,2.76,.09],.065,col.steel);
-}};
+export const trafficLimit=48;
 export const trafficTypeNames=specs.map(s=>s.name);
-export const graderAxles=grader.wheels;
 // Include the luggage and roof racks on the small car and the jeep.
 export const trafficHeights=specs.map(s=>s.name==='mini'?1.66:s.name==='jeep'?2.07:s.roofZ+s.crown);
 
@@ -206,8 +191,7 @@ function build(spec,level){
   // Paint stores only how bright the panel is; the renderer gives every car its colour.
   const lacquer=light=>{const l=clamp(light,.22,1)*.8;return [l,l,l]};
   const paint=(x,y,z,light)=>{
-    if(spec===grader)dot(x,y,z,shade(orange,light));
-    else if(spec.hardtop&&(z>roofZ-.085||y<-.83&&z>zb+.015))dot(x,y,z,shade(spec.hardtop,light));
+    if(spec.hardtop&&(z>roofZ-.085||y<-.83&&z>zb+.015))dot(x,y,z,shade(spec.hardtop,light));
     else if(spec.cap&&z>roofZ-.097)dot(x,y,z,shade(spec.cap,light));
     else dot(x,y,z,lacquer(light),M.trafficPaint);
   };
@@ -576,12 +560,11 @@ export function makeTrafficModel(name='saloon',level=0){
 }
 
 // All types and levels in one cloud; `types` says where each one lies.
-export function makeTrafficFleet(service=false){
-  const fleetSpecs=service?[...specs,grader]:specs;
-  const parts=fleetSpecs.map(spec=>[0,1,2].map(level=>build(spec,level)));
+export function makeTrafficFleet(){
+  const parts=specs.map(spec=>[0,1,2].map(level=>build(spec,level)));
   const fleet=new Cloud(parts.flat().reduce((sum,p)=>sum+p.count,0));
   fleet.wheelSpans=[];
-  fleet.types=fleetSpecs.map((spec,i)=>({name:spec.name,wheels:spec.wheels,length:spec.front-spec.rear,hub:parts[i][0].hub,levels:parts[i].map(part=>{
+  fleet.types=specs.map((spec,i)=>({name:spec.name,wheels:spec.wheels,length:spec.front-spec.rear,hub:parts[i][0].hub,levels:parts[i].map(part=>{
     const first=fleet.count;
     for(const span of part.wheelSpans)fleet.wheelSpans.push({...span,first:first+span.first});
     fleet.data.set(part.data.subarray(0,part.count*15),first*15);
@@ -596,7 +579,7 @@ export function makeTrafficFleet(service=false){
 export function trafficBeams(types){
   const cloud=new Cloud(128),white=rgb('fff1d2');
   const spans=types.map(({name})=>{
-    const spec=specs.find(s=>s.name===name)??(name==='grader'?grader:specs[0]);
+    const spec=specs.find(s=>s.name===name)??specs[0];
     const lamp=spec.nose.lamps.find(l=>!l.amber),first=cloud.count;
     for(const side of [-1,1]){
       const x=side*lamp.x;

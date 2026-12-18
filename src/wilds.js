@@ -13,6 +13,8 @@ export const wildCell=64;
 // The most large elements (rocks, trees) and small plants one cell can hold.
 export const wildLimits={big:40,small:88};
 
+export const alpineCover=(x,y)=>smooth((rangeHeight(x,y)-85)/85);
+
 // The western highlands extend into the backcountry. Use the same
 // irregular stand edges for solid trees and the distant canopy.
 export function highlandForest(x,y){
@@ -20,7 +22,7 @@ export function highlandForest(x,y){
   const north=smooth((y-1.05*x-1490+370*(noise(x/640,y/580,214)-.5))/830);
   if(!west||!north)return 0;
   const gaps=noise(x/124,y/115,172)+.42*noise(x/46,y/44,169);
-  return west*north*(.26+.74*smooth((gaps-.21)/.39))*(1-smooth((rangeHeight(x,y)-85)/85));
+  return west*north*(.26+.74*smooth((gaps-.21)/.39))*(1-alpineCover(x,y));
 }
 
 // name, chance per point, smallest and largest size in metres.
@@ -209,8 +211,8 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
   const names=biomes.map(b=>b.key);
   function recipeAt(x,y,rand){
     if(shoreline(y)-x<118)return recipes.coast;
-    const rise=rangeHeight(x,y);
-    if(rise>85&&rand(0,1)<smooth((rise-85)/85))return recipes.alpine;
+    const alpine=alpineCover(x,y);
+    if(alpine>0&&rand(0,1)<alpine)return recipes.alpine;
     const cover=highlandForest(x,y);
     if(cover>0&&rand(0,1)<cover)return recipes.forest;
     const forced=habitat(x,y);

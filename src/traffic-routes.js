@@ -168,7 +168,7 @@ export function makeNetwork(roads,blocked,random=Math.random){
       start=s;exit=back;closed=false;arriving=null;journey.path=[];
       return true;
     }
-    return {plan,turnBack,turning:s=>part.returning&&s-start<part.arc,onLane:true,at:s=>part.at(s-start),get length(){return part.length},get closedExit(){return closed},get stop(){return start+Math.max(0,part.via-18)},
+    return {plan,turnBack,turning:s=>part.returning&&s-start<part.arc,at:s=>part.at(s-start),get length(){return part.length},get closedExit(){return closed},get stop(){return start+Math.max(0,part.via-18)},
       get goal(){return arriving??journey.goal},get arrivals(){return arrivals},
       crawl:(x,y)=>part.returning?Math.hypot(part.points[0][0]-x,part.points[0][1]-y)<6:
         part.tight&&Math.hypot(incoming.to.x-x,incoming.to.y-y)<8};

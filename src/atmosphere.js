@@ -3,7 +3,7 @@
 // few hundred bounds, not a hundred thousand individual cloud splats.
 import {sphereVisible} from './engine/visibility.js';
 import {M} from './materials.js';
-import {cumulusWind,stormWind} from './godrays.js';
+import {cumulusWind,stormWind} from './water-air.js';
 import {showerPeriod} from './showers.js';
 import {cellWidth} from './weather.js';
 
@@ -17,7 +17,7 @@ export function weatherPatches(records,first,end){
   const groups=new Map();
   for(let i=first;i<end;i++){
     const k=16*i,m=Math.floor(records[k+15]);
-    const local=m===M.stormCloud||m===M.rainShaft;
+    const local=m===M.stormCloud;
     const wind=local?stormWind:m===M.cirrus?cirrusWind:cumulusWind;
     const period=local?cellWidth:showerPeriod,step=period/12;
     const special=m===M.rainbow||m===M.sunShaft||m>=M.lightningBolt;

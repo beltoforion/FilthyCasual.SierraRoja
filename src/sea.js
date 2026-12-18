@@ -78,10 +78,8 @@ export function seaHeight(x,y,t,rough=0,sigma=2.25,out=null,lee=0){
   return p[0];
 }
 
-// Incoming wave field for the surface grid, floating objects and spray.
-export const waveForcingShader=`
-float coastDistance(vec2 xy){return 682.+26.*sin(xy.y/129.)+10.*sin(xy.y/52.)-xy.x;}
-${reefShader}
+// Shared phase of waves on the surface grid and the wet strip on the beach.
+const swellShader=`
 const float seaGravity=${sea.gravity},floorSlope=${sea.floorSlope};
 float seaRough(){return clamp(storm.x,0.,1.);}
 float swellOmega(){return 6.2831853/mix(${sea.period[0].toFixed(2)},${sea.period[1].toFixed(2)},seaRough());}
@@ -90,6 +88,11 @@ float swellPhase(float offshore,float y){
   return 2.*w*sqrt(max(offshore,0.)/(seaGravity*floorSlope))+w*seconds+.011*y+1.3*sin(y/97.)+.6*sin(y/41.+1.);
 }
 float swellGroup(float phase,float y){return .74+.26*sin(phase/7.3+y/230.);}
+`;
+
+export const waveForcingShader=swellShader+`
+float coastDistance(vec2 xy){return 682.+26.*sin(xy.y/129.)+10.*sin(xy.y/52.)-xy.x;}
+${reefShader}
 // The swell's amplitude (x) and how much it breaks (y) at a distance offshore.
 vec2 swellAmplitude(float offshore,float group){
   float shoal=mix(${sea.swell[0].toFixed(2)},${sea.swell[1].toFixed(2)},seaRough())*group*pow(200./max(offshore,12.),.25);
@@ -157,17 +160,8 @@ vec4 waveParcel(vec2 xy,float sigma,out vec2 shift,out float whitecap){
   return vec4(height,slope,clamp(foam,0.,1.)*smoothstep(0.,2.,offshore));
 }`;
 
-// Spray, moored boats and hulls sample the same incoming wave train.
-export const seaSurfaceShader=waveForcingShader+`
-vec4 seaSurface(vec2 xy,float sigma,out vec2 shift,out float cap){
-  vec4 waves=waveParcel(xy,sigma,shift,cap);
-  float level=seaStage(xy);
-  return vec4(level,0,0,0)+waves*(1.-smoothstep(.035,.65,abs(level)));
-}`;
-
-// Only beach run-up and detached spray. All water, including the dusk
-// reflection in the harbour, is shaded by water-surface.js.
-export const seaLightShader=`
+// Beach run-up. The surface grid handles open water.
+export const seaLightShader=swellShader+`
 // The latest bore runs up the beach and drains back again. x: how far inland of the
 // shoreline the water reaches now, y: the most this wave reaches, z: the time within
 // the wave's cycle (0 when the bore arrives).

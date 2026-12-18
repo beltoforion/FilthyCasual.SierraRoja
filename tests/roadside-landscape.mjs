@@ -18,7 +18,7 @@ for(const t of big.concat(small)){
   const at=[species.get(model),x.toFixed(1),y.toFixed(1)].join(' ');
   assert.ok(forest.models[model]&&Number.isFinite(t.scale)&&t.scale>0,at);
   assert.equal(z,route.surface(x,y),at);
-  assert.ok(!watersWet(x,y)&&!route.yosemitePaved(x,y)&&!visitorClearing(x,y)&&!volcanoBare(x,y),at);
+  assert.ok(!watersWet(x,y)&&!route.hardstanding(x,y)&&!visitorClearing(x,y)&&!volcanoBare(x,y),at);
   assert.ok(!duneField(x,y)&&!inFarmland(x,y)&&!route.sandstone.solidAt(x,y),at);
   assert.ok(!route.rainShelters.some(([l,b,r,u])=>x>=l&&x<=r&&y>=b&&y<=u),at);
   const solids=route.obstacles.get(Math.floor(x/20)+','+Math.floor(y/20));

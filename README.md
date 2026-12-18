@@ -10,7 +10,7 @@ Drive through the sandstone arch at Arco Rojo, skim past the pier at Costa Clara
 
 - **Switch vehicles on the move.** Choose a sports car, a rally car, or a light aircraft. Drive into deep water and your car transforms into a speedboat.
 - **Explore on your own terms.** Follow the roads out of Puerto Sol, go off-road, or use the world map to jump between landmarks. Change the weather and time of day as you go.
-- **Reshape the landscape.** Trigger a volcanic eruption, open the lava fissure at La Grieta, or watch a 40-metre tsunami flood low ground and carry sediment back out to sea.
+- **Reshape the landscape.** Trigger successive eruptions, open several fissures, or launch a second tsunami while the first is still flooding the coast. Waves combine and carry sediment back out to sea.
 - **Watch the water cycle.** Rain and snowmelt feed streams and flood low ground. Follow the flood on the map and watch reeds and water lilies colonize lingering pools. Your browser saves water levels and plant growth locally.
 
 <p>

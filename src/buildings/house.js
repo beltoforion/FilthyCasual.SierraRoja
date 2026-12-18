@@ -7,8 +7,7 @@
 //   floors:[{h, bays:[kind | {kind,span,...}], balcony:{...}}], left/right:{open} or {eaves}}
 // Bay kinds on the ground floor: door, gate, shop, shopdoor, window, arch, passage, blind;
 // above: window, tall, french, small, loggia, blind.
-// env: {height(x,y), obstacle(x,y,r,top,bottom), shelters (route.rainShelters), lamps (lit windows
-//   for the pavement light, window-light.js)}.
+// env: {height(x,y), obstacle(x,y,r,top,bottom), shelters (route.rainShelters)}.
 // Returns a record of the house: its box on the land, levels, rooms and counts.
 import {rgb,shade,random} from '../cloud.js';
 import {isBox} from '../engine/splat-format.js';
@@ -58,7 +57,7 @@ export function buildHouse(cloud,spec,env){
   const floors=spec.floors,n=floors.length,zf=[0];
   for(const s of floors)zf.push(zf.at(-1)+s.h);
   const E=zf[n],bays=spec.bays,m=spec.margin??(S.quoins?.62:.46),bw=(W-2*m)/bays;
-  const record={id:spec.id,base,eaves:base+E,width:W,depth:D,rooms:[],openings:[],lit:0,at:spec.at,angle:spec.angle};
+  const record={id:spec.id,base,eaves:base+E,width:W,depth:D,rooms:[],openings:[],at:spec.at,angle:spec.angle};
   const leftOpen=!!spec.left?.open,rightOpen=!!spec.right?.open;
 
   // ---- The bays of every storey ------------------------------------------------------
@@ -137,14 +136,8 @@ export function buildHouse(cloud,spec,env){
   // ---- What fills the openings -------------------------------------------------------
   const surround=S.surround==='band'?{colour:C.trim,width:S.bandWidth??.13}:null;
   const lintel=S.surround==='lintel'?{colour:C.stone}:null;
-  // A lit window on the lower two storeys lights the pavement before it.
-  function shine(g,o,room,z0,z1,strength=1){
+  function opening(o,room,z0,z1){
     record.openings.push({a0:o.a0,a1:o.a1,z0,z1,level:o.level,lit:!!room?.lit,room:record.rooms.indexOf(room)});
-    if(!room?.lit||o.level>1||g!==f)return;
-    record.lit++;
-    const [x,y]=f.P(o.uc,0,0),groundHere=base+pave(o.uc);
-    env.lamps?.push({x,y,nx:-f.V[0],ny:-f.V[1],ground:groundHere,source:base+(z0+z1)/2-groundHere,half:(o.a1-o.a0)/2,
-      brightness:strength*(room.kind==='shop'?1.15:.8),cool:room.tone>=2?.85:room.tone===1?.35:.05});
   }
   function fillWindow(g,o,k,room){
     const z0=zf[k]+o.z0+(o.door?.03:0),z1=zf[k]+o.z1,upper=k>0;
@@ -161,7 +154,7 @@ export function buildHouse(cloud,spec,env){
       box:!o.door&&upper&&!shut&&rand(0,1)<(S.flowers??.3)?{colour:rand(0,1)<.5?rgb('b56a48'):shade(C.shutter,.9)}:null,
       grille:!upper&&!state&&g===f&&rand(0,1)<(S.grilles??.6)?{iron:C.iron}:null});
     if(!room||shut)return;
-    shine(g,o,room,z0,z1);
+    opening(o,room,z0,z1);
     const r=rand(0,1),kind=r<.34?'side':r<.52?'net':r<.68?'both':r<.8?'blind':r<.88?'drawn':'none';
     if(kind!=='none')curtains(g,rand,room,{a0:o.a0,a1:o.a1,z0,z1},kind,shade(curtainTones[Math.floor(rand(0,curtainTones.length-.01))],rand(.92,1.05)));
   }
@@ -175,16 +168,16 @@ export function buildHouse(cloud,spec,env){
         g.slab(o.a0-.02,o.a1+.02,-.06,.26,foot,-.05,shade(C.stone,.9),FAR);
         doorUnit(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,head:o.top,wood:C.door,stone:S.doorStone===false?null:C.stone,frame:shade(C.door,.8),
           number:doorCount++===0?spec.number:null,ground:g===f?ground:0});
-        if(o.top-o.z1>.2)shine(g,o,room,o.z1,o.top,.5);
+        if(o.top-o.z1>.2)opening(o,room,o.z1,o.top);
         env.obstacle?.(...g.P(o.uc,-.35,0).slice(0,2),.45,base+o.top,base+foot);
         break;
       case 'gate':gateUnit(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,wood:C.door,stone:C.stone,ground});break;
       case 'shop':
         g.slab(o.a0,o.a1,.1,.16,foot,0,C.shop,FAR);
-        shopWindow(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,paint:C.shop,ground:g===f?ground:0});shine(g,o,room,.6,o.z1,1.25);break;
+        shopWindow(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,paint:C.shop,ground:g===f?ground:0});opening(o,room,.6,o.z1);break;
       case 'shopdoor':
         g.slab(o.a0-.02,o.a1+.02,-.05,.2,foot,-.05,rgb('8f887c'),FAR);
-        shopDoor(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,paint:C.shop,ground:g===f?ground:0});shine(g,o,room,.6,o.z1,1);
+        shopDoor(g,rand,{u0:o.a0,u1:o.a1,top:o.z1,paint:C.shop,ground:g===f?ground:0});opening(o,room,.6,o.z1);
         env.obstacle?.(...g.P(o.uc,-.3,0).slice(0,2),.4,base+o.top,base+foot);
         break;
       case 'arch':case 'passage':
@@ -218,8 +211,6 @@ export function buildHouse(cloud,spec,env){
       f.slab(u-.008,u+.008,v-.008,v+.008,z-.45,z,C.iron,NEAR);
       f.slab(u-.1,u+.1,v-.1,v+.1,z-.75,z-.45,rgb('e9dfc2'),{layer:12,material:roomCode({tone:0,lit:true,lamp:true})});
       f.slab(u-.13,u+.13,v-.13,v+.13,z-.47,z-.43,C.iron,NEAR);f.slab(u-.11,u+.11,v-.11,v+.11,z-.78,z-.75,C.iron,CLOSE);
-      const [x,y]=f.P(u,0,0);
-      env.lamps?.push({x,y,nx:-f.V[0],ny:-f.V[1],ground:base+pave(u),source:2.2,half:bw*.4,brightness:.55,cool:.1});
     }
   }
   // ---- The passage: a way through the house for a cart, open at both ends -------------
@@ -240,8 +231,6 @@ export function buildHouse(cloud,spec,env){
     for(const u of [a0+.02,a1-.05])f.slab(u,u+.03,T,D,foot,pave(uc)+.5,shade(wash,.8),{layer:12,material:roomCode({tone:0,lit:true,open:true})});
     f.slab(a1-.55,a1-.08,D*.6,D*.6+.7,pave(uc),pave(uc)+.62,shade(rgb('6f5a44'),rand(.9,1.1)),{layer:12,material:roomCode({tone:0,lit:true,open:true})});
     f.slab(a1-.5,a1-.12,D*.6+.85,D*.6+1.3,pave(uc),pave(uc)+.4,shade(rgb('8a8f8a'),rand(.9,1.1)),{layer:12,material:roomCode({tone:0,lit:true,open:true})});
-    const [x,y]=f.P(uc,0,0);
-    env.lamps?.push({x,y,nx:-f.V[0],ny:-f.V[1],ground:base+pave(uc),source:1.9,half:(a1-a0)*.4,brightness:.5,cool:.05});
   }
 
   // ---- Balconies and loggias ---------------------------------------------------------
@@ -541,8 +530,6 @@ export function buildHouse(cloud,spec,env){
   }
   for(const l of spec.lamps??[]){
     wallLamp(f,{u:l.u,z:l.z??2.55,iron:C.iron,tone:l.tone??0});
-    const [x,y]=f.P(l.u,-.3,0);
-    env.lamps?.push({x,y,nx:-f.V[0],ny:-f.V[1],ground:base+pave(l.u),source:(l.z??2.55)-pave(l.u),half:.5,brightness:.75,cool:.05});
   }
   if(spec.street)streetPlate(spec.street.end?f.face(...(spec.street.end>0?[W,0,Math.PI/2]:[0,D,-Math.PI/2])):f,{u:spec.street.u??.75,z:spec.street.z??2.75,text:spec.street.name});
   const firstDoor=lay[0].find(o=>o.kind==='door');

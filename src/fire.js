@@ -122,24 +122,23 @@ export function makeFireMap(box,fuelOf=()=>2,{regrow=false,fuelVersion=null}={})
   const used=new Uint32Array(bx*by),smoke=new Float32Array(bx*by);
   // Per cell of the glow map: flame length of its burning cells, its burnt cells, when it last burnt.
   const heat=new Float32Array(gx*gy),burnt=new Uint16Array(gx*gy),last=new Float32Array(gx*gy).fill(-1e9);
-  // The glow map as the GPU gets it (r light, g burnt share, b smoke near the ground), smoothed
-  // in time; `lit` lists the cells still changing.
-  const glow=new Uint8Array(gx*gy*4),level=new Float32Array(gx*gy),haze=new Float32Array(gx*gy);
+  // The particle pool samples the light on the CPU. Only cells in
+  // the lit list have a changing light level or haze.
+  const level=new Float32Array(gx*gy),haze=new Float32Array(gx*gy);
   const lit=new Int32Array(gx*gy),listed=new Uint8Array(gx*gy);
   let litCount=0;
   // Tiles of 32 x 32 cells the GPU must get again; blocks to store.
   const tile=32,tx=Math.ceil(nx/tile),ty=Math.ceil(ny/tile);
   const gpuDirty=new Uint8Array(tx*ty),gpuList=new Int32Array(tx*ty),changed=new Set();
   let gpuCount=0;
-  const glowRows=[Infinity,-1],glowTaken=[0,0];
-  const map={box,x0,y0,nx,ny,cell,cells,rec,bytes,glow,gx,gy,bx,by,tile,tx,ty,
+  const map={box,x0,y0,nx,ny,cell,cells,rec,bytes,gx,gy,bx,by,tile,tx,ty,
     // The fire's clock [s]; cells burning now, cells with a record, cells waiting in the wheel.
     clock:0,burning:0,burntCells:0,waiting:0,
     // Until when (on the fire's clock) something is still warm: embers glow, smoke rises.
     warmUntil:0,
     // Where the fire has been running to lately (a sum of steps that fades with a time constant of 20 s).
     drift:[0,0],
-    bytesGPU:cells*4+gx*gy*4,bytesCPU:cells*4+cells+cells*4+gx*gy*(4+4+4+2+4+4+1)};
+    bytesGPU:cells*4,bytesCPU:cells*4+cells+cells*4+gx*gy*(4+4+4+2+4+4+1)};
   let env=calm,wave=null,simU=0,sweep=0;
   const at=(x,y)=>{
     const i=Math.floor((x-x0)/cell),j=Math.floor((y-y0)/cell);
@@ -481,7 +480,7 @@ export function makeFireMap(box,fuelOf=()=>2,{regrow=false,fuelVersion=null}={})
     for(let j=Math.max(0,cj-r);j<=Math.min(ny-1,cj+r);j++)for(let i=Math.max(0,ci-r);i<=Math.min(nx-1,ci+r);i++)fuel[j*nx+i]&=QUEUED|LIT|OUT;
   }
   // The glow map follows the fire smoothly: light rises in about a second and dies in
-  // three, the haze of smoke near the ground lingers. Returns the rows that changed, or null.
+  // three, the haze of smoke near the ground lingers.
   function light(dt){
     const up=1-Math.exp(-dt/.8),down=1-Math.exp(-dt/3),slow=1-Math.exp(-dt/25);
     let kept=0;
@@ -494,23 +493,17 @@ export function makeFireMap(box,fuelOf=()=>2,{regrow=false,fuelVersion=null}={})
       const target=1-Math.exp(-sum/60);
       level[g]+=(target-level[g])*(target>level[g]?up:down);
       haze[g]+=(target-haze[g])*slow;
-      const r=Math.round(255*level[g]),h=Math.round(255*haze[g]),share=Math.min(255,Math.round(255*burnt[g]/(glowCells*glowCells)));
-      if(glow[4*g]!==r||glow[4*g+1]!==share||glow[4*g+2]!==h){
-        glow[4*g]=r;glow[4*g+1]=share;glow[4*g+2]=h;
-        glowRows[0]=Math.min(glowRows[0],j);glowRows[1]=Math.max(glowRows[1],j);
-      }
       if(target>0||level[g]>.002||haze[g]>.002)lit[kept++]=g;
       else{level[g]=haze[g]=0;listed[g]=0}
     }
     litCount=kept;
   }
-  function takeGlowRows(){
-    if(glowRows[1]<0)return null;
-    glowTaken[0]=glowRows[0];glowTaken[1]=glowRows[1];glowRows[0]=Infinity;glowRows[1]=-1;
-    return glowTaken;
+  function glowCell(a,b,channel){
+    if(a<0||b<0||a>=gx||b>=gy)return 0;
+    const g=b*gx+a;
+    return channel===0?level[g]:channel===1?burnt[g]/(glowCells*glowCells):haze[g];
   }
-  const glowCell=(a,b,channel)=>a<0||b<0||a>=gx||b>=gy?0:glow[4*(b*gx+a)+channel]/255;
-  // Light of the fire at a place, 0..1, between the cells of the glow map (as the shader reads it).
+  // Light, burnt share or haze interpolated between the cell centres.
   function glowAt(x,y,channel=0){
     const u=(x-x0)/(cell*glowCells)-.5,v=(y-y0)/(cell*glowCells)-.5,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
     return (glowCell(i,j,channel)*(1-fx)+glowCell(i+1,j,channel)*fx)*(1-fy)+(glowCell(i,j+1,channel)*(1-fx)+glowCell(i+1,j+1,channel)*fx)*fy;
@@ -627,7 +620,7 @@ export function makeFireMap(box,fuelOf=()=>2,{regrow=false,fuelVersion=null}={})
   function clear(){
     quench();wave=null;
     rec.fill(0);fuel.fill(0);used.fill(0);burnt.fill(0);last.fill(-1e9);
-    level.fill(0);haze.fill(0);glow.fill(0);listed.fill(0);litCount=0;glowRows[0]=0;glowRows[1]=gy-1;
+    level.fill(0);haze.fill(0);listed.fill(0);litCount=0;
     map.burntCells=0;map.embers=0;map.warmUntil=0;changed.clear();
     for(let b=0;b<bx*by;b++)changed.add(b);
     allTiles();
@@ -650,7 +643,7 @@ export function makeFireMap(box,fuelOf=()=>2,{regrow=false,fuelVersion=null}={})
   }
   // How far the furthest corner of the map lies from (x,y).
   const reach=(x,y)=>Math.hypot(Math.max(x-x0,x0+nx*cell-x),Math.max(y-y0,y0+ny*cell-y));
-  Object.assign(map,{at,centre,fuelAt,burntAt,ignite:igniteAt,fuelNear,stateAt,charAt,refuel,step,advance,light,takeGlowRows,glowAt,takeTiles,allTiles,
+  Object.assign(map,{at,centre,fuelAt,burntAt,ignite:igniteAt,fuelNear,stateAt,charAt,refuel,step,advance,light,glowAt,takeTiles,allTiles,
     beginHeal,endHeal,takeChanges,restore,resume,clear,area,plumes,reach,quench,embers:0,
     heat,last,smoke,glowOf,blockOf,probe});
   Object.defineProperties(map,{

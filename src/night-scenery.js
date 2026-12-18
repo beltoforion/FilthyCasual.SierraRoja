@@ -1,4 +1,4 @@
-// The compact renderer can reuse the same lit panes as the houses. One
+// Offices reuse the same lit panes as the houses. One
 // shared copy per template and lamp tone, no extra panes per building.
 import {roomCode} from './buildings/house-shader.js';
 import {M} from './materials.js';

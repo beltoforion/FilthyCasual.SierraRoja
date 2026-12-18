@@ -54,7 +54,60 @@ function rockNormals({cols,rows,data}){
   return normals;
 }
 
-const noiseUnit=28;
+const noiseUnit=28,jointUnit=30;
+// Bake the fracture network once. The two nearest seeds define a joint
+// plane. Each block has a gentle tilt and each pair has its own degree of
+// separation. RGB holds the change in normal, A the tone and crevice shade.
+// Both filter to their neutral average together, including at the tile seam.
+function jointVolume(){
+  const cells=6,side=cells+2,seeds=new Float32Array(4*side**3);
+  // One extra ring on each side avoids wrap arithmetic in the voxel loop.
+  for(let z=0;z<side;z++)for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+    let seed=Math.imul(7391+(x+cells-1)%cells+cells*((y+cells-1)%cells+cells*((z+cells-1)%cells)),0x45d9f3b);
+    const k=4*(x+side*(y+side*z));
+    for(let i=0;i<4;i++){
+      seed=Math.imul(seed^(seed>>>16),0x45d9f3b);
+      seeds[k+i]=(seed>>>0)/4294967296-.5;
+    }
+    seeds[k]+=x-.5;seeds[k+1]+=y-.5;seeds[k+2]+=z-.5;
+  }
+  const data=new Uint8ClampedArray(4*64**3);
+  for(let z=0;z<64;z++)for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+    const u=(x+.5)*cells/64,v=(y+.5)*cells/64,w=(z+.5)*cells/64;
+    const base=4*(Math.floor(u)+side*(Math.floor(v)+side*Math.floor(w)));
+    let first=10,second=10,a=0,b=0;
+    for(let k=0;k<3;k++)for(let j=0;j<3;j++)for(let i=0;i<3;i++){
+      const index=base+4*(i+side*(j+side*k));
+      const dx=seeds[index]-u,dy=seeds[index+1]-v,dz=seeds[index+2]-w;
+      const d=dx*dx+dy*dy+dz*dz;
+      if(d<second){
+        if(d<first){second=first;b=a;first=d;a=index}
+        else {second=d;b=index}
+      }
+    }
+    const nx=seeds[b]-seeds[a],ny=seeds[b+1]-seeds[a+1],nz=seeds[b+2]-seeds[a+2];
+    const inv=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
+    const edge=Math.max(0,1-5.8*(second-first)*inv);
+    const depth=edge*Math.min(1,Math.max(0,Math.abs(seeds[a+3]-seeds[b+3])*2.4-.49));
+    const slope=inv*depth*148,at=4*(x+64*(y+64*z));
+    data[at]=127.5+slope*nx+82*(seeds[a]-Math.floor(seeds[a])-.5);
+    data[at+1]=127.5+slope*ny+82*(seeds[a+1]-Math.floor(seeds[a+1])-.5);
+    data[at+2]=127.5+slope*nz+82*(seeds[a+2]-Math.floor(seeds[a+2])-.5);
+    data[at+3]=137+seeds[a+3]*78-depth*158;
+  }
+  return new Uint8Array(data.buffer);
+}
+
+function volume(gl,unit,data){
+  const texture=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0+unit);
+  gl.bindTexture(gl.TEXTURE_3D,texture);
+  gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,64,64,64,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
+  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.generateMipmap(gl.TEXTURE_3D);
+  return texture;
+}
+
 export function prepareRocks(gl,route){
   const cache=new Map();
   const tiles=(route.rockMeshes??[]).map(tile=>{
@@ -89,24 +142,22 @@ export function prepareRocks(gl,route){
     return {...tile,levels};
   });
   gl.bindVertexArray(null);
-  // One small mipmapped volume for seamless grain on walls, ceilings and tops.
-  const texture=gl.createTexture(),data=new Uint8Array(64**3*4);
+  const data=new Uint8Array(64**3*4);
   let seed=7391;
   for(let i=0;i<data.length;i++){
     seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;
     data[i]=seed>>>24;
   }
-  gl.activeTexture(gl.TEXTURE0+noiseUnit);
-  gl.bindTexture(gl.TEXTURE_3D,texture);
-  gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,64,64,64,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
-  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-  gl.generateMipmap(gl.TEXTURE_3D);
+  const texture=volume(gl,noiseUnit,data),joints=volume(gl,jointUnit,jointVolume());
   gl.activeTexture(gl.TEXTURE0);
   return {
     bind(u){
       gl.activeTexture(gl.TEXTURE0+noiseUnit);
       gl.bindTexture(gl.TEXTURE_3D,texture);
       gl.uniform1i(u.rockNoise,noiseUnit);
+      gl.activeTexture(gl.TEXTURE0+jointUnit);
+      gl.bindTexture(gl.TEXTURE_3D,joints);
+      gl.uniform1i(u.rockJoints,jointUnit);
     },
     draw(u,cam,sx,sy,height){
       const rx=Math.hypot(1,sx),ry=Math.hypot(1,sy);
@@ -125,47 +176,52 @@ export function prepareRocks(gl,route){
 }
 
 export const rockShader=`
-uniform highp sampler3D rockNoise;
+uniform highp sampler3D rockNoise,rockJoints;
 vec4 mineral(vec3 p,float scale,float footprint){
   return textureLod(rockNoise,p*(scale/64.),max(0.,log2(footprint*scale)))-.5;
 }
+vec4 fracture(vec3 p,float scale,float footprint){
+  return textureLod(rockJoints,p*(scale/64.),max(0.,log2(footprint*scale)))-.5;
+}
 void rockSurface(vec3 p,float footprint,float amount,inout vec3 colour,inout vec3 n){
   vec4 mass=mineral(p,.068,footprint);
-  vec4 slab=mineral(p+mass.xyz*2.7,.45,footprint);
+  // Upright granite blocks, flatter sedimentary beds. Keep the existing
+  // bedding colour of the mesh and carry its dip through the finer breaks.
+  vec3 q=p+mass.yzw*7.;
+  q.xy+=vec2(.56,-.56)*q.yx;
+  q.z=rockMode==0?.45*q.z+.12*p.x-.23*p.y:2.*q.z+.11*p.y-.08*p.x;
+  float span=footprint*(rockMode==0?1.:2.);
+  vec4 slab=fracture(q,.63,span);
   vec3 stone=colour;
   if(rockMode==0){
-    // Weathered granite. Dark intrusions and pale quartz follow the same
-    // folded planes on every slope, independent of the viewing direction.
     float gold=smoothstep(-.28,.32,mass.x+slab.y*.27);
     stone=mix(vec3(.50,.51,.54),vec3(.86,.78,.65),gold);
-    stone+=.24*mass.z+.1*slab.w;
+    stone+=.24*mass.z;
     float run=mineral(p*vec3(1.,1.,.12),.37,footprint).x;
     stone*=1.-.33*smoothstep(.04,.44,run+mass.w);
   }
-  float near=1.-smoothstep(.3,1.4,footprint);
+  vec3 relief=.63*slab.xyz;
+  stone*=1.+.66*slab.w;
+  float near=1.-smoothstep(.38,1.4,footprint);
   if(near>0.){
-    vec4 chip=mineral(p,3.8,footprint);
-    vec4 grit=mineral(p,28.,footprint);
+    vec4 crystal=mineral(p,7.2,footprint);
+    vec3 split=q+slab.xyz*.68+crystal.xyz*.09;
+    split.z+=.47*p.z;
+    vec4 chip=fracture(split,3.8,span);
+    vec4 grit=fracture(split*vec3(.77,.83,1.32)+chip.xyz*.14,25.,span);
+    float grains=.43*crystal.y;
     if(footprint<.025){
-      vec4 sand=mineral(p,127.,footprint);
-      vec4 fleck=mineral(p,434.,footprint);
-      stone*=1.+.39*sand.y+.55*fleck.z;
-      grit.xyz+=.63*sand.xzw+.48*fleck.xyw;
+      float fine=1.-smoothstep(.009,.025,footprint);
+      vec4 sand=mineral(p,101.,footprint);
+      vec4 fleck=fracture(p+crystal.xyz*.054+sand.xyz*.012,377.,footprint);
+      grains+=fine*(.49*sand.y+.71*fleck.w);
+      relief+=fine*(.32*sand.xyz+.65*fleck.xyz);
     }
-    // Breaks follow irregular joint networks. Stretch one noise field
-    // along the dip and one vertically. Interrupt both at mineral seams.
-    vec3 split=p+mass.yzw*2.7+slab.xyz*.35+chip.xyz*.058+grit.xyz*.012;
-    split.z+=rockMode==0?.14*p.x-.27*p.y:.035*p.y;
-    vec2 cuts=vec2(mineral(split*vec3(1.,1.,.19),.38,footprint).r,
-                   mineral(split*vec3(.23,.18,1.),.63,footprint).b);
-    float width=clamp(footprint*.16,.004,.09);
-    vec2 cracks=1.-smoothstep(vec2(.001),vec2(.009+width),abs(cuts));
-    float line=max(cracks.x,cracks.y*.75)*smoothstep(-.16,.22,slab.w+chip.w*.55);
-    float quartz=1.-smoothstep(.0,.009+width,abs(cuts.y-.07));
-    float flake=smoothstep(-.06,.02,cuts.x)*smoothstep(-.2,.3,slab.z);
-    stone*=1.+near*(.32*slab.y+.44*chip.x+.45*grit.y-.46*line+.15*quartz-.18*flake);
-    n=normalize(n+amount*near*(.45*slab.xyz+.58*chip.yzw+.38*grit.xyz));
+    stone*=1.+near*(.83*chip.w+.88*grit.w+grains);
+    relief+=near*(.78*chip.xyz+.83*grit.xyz+.29*crystal.xyz);
   }
+  relief.xy+=vec2(-.56,.56)*relief.yx;
+  n=normalize(n+amount*(relief-n*dot(n,relief)));
   colour=mix(colour,stone,amount);
 }
 `;

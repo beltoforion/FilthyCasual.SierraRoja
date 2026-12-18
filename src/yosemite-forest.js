@@ -133,7 +133,7 @@ export function* addValleyForest(land,route,height){
 function addDeadwood(land,route,height,[cx,cy]){
   const rand=random(77031),grey=rgb('8a8378'),brownWood=rgb('6b5442'),moss=rgb('5d6b3a'),cut=rgb('b59a72');
   const slope=(x,y)=>Math.hypot(height(x+.7,y)-height(x-.7,y),height(x,y+.7)-height(x,y-.7))/1.4;
-  const free=(x,y)=>dry(x,y)&&route.pavementDistance(x,y)>0&&route.yosemitePaved(x,y)<.01&&valleyTreeCover(x,y)>.15;
+  const free=(x,y)=>dry(x,y)&&route.pavementDistance(x,y)>0&&route.hardstanding(x,y)<.01&&valleyTreeCover(x,y)>.15;
   for(let n=0,logs=0;n<900&&logs<60;n++){
     const x=cx+rand(-20,170),y=cy+rand(-120,120);
     if(!free(x,y)||slope(x,y)>.32)continue;

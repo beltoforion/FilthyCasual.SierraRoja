@@ -2,15 +2,12 @@
 //
 // The CPU works out once per frame what the sun and the sky give: the colour and
 // strength of the sunlight after its path through the air, the light of the sky
-// and of the ground, the colours of the sky dome, the haze and how wet the roads
-// are. The splat shader (lightingShader, included by render.js) uses them per splat;
+// and of the ground, the colours of the sky dome and the haze.
+// The splat shader (lightingShader, included by render.js) uses them per splat;
 // the composite (hazeShader) uses the haze per pixel:
 //   litColour   sun and sky light by the splat's normal, relative to level ground
 //   skyColourAt the clear sky in a direction, with the glow of a low sun
 //   cloudColour clouds lit by the sun's and the sky's colour
-//   groundSheen wet and glossy roads: darker, mirrored sky, sun and lamp reflections; how wet
-//               the ground is at the splat comes in as groundWet (the weather's wetness, or
-//               under and behind a rain shower the shower's own, showers.js)
 //   nightLight  moon and night sky by the splat's normal
 //   aerialPerspective (hazeShader) haze in front of distant things, coloured like the horizon
 // Generator colours carry the light of a fixed sun from the north-west (world.js
@@ -80,76 +77,68 @@ export function mist(cloudHeight){
   return [.045*settle*settle+.004*settle,8+140*cloudHeight];
 }
 
-// Per frame: settings (renderer.settings) and weather {night, storm, snowing, snowCover};
-// dt in seconds drives how fast the roads get wet in rain and dry afterwards.
-export function makeLighting(){
-  let wetness=0;
-  function update(settings,weather,dt=0){
-    const realism=settings.realism??{};
-    const elevation=settings.sunElevation,sun=sunVector(settings.sunAzimuth,elevation);
-    const {night=false,storm=false,snowing=false,snowCover=0}=weather;
-    // Rain wets the roads within seconds; they dry over a few minutes. Melting snow keeps them damp.
-    const target=storm?1:snowing?.35:snowCover>.02?.25*snowCover:0;
-    const rate=target>wetness?1/6:1/150;
-    wetness+=(target-wetness)*(1-Math.exp(-Math.max(0,dt)*rate));
-    if(typeof settings.wetness==='number')wetness=clamp01(settings.wetness);
-    const overcastLight=storm||snowing;
-    const sunPower=overcastLight?0:1;
-    // The cloud deck diffuses the sun but still dims at dawn and dusk.
-    const diffuseGain=e=>.4+.6*smoothstep(-3,25,e);
-    const reach=e=>{
-      const sky=overcastLight?scaled(storm?[.92,.97,1.06]:[.97,.99,1.03],(storm?.42:.55)*diffuseGain(e)):skyIrradiance(e);
-      const direct=scaled(sunColour(e),sunPower);
-      return {sky,direct,level:luminance(sky)+luminance(direct)*Math.max(0,Math.sin(e*radians))};
-    };
-    const now=reach(elevation),reference=reach(Math.max(elevation,25));
-    // Below 25 degrees the land darkens with the sun, but the eye adapts part of the way.
-    const level=Math.pow(now.level,.6)*Math.pow(reference.level,.4);
-    // The ground throws back the light that falls on it; snow throws back much more.
-    const albedo=mixed([.30,.25,.19],[.75,.78,.82],clamp01(snowCover));
-    const onGround=now.sky.map((s,i)=>s+now.direct[i]*Math.max(0,sun[2]));
-    const ground=onGround.map((g,i)=>g*albedo[i]);
-    const sky=night?{...clearSky(-6),...overcast.night}:storm?{...clearSky(elevation),...overcast.storm}:
-      snowing?{...clearSky(elevation),...overcast.snow}:clearSky(elevation);
-    if(overcastLight&&!night){
-      const gain=Math.pow(diffuseGain(elevation),1/2.2);
-      sky.zenith=scaled(sky.zenith,gain);
-      sky.horizon=scaled(sky.horizon,gain);
-    }
-    const quiet=night||storm||snowing;
-    const low=1-smoothstep(4,30,elevation);
-    const fair=settings.weather==='clear'&&!quiet?1-low:0;
-    if(fair){
-      sky.zenith=mixed(sky.zenith,[.245,.53,.80],fair);
-      sky.horizon=mixed(sky.horizon,[.73,.845,.92],fair);
-    }
-    const sunDisplay=sunColour(elevation).map(v=>Math.pow(Math.max(v,0),1/2.2));
-    const zenith=sky.zenith,horizon=sky.horizon,glow=quiet?[0,0,0,0]:sky.glow,anti=quiet?[0,0,0,0]:sky.anti,
-      halo=quiet?[0,0,0,0]:[...sunDisplay,sky.halo];
-    // The one atmosphere (hazeShader), the same at every height of the eye, by day and by night:
-    // per-channel extinction per metre at the floor of the air (blue first) and the height over
-    // which it thins; the floor is the land smoothed over some 800 m (cloud-floor.js), so a
-    // plateau has the same haze over its fields as the coast has.
-    const haze=[...[.00060,.00075,.00090].map(k=>k*(1+.35*low-.34*fair)*(storm?1.3:snowing?1.15:1)),hazeHeight];
-    // Falling rain and snow add a grey murk that fills the lowest air under the deck:
-    // extinction per metre at the floor and the height over which it thins.
-    const murk=storm?[.014,45]:snowing?[.0105,45]:[0,45];
-    const aerial=realism.aerial??0;
-    return {
-      sun,wetness,elevation,
-      switches:[realism.skylight??0,aerial,(realism.wet??0)*wetness*(1-clamp01(snowCover)),realism.grade?1:0],
-      sunLight:now.direct,skyLight:now.sky,groundLight:ground,
-      // x level ground's luminance, y exposure of the picture, z dry sheen of asphalt, w whether wet reflections are on
-      levels:[level,1,(realism.wet??0)*(night||overcastLight?0:.5+.5*low),realism.wet?1:0],
-      zenith,horizon,glow,anti,halo,haze,
-      // The grade (post.js): S-curve, saturation, split toning, vignette. Night and storm are
-      // dark all over and keep their shade; the curve would only crush it.
-      grading:night?[.08,1.04,.02,.13]:storm?[.16,1.02,.025,.14]:[.28,1.08,.035,.16],
-      // Uniforms of the composite's aerial perspective (hazeShader); null when it is off.
-      atmosphere:aerial?{hazeSun:sun,hazeLevel:haze,hazeMurk:[...murk,...mist(settings.cloudHeight??1)],skyZenith:zenith,skyHorizon:horizon,
-        skyGlow:glow,skyAnti:anti,skyHalo:halo,hazeGloom:[0,0,0,0],hazeGloomTone:[1,1,1,1],hazeGloomTop:[0]}:null};
+// Lighting has no simulation clock. Only previews without a water cycle
+// and fixed benchmark scenes supply a uniform film instead of the local map.
+export function lightingFor(settings,{night=false,storm=false,snowing=false,snowCover=0,localWet=false}){
+  const realism=settings.realism??{};
+  const elevation=settings.sunElevation,sun=sunVector(settings.sunAzimuth,elevation);
+  const wet=realism.wet??0,override=typeof settings.wetness==='number';
+  const fixedWet=override?clamp01(settings.wetness):Number(!localWet&&storm);
+  const overcastLight=storm||snowing;
+  const sunPower=overcastLight?0:1;
+  // The cloud deck diffuses the sun but still dims at dawn and dusk.
+  const diffuseGain=e=>.4+.6*smoothstep(-3,25,e);
+  const reach=e=>{
+    const sky=overcastLight?scaled(storm?[.92,.97,1.06]:[.97,.99,1.03],(storm?.42:.55)*diffuseGain(e)):skyIrradiance(e);
+    const direct=scaled(sunColour(e),sunPower);
+    return {sky,direct,level:luminance(sky)+luminance(direct)*Math.max(0,Math.sin(e*radians))};
+  };
+  const now=reach(elevation),reference=reach(Math.max(elevation,25));
+  // Below 25 degrees the land darkens with the sun, but the eye adapts part of the way.
+  const level=Math.pow(now.level,.6)*Math.pow(reference.level,.4);
+  // The ground throws back the light that falls on it; snow throws back much more.
+  const albedo=mixed([.30,.25,.19],[.75,.78,.82],clamp01(snowCover));
+  const onGround=now.sky.map((s,i)=>s+now.direct[i]*Math.max(0,sun[2]));
+  const ground=onGround.map((g,i)=>g*albedo[i]);
+  const sky=night?{...clearSky(-6),...overcast.night}:storm?{...clearSky(elevation),...overcast.storm}:
+    snowing?{...clearSky(elevation),...overcast.snow}:clearSky(elevation);
+  if(overcastLight&&!night){
+    const gain=Math.pow(diffuseGain(elevation),1/2.2);
+    sky.zenith=scaled(sky.zenith,gain);
+    sky.horizon=scaled(sky.horizon,gain);
   }
-  return {update,get wetness(){return wetness}};
+  const quiet=night||storm||snowing;
+  const low=1-smoothstep(4,30,elevation);
+  const fair=settings.weather==='clear'&&!quiet?1-low:0;
+  if(fair){
+    sky.zenith=mixed(sky.zenith,[.245,.53,.80],fair);
+    sky.horizon=mixed(sky.horizon,[.73,.845,.92],fair);
+  }
+  const sunDisplay=sunColour(elevation).map(v=>Math.pow(Math.max(v,0),1/2.2));
+  const zenith=sky.zenith,horizon=sky.horizon,glow=quiet?[0,0,0,0]:sky.glow,anti=quiet?[0,0,0,0]:sky.anti,
+    halo=quiet?[0,0,0,0]:[...sunDisplay,sky.halo];
+  // The one atmosphere (hazeShader), the same at every height of the eye, by day and by night:
+  // per-channel extinction per metre at the floor of the air (blue first) and the height over
+  // which it thins; the floor is the land smoothed over some 800 m (cloud-floor.js), so a
+  // plateau has the same haze over its fields as the coast has.
+  const haze=[...[.00060,.00075,.00090].map(k=>k*(1+.35*low-.34*fair)*(storm?1.3:snowing?1.15:1)),hazeHeight];
+  // Falling rain and snow add a grey murk that fills the lowest air under the deck:
+  // extinction per metre at the floor and the height over which it thins.
+  const murk=storm?[.014,45]:snowing?[.0105,45]:[0,45];
+  const aerial=realism.aerial??0;
+  return {
+    sun,elevation,
+    switches:[realism.skylight??0,aerial,wet*fixedWet,realism.grade?1:0],
+    sunLight:now.direct,skyLight:now.sky,groundLight:ground,
+    // x level ground's luminance, y exposure of the picture, z dry sheen of asphalt, w local film strength
+    levels:[level,1,(realism.wet??0)*(night||overcastLight?0:.5+.5*low),localWet&&!override?wet:0],
+    zenith,horizon,glow,anti,halo,haze,
+    // The grade (post.js): S-curve, saturation, split toning, vignette. Night and storm are
+    // dark all over and keep their shade; the curve would only crush it.
+    grading:night?[.08,1.04,.02,.13]:storm?[.16,1.02,.025,.14]:[.28,1.08,.035,.16],
+    // Uniforms of the composite's aerial perspective (hazeShader); null when it is off.
+    atmosphere:aerial?{hazeSun:sun,hazeLevel:haze,hazeMurk:[...murk,...mist(settings.cloudHeight??1)],skyZenith:zenith,skyHorizon:horizon,
+      skyGlow:glow,skyAnti:anti,skyHalo:halo,hazeGloom:[0,0,0,0],hazeGloomTone:[1,1,1,1],hazeGloomTop:[0]}:null};
 }
 
 const noonSun=luminance(sunColour(noonElevation)),noonSky=luminance(skyIrradiance(noonElevation));
@@ -204,13 +193,9 @@ uniform vec3 hazeFloorBox;
 // the height of its anvil (the shade lies below it).
 uniform vec4 hazeGloom,hazeGloomTone;
 uniform float hazeGloomTop;
-// Rain showers (showers.js): their map (r the rain) and where it lies: xy its offset, z one
-// over its period, w the strength of the showers (0 none). Rain on the sight line veils
-// what lies behind it in grey.
+// Local fog shares the cloud field. Rain is drawn in the cloud layer.
 uniform highp sampler2D hazeShowerMap;
 uniform vec4 hazeShowers;
-// The floor of the clouds at the eye (cloud-floor.js): the showers' rain falls below 130 m over it.
-uniform float hazeCloudFloor;
 uniform float floodDepth;
 ${skyDomeShader}
 float hazeGround(vec2 xy){return textureLod(hazeFloor,(xy-hazeFloorBox.xy)*hazeFloorBox.z,0.).g;}
@@ -257,19 +242,16 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
     transmittance*=mix(vec3(1),hazeGloomTone.rgb,g.y);
   }
   inscatter=tone*(1.-transmission);
-  if(hazeShowers.w>0.&&!dome){
-    // Six places along the sight line within 1.2 km (beyond, and before the open sky, the showers'
-    // own shafts in the cloud layer show their rain); rain falls below the cloud base (about 120 m).
-    float rain=0.,reach=min(d,1200.);
+  if(hazeShowers.w>0.){
+    float fog=0.,reach=min(d,1200.);
     for(int i=0;i<6;i++){
       vec3 at=start+ray*reach*(float(i)+.5)/6.;
-      rain+=textureLod(hazeShowerMap,at.xy*hazeShowers.z-hazeShowers.xy,0.).r*step(at.z,hazeCloudFloor+130.)/6.;
+      float density=textureLod(hazeShowerMap,at.xy*hazeShowers.z-hazeShowers.xy,0.).a;
+      if(density>0.)fog+=density*(1.-smoothstep(4.,38.,at.z-hazeGround(at.xy)))/6.;
     }
-    float veil=.85*(1.-exp(-rain*reach*.0075));
-    // The veil has the grey of the rain in the shower's dim light, a little of the horizon in it.
-    vec3 grey=dot(tone,vec3(.27,.58,.15))*vec3(.54,.58,.64);
-    transmittance*=1.-veil;
-    inscatter=inscatter*(1.-veil)+grey*veil;
+    float throughFog=exp(-fog*reach*.012);
+    transmittance*=throughFog;
+    inscatter=mix(tone,inscatter,throughFog);
   }
   if(floodDepth>0.){
     // Approximate the path to the free surface with the local water plane.
@@ -284,7 +266,7 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
 `;
 export const lightingShader=`
 // Lighting by the time of day (lighting.js). litSwitch: x sun and sky light by normal,
-// y aerial perspective (in the composite), z wetness of the roads (0 dry .. 1 soaked),
+// y aerial perspective (in the composite), z fixed wetness for previews,
 // w lamps brighter than white.
 uniform vec4 litSwitch;
 // Linear light on level ground (litSun, litSky) and on faces turned down (litGround).
@@ -306,12 +288,6 @@ float foliageBacklight=1.;
 //   (render.js sets it from leafTranslucency and leafGlow of realism-detail.js). It joins the
 //   sun's term, so sunShadow takes it away as well.
 vec3 leafLight=vec3(0);
-// groundWet: how wet the ground is at the splat, 0 dry .. 1 soaked. The light hook sets it from
-//   litSwitch.z (the weather) and the rain showers (showers.js) before it calls groundSheen.
-float groundWet=0.;
-// rainSky: how much of the sky over the splat is the grey deck of a rain shower (0 clear .. 1);
-//   a wet floor mirrors that grey instead of the clear sky.
-float rainSky=0.;
 // The splat's normal: its shortest axis, turned up for level discs and towards the eye for
 // walls. Round splats (flatness 0) count as facing up.
 vec3 splatNormal(vec3 ax,vec3 ay,vec3 az,vec3 toEye,out float flatness){
@@ -365,73 +341,5 @@ vec3 nightLight(vec3 n){
   vec3 moon=normalize(sunDirection);
   float level=.55+.45*max(moon.z,.2);
   return vec3(.13,.17,.22)*(.55*(.5+.5*n.z)+.45*max(0.,dot(n,moon))+.12*(.5-.5*n.z))/level;
-}
-// Specular light of a small lamp at 'lamp' seen in a glossy floor at 'at' (Blinn-Phong):
-// on a wet road it stretches into a streak towards the eye.
-float lampGlint(vec3 at,vec3 toEye,vec3 lamp,float sharpness){
-  vec3 toLamp=lamp-at;float d2=dot(toLamp,toLamp);
-  vec3 h=normalize(toLamp*inversesqrt(d2)+toEye);
-  return pow(max(h.z,0.),sharpness)*(sharpness+8.)*.004/(1.+d2*.0025);
-}
-// Wet and glossy ground. paved: how well the surface holds a film of water (asphalt 1,
-// soil less). Darkens color where it is wet and returns the light the surface mirrors;
-// mirror is the share of the surface's own colour it replaces.
-vec3 groundSheen(inout vec3 color,vec3 world,vec3 toEye,float paved,bool lampsOn,out float mirror){
-  mirror=0.;
-  float wet=groundWet*paved;
-  float bright=dot(color,vec3(.3,.59,.11));
-  // Snow and white slush hold no mirror; grey slush does.
-  float dull=smoothstep(.50,.78,bright);
-  float pond=paved>.5?smoothstep(.56,.66,.65*snowNoise(world.xy*.13)+.35*snowNoise(world.xy*.61+9.))*smoothstep(.35,1.,groundWet):0.;
-  float film=clamp(wet+pond,0.,1.)*(1.-dull);
-  color*=1.-(.50+.25*pond)*film;
-  vec3 sun=normalize(sunDirection);
-  // Raindrops ruffle the film; puddles stay smoother.
-  vec2 ruffle=(vec2(snowHash(world.xy*7.1),snowHash(world.yx*5.3+3.))-.5)*mix(.10,.03,pond)*film;
-  vec3 n=normalize(vec3(ruffle,1.));
-  vec3 r=reflect(-toEye,n);
-  float facing=max(dot(n,toEye),.02),fresnel=.02+.98*pow(1.-facing,5.);
-  // A dark wet floor mirrors more than its Fresnel term alone: the diffuse light is gone.
-  mirror=film*mix(.08+.75*fresnel,.25+.75*fresnel,pond);
-  // A film on rough asphalt blurs the mirror image towards the bright horizon; puddles keep it sharp.
-  vec3 above=skyColourAt(normalize(vec3(r.xy,max(r.z*mix(.45,.9,pond),.015))));
-  // Under a shower the floor mirrors its grey deck, brighter towards the open horizon.
-  if(rainSky>0.)above=mix(above,dot(above,vec3(.27,.58,.15))*vec3(.62,.66,.72)*mix(1.,.55,clamp(r.z*2.,0.,1.)),rainSky);
-  vec3 light=above*mirror;
-  // The sun: a broad sheen on dry asphalt against a low sun, a sharp glint on water.
-  float sharp=mix(14.,700.,film),across=max(dot(r,sun),0.);
-  // Only real asphalt (paved 1) has the dry sheen; for soil it would pick out single grains.
-  float dry=paved>.99?litLevel.z*.22*(1.-film):0.;
-  light+=litSun*(1.-sunShadow)*pow(across,sharp)*(dry+film*fresnel*(sharp+8.)*.012*(1.-dull));
-  if(film>.01&&lampsOn&&distance(world.xy,eye.xy)<90.){
-    float k=mix(60.,420.,pond);vec3 glints=vec3(0);
-    // Street lamps: the two of the grid nearest to the point (night-lights.js).
-    if(night&&world.x>290.&&world.x<544.&&world.y>-124.&&world.y<124.){
-      for(int side=0;side<2;side++){
-        vec2 first=vec2(344.,-72.)+(side==0?vec2(18.52,-15.5):vec2(-15.5,18.52));
-        ivec2 ij=ivec2(clamp(floor((world.xy-first)/48.+.5),0.,3.));
-        vec4 lamp=streetlights[side*16+ij.y*4+ij.x];
-        glints+=vec3(1.,.82,.55)*lamp.w*lampGlint(world,toEye,lamp.xyz,k);
-      }
-    }
-    // Head and tail lamps of the nearest traffic.
-    for(int i=0;i<4;i++){
-      int npc=int(nearbyLightCars[i]);if(npc<0)break;
-      mat4 pose=trafficPose[npc];mat3 frame=mat3(pose);vec3 o=pose[3].xyz;
-      if(dot(o.xy-world.xy,o.xy-world.xy)>2500.)continue;
-      float head=night?1.:.45,tail=(night?.45:.2)+.8*pose[3].w;
-      for(int s=0;s<2;s++){
-        float x=s==0?-.61:.61;
-        glints+=vec3(1.,.95,.86)*head*lampGlint(world,toEye,o+frame*vec3(x,2.10,.70),k);
-        glints+=vec3(1.,.10,.03)*tail*lampGlint(world,toEye,o+frame*vec3(x,-2.05,.72),k);
-      }
-    }
-    // The player's tail lamps burn with the headlights and brighten when braking.
-    float own=.35*lamps.x+.9*lamps.y;
-    if(own>0.)for(int s=0;s<2;s++)
-      glints+=vec3(1.,.10,.03)*own*lampGlint(world,toEye,carPos+bodyFrame*vec3(s==0?-.55:.55,-2.16,.62),k);
-    light+=glints*film*(.35+.65*fresnel);
-  }
-  return light;
 }
 `;

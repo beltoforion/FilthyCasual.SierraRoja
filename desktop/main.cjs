@@ -64,7 +64,7 @@ function firstFrame(preferGL, cpu) {
       const renderer = gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
       let report;
       try { report = JSON.parse(localStorage.getItem('splatdrive-load-report'))?.shown; } catch {}
-      resolve({renderer, compact: report?.compact, programs: report?.programs?.length,
+      resolve({renderer, programs: report?.programs?.length,
         firstFrameMs: Math.round(performance.now())});
     }
   });
@@ -101,12 +101,12 @@ app.whenReady().then(async () => {
     }
   });
   page.on('render-process-gone', (_, details) => failed('Game renderer stopped: ' + details.reason));
-  await win.loadFile(path.join(__dirname, 'index.html'), {query:{shaders:'compact'}});
+  await win.loadFile(path.join(__dirname, 'index.html'));
   const cpu = require('node:os').cpus()[0]?.model ?? '';
   const result = await page.executeJavaScript('(' + firstFrame.toString() + ')(' + preferGL + ',' + JSON.stringify(cpu) + ')');
   console.log('Sierra Roja', JSON.stringify(result));
   if (test) {
-    if (!result.compact || !result.programs || (preferGL && !/OpenGL/i.test(result.renderer))) {
+    if (!result.programs || (preferGL && !/OpenGL/i.test(result.renderer))) {
       throw Error('Unexpected graphics configuration.');
     }
     app.exit(0);

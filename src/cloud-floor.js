@@ -16,6 +16,7 @@
 //   floor.box                     // [x0, y0, 1/span]: the shader reads at (xy-box.xy)*box.z
 // cloudFloorGLSL declares cloudFloor (sampler), cloudFloorBox (vec3), cloudBase(xy) and
 // cloudBaseLow(xy).
+export const cloudFloorUnit=21;
 export const cloudFloorSpan=16000,cloudFloorSize=128,cloudClearance=35;
 const origin=-cloudFloorSpan/2,texel=cloudFloorSpan/cloudFloorSize;
 

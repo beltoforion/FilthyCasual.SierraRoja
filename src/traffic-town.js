@@ -5,11 +5,9 @@ export function makeJunctions(nodes){
   let time=0;
   function freeExit(c,cars,player){
     if(c.path.closedExit)return false;
-    const p=c.path.at(c.s+c.dir*(c.range+10));
-    const offset=c.path.onLane?0:c.dir*1.95;
-    const x=p.x+p.nx*offset,y=p.y+p.ny*offset;
+    const {x,y,nx,ny}=c.path.at(c.s+c.range+10);
     const full=v=>v!==c&&Math.abs(v.speed)<1&&Math.hypot(x-v.x,y-v.y)<5.8&&
-      (v===player||c.dir*(v.cos*p.nx-v.sin*p.ny)>.6);
+      (v===player||v.cos*nx-v.sin*ny>.6);
     return !full(player)&&!cars.some(full);
   }
   return function reserve(cars,player,dt){

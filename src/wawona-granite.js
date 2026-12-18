@@ -22,7 +22,7 @@ export function addApproachRocks(land,route,detail){
   }
   function block(x,y,long,wide,high,dir,shadeFactor){
     const near=route.nearest(x,y);
-    if(near.d<6.4+long||route.yosemitePaved(x,y)>.01||!resting(x,y,long))return;
+    if(near.d<6.4+long||route.hardstanding(x,y)>.01||!resting(x,y,long))return;
     const z=route.surface(x,y,near)-.16*high;
     const col=shade(graniteColour(x,y,z),shadeFactor),c=Math.cos(dir),s=Math.sin(dir);
     // Fused slabs have separate caps and side faces. A bevel along the joint
@@ -56,7 +56,7 @@ export function addApproachRocks(land,route,detail){
       for(let k=0;k<15;k++){
         const run=rand(1.3,10),x=cx-run*hx/norm+rand(-4.5,4.5),y=cy-run*hy/norm+rand(-4.5,4.5);
         const r=rand(.13,.74)*shelf;
-        if(route.nearest(x,y).d<6.4+r||route.yosemitePaved(x,y)>.01||!resting(x,y,r))continue;
+        if(route.nearest(x,y).d<6.4+r||route.hardstanding(x,y)>.01||!resting(x,y,r))continue;
         const z=route.surface(x,y),dir=a+rand(-.94,.94);
         land.add(x,y,z+r*.23,r,r*.75,r*.46,shade(k%6?grey:lichens,rand(.79,1.08)),dir,.985,8,0,0,32);
         if(k%3===0)detail.clast(x,y,z-.02,r*1.1,r*.73,r*.73,dir,grey,48);
@@ -86,7 +86,7 @@ export function addApproachConifers(land,first,route,height){
     return true;
   }
   function canGrow(x,y){
-    return route.nearest(x,y).d>8.5&&rand(0,1)<smooth((-1375-x)/71)&&route.yosemitePaved(x,y)<.01;
+    return route.nearest(x,y).d>8.5&&rand(0,1)<smooth((-1375-x)/71)&&route.hardstanding(x,y)<.01;
   }
   for(let s=0;s<entry.length;s+=rand(3.2,6.4)){
     const p=entry.at(s),density=smooth((-490-p.y)/281);

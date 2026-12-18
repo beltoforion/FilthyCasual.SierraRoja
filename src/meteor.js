@@ -12,7 +12,7 @@
 import {makeRebuilding} from './rebuilding.js';
 import {shoreline} from './regions.js';
 import {healTimes,healKeep} from './heal.js';
-import {boxType,towards,writeSplat} from './engine/splat-format.js';
+import {towards,writeSplat} from './engine/splat-format.js';
 import {M} from './materials.js';
 
 export const impactCell=3,recentLimit=4,felledLimit=2;
@@ -115,7 +115,7 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   const texels=new Float32Array(rows*rowTexels*4);
   // spans: per map row, the run of cells the storm changed since the last upload;
   // blocks: the storm's blocks changed since they were last stored.
-  const dirty=new Set(),impacts=[],fresh=[],pending=[],spans=new Map(),blocks=new Set();
+  const dirty=new Set(),impacts=[],fresh=[],pending=[],incoming=[],spans=new Map(),blocks=new Set();
   const map={x0,y0,nx,ny,cell,rows,texels,impacts,pending,dirty,spans,time:0,bytes:texels.byteLength,stormCells:0,stormVersion:0,fallen:0};
   const index=(i,j)=>j*nx+i,corner=cell*Math.SQRT1_2;
   const touch=c=>dirty.add(Math.floor(c/rowTexels));
@@ -181,14 +181,10 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
   // not; meteors still falling are new and are stored again (the store is emptied).
   function beginHeal(w){
     endHeal();
-    for(let n=pending.length-1;n>=0;n--){
-      const {impact,slot:k}=pending[n];
-      if(impact.t>map.time)continue;
-      pending.splice(n,1);settleOne(impact);strike(impact,0,PENDING<<k);
-    }
+    settle(map.time,0);
     for(const impact of impacts)impact.old=impact.settled;
     fresh.length=0;blocks.clear();
-    for(const p of pending)fresh.push(p.impact);
+    for(const impact of recent())fresh.push(impact);
     for(const c of work.keys()){work.delete(c);packFlags(c)}
     rebuilding.clear();windAge.clear();windSweep=null;
     wave=w;
@@ -458,30 +454,45 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     for(const p of pending)strike(p.impact,PENDING<<p.slot);
     if(map.stormCells)stormFalls(0,0,Infinity,true);
   }
-  // Records one impact. t: its time in seconds on the renderer's clock, before
-  // which nothing changes. An impact older than settleAge goes straight into the
-  // map, a newer one waits in a free slot of four until its shock is over.
+  // Records one impact. t is its landing time on the renderer's clock.
+  // Only the animated shocks need slots. Additional meteors can fly freely.
   function stamp(x,y,r=craterRadius,t=-1e9,remember=true){
     r=Math.min(25.5,Math.round(r*10)/10);
     const snap=(v,o)=>o+.5*cell+Math.round((v-o-.5*cell)/centreStep)*centreStep;
     const impact={x:snap(x,x0),y:snap(y,y0),r,t,settled:false};
     impacts.push(impact);if(remember)fresh.push(impact);
     syncStructures();
-    const free=[0,1,2,3].find(n=>!pending.some(p=>p.slot===n));
-    if(map.time-t>=settleAge||free===undefined)settleOne(impact,!remember);
-    else{pending.push({impact,slot:free});strike(impact,PENDING<<free)}
+    if(map.time-t>=settleAge)settleOne(impact,!remember);
+    else if(pending.length===recentLimit&&t>map.time)incoming.push(impact);
+    else startShock(impact,map.time);
     return impact;
+  }
+  function startShock(impact,now){
+    // Bake the oldest landed shock when the shader is full. Never advance
+    // the damage of a meteor which is still in flight.
+    if(pending.length===recentLimit){
+      const oldest=pending.findIndex(p=>p.impact.t<=now);
+      if(oldest<0){settleOne(impact);return}
+      finishShock(oldest);
+    }
+    const slot=[0,1,2,3].find(n=>!pending.some(p=>p.slot===n));
+    pending.push({impact,slot});strike(impact,PENDING<<slot);
+  }
+  function finishShock(n){
+    const [{impact,slot}]=pending.splice(n,1);
+    settleOne(impact);strike(impact,0,PENDING<<slot);
   }
   function settleOne(impact,replay=false){
     impact.settled=true;settleCrater(impact);strike(impact,COLLAPSED,0,replay);
   }
-  // Writes the impacts whose shock is over into the map.
-  function settle(now=map.time){
-    for(let n=pending.length-1;n>=0;n--){
-      const {impact,slot:k}=pending[n];
-      if(now-impact.t<settleAge)continue;
-      pending.splice(n,1);
-      settleOne(impact);strike(impact,0,PENDING<<k);
+  function settle(now=map.time,age=settleAge){
+    for(let n=pending.length-1;n>=0;n--)if(now-pending[n].impact.t>=age)finishShock(n);
+    for(let n=0;n<incoming.length;){
+      const impact=incoming[n];
+      if(now<impact.t){n++;continue}
+      incoming.splice(n,1);
+      if(now-impact.t>=age)settleOne(impact);
+      else startShock(impact,now);
     }
   }
   const at=(x,y)=>{
@@ -623,14 +634,14 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
     }
   }
   // The impacts still falling or in their shock.
-  const recent=()=>pending.map(p=>p.impact);
+  const recent=()=>pending.map(p=>p.impact).concat(incoming);
   // How far the furthest corner of the map lies from (x,y).
   const reach=(x,y)=>Math.hypot(Math.max(x-x0,x0+nx*cell-x),Math.max(y-y0,y0+ny*cell-y));
   function clear(){
     wave=null;renewed.fill(0);rebuilding.clear();work.clear();windAge.clear();windSweep=null;
     h.fill(0);floorBlast.fill(0);floorScorch.fill(0);flags.fill(0);texels.fill(0);ground.clear();
     gust.fill(0);gustDir.fill(0);bare.fill(0);spans.clear();blocks.clear();map.stormCells=0;map.stormVersion++;
-    impacts.length=0;fresh.length=0;pending.length=0;shelters=null;shelterCount=0;map.fallen=0;felled.length=0;
+    impacts.length=0;fresh.length=0;pending.length=0;incoming.length=0;shelters=null;shelterCount=0;map.fallen=0;felled.length=0;
     for(let r=0;r<rows;r++)dirty.add(r);
   }
   // Impacts since the last call, for storing.
@@ -653,8 +664,7 @@ export function makeMeteors(route,dust,map=route.impacts){
   const flying=[];
   let flash=0,shake=0,seed=7,flashAt=[0,0,0];
   const rand=(a=0,b=1)=>{seed=(seed*1103515245+12345)>>>0;return a+(b-a)*seed/4294967296};
-  // Drops a meteor about 50 m ahead of the car. Returns true, or why not: 'water'
-  // (none falls into the sea) or 'busy' (four impacts are still in their shock).
+  // Drops a meteor about 50 m ahead of the car unless it would land in water.
   function drop(vehicle,now,distance=50){
     const fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
     const x=vehicle.x+fx*distance,y=vehicle.y+fy*distance;
@@ -664,7 +674,6 @@ export function makeMeteors(route,dust,map=route.impacts){
     // Nor into a lake or river (riverscape.js).
     if(shoreline(y)-x<r+6||route.inlandWater?.(x,y)?.depth>.3)return 'water';
     map.settle(now);
-    if(map.pending.length>=recentLimit)return 'busy';
     const z=route.surface(x,y);
     // It comes in from far ahead and a little to the right, low enough that the
     // chase camera sees it streak down.
@@ -695,7 +704,7 @@ export function makeMeteors(route,dust,map=route.impacts){
   }
   // Moves the meteors in flight, lays their trail, and lets them strike.
   function step(dt,now){
-    map.time=now;
+    map.time=now;map.settle(now);
     flash*=Math.exp(-dt*5);shake*=Math.exp(-dt*2.6);
     map.flash=flash>.003?[...flashAt,flash]:null;
     for(let n=flying.length-1;n>=0;n--){
@@ -720,12 +729,14 @@ export function makeMeteors(route,dust,map=route.impacts){
   function pack(particles){
     if(!flying.length)return particles;
     const records=particles.records;
-    let count=Math.min(particles.count,records.length/16-streak.length*flying.length);
-    for(const {last,axis,rotation} of flying){
+    const capacity=records.length/16,visible=Math.min(flying.length,Math.floor(capacity/streak.length));
+    let count=Math.min(particles.count,capacity-streak.length*visible);
+    for(let i=flying.length-visible;i<flying.length;i++){
+      const {last,axis,rotation}=flying[i];
       if(!last)continue;
       for(const [offset,width,length,opacity,colour] of streak){
         const position=last.map((v,i)=>v+axis[i]*offset);
-        writeSplat(records,count++,{position,axes:[width,width,length],rotation,colour,opacity,material:M.wheelDust});
+        writeSplat(records,count++,{position,axes:[width,width,length],rotation,colour,opacity,material:M.meteorFire});
       }
     }
     particles.count=count;
@@ -751,43 +762,25 @@ uniform int impactOffset, impactRows;
 uniform vec4 impactRecent[${recentLimit}];
 // Buildings the lava has just brought down (eruption.js): x, y, radius, seconds since.
 uniform vec4 impactFelled[${felledLimit}];
-uniform vec4 impactFlash;
-// At the place read: the change of the ground and its slope; blast, scorch,
-// ejecta and the inner crater (bowl and rim), each the strongest of all craters;
-// the direction things are thrown; how far a collapse has got; the ground under
-// a building (-1e4 where none stands); how broken a road is.
-float impactHeight=0.,impactBlast=0.,impactDir=0.,impactScorch=0.,impactEjecta=0.,impactCore=0.,impactDust=0.,
-  impactGlow=0.,impactRuin=0.,impactFall=0.,impactFloor=-1e4,impactWreck=0.,siteCode=0.;
-// The tornado's track (storm-track.js), read from the same texel: the strongest wind
-// the place has taken (0..1), the direction it blew [radians] and how bare it is scoured.
-float stormWind=0.,stormDir=0.,stormScour=0.;
+// The displaced bed, structural damage and storm track share one record.
+float impactHeight=0.,impactBlast=0.,impactScorch=0.,impactCore=0.,impactGlow=0.,
+  impactFall=0.,impactFloor=-1e4,siteCode=0.,stormWind=0.,stormScour=0.;
 vec2 impactSlope=vec2(0);
-// The healing wave (heal.js): how late the current splat starts to heal [s], and how
-// far a plant that has come back up swings past upright (in shares of its swing).
-float healDelay=0.,healSway=0.;
-// Whether the current splat belongs to the world the wave runs through (not sky, cars, water or weather).
-bool healLit=false;
-// Height change and slope at the centre of a ground splat, for the ground-depth test.
-flat out vec3 impactPlane;
 float impactProfile(float u){return u<1.?-.2+.275*u*u:.075/(u*u*u)*(1.-smoothstep(1.7,2.7,u));}
 // One crater of radius r at centre, seen from xy (craterAt in meteor.js): its
-// height [m], blast, scorch and ejecta; u is the distance in radii.
-vec4 impactCrater(vec2 xy,vec2 centre,float r,inout float u,inout float dir){
+// height [m], blast and scorch; u is the distance in radii.
+vec3 impactCrater(vec2 xy,vec2 centre,float r,inout float u,inout float dir){
   float seed=fract(dot(centre,vec2(.0131,.0173))),p1=seed*6.2832,p2=fract(seed*7.)*6.2832;
   vec2 d=xy-centre;
   dir=atan(d.y,d.x);
   u=length(d)/(r*(1.+.05*sin(5.*dir+p1)+.025*sin(11.*dir+p2)));
-  float ejecta=u<.9?0.:(1.-smoothstep(1.,2.7,u))*(.45+.55*(.5+.5*sin(13.*dir+p2)*sin(7.*dir+p1)));
-  return vec4(impactProfile(u)*r,1.-smoothstep(1.7,2.9,u),1.-smoothstep(.45,1.05,u),ejecta);
+  return vec3(impactProfile(u)*r,1.-smoothstep(1.7,2.9,u),1.-smoothstep(.45,1.05,u));
 }
 // lag: seconds a change takes once the shock front has passed.
 bool impactAt(vec2 xy,float lag){
   if(impactOffset<0)return false;
   bool found=false,renewed=false;
   int flags=0;
-  // The blast of the crater the direction comes from: once something has been
-  // thrown down (one third), a later crater does not turn it round.
-  float thrown=0.;
   vec2 g=(xy-impactBox.xy)*impactBox.z;
   ivec2 c=ivec2(floor(g));
   int nx=int(impactBox.w);
@@ -813,17 +806,16 @@ bool impactAt(vec2 xy,float lag){
       else{impactBlast=mod(low,256.)/255.;impactScorch=floor(low/256.)/255.;}
       // Where the tornado has passed, the second slot holds its damage.
       bool stormed=(flags&128)!=0;
-      if(stormed){stormWind=mod(v.z,256.)/255.;stormDir=mod(floor(v.z/256.),256.)*.024543693;stormScour=floor(v.z/65536.)/255.;}
+      if(stormed){stormWind=mod(v.z,256.)/255.;stormScour=floor(v.z/65536.)/255.;}
       // The two craters the cell keeps, the older first.
       for(int k=0;k<2;k++){
         float b=(k==0)==((flags&1)!=0)?v.z:v.y;
         if(b<=0.||stormed&&k==1)continue;
         vec2 crater=centre+(vec2(mod(b,256.),mod(floor(b/256.),256.))-128.)*${centreStep};
         float u=0.,dir=0.;
-        vec4 e=impactCrater(xy,crater,floor(b/65536.)*.1,u,dir);
-        impactBlast=max(impactBlast,e.y);impactScorch=max(impactScorch,e.z);impactEjecta=max(impactEjecta,e.w);
-        impactCore=max(impactCore,1.-smoothstep(1.,1.4,u));impactDust=max(impactDust,1.-smoothstep(1.,2.6,u));
-        if(thrown<.3&&e.y>thrown){impactDir=dir;thrown=e.y;}
+        vec3 e=impactCrater(xy,crater,floor(b/65536.)*.1,u,dir);
+        impactBlast=max(impactBlast,e.y);impactScorch=max(impactScorch,e.z);
+        impactCore=max(impactCore,1.-smoothstep(1.,1.4,u));
       }
     }
   }
@@ -839,13 +831,12 @@ bool impactAt(vec2 xy,float lag){
   // closes, plants and trees stand up, and what fell runs its collapse backwards.
   // Once everything is back the cell counts as empty.
   if(found&&!renewed&&healWave.z>=0.){
-    float age=healAge(xy)-healDelay;
+    float age=healAge(xy);
     if(age>0.){
       float ground=healKeep(age,${healTimes.ground.toFixed(2)}),stand=healKeep(age,${healTimes.stand.toFixed(2)});
-      float was=max(max(impactBlast,stormWind),max(impactScorch,impactDust));
+      float was=max(max(impactBlast,stormWind),impactScorch);
       healHot=max(healHot,max(impactFall,min(1.,was+abs(impactHeight)))*healHeat(age));
-      healSway=healSwing(age)*smoothstep(.1,.5,max(impactBlast,stormWind));
-      impactHeight*=ground;impactSlope*=ground;impactScorch*=ground;impactEjecta*=ground;impactCore*=ground;impactDust*=ground;
+      impactHeight*=ground;impactSlope*=ground;impactScorch*=ground;impactCore*=ground;
       stormScour*=ground;impactBlast*=stand;stormWind*=stand;
       impactFall*=healKeep(age,${healTimes.build.toFixed(2)});
       if(age>=${healTimes.settle.toFixed(2)})found=false;
@@ -853,7 +844,7 @@ bool impactAt(vec2 xy,float lag){
   }
   // The impacts in their shock: the ground sinks with them, and every kind of
   // damage only grows from what the map already holds.
-  float blast=impactBlast,scorch=impactScorch,ejecta=impactEjecta,core=impactCore,dust=impactDust;
+  float blast=impactBlast,scorch=impactScorch,core=impactCore;
   for(int i=0;i<${recentLimit};i++){
     vec4 r=impactRecent[i];
     float d=distance(xy,r.xy)/r.z;
@@ -863,23 +854,22 @@ bool impactAt(vec2 xy,float lag){
     if(k<=0.)continue;
     found=true;
     float u=0.,dir=0.;
-    vec4 e=impactCrater(xy,r.xy,r.z,u,dir);
+    vec3 e=impactCrater(xy,r.xy,r.z,u,dir);
     float rise=(impactProfile(u+.01)*r.z-e.x)*100.*u/max(distance(xy,r.xy),.01);
     impactHeight+=k*e.x;
     impactSlope+=k*rise*vec2(cos(dir),sin(dir));
     impactBlast=max(impactBlast,blast+k*max(0.,e.y-blast));
     impactScorch=max(impactScorch,scorch+k*max(0.,e.z-scorch));
-    impactEjecta=max(impactEjecta,ejecta+k*max(0.,e.w-ejecta));
     impactCore=max(impactCore,core+k*max(0.,1.-smoothstep(1.,1.4,u)-core));
-    impactDust=max(impactDust,dust+k*max(0.,1.-smoothstep(1.,2.6,u)-dust));
-    if(thrown<.3&&k*e.y>thrown){impactDir=dir;thrown=k*e.y;}
     if(structure?(flags&(8<<i))!=0:e.y>=.5)impactFall=max(impactFall,smoothstep(0.,1.7,r.w-.12*d));
   }
   return found;
 }`;
 export const impactShader=impactFieldShader+`
-// Shared by compact and full passes. Use the original splats as the
-// building rises, with a band of unfinished masonry at the working height.
+// Height and slope for the ground-depth test. The mesh reads the field directly.
+flat out vec3 impactPlane;
+float impactRuin=0.;
+// Buildings rise with a band of unfinished masonry at the working height.
 void buildSite(inout vec4 p,inout vec3 color,float z){
   if(siteCode<32768.)p.w*=1.-.3*floor(siteCode/8192.);
   else{
@@ -889,258 +879,4 @@ void buildSite(inout vec4 p,inout vec3 color,float z){
     impactRuin=1.;
   }
 }
-vec4 impactTurn(float angle,vec3 axis,vec4 q){
-  vec4 turn=vec4(cos(angle*.5),sin(angle*.5)*axis);
-  return vec4(turn.x*q.x-dot(turn.yzw,q.yzw),turn.x*q.yzw+q.x*turn.yzw+cross(turn.yzw,q.yzw));
-}
-float impactHash(vec3 v){return fract(sin(dot(v,vec3(12.9898,78.233,37.719)))*43758.5453);}
-// The ground under a place, from the terrain samples of the ground cover near
-// the eye; -1e4 further out.
-float impactGround(vec2 xy){
-  vec3 profile;
-  float d=distance(xy,eye.xy);
-  if(d<119.&&coverProfile(xy,0,profile))return profile.x;
-  if(d<204.&&coverProfile(xy,1,profile))return profile.x;
-  return -1e4;
-}
-// Brings a standing splat down onto a rubble heap on the ground at floorZ: each
-// splat drops a little after the last and faster as it falls; pieces from high
-// up are thrown further out and lie lower, so a cone of rubble forms at the foot.
-// Tumbled, broken into chunks, darkened and dusty. Returns how far it fell.
-float impactCollapse(inout vec4 p,inout vec4 q,inout vec4 s,inout vec3 color,float floorZ,vec2 away,float fall){
-  float h=p.z-floorZ;
-  if(fall<=0.)return 0.;
-  // The foot of a wall stays, dusty and dark.
-  if(h<.3){color=mix(color*(1.-.35*fall),vec3(.50,.46,.41),.45*fall);return 0.;}
-  vec4 r=vec4(impactHash(p.xyz),impactHash(p.zxy),impactHash(p.yzx),impactHash(p.xzy));
-  float t=clamp(fall*1.35-.35*r.x,0.,1.),e=t*t;
-  float tall=min(h,24.),far=r.z*r.z;
-  vec2 spread=p.xy+away*tall*.4*far+(r.wy-.5)*min(tall,10.)*.3;
-  float heap=(.15+2.1*r.y)*min(1.,tall/5.)*(1.-.8*far);
-  p.xyz=mix(p.xyz,vec3(spread,floorZ+heap),e);
-  float spin=6.2831853*r.w;
-  if(s.w==${boxType}.){
-    // A box (engine/splat-format.js) stays what it was, a slab, a beam or a block, broken
-    // down to a piece of at most some two metres; what was thin stays as thick. It comes
-    // to lie on its broad side, a little askew, and rests on the ground with its lowest edge.
-    float longest=max(s.x,max(s.y,s.z));
-    vec3 size=s.xyz*mix(vec3(1),vec3(min(1.,1.1/longest)),s.xyz/longest)*(.7+.3*r.z);
-    vec3 thin=rotateQ(s.x<s.y?(s.x<s.z?vec3(1,0,0):vec3(0,0,1)):(s.y<s.z?vec3(0,1,0):vec3(0,0,1)),q);
-    if(thin.z<0.)thin=-thin;
-    vec3 axis=cross(thin,vec3(0,0,1));
-    float lean=length(axis);
-    if(lean>.0001)q=impactTurn(e*atan(lean,thin.z),axis/lean,q);
-    q=impactTurn(e*.9*(r.x-.5),vec3(cos(spin),sin(spin),0.),q);
-    s.xyz=mix(s.xyz,size,e);
-    float reach=abs(rotateQ(vec3(s.x,0,0),q).z)+abs(rotateQ(vec3(0,s.y,0),q).z)+abs(rotateQ(vec3(0,0,s.z),q).z);
-    p.z=mix(floorZ+h,floorZ+.55*heap+reach,e);
-    p.z=max(p.z,mix(p.z,floorZ+reach,smoothstep(0.,.4,e)));
-  }else{
-    q=impactTurn(e*(.6+1.4*r.x),vec3(cos(spin),sin(spin),0.),q);
-    // Thin wall and roof splats break into chunks.
-    s.xyz=mix(s.xyz,min(.5,.27*(s.x+s.y+s.z))*(.6+.6*r.z)*vec3(.75+.5*r.x,.55+.4*r.w,.3+.3*r.y),e);
-  }
-  color=mix(color*(1.-.35*e),vec3(.50,.46,.41)*(.8+.4*r.y),.45*e);
-  impactRuin=max(impactRuin,e);
-  return e;
-}
-// The tornado's track (storm-track.js). A post, sign, fence or lamp bends over about
-// the ground under it, the way the wind blew; not what stands higher than 12 m.
-void stormBend(inout vec4 p,inout vec4 q,float ground){
-  float h=p.z-ground;
-  if(stormWind<.4||h>12.)return;
-  float a=1.35*smoothstep(.42,.9,stormWind);
-  p.xyz=vec3(p.xy,ground)+bendOver(a,stormDir)*vec3(0,0,h);
-  q=impactTurn(a,vec3(-sin(stormDir),cos(stormDir),0.),q);
-}
-// The ground it crossed: scoured to bare, wet soil in its streaks (the map's scour,
-// broken up below the size of a cell), strewn with splinters, torn leaves, mud and
-// broken material; grass is laid flat its way, or torn out where the soil is bare.
-void stormGround(inout vec4 p,inout vec4 s,inout vec4 q,inout vec3 color,int m,bool paved,float h1,float h2){
-  if(batchKind==9)return;
-  bool soil=batchKind<0||batchKind==4||batchKind==7||m==M_ground||m==M_grass||m==M_roadVerge||m==M_duneSand||m==M_valleyTerrain;
-  float grain=sin(p.x*1.37+1.7*sin(p.y*.83))*sin(p.y*1.21+1.7*sin(p.x*.71));
-  float bare=smoothstep(.2,.7,stormScour+.3*grain);
-  if(paved)color=mix(color,vec3(.36,.30,.24)*(.8+.4*h1),.6*bare*(.5+.5*grain));
-  else if(soil||batchKind==0&&max(s.x,s.y)>1.3)color=mix(color,vec3(.33,.27,.21)*(.85+.3*h1),.88*bare);
-  else return;
-  // Here and there a splat takes the colour of what the wind threw down.
-  if(h2<.42*smoothstep(.3,.85,stormWind)){
-    vec3 junk=h1<.35?vec3(.58,.47,.33):h1<.6?vec3(.13,.11,.10):h1<.8?vec3(.24,.30,.13):vec3(.45,.43,.40);
-    color=mix(color,junk*(.8+.4*fract(h1*7.)),.85);
-  }
-  if(batchKind==4||m==M_grass){
-    float laid=smoothstep(.1,.4,stormWind);
-    q=impactTurn(1.25*laid,vec3(-sin(stormDir),cos(stormDir),0.),q);
-    p.z-=.35*laid*s.z;
-    p.w*=1.-.85*bare;
-    color*=1.-.12*laid;
-  }
-}
-// Trees and plants: a tree leans, loses its leaves and, in the full wind, is thrown
-// down about its root or snaps a few metres up (its stump stands, the top lies on the
-// ground); soft plants are laid flat, each about its own stalk, in the swirl of the
-// wind. Wins over a crater's angle only where it lays the splat further down.
-void stormFall(vec4 p,vec3 origin,vec3 foot,inout float angle,inout float heading,inout vec3 hinge,inout float strip){
-  float tree=impactHash(floor(origin*.5)+.37),w=stormWind+.24*(tree-.5),fall,turn=(fract(tree*31.)-.5)*.5;
-  vec3 pivot=foot;
-  if(batchKind==3){
-    strip=smoothstep(.28,.72,w);
-    float down=smoothstep(.6,.8,w);
-    fall=mix(.3*smoothstep(.3,.56,w),1.5,down);
-    float snap=2.2+3.*fract(tree*13.);
-    if(fract(tree*7.)<.5&&down>0.){
-      if(p.z>snap){pivot=vec3(0,0,snap);fall=mix(fall,1.9,down);}
-      else fall*=1.-down;
-    }
-  }else{
-    float stalk=impactHash(vec3(floor(foot.xy*2.)+origin.xy,.5));
-    fall=(1.15+.3*stalk)*smoothstep(.1,.4,w)*smoothstep(.04,.22,p.z);
-    strip=smoothstep(.6,.95,w);
-    turn=(stalk-.5)*.7;
-  }
-  if(fall>angle){angle=fall;heading=stormDir+turn;hinge=pivot;}
-}
-// Moves, turns and tints one splat by the impact map. Ground and loose splats
-// follow the new ground; roads break up; trees and plants fall away from the
-// blast; buildings collapse into rubble on the ground, a whole building at once.
-// grain: a gravel grain on the road.
-void impactSplat(inout vec4 p,inout vec4 s,inout vec4 q,vec4 surface,inout vec3 color,inout vec3 origin,bool grain){
-  impactPlane=vec3(0);
-  if(s.w==2.||batchKind==1||batchKind==2||batchKind==6||batchKind==10||batchKind==11||batchKind==-3)return;
-  int m=int(surface.a);
-  if(noGround(m))return;
-  healLit=true;
-  if(impactOffset<0)return;
-  bool placed=batchKind==3||batchKind==5||batchKind==8;
-  vec3 foot=batchKind==8?vec3(p.xy,0.):vec3(0);
-  vec2 at=placed?origin.xy+(orientation*foot).xy:p.xy;
-  // Plants and trees come back up behind the healing wave each at its own moment.
-  healDelay=batchKind==3||batchKind==8?${healTimes.delay.toFixed(2)}*impactHash(vec3(floor(at*4.),.5)):0.;
-  if(!impactAt(at,batchKind==5?1.7:batchKind==3?1.1:batchKind==8?.5:.35))return;
-  if(siteCode>0.&&(batchKind==5||batchKind==0))buildSite(p,color,batchKind==5?origin.z+(orientation*p.xyz).z:p.z);
-  vec3 scorched=vec3(.09,.07,.06),away=vec3(cos(impactDir),sin(impactDir),0.);
-  // Where the storm was stronger than any blast, things fall the way its wind blew.
-  if(stormWind>impactBlast)away=vec3(cos(stormDir),sin(stormDir),0.);
-  if(!placed){
-    // Walls, roofs, cornices, balconies, lamps and the other built splats come
-    // down onto the ground under them; rock and terrain stay.
-    // On a structure its plates, its far copy and a roadway carried high above the ground fall as well (suspension-bridge.js).
-    bool carried=impactFloor>-1e3&&(m==M_masonryStone||m==M_landmarkFar||m==M_asphalt&&p.z-impactFloor>3.);
-    if(batchKind==0&&(m==M_plain||m>=M_streetlampBulb&&m<=M_aviationLight||m==M_houseRoom||carried)){
-      float ground=impactFloor>-1e3?impactFloor:impactGround(p.xy);
-      if(ground<-1e3){
-        // Far out with no ground known: what falls is gone from sight.
-        p.w*=1.-impactFall;p.z+=impactHeight;
-        return;
-      }
-      if(p.z-ground>.3){
-        float e=impactCollapse(p,q,s,color,ground,away.xy,impactFall);
-        // Posts, signs, fences and lamps outside the buildings bend over in the storm.
-        if(e<=0.&&impactFloor<-1e3)stormBend(p,q,ground);
-        p.z+=impactHeight;
-        // Lamps and their glow go out.
-        if(m==M_streetlampGlow||m>=M_beaconLamp&&m<=M_beaconHalo||m==M_aviationLight)p.w*=1.-e;
-        color=mix(color,scorched,.8*impactScorch);
-        return;
-      }
-    }
-    float h1=impactHash(p.xyz),h2=impactHash(p.yzx);
-    vec2 g=impactSlope;float lean=length(g);
-    p.z+=impactHeight;
-    if(lean>.002){
-      q=impactTurn(atan(lean),vec3(g.y,-g.x,0.)/lean,q);
-      s.xy*=sqrt(1.+lean*lean);
-    }
-    if(s.w==3.)impactPlane=vec3(impactHeight,g);
-    float burn=impactScorch,dusty=impactEjecta;
-    // Roads, paint, kerbs and paving (and other low built splats).
-    bool paved=grain||batchKind==0&&(m==M_asphalt||m==M_mountainRoadPaint||m==M_ground||m==M_roadVerge||m==M_plain);
-    if(paved){
-      // They shatter in the bowl and on the rim: most pieces are thrown out, the
-      // rest lie tilted and sunk at random. Further out the ejecta covers the road
-      // as a whole, thicker in the rays, and cracks run through it; paint goes first.
-      float shatter=impactCore;
-      dusty=max(min(1.,1.6*dusty),.9*impactDust);
-      impactWreck=max(shatter,smoothstep(.2,.6,dusty));
-      float spin=6.2831853*h2;
-      q=impactTurn(shatter*(.25+.75*h1),vec3(cos(spin),sin(spin),0.),q);
-      p.z+=shatter*(h2-.4)*.35;
-      s.xy*=1.-.4*shatter;
-      p.w*=1.-shatter*(.6+.4*h1);
-      // Under thick ejecta only scattered pieces of the surface still show.
-      p.w*=1.-smoothstep(.3,.85,dusty)*(.6+.4*h2);
-      if(h1<.3*smoothstep(.1,.6,dusty)+.4*shatter){
-        color*=.5;
-        q=impactTurn(.15,vec3(sin(spin),-cos(spin),0.),q);
-      }
-      if(m==M_mountainRoadPaint||(m==M_ground||m==M_plain)&&dot(color,vec3(.3,.59,.11))>.5)p.w*=1.-smoothstep(.15,.55,dusty+shatter);
-      dusty=min(1.,dusty+shatter);
-    }
-    // The ground lattice under a road carries the road's grey: it is dusted over
-    // like the road, and in the bowl everything is burnt alike.
-    float grey=paved?1.:1.-smoothstep(.2,.4,dot(color,vec3(.3,.59,.11)));
-    dusty=max(dusty,(.7+.2*grey)*impactDust);
-    color=mix(color,vec3(.76,.68,.57)*(.86+.28*h1),mix(.62,.92,grey)*dusty);
-    color=mix(color,vec3(.12,.10,.09)*(.8+.4*h2),min(1.,.88+.07*grey+.12*impactCore)*burn);
-    impactGlow*=burn*burn;
-    // Broad splats laid over the ground (field strips) would move as rigid
-    // terraces down the bowl: they are blasted away and the fine ground shows.
-    if(batchKind==0&&max(s.x,s.y)>1.3)p.w*=1.-smoothstep(.15,.45,max(abs(impactHeight),impactScorch));
-    // Grass and moss are blown away near the bowl and burnt in it.
-    if(batchKind==4||m==M_grass)p.w*=1.-smoothstep(.25,.65,max(impactScorch,.75*impactBlast));
-    if(stormWind>.01)stormGround(p,s,q,color,m,paved,h1,h2);
-    return;
-  }
-  origin.z+=impactHeight;
-  float hash=impactHash(p.xyz),blast=impactBlast;
-  impactGlow=0.;
-  if(batchKind==5){
-    // A storey of wall comes down to the ground under it (its origin is the
-    // storey's floor, its own ground the building's).
-    float ground=impactFloor>-1e3?impactFloor:impactGround(origin.xy);
-    if(ground<-1e3){p.w*=1.-impactFall;return;}
-    impactCollapse(p,q,s,color,ground+impactHeight-origin.z,(inverse(orientation)*away).xy,impactFall);
-    color=mix(color,scorched,.8*impactScorch);
-    return;
-  }
-  // Trees fall as a whole about the root; small plants are pressed flat where they
-  // stand (tracks.js, pressFlat): stalks lie down, cushions and leaves stay flat.
-  float angle=batchKind==3?1.48*smoothstep(.30,.65,blast)+.22*smoothstep(.12,.30,blast)*(1.-smoothstep(.30,.65,blast))
-    :1.35*smoothstep(.08,.45,blast);
-  float heading=impactDir,strip=0.;
-  vec3 hinge=foot;
-  // The tornado: where its wind was stronger, things lie its way instead (stormFall).
-  if(stormWind>.01)stormFall(p,origin,foot,angle,heading,hinge,strip);
-  // Back up behind the healing wave, it swings past upright and settles.
-  angle+=(batchKind==3?.09:.24)*healSway*(batchKind==8?smoothstep(.04,.22,p.z):1.);
-  if(batchKind==8&&abs(angle)>.001)p.xyz=pressFlat(p.xyz,orientation,angle,heading);
-  else if(abs(angle)>.001){
-    mat3 lay=inverse(orientation)*bendOver(angle,heading)*orientation;
-    p.xyz=hinge+lay*(p.xyz-hinge);
-    q=impactTurn(angle,normalize(inverse(orientation)*vec3(-sin(heading),cos(heading),0.)),q);
-  }
-  // Burnt close to the bowl, powdered with light ejecta further out.
-  float burn=batchKind==3?max(impactScorch,.75*smoothstep(.8,1.,blast)):min(1.,1.6*impactScorch);
-  bool leaves=batchKind==3?treeLeaf(m,surface.rgb):foliageMaterial(m);
-  if(leaves)p.w*=1.-smoothstep(.15,.7,burn);
-  // Crowns the storm has stripped: thin, and the leaves left are torn and dark.
-  if(strip>0.){
-    if(leaves||batchKind==8)p.w*=1.-(leaves?.9:.45)*strip*(.55+.45*hash);
-    color=mix(color,color*vec3(.62,.54,.42),.55*strip);
-  }
-  color=mix(color,vec3(.72,.65,.55)*(.85+.3*hash),.55*impactEjecta);
-  color=mix(color,scorched,.85*burn);
-  // In the bowl itself nothing stands any more.
-  p.w*=1.-smoothstep(.55,.85,impactScorch);
-}
-// Light of the impact: the flash, and the glowing floor of a fresh crater.
-vec3 impactLight(vec3 pigment,vec3 world,bool sky){
-  if(impactFlash.w>.001)pigment+=vec3(1.,.78,.52)*impactFlash.w*(sky?.3:exp(-distance(world,impactFlash.xyz)*.011));
-  pigment+=vec3(1.4,.45,.08)*impactGlow;
-  if(night&&impactRuin>0.)pigment*=1.-.85*impactRuin;
-  // The healing wave (heal.js): the seam at its front, and what heals behind it glows and cools.
-  // On trees and plants the seam is a faint warm rim: all their splats stand over the same line.
-  if(healLit&&healWave.z>=0.)pigment+=healSeam(world)*(batchKind==3||batchKind==8?.1:1.)+vec3(1.,.5,.16)*.4*healHot;
-  return pigment;
-}`;
+`;

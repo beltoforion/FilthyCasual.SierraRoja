@@ -104,10 +104,10 @@ export function setupAtlas(route,places,travel){
     small(point,vehicle);large(point,vehicle);
     banks(route.hydrology?.banks);
     flood(route.tsunami);
-    const run=route.lava?.split>=0?route.lava.segment:null;
-    if(run!==marked){
-      marked=run;
-      const d=run?path(runPath(run)):'';
+    const runs=route.lava?.activeRuns;
+    if(runs!==marked){
+      marked=runs;
+      const d=runs?.map(run=>path(runPath(run))).join('')??'';
       for(const line of marks)line.setAttribute('d',d);
     }
   };

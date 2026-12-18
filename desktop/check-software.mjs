@@ -1,5 +1,5 @@
 // Hosted Windows runners have no hardware WebGL 2. Verify that the real
-// compact shader pipeline links programs without rasterizing the entire map.
+// shader pipeline links programs without rasterizing the entire map.
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {chromium} from 'playwright-core';
@@ -8,7 +8,7 @@ import {startRenderer} from '../src/render.js';
 
 // Record the production generator's shader pairs without doing any drawing.
 const recorder = fakeGl();
-startRenderer({getContext: () => recorder}, {noTimer:true, compact:true});
+startRenderer({getContext: () => recorder}, {noTimer:true});
 const shaders = recorder.calls.filter(c => c[0] === 'shaderSource').map(c => c[2]);
 const pairs = [];
 for (let i = 0; i < shaders.length; i += 2) {
@@ -35,12 +35,12 @@ try {
   const context = browser.contexts()[0];
   const page = context.pages()[0] ?? await context.waitForEvent('page');
   page.on('pageerror', error => console.error(error.message));
-  await page.waitForURL(/index\.html\?shaders=compact/);
+  await page.waitForURL(/index\.html$/);
   const ready = await page.waitForFunction(() => {
     const status = JSON.parse(localStorage.getItem('splatdrive-load-report'))?.progress;
-    return status?.compact && status.driver;
+    return status?.driver;
   }, null, {timeout: 60000});
-  console.log('Compact shaders selected on', await ready.jsonValue());
+  console.log('Shader programs prepared on', await ready.jsonValue());
   // Keep the game from advancing to the full landscape draw during this CPU-only test.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   for (const worker of page.workers()) await worker.evaluate(() => self.close());
@@ -62,7 +62,7 @@ try {
       gl.deleteProgram(program);
       for (const shader of shaders) gl.deleteShader(shader);
     }, pair);
-    console.log('Linked compact splat program', i + 1);
+    console.log('Linked splat program', i + 1);
   }
   await browser.close();
 } finally {

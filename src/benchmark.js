@@ -38,7 +38,7 @@ export function makeCircuitDriver(route,traffic){
       }
       metres+=(car.y-p.y)*p.nx-(car.x-p.x)*p.ny;
       if(metres>=route.length)return parked;
-      // A longer sight line cuts across the grader's lane on the opening bend.
+      // A longer sight line cuts across the opposing lane on the opening bend.
       const goal=route.at(metres+6+.32*car.speed);
       const turn=Math.atan2(goal.x-car.x,goal.y-car.y)-car.angle;
       // Brake before the tight bends. Allow 12 m/s² lateral acceleration and

@@ -106,27 +106,29 @@ import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms,b
   assert.deepEqual(storm.at(500),base.at(500));
 }
 
-// ---- Meteor shower: six in about six seconds, never more than four at once ----
+// ---- Meteor showers: each start keeps its own six drops, even during another shower ----
 {
-  const flying=[],dropped=[];
+  const dropped=[];
   const meteors={dropAt(x,y,now){
-    for(let n=flying.length-1;n>=0;n--)if(now-flying[n]>=3.9)flying.splice(n,1);
     if(x>600)return 'water';
-    if(flying.length>=4)return 'busy';
-    flying.push(now);dropped.push([now,x,y]);return true;
+    dropped.push([now,x,y]);return true;
   }};
   const shower=makeMeteorShower(meteors),car={x:0,y:0,angle:0,speed:20};
   assert.equal(shower.active,false);
-  assert.equal(shower.start(10),true);assert.equal(shower.start(10.5),false,'ein zweiter Schauer wartet auf den ersten');
-  for(let t=10;t<20;t+=1/60){shower.step(car,t);car.y+=20/60}
-  assert.equal(dropped.length,6);assert.equal(shower.active,false);
-  assert.ok(dropped[5][0]-dropped[0][0]>4.5&&dropped[5][0]-dropped[0][0]<7,'über etwa sechs Sekunden verteilt');
+  assert.equal(shower.start(10),true);
+  shower.step(car,10);car.y=10;
+  assert.equal(shower.start(10.5),true);
+  shower.step(car,10.5);
+  assert.deepEqual(dropped.map(p=>p[0]),[10,10.5],'beide Schauer beginnen sofort');
+  assert.equal(dropped[0][1],-dropped[1][1],'der zweite Schauer trifft die andere Straßenseite');
+  for(let t=10.5;t<=15;t+=1/60){shower.step(car,t);car.y+=20/60}
+  assert.equal(dropped.length,11);assert.ok(shower.active,'der zweite Schauer läuft weiter');
+  car.y=110;shower.step(car,15.5);
+  assert.equal(dropped.length,12);assert.equal(shower.active,false);
   for(const [t,x,y] of dropped)assert.ok(y-20*(t-10)>50+20&&Math.abs(x)<60,'jeder fällt vor das fahrende Auto');
-  // Busy meteors of the single button delay the shower; none is lost.
-  dropped.length=0;flying.length=0;flying.push(30,30,30,30);
-  shower.start(30);
-  for(let t=30;t<45;t+=1/60)shower.step(car,t);
-  assert.equal(dropped.length,6);assert.ok(dropped[0][0]>=33.9);
+  shower.start(30);shower.start(30);shower.stop();
+  shower.step(car,40);
+  assert.equal(dropped.length,12);assert.equal(shower.active,false);
 }
 
 // ---- Paced compiling: a few programs at a time, the same result ----
@@ -179,7 +181,7 @@ import {compileProgram,checkProgram,settlePrograms,paceCompiles,preferPrograms,b
   gl=fake();compileProgram(gl,'v','f');
   assert.equal(gl.log.length,1,'ohne Takt wie zuvor');
 }
-// ---- The first frame first (?shaders=first): its programs go to the front of the line and only they are waited for ----
+// ---- The first frame first (?firstFrame): its programs go to the front of the line and only they are waited for ----
 {
   const fake=()=>{
     const order=[],gl={VERTEX_SHADER:1,FRAGMENT_SHADER:2,SYNC_GPU_COMMANDS_COMPLETE:3,SYNC_STATUS:4,SIGNALED:5,LINK_STATUS:6,COMPILE_STATUS:7,order,

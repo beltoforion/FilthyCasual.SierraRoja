@@ -5,7 +5,6 @@ import {Cloud,rgb} from '../src/cloud.js';
 import {packSplat,boxType,boxOpacity,isBox,recordFloats} from '../src/engine/splat-format.js';
 import {buildSplatShader} from '../src/engine/splat-shader.js';
 import {primitiveShader} from '../src/primitive.js';
-import {impactShader} from '../src/meteor.js';
 import {addBoxHouse} from '../src/box-demo.js';
 import {random} from '../src/cloud.js';
 
@@ -82,12 +81,11 @@ const along=(a,b)=>Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]);
   assert.ok(fragment.includes('if(exact>2&&pass==1)bias=0.;'),'wahre Tiefe ohne Zuschlag');
   assert.ok(fragment.includes('exact>2?viewDepth+depth'),'Tiefe der Fläche in der Lichtkarte');
 }
-{ // The game's side: faces lit by their own normals, snow on level faces, shadows per pixel, the fall.
-  assert.ok(primitiveShader.shape.includes('if(box){')&&primitiveShader.light.includes('boxTones('));
-  assert.ok(primitiveShader.declarations.includes('boxSnowOn')&&primitiveShader.fragmentDeclarations.includes('boxGrain'));
-  assert.ok(primitiveShader.shapeTint.includes('shapeSunShadow('));
-  assert.ok(impactShader.includes(`if(s.w==${boxType}.){`),'ein Quader fällt als Platte, nicht als Krümel');
-  const render=(await import('node:fs')).readFileSync(new URL('../src/render.js',import.meta.url),'utf8');
-  assert.ok(render.includes('if(box)normal=boxFacing;')&&render.includes('||box)&&shadowing.y>.5'));
+{ // The game lights all three faces and preserves joints in basalt.
+  const {sceneLight,sceneEvents}=await import('../src/scene-shaders.js');
+  assert.ok(primitiveShader.shape.includes('if(box){')&&sceneLight.includes('boxTones('));
+  assert.ok(sceneLight.includes('if(box)n=boxFacing;'));
+  assert.ok(primitiveShader.shapeTint.includes('basaltGrain('));
+  assert.ok(sceneEvents.includes('impactFloor')&&sceneEvents.includes('impactFall'));
 }
 console.log('box-primitive ok');

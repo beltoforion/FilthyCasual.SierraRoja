@@ -10,7 +10,7 @@ const dir=a=>Math.round(a*128/Math.PI)&255;
 const tick=.1;
 
 export function makeDisasters(route){
-  const water=route.hydrology,events=new Map(),trail=[];
+  const water=route.hydrology,events=new Set(),trail=[];
   let clock=0,owed=0,serial=0;
   const ground=(x,y)=>water.bedAt(x,y);
   // Scan ahead first. Prefer a slope facing the observer, with enough
@@ -31,7 +31,9 @@ export function makeDisasters(route){
         const heading=Math.atan2(gy,gx),drop=z-ground(x+30*cos(heading),y+30*sin(heading));
         if(drop<3)continue;
         const pack=water.snowAt(x,y);
-        const s=min(23,drop)+8*cos(angle-a)-5*cos(heading-angle)-.035*d+15*pack;
+        // Prefer a fresh slab on repeated launches, but allow a lone slope.
+        let s=min(23,drop)+8*cos(angle-a)-5*cos(heading-angle)-.035*d+15*pack;
+        for(const e of events)if(e.kind==='snow'&&hypot(e.x-x,e.y-y)<30){s-=30;break}
         if(s>score){best={x,y,heading,pack};score=s}
       }
       if(score>18)break;
@@ -39,12 +41,12 @@ export function makeDisasters(route){
     return best;
   }
   function start(kind,view){
-    if(!Object.hasOwn(names,kind)||events.has(kind)||route.heal?.active||!water.water)return null;
+    if(!Object.hasOwn(names,kind)||route.heal?.active||!water.water)return null;
     const e={kind,x:view.x,y:view.y,t:0,fronts:[]};
     if(kind==='sand'){
       const a=Math.PI/2-(view.angle??0);
       // An incoming 1.8 km front, perpendicular to the line of sight.
-      Object.assign(e,{ux:cos(a),uy:sin(a),distance:335,z:max(0,ground(view.x,view.y))});
+      Object.assign(e,{ux:cos(a),uy:sin(a),distance:335,z:max(0,ground(view.x,view.y)),seed:serial++});
     }else{
       const p=release(view);
       if(!p)return null;
@@ -56,7 +58,7 @@ export function makeDisasters(route){
           angle:p.heading+.22*side,speed:13,width:10,travel:0,mark:-10,stopped:false});
       }
     }
-    events.set(kind,e);
+    events.add(e);
     return e;
   }
   function puff(f){
@@ -95,26 +97,29 @@ export function makeDisasters(route){
   }
   function advance(){
     clock+=tick;
-    for(const [kind,e] of events){
+    for(const e of events){
       e.t=Math.round((e.t+tick)*10)/10;
       let done=false;
-      if(kind==='sand'){e.distance=335-29*e.t;done=e.t>=53}
+      if(e.kind==='sand'){e.distance=335-29*e.t;done=e.t>=53}
       else{
         for(const f of e.fronts)if(!f.stopped)advanceFront(e,f);
         done=e.fronts.every(f=>f.stopped);
       }
-      if(done)events.delete(kind);
+      if(done)events.delete(e);
     }
     let n=0;
     for(const p of trail)if(clock-p.born<p.life)trail[n++]=p;
     trail.length=n;
   }
-  function sandAt(x,y,z=0){
-    const e=events.get('sand');
-    if(!e)return 0;
+  function density(e,x,y,z){
     const a=x-e.x,b=y-e.y,along=a*e.ux+b*e.uy-e.distance,side=b*e.ux-a*e.uy;
     return smooth((along+32)/70)*smooth((640-along)/205)*smooth((910-abs(side))/160)*
       smooth((e.z+168-z)/90)*smooth(e.t/2)*smooth((53-e.t)/4);
+  }
+  function sandAt(x,y,z=0){
+    let clear=1;
+    for(const e of events)if(e.kind==='sand')clear*=1-density(e,x,y,z);
+    return 1-clear;
   }
   function step(dt,vehicle){
     if(dt<=0||(!events.size&&!trail.length))return;
@@ -122,38 +127,51 @@ export function makeDisasters(route){
     while(owed+1e-9>=tick){owed-=tick;advance()}
     if(!vehicle||vehicle.airborne)return;
     const {x,y,z}=vehicle;
-    const sand=events.get('sand');
-    if(sand){
-      const gust=dt*sandAt(x,y,z)*(3.4+sin(sand.t*2));
-      vehicle.vx-=gust*sand.ux;vehicle.vy-=gust*sand.uy;
-    }
-    const avalanche=events.get('snow');
-    if(!avalanche)return;
-    for(const f of avalanche.fronts){
+    let vx=0,vy=0,weight=0;
+    for(const e of events)if(e.kind==='snow')for(const f of e.fronts){
       const w=1-hypot(f.x-x,f.y-y)/f.width;
       if(w<=0||f.stopped||abs(z-ground(x,y))>7)continue;
-      const drag=1-Math.exp(-w*dt*3);
-      vehicle.vx+=(cos(f.angle)*f.speed-vehicle.vx)*drag;
-      vehicle.vy+=(sin(f.angle)*f.speed-vehicle.vy)*drag;
+      vx+=w*cos(f.angle)*f.speed;vy+=w*sin(f.angle)*f.speed;weight+=w;
     }
+    if(weight){
+      const drag=1-Math.exp(-weight*dt*3);
+      vehicle.vx+=(vx/weight-vehicle.vx)*drag;
+      vehicle.vy+=(vy/weight-vehicle.vy)*drag;
+    }
+    const gust=sandVelocity(x,y,z,true);
+    if(gust){vehicle.vx+=gust[0]*dt;vehicle.vy+=gust[1]*dt}
+  }
+  // Blend opposing fronts by local density. Repeated launches cannot produce
+  // unbounded gusts at the car or implausible wind speeds in the fire model.
+  function sandVelocity(x,y,z,gust){
+    let vx=0,vy=0,weight=0;
+    for(const e of events)if(e.kind==='sand'){
+      const w=density(e,x,y,z);
+      if(!w)continue;
+      const speed=w*(gust?3.4+sin(e.t*2):29);
+      vx-=speed*e.ux;vy-=speed*e.uy;weight+=w;
+    }
+    if(!weight)return null;
+    return weight>1?[vx/weight,vy/weight]:[vx,vy];
   }
   function sandWind(x,y){
-    const s=events.get('sand');
-    if(!s)return null;
-    const speed=29*sandAt(x,y);
-    return speed>1?{to:[-s.ux*speed,-s.uy*speed],source:'sandstorm'}:null;
+    const to=sandVelocity(x,y,0,false);
+    return to&&hypot(...to)>1?{to,source:'sandstorm'}:null;
   }
   function status(){
     if(!events.size)return null;
-    return [...events.keys()].map(k=>names[k]).join(' · ');
+    const counts=new Map();
+    for(const {kind} of events)counts.set(kind,(counts.get(kind)??0)+1);
+    return [...counts].map(([k,n])=>n===1?names[k]:names[k]+' ×'+n).join(' · ');
   }
   // The damage maps save the wake. Only the moving fronts and their clocks go here.
   function save(){
-    return events.size?{events:[...events.values()],clock,owed,serial}:null;
+    return events.size?{events:[...events],clock,owed,serial}:null;
   }
   function restore(data){
+    beginHeal();
     if(!data)return;
-    for(const e of data.events)if(Object.hasOwn(names,e.kind))events.set(e.kind,e);
+    for(const e of data.events)if(Object.hasOwn(names,e.kind))events.add(e);
     clock=data.clock;owed=data.owed;serial=data.serial;
   }
   function beginHeal(){events.clear();trail.length=0;clock=owed=serial=0}

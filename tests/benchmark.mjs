@@ -80,7 +80,7 @@ for(const cadence of [[2],[1,1,12,4,3,7,2]]){
   console.log(frames+' frames, '+steps+' physics steps, '+Math.round(car.distance)+' m');
 }
 
-// The first grader meets the car in the bend, 1.7 m from the centre line.
+// An oncoming vehicle meets the car in the bend, 1.7 m from the centre line.
 // Cutting inside nudges the car across the opposite lane.
 {
   const p=route.at(88),car={};

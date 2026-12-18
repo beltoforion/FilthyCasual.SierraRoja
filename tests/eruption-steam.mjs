@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {M} from '../src/materials.js';
 import {makeEruption} from '../src/eruption.js';
 
 let level=null;
@@ -16,6 +17,7 @@ for(const sign of [1,-1]){
   for(let i=world;i<world+sky;i++){
     const k=16*i,z=sign*r[k+1];
     assert.equal(r[k+7],2);
+    assert.equal(r[k+15],M.smokeVeil);
     assert.ok(z<=last,'composite the farthest billows first');
     last=z;
     if(r[k+12]>.8)steam++;

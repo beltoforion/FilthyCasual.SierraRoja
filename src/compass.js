@@ -3,7 +3,7 @@
 // for the view direction, the heading in degrees and its 16-point abbreviation, and
 // a small arrow for the wind. Each frame sets one CSS variable (--yaw); the text is
 // only rewritten when the rounded value changes.
-import {cumulusWind} from './godrays.js';
+import {cumulusWind} from './water-air.js';
 import {rainWind,snowWind} from './weather.js';
 import {tornadoWind} from './supercell.js';
 

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape} from '../src/world.js';
 import {industrialGround} from '../src/townscape.js';
-import {bakeWindowLight} from '../src/window-light.js';
+import {officeLights} from '../src/night-scenery.js';
 import {M} from '../src/materials.js';
 import {plateEdge} from '../src/plates.js';
 
@@ -95,11 +95,10 @@ for(const v of vehicles){
   assert.ok(v.top-route.surface((v.x+v.x1)/2,(v.y+v.y1)/2)>3.5,'Auflieger ist ein Kofferaufbau');
 }
 
-// Nothing in the yard is a window: goods, vehicles, fence, containers and silos shed no
-// light on the ground at night.
+// The night pass must keep yard objects on their unlit templates.
 const g=industrialGround;
-const lit=bakeWindowLight(instances.filter(i=>i.x>348&&i.x<408&&i.y>-199&&i.y<-147));
-assert.ok(!lit||lit.values.every(v=>v===0),'im Hof leuchtet kein Fensterlicht');
+const night=officeLights({models,instances:yard});
+assert.equal(night.models.length,models.length,'im Hof leuchtet kein Fensterlicht');
 assert.ok(instances.some(i=>!i.unlit&&i.x>g.x0&&i.x<g.x1&&i.y>g.y0&&i.y<g.y1),'die Hallen behalten ihre Fenster');
 
 // The yard is built once and stays small: marks and joints are few, templates modest.

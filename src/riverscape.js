@@ -1,6 +1,6 @@
 // Everything the inland waters put into the world while it is built: the drawn surface,
 // the colour of beds and banks, the life of the banks, the bridges and landings, and what
-// the game asks about them (route.waters, route.inlandWater, route.wading, route.waterSolids).
+// the game asks about them (route.waters, route.inlandWater, route.waterSolids).
 import {overlapsHeight} from './collision.js';
 import {addPromenade} from './promenade.js';
 import {noise} from './biomes.js';
@@ -11,12 +11,9 @@ import {addBridges} from './bridge-works.js';
 import {bridges} from './bridges.js';
 import {addBankLife} from './bank-life.js';
 import {addSuspensionBridgeSteps} from './suspension-bridge.js';
-import {carBottom} from './boat-physics.js';
 import {due} from './engine/steps.js';
 
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
-// Deeper than this the car floats off: it is put back on the bank it came from.
-export const wadeLimit=.78;
 
 // The colour of the ground the waters shaped: beds, wet margins, bars, flood plains.
 const silt=[.34,.33,.27],mud=[.36,.30,.23],gravel=[.60,.57,.52],sand=[.80,.72,.56],rock=[.47,.44,.41],meadow=[.40,.42,.26];
@@ -151,27 +148,6 @@ export function* addInlandWaters(land,route,tools){
     const list=buckets.get(Math.floor(x/cell)*65536+Math.floor(y/cell));
     if(list)for(const s of list)if((s[0]-x)**2+(s[1]-y)**2<s[2]*s[2]&&s[3]>top){top=s[3];green=s[4]}
     return [top,green];
-  };
-  // The car in the water: drag and the pull of the current in the shallows; where the water
-  // is too deep it is put back on the bank it came from (physics.js keeps that place).
-  route.wading=(v,dt)=>{
-    v.wading=0;
-    // The car's own depth: the water over its wheels (boat-physics.js, waterDepth), so up on
-    // a bridge or a landing, or in the air over the water, it is dry.
-    const w=route.inlandWater(v.x,v.y,Math.max(route.surface(v.x,v.y)+(route.impacts?.height(v.x,v.y)??0),carBottom(v)));
-    if(!w)return null;
-    v.wading=w.depth;
-    // With the boat (boat-physics.js: the car carries `afloat`) the car floats up in deep water
-    // and that model drags at the wheels; here the water only counts as not dry.
-    if('afloat' in v)return w.depth>.14?w:null;
-    const k=Math.min(1.4,w.depth/.55),drag=Math.exp(-dt*(.5+3.4*k*k));
-    v.vx=v.vx*drag+w.flow[0]*(1-drag)*.6;v.vy=v.vy*drag+w.flow[1]*(1-drag)*.6;
-    if(w.depth>wadeLimit){
-      const dx=v.dryX-v.x,dy=v.dryY-v.y;
-      return {rescue:{x:v.dryX,y:v.dryY,angle:Math.atan2(dx,dy)},message:'Vehicle recovered from the water'};
-    }
-    // A puddle's depth of water does not count as leaving dry land.
-    return w.depth>.14?w:null;
   };
   route.waterStats={bridgeSplats,great,cleared,wakes,...life,splats:land.count-before,fieldMs:watersBuildTime(),buildMs:performance.now()-began,
     cells:waterRegions().reduce((n,r)=>n+r.n,0),solids:route.waterSolids.length,lamps:route.waterLamps.length};

@@ -1,11 +1,11 @@
 import {makeSkyBackground} from './sky-background.js';
+import {bindShrubs,shootVertex,shootFragment} from './shrub.js';
 import {makeGroundScatter} from './ground-scatter.js';
 import {makeTerrainMesh} from './terrain-mesh.js';
 import {treeModels,treeStorage,makeTreeLevels,treeRanges,treeBucket} from './tree-lod.js';
-import {spanCapacity} from './road-crossings.js';
 import {riftShader} from './rift.js';
 import {makeFloodFeed,bedDeclarations,moveBed,rainNear} from './tsunami-render.js';
-import {compactKey,compactSea,compactBasin,compactEvents,compactLight} from './compact-shaders.js';
+import {sceneGroups,sceneKey,seaScenery,sceneEvents,sceneLight} from './scene-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
@@ -17,55 +17,54 @@ import {makeCellRing,makeCellGroups,groupBounds,keptRuns,sphereAround} from './e
 import {packSplat,boxType,isBox} from './engine/splat-format.js';
 import {looseShader,looseTexels} from './loose-ground.js';
 import {dustLimit} from './wheel-dust.js';
-import {makeTrackWindow,trackCell,trackShader,trackFragmentShader,trackTexels} from './tracks.js';
+import {makeTrackWindow,trackCell,trackShader,trackTexels} from './tracks.js';
 import {impactShader} from './meteor.js';
-import {healShader,healTimes} from './heal.js';
-import {fireShader,makeFireFeed,fireUnit,fireGlowUnit} from './fire-shader.js';
-import {lavaShader,lavaFragmentShader,makeLavaFeed,lavaUnit,lavaGlowUnit,riftUnit} from './lava-shader.js';
+import {healShader} from './heal.js';
+import {fireShader,makeFireFeed,fireUnit} from './fire-shader.js';
+import {lavaShader,makeLavaFeed,lavaUnit,riftUnit} from './lava-shader.js';
 import {disasterLimit,makeDisasterView,disasterHaze} from './disaster-view.js';
 import {eruptionPoolLimit} from './eruption-pool.js';
 import {firePoolLimit} from './fire-pool.js';
 import {assembleShader} from './assemble.js';
 import {rankShadowCasters} from './engine/shadow-casters.js';
 import {packInstance,instanceFloats,makeInstanceSelector} from './engine/instances.js';
-import {nearbyTrafficLights,vehicleLightShader} from './vehicle-lighting.js';
+
 import {grid as surveyGrid} from './granite-valley.js';
 import {coverLevels,makeCoverTile} from './ground-cover.js';
 import {writeWheelPoses} from './wheels.js';
 import {officeLights,quayLights} from './night-scenery.js';
-import {trafficReach,trafficBeams} from './traffic-cars.js';
+import {trafficReach,trafficBeams,trafficLimit,trafficTypeNames} from './traffic-cars.js';
+import {cumulusWind,stormWind} from './water-air.js';
 import {lightning,rainInstances,rainShader} from './weather.js';
 import {showerShader,makeShowerFeed,addShowerSky,showersOn,showerUnit,showerDeck} from './showers.js';
 import {Cloud} from './cloud.js';
 import {weatherPatches,airBatches,cirrusWind} from './atmosphere.js';
 import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
-import {bakeWindowLight,windowLightShader} from './window-light.js';
-import {houseShader,houseLightHook} from './buildings/house-shader.js';
-import {lampMount,rallyLights,drivingLight} from './headlights.js';
-import {carMorphShader,sportsPopupLamp,morphPivots,makeSpoiler} from './sports-car.js';
-import {boatLamp,boatLines,boatLightShader} from './boat-form.js';
-import {planeLines,planeName,planeHubShare} from './plane-form.js';
+import {houseShader} from './buildings/house-shader.js';
+
+import {carMorphShader,morphPivots,makeSpoiler} from './sports-car.js';
+import {boatLines} from './boat-form.js';
+import {planeName,planeHubShare} from './plane-form.js';
 import {bindPlane} from './plane.js';
 import {canonicalLeg} from './engine/morph.js';
 import {bindSwarm} from './fast-travel.js';
 import {makeGround,elevation,sunlight,groundLattice} from './world.js';
-import {seaSurfaceShader,seaLightShader} from './sea.js';
-import {cliffSurfShader} from './cliffs.js';
-import {drawbridgeShader,moatWaterShader,masonryBedShader,masonryStoneVertex,masonryStoneFragment} from './castle.js';
-import {harbourBasinShader,harbourShader,harbourLighting} from './harbour.js';
+import {seaLightShader} from './sea.js';
+import {drawbridgeShader,moatWaterShader,masonryStoneVertex,masonryStoneFragment} from './castle.js';
+import {harbourShader} from './harbour.js';
 import {pondVertexShader,pondFragmentShader,makePondMirror} from './pond-water.js';
 import {waterLevel,waterDepth} from './boat-physics.js';
 import {makeSurface} from './water-grid.js';
-import {lightingShader,hazeShader,makeLighting} from './lighting.js';
+import {lightingShader,hazeShader,lightingFor} from './lighting.js';
 import {makeSupercell,supercellShader,supercellUniforms,gloomAt,gloomCentre,gloomInner,gloomFade,tornadoSite,cellHeights} from './supercell.js';
 import {stormLand} from './storm-track.js';
 import {makeSunMap,sunMapGLSL,sunMapUnits,sunCascades} from './engine/shadow-map.js';
 import {makeTerrainShadow,terrainShadowGLSL,terrainShadowUnit} from './terrain-shadow.js';
 import {connectSunShadow} from './sun-shadow.js';
-import {makeGodrayFeed,godrayVisibility} from './godrays.js';
+import {makeGodrayFeed,godrayVisibility,rockLimit} from './godrays.js';
 import {contentDetailShader} from './realism-detail.js';
-import {makeFarCanopy,makeAirView,farReach} from './far-land.js';
-import {makeCloudFloor,cloudFloorGLSL} from './cloud-floor.js';
+import {makeFarCanopy,makeAirView,farReach,collectLandBatches} from './far-land.js';
+import {makeCloudFloor,cloudFloorUnit} from './cloud-floor.js';
 import {shoreline} from './regions.js';
 import {duneGrid,duneHeights} from './dunes.js';
 import {primitiveShader} from './primitive.js';
@@ -84,11 +83,10 @@ export const qualityLevels={
   niedrig:{scale:.64,lod:2.6,tufts:4,grains:[],farTree:16,
     nearMap:0,occlusion:false,godrays:null,shafts:false,variation:false},
 };
-const shadowLimit=14;
 const rockSamples=32;
 const coverStarts=coverLevels.map((_,level)=>groundLattice.side**2+
   coverLevels.slice(0,level).reduce((sum,l)=>sum+64*l.side*l.side,0));
-const groundGridShader=compact=>`
+const groundGridShader=`
 const int groundSide=${groundLattice.side};
 const float groundStep=${groundLattice.step.toFixed(1)};
 uniform vec2 groundOffset;
@@ -143,8 +141,6 @@ bool coverProfile(vec2 xy,int level,out vec3 profile){
 }
 float nearGroundFade(float distanceXY){return 1.-smoothstep(90.,119.,distanceXY);}
 float middleGroundFade(float distanceXY){return 1.-smoothstep(170.,204.,distanceXY);}
-${compact?compactBasin:harbourBasinShader}
-${seaSurfaceShader}
 
 `;
 
@@ -257,14 +253,62 @@ const carFinish=`  if(batchKind==1&&surfaceType>=M_carPaint&&surfaceType<=M_side
   }
 `;
 
+// The same particle profile applies in both lighting paths, independent of
+// the record's location in the upload buffer and the brightness of its RGB.
+const particleBlend=`
+  if(isParticle(surfaceType)){
+    bool water=waterParticle(surfaceType);
+    if(!foregroundLayer)pigment.a*=water?smoothstep(.8,2.4,z):smoothstep(2.,6.5,z);
+    // Fine dust and airborne spray need more weight than foam against a solid surface.
+    blendWeight=surfaceType==M_wakeSpray?7.:water?1.5:10.;
+    if(!sky&&surfaceType==M_smokeVeil)blendWeight=-3.25;
+    if(!sky&&surfaceType==M_flameVeil)blendWeight=-4.;
+    // Foam and spray over water: the surface has
+    // a depth of its own, and a flake lying on it has one depth for all of its pixels, so
+    // the water would cut off the half of it that lies towards the eye. It is taken nearer
+    // by its own reach (its place in the picture stays).
+    if(water&&pass!=6)viewDepth-=2.*max(s.x,max(s.y,s.z))+.03;
+    // No piece of spray is drawn in front of the boat's topside: seen from abeam it would
+    // lie on the paint as white flakes. The topside is taken as a wall that leans out as
+    // the hull does (0.87 m from the keel line at the water, 1.03 m at the sheer, narrowing
+    // to the stem), from the boot stripe up to the sheer; a piece whose line of sight ends
+    // on that wall is left out. (So it is with the side of the wading car: an upright wall
+    // from the sill to the window line.)
+    if(surfaceType==M_wakeSpray&&carWater.x>.5){
+      vec3 from=transpose(bodyFrame)*(eye-carPos),way=transpose(bodyFrame)*(world-carPos)-from;
+      bool hull=boatMorph>.5;
+      float side=from.x<0.?-1.:1.,lean=hull?.26:0.,out0=side*from.x-lean*from.z,run=side*way.x-lean*way.z;
+      if(out0>(hull?.84:.92)&&run<-1e-4){
+        float t=((hull?.771:.86)-out0)/run,on;
+        vec3 hit=from+way*t;
+        if(hull){
+          // The hull narrows to the stem: the wall stands where the side is at that length.
+          float taper=sqrt(max(0.,1.-pow(max(0.,(hit.y-.6)/2.45),2.)));
+          t=((.87*taper-lean*${boatLines.waterline.toFixed(2)})-out0)/run;hit=from+way*t;
+          on=smoothstep(-2.72,-2.58,hit.y)*(1.-smoothstep(2.75,2.95,hit.y))
+            *smoothstep(${(boatLines.waterline+.05).toFixed(2)},${(boatLines.waterline+.11).toFixed(2)},hit.z-.09*smoothstep(1.5,3.,hit.y))
+            *(1.-smoothstep(1.03,1.12,hit.z-.19*smoothstep(0.,3.,hit.y)));
+        }else on=smoothstep(-2.2,-2.05,hit.y)*(1.-smoothstep(2.05,2.2,hit.y))*smoothstep(.36,.44,hit.z)*(1.-smoothstep(.95,1.05,hit.z));
+        pigment.a*=1.-on*smoothstep(.98,1.02,t);
+      }
+    }
+  }
+`;
+const particleTint=`
+  if(glowingParticle(surfaceType))pigment.rgb=mix(surface.rgb,pigment.rgb,.25);
+  // White water must stay close to the brightness of the sea.
+  if(waterParticle(surfaceType)){
+    if(night)pigment.rgb=min(pigment.rgb,vec3(.11,.17,.22));
+    else if(storm.x>.5)pigment.rgb=min(pigment.rgb,vec3(.235,.325,.39));
+  }
+`;
+
 // Splatdrive's content for the engine's splat shader.
-function gameHooks(compact){
-  // The compact path shares passes. Limit the terrain walk to the ground
-  // group so it doesn't end up in the fragment shader for every other kind.
-  const groundOnly=source=>compact?`    if(batchKind==-1||batchKind==-2){
+// Limit the fragment terrain walk to the ground group.
+const groundOnly=source=>`    if(batchKind==-1||batchKind==-2){
 ${source}
-    }`:source;
-  return {
+    }`;
+const hooks={
 vertexDeclarations:`${bedDeclarations}${materials.glsl()}${drawbridgeShader}
 // Where a splat sits at rest, before wind, bending or morphing: the seed of its colour jitter
 // (surfaceDetail), so that moving splats keep their colour.
@@ -278,8 +322,8 @@ uniform vec4 coverAir;
 uniform float plantYear;
 // Of the nearest level only every coverStride-th blade is drawn from high up: the bases.
 uniform int coverStride;
-uniform mat4 trafficPose[52];
-uniform vec4 trafficWheel[8];
+uniform mat4 trafficPose[${trafficLimit}];
+uniform vec4 trafficWheel[${trafficTypeNames.length}];
 uniform mat4 wheelPose[4];
 uniform float seconds;
 mat3 rockFrame;
@@ -288,20 +332,12 @@ uniform vec3 sunDirection;
 uniform vec3 storm;
 // x per-splat variation, y distance multiplier for instance detail.
 uniform vec4 realism;
-// Cloud height: x scales every cloud's height above its floor (1 = as built, 0 = on the floor:
-// the clouds sink as mist), y is the height of the ground under the eye (for that mist).
-uniform vec2 cloudLift;
-// The floor of the clouds (cloud-floor.js): a cloud stands its built height above cloudBase(xy),
-// wherever the eye is.
-${cloudFloorGLSL}
-// Lowered towards mist the clouds settle onto the plain floor of the land (cloudBaseLow).
-float cloudAltitude(vec2 xy,float built){return mix(cloudBaseLow(xy),cloudBase(xy),smoothstep(0.,.6,cloudLift.x))+built*cloudLift.x;}
 // The eye above the ground (far-land.js), for the choice of detail only: x 0 on the ground .. 1 in
 // the air (how the tufts of the coarse ground levels lie), y the eye's height above the ground as
 // far as it counts for the choice of detail. The far view itself is drawn at every height.
 uniform vec4 farView;
-// A batch of the far view: 0 none; else it is drawn beyond 550 m (faded by coverFade), and every
-// farBatch-th splat of its run, grown to match, stands for all of them.
+// A distance-limited batch uses coverFade. Only soft splats may use a
+// stride above one and grow to cover omitted neighbours.
 uniform int farBatch;
 // Distance for the choice of detail: on the map on the ground, the true distance from an eye in the air.
 float lodRange(vec2 xy){return length(vec3(xy-eye.xy,farView.y));}
@@ -315,49 +351,24 @@ float snowNoise(vec2 x){
   vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
   return mix(mix(snowHash(i),snowHash(i+vec2(1,0)),f.x),mix(snowHash(i+vec2(0,1)),snowHash(i+vec2(1,1)),f.x),f.y);
 }
-// Water, glass and anything that glows stays free of snow.
-bool snowable(int m){
-  return m!=M_harbour&&!(m>=M_waterfallRivulet&&m<=M_waterfallSheet)&&m!=M_screenGlass&&m!=M_sideGlass
-    &&m!=M_mistBank&&!(m>=M_tailLampLens&&m<=M_brakeGlow)&&m!=M_trafficTailLamp&&m!=M_trafficHeadlamp
-    &&!(m>=M_streetlampBulb&&m<=M_officeGlass)&&!(m>=M_beaconLamp&&m<=M_aviationLight)&&m!=M_rainDrop&&m!=M_wheelDust&&m!=M_houseRoom;
-}
 uniform int roofCount;
 uniform vec4 rainRoofs[24];
-uniform int rockCount, surveyOffset;
-uniform vec4 rockBounds[${shadowLimit}], rockScale[${shadowLimit}];
+uniform int surveyOffset;
 // Sun shadows (shadow-map.js, terrain-shadow.js): x strength of the sun's own shadows
 // (0 at night, in storms and snowfall), y the stages leave theirs to the composite
 // (per pixel), z the light maps are valid.
 uniform vec3 shadowing;
-// Colour factor of full shade, applied where no light model takes the shadow itself.
-uniform vec3 shadowTint;
 ${sunMapGLSL}
 ${terrainShadowGLSL}
-// The sun shadow of the current splat, 0 lit to 1 in full shade, set in the shade hook
-// (terrain, rocks, the light maps). How it is applied:
-// - With the light model on (litSwitch.x, lighting.js) it becomes sunShadow, which takes
-//   only the sun's term out of litColour; the sky still lights the shade.
-// - Without it the shade hook darkens the colour by mix(1,shadowTint,sunShade).
-// - Stage splats (ground, roads) leave the light maps to the composite, which reads them
-//   per pixel. With the light model they hand it stageShade = the direct sun they still
-//   receive (sunReach), and the composite takes that share out in the colour of the hour
-//   (post.shadowLight = litSky, litSun); without it stageShade is their own shadow and the
-//   composite darkens by post.shadowTint.
-float sunShade=0.;
 uniform mat3 bodyFrame;
 uniform vec2 lamps;
 // x 1 while the car stands in water or floats: what lies under the surface is cut (boat-physics.js).
 uniform vec3 carWater;
 uniform vec2 waterGradient;
-${boatLightShader}
 ${carMorphShader}
 ${contentDetailShader}
 
-flat out vec3 groundCenter;
-// Dune sand is lit pixel by pixel (duneTone in the fragment stage): the splat's place with a
-// mark (w) and its slope.
-flat out vec4 duneSpot;
-flat out vec2 duneSlope;
+flat out vec4 groundCenter;
 uniform int duneOffset;
 
 ${carShadow}
@@ -382,68 +393,6 @@ bool surveyProfile(vec2 xy,out vec3 profile){
   profile=vec3(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),
     mix(b-a,d-c,f.y)/surveyStep,mix(c-a,d-b,f.x)/surveyStep);
   return true;
-}
-float surveyShadow(vec3 point){
-  if(surveyOffset<0)return 0.;
-  vec2 cell=(point.xy-surveyStart)/surveyStep;
-  if(any(lessThan(cell,vec2(0)))||any(greaterThan(cell,vec2(surveyShape)-1.)))return 0.;
-  vec3 ray=sunDirection/max(.05,length(sunDirection.xy));
-  float shade=0.,travel=3.0;
-  for(int j=0;j<8;j++){
-    vec2 at=cell+ray.xy*travel/surveyStep;
-    ivec2 ij=ivec2(floor(at+.5));
-    if(any(lessThan(ij,ivec2(0)))||any(greaterThanEqual(ij,surveyShape-1)))break;
-    float h=surveyHeightAt(ij);
-    // Near the splat a rounded cell is off by metres on a cliff, so that
-    // neighbouring splats fell in and out of shadow: interpolate there.
-    if(j<3){
-      ivec2 c0=clamp(ivec2(floor(at)),ivec2(0),surveyShape-2);vec2 f=clamp(at-vec2(c0),0.,1.);
-      h=mix(mix(surveyHeightAt(c0),surveyHeightAt(c0+ivec2(1,0)),f.x),
-        mix(surveyHeightAt(c0+ivec2(0,1)),surveyHeightAt(c0+ivec2(1,1)),f.x),f.y);
-    }
-    float relief=h-(point.z+ray.z*travel);
-    shade=max(shade,smoothstep(.70,1.9+.023*travel,relief));
-    travel*=1.87;
-  }
-  return shade;
-}
-float rockShade(vec3 point){
-  float blocked=0.;
-  for(int i=0;i<rockCount;i++){
-    vec4 bounds=rockBounds[i],scale=rockScale[i];
-    vec3 o=(point-bounds.xyz)*scale.xyz,ray=sunDirection*scale.xyz;
-    if(o.z>=1.)continue;
-    // At the caster's mid-height the ray must pass inside its projected bounds.
-    vec2 across=o.xy-ray.xy*o.z/ray.z;
-    if(any(greaterThan(abs(across),vec2(1.2)+abs(ray.xy/ray.z))))continue;
-    float t,edge,path;
-    if(bounds.w<0.){
-      // Separate ellipsoids for the columns and roof leave the arch open.
-      t=-dot(o,ray)/dot(ray,ray);
-      edge=length(o+t*ray);
-      float halfChord=sqrt(max(0.,1.16*1.16-edge*edge)/dot(ray,ray));
-      path=t+halfChord-max(0.,t-halfChord);
-    }else{
-      // Mesas have nearly vertical walls and a narrower cap.
-      float low=max(0.,(-1.-o.z)/ray.z),high=(1.-o.z)/ray.z;
-      t=clamp(-dot(o.xy,ray.xy)/max(.000001,dot(ray.xy,ray.xy)),low,high);
-      vec3 hit=o+t*ray;
-      float width=mix(1.,.74,smoothstep(-1.,1.,hit.z));
-      edge=length(hit.xy)/width;
-      path=high-low;
-      float speed=length(ray.xy);
-      if(speed>.00001){
-        float axis=-dot(o.xy,ray.xy)/(speed*speed);
-        vec2 lateral=o.xy+axis*ray.xy;
-        float halfChord=sqrt(max(0.,1.16*1.16*width*width-dot(lateral,lateral)))/speed;
-        path=min(high,axis+halfChord)-max(low,axis-halfChord);
-      }
-    }
-    float penumbra=.085+min(.21,max(0.,t)*.006*max(scale.x,scale.y));
-    blocked=max(blocked,scale.w*smoothstep(.05,1.8,path)*(1.-smoothstep(1.-penumbra,1.+penumbra,edge)));
-    if(blocked>.995)break;
-  }
-  return blocked;
 }
 uint scramble(uint n){
   n^=n>>16u;n*=0x7feb352du;n^=n>>15u;n*=0x846ca68bu;return n^(n>>16u);
@@ -540,33 +489,26 @@ vec4 tilt(vec2 gradient,float angle){
   float c=cos(angle*.5),s=sin(angle*.5);
   return vec4(w*c,q.x*c+q.y*s,q.y*c-q.x*s,w*s);
 }
-${groundGridShader(compact)}
+${groundGridShader}
 ${showerShader}
 ${rainShader}
 ${healShader}
 ${assembleShader}
-// The records of the fire's pool (its smoke and flames share the wheel dust's material).
-uniform vec2 fireSplats;
 ${trackShader}
 ${looseShader}
 ${impactShader}
 // How deeply the current splat is pressed by tyre tracks (set in the source hook).
 float trackPress=0.;
-${vehicleLightShader}
 ${cityLighting}
-${windowLightShader}
 ${seaLightShader}
 ${lightingShader}
-${cliffSurfShader}
 ${pondVertexShader}
 ${supercellShader}
 ${lavaShader}
 ${fireShader}
 ${moatWaterShader}
-${masonryBedShader}
 ${masonryStoneVertex}
 ${harbourShader}
-${harbourLighting}
 ${houseShader}
 void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
@@ -812,11 +754,12 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
   int k=(firstSplat+modelIndex)*4;
   ivec3 uv=ivec3(k%2048,(k/2048)%cloudRows,k/2048/cloudRows);
   p=texelFetch(cloud,uv,0);s=texelFetch(cloud,uv+ivec3(1,0,0),0);
-  groundCenter=vec3(p.xy,s.x);
-  duneSpot=vec4(0);duneSlope=vec2(0);
+  groundCenter=vec4(p.xy,s.x,0.);
   detailSeed=p.xyz;
   q=texelFetch(cloud,uv+ivec3(2,0,0),0);
   surface=texelFetch(cloud,uv+ivec3(3,0,0),0);
+  if(farBatch==1&&batchKind==0&&surface.a==float(M_foliageMass))
+    groundCenter.w=s.z>1.25*s.x?1.:2.;
   if(farBatch>1)s.xyz*=sqrt(float(farBatch));
   // The player's car blends from one of its forms into another (engine/morph.js, sports-car.js).
   if(batchKind==1){
@@ -861,54 +804,16 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(int(surface.a)>=M_looseLeaf&&int(surface.a)<=M_looseStone)looseType=int(surface.a)-M_looseLeaf+1;
   }
   if(batchKind==10)growRain(instance,p,s,q,surface);
-${compact?`  if(batchKind<=0||batchKind==4||batchKind==7){
+  if(batchKind<=0||batchKind==4||batchKind==7){
     if(tracksNear&&distance(p.xy,eye.xy)<70.)trackPress=trackPressAt(ivec2(floor(p.xy/${trackCell})),snow.x>0.?1:0,trackOffset);
   }
-`:`  // Tyre tracks press the ground splats near the camera: soil and sand sink into
-  // ruts and grass is flattened. Paved splats only lose their snow (light hook).
-  if(tracksNear&&!rigid&&(batchKind==-1||batchKind==-2||batchKind==4||batchKind==7||surface.a==float(M_ground)
-      ||surface.a==float(M_grass)||surface.a==float(M_duneSand)||surface.a==float(M_roadVerge)
-      ||surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint))&&distance(p.xy,eye.xy)<70.){
-    trackPress=trackDepth(p.xy);
-    bool paved=surface.a==float(M_asphalt)||surface.a==float(M_mountainRoadPaint)||pavedGrain;
-    // Snow lying on the ground fills the ruts beneath it.
-    if(trackPress>.003&&!paved){
-      p.z-=.07*trackPress*(1.-snow.x);
-      if(surface.a==float(M_grass)&&batchKind!=4){s.xyz*=1.-.55*trackPress;p.z-=.08*trackPress;}
-    }
-    // Bare ground that a vehicle has passed over gets its tracks per pixel (trackTint).
-    if((!paved||snow.x>.001)&&surface.a!=float(M_grass)){
-      trackSurface=trackOldOffset>=0||trackPassed(p.xy,1.2*max(s.x,s.y),snow.x>.001);
-      if(trackOldOffset>=0)trackOldKeep=healKeep(healAge(p.xy),${healTimes.tracks.toFixed(2)});
-    }
-  }
-`}  if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
+  if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
   // The far copy of a landmark (suspension-bridge.js) takes over before the 550 m limit and fades out towards its own.
   if(surface.a==float(M_landmarkFar)){float far=distance(eye.xy,p.xy);p.w*=smoothstep(430.,520.,far)*(1.-smoothstep(${(landmarkReach*.8).toFixed(1)},${landmarkReach.toFixed(1)},far));}
   if(int(surface.a)==M_drawbridge||int(surface.a)==M_drawbridgeChain)moveDrawbridge(p,q,surface.a);
   color=surface.rgb;
-${compact?compactSea:`  if(int(surface.a)==M_cliffSurf){
-    // Surf against the foot of the sea cliffs (cliffs.js).
-    placeCliffSurf(p,s,q,fract(surface.a));
-    color*=1.+.9*storm.x;
-  }else if(int(surface.a)==M_pondWater){
-    placePondWater(p,fract(surface.a),color);
-  }else if(int(surface.a)==M_moatWater){
-    placeMoatWater(p,color,fract(surface.a),color);
-  }else if(int(surface.a)==M_pondRipple){
-    placePondRipple(p,s,fract(surface.a),color);
-  }else if(int(surface.a)==M_masonryBed&&fract(surface.a)>.25){
-    // The harbour's mortar beds give way near by, where every stone is drawn: a soft bed
-    // right behind hard stones would swell through them there.
-    p.w*=mix(.2,1.,smoothstep(18.,44.,distance(p.xyz,eye)));
-  }else if(int(surface.a)==M_masonryStone&&fract(surface.a)>.98){
-    // And the dark seal a hand behind the harbour's stones shows in their joints near by only.
-    p.w*=1.-smoothstep(22.,42.,distance(p.xyz,eye));
-  }else if(int(surface.a)==M_harbour){
-    // Boats and buoys on the water, mirror images in the basin, surf on the armour (harbour.js).
-    placeHarbour(p,s,q,fract(surface.a),color);
-  }
-`}  // Tail lamps burn whenever the headlights do; braking brightens them further.
+${seaScenery}
+  // Tail lamps burn whenever the headlights do; braking brightens them further.
   if(surface.a==float(M_tailLampLens)) color=mix(color*.67,vec3(1.,.165,.055),max(lamps.y,.82*lamps.x));
   // The boat's side lights: red to port, green to starboard.
   if(batchKind==1&&surface.a==float(M_tailLampLens)&&boatLocal>.5&&p.x>0.) color=mix(surface.rgb*.67,vec3(.10,1.,.42),.82*lamps.x);
@@ -1127,7 +1032,8 @@ ${compact?compactSea:`  if(int(surface.a)==M_cliffSurf){
     if(modelIndex>=treeCoarse)p.w*=1.-farMix;
     else if(surface.a==float(M_farStandIn)||surface.a==float(M_windowGlassFar)||int(surface.a)==M_officeGlassFar)p.w*=farMix;
   }
-${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
+  if(batchKind==0){
+  if(s.w==2.&&surface.a>=float(M_sunDisc)){
     vec3 sun=normalize(${sunVector});
     // Rotate positive Z onto the sun; this quaternion also aligns the scattering ellipsoids.
     float w=sqrt((1.+sun.z)*.5);
@@ -1135,17 +1041,17 @@ ${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
     if(surface.a==float(M_star)){
       p.w*=float(night);
     }else if(surface.a>=float(M_stormCloud)){
-      if(surface.a==float(M_stormCloud)||surface.a==float(M_rainShaft)){
-        p.xy=mod(p.xy+vec2(.80,.31)*seconds-eye.xy+cloudPeriod*.5,cloudPeriod)-cloudPeriod*.5;
-        vec2 column=airColumn(p.xy+eye.xy);
-        p.w*=surface.a==float(M_rainShaft)?column.r:max(storm.x,.74*column.g);
+      if(surface.a==float(M_stormCloud)){
+        p.xy=mod(p.xy+vec2(${stormWind})*seconds-eye.xy+cloudPeriod*.5,cloudPeriod)-cloudPeriod*.5;
+        vec4 column=showerAt(p.xy+eye.xy);
+        p.w*=max(storm.x,.65*showers.w*column.b*(1.-column.a));
         p.z=cloudAltitude(p.xy+eye.xy,p.z)-eye.z;
         // The deck is a ceiling round the eye (one tile of 490 m): an eye that climbs out over it
         // leaves it below and behind, under the murk of the storm's haze.
         p.w*=1.-smoothstep(40.,160.,-p.z);
         // A lowered cloud spreads into a flat, thinner bank of mist, and thins out
         // around the eye instead of cutting the view with its near side.
-        {float settle=1.-smoothstep(0.,.6,cloudLift.x);s.xy*=1.+1.3*settle;s.z*=1.-.5*settle;p.w*=1.-.45*settle;}
+        {float settle=1.-smoothstep(0.,.6,cloudLift);s.xy*=1.+1.3*settle;s.z*=1.-.5*settle;p.w*=1.-.45*settle;}
         p.w*=1.-smoothstep(cloudPeriod*.40,cloudPeriod*.50,max(abs(p.x),abs(p.y)));
         color*=1.+.65*storm.y;
       }else{
@@ -1159,30 +1065,42 @@ ${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
     }else if(surface.a==float(M_rainbow)){
       placeRainbow(p,q,sun,night);
     }else{
-      vec2 wind=surface.a==float(M_cirrus)?vec2(${cirrusWind}):vec2(2.85,.88);
-      // Over a rain shower (showers.js) the cumulus is its deck: lower, broader, denser and
-      // dark below, its high towers still in the sun. The map drifts with the field, so a
-      // cloud reads it where it was built.
-      float deck=0.,built=p.z;
-      if(showers.w>0.&&surface.a==float(M_cumulus)){
-        deck=showers.w*textureLod(showerMap,p.xy*showers.z+.5,0.).b;
-        float lowness=1.-smoothstep(150.,290.,built);
-        p.z-=deck*clamp(.5*(p.z-66.),0.,30.);
-        // The flat pads of the cloud bases swell into the deck's underside; the puffs spread.
-        if(s.z<.4*s.x){s.xy*=1.+.35*deck*lowness;s.z*=1.+1.6*deck;}
-        else{s.xy*=1.+.8*deck*lowness;s.z*=1.+.3*deck;p.w=mix(p.w,min(.93,p.w*1.5),deck*lowness);}
-      }
+      vec2 wind=surface.a==float(M_cirrus)?vec2(${cirrusWind}):vec2(${cumulusWind});
       p.xy=mod(p.xy+wind*seconds-eye.xy+1320.,2640.)-1320.;
-      if(bedMoved&&surface.a==float(M_cumulus)){
-        float cloudWater=airColumn(p.xy+eye.xy).g;
-        s.xyz*=1.+cloudWater*vec3(.62,.62,.48);
-        p.w=mix(p.w,min(1.,p.w*2.15),cloudWater);
-        color*=1.-.24*cloudWater;
+      // Look up the column after wind displacement, in world coordinates.
+      // Condensate thickens the cloud, cold pools lower its base into mist.
+      vec2 xy=p.xy+eye.xy;
+      vec4 column=max(showers.w,storm.x)*showerAt(xy);
+      float deck=0.,built=p.z;
+      if(surface.a==float(M_cumulus)){
+        deck=column.b;
+        float low=1.-smoothstep(150.,290.,built);
+        p.z-=deck*clamp(.5*(built-66.),0.,30.);
+        p.z*=1.-column.a*low;
+        s.xy*=1.+.65*deck*low;
+        s.z*=1.+.35*deck-.75*column.a;
+        p.w=mix(p.w,min(.93,p.w*1.7),deck)*(1.-.4*column.a);
       }
-      p.z=cloudAltitude(p.xy+eye.xy,p.z)-eye.z;
-        // A lowered cloud spreads into a flat, thinner bank of mist, and thins out
-        // around the eye instead of cutting the view with its near side.
-        {float settle=1.-smoothstep(0.,.6,cloudLift.x);s.xy*=1.+1.3*settle;s.z*=1.-.5*settle;p.w*=1.-.45*settle;}
+      if(surface.a==float(M_showerShaft)||surface.a==float(M_rainCloud)){
+        float base=rainBase(xy,column,storm.x),floorZ=cloudBaseLow(xy);
+        float height=max(6.,base-floorZ);
+        float amount=min(1.,column.r);
+        if(surface.a==float(M_rainCloud)){
+          p.z=base-eye.z;
+          p.w*=amount*(1.-storm.x);
+        }else{
+          // Scale the soft ends into the low cloud and down through the
+          // valley floor. Only the scene depth stops the rain at a surface.
+          p.z=floorZ+height*built/${showerDeck}.-eye.z;
+          s.z*=height/${showerDeck}.;
+          p.w*=amount*smoothstep(8.,65.,length(p.xy))*smoothstep(0.,20.,height);
+          color*=1.-.33*storm.x;
+        }
+      }else{
+        p.z=cloudAltitude(xy,p.z)-eye.z;
+        float settle=1.-smoothstep(0.,.6,cloudLift);
+        s.xy*=1.+1.3*settle;s.z*=1.-.5*settle;p.w*=1.-.45*settle;
+      }
       // An eye in the air (more than 60 to 120 m over the floor of the clouds) sees the clouds
       // thin out within 300 m of it: it flies through them as through haze, never into a white
       // wall, and banks at its own height stand off at a distance.
@@ -1191,7 +1109,7 @@ ${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
       // square, so that no bank crosses the repeat and no straight edge shows from the air.
       p.w*=1.-smoothstep(1020.,1310.,length(p.xy));
       if(int(surface.a)==M_sunShaft){
-        float drop=fract(surface.a)*512.*cloudLift.x;
+        float drop=fract(surface.a)*512.*cloudLift;
         p.xyz-=sun*drop/max(.24,sun.z);q=toSun;s.z/=max(.24,sun.z);
         float forwardScatter=.43+.91*pow(max(0.,dot(normalize(p.xyz),sun)),3.);
         p.w*=forwardScatter*(night?0.:(1.-storm.x)*(1.-snow.y))*(1.-godrayShafts);
@@ -1204,11 +1122,6 @@ ${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
         // it is seen.
         float below=1.-smoothstep(-.5,.3,normal.z),low=1.-smoothstep(120.,300.,built);
         color*=mix(vec3(1),vec3(.33,.36,.42),deck*low*mix(.45,1.,below)*(1.-.6*direct));
-      }else if(surface.a==float(M_showerShaft)){
-        // Rain under a shower: close by the drops themselves and the grey veil of the haze
-        // (lighting.js) take over, so the shafts fade out round the eye, the broad veils first.
-        float near=length(p.xy);
-        p.w*=showers.w*(s.x>20.?smoothstep(90.,260.,near):smoothstep(35.,110.,near));
       }
       // Condensate gives way to the rotating cloud at the same world location.
       if(cellOn)p.w*=1.-smoothstep(.30,.97,cellGloomAt(eye.xy+p.xy));
@@ -1216,7 +1129,8 @@ ${compact?'  if(batchKind==0){\n':''}  if(s.w==2.&&surface.a>=float(M_sunDisc)){
       if(litSwitch.y<.5)color=mix(color,vec3(.76,.80,.83),.25*smoothstep(630.,1220.,length(p.xy)));
     }
   }
-${compact?'  }\n':''}  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
+  }
+  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
   // Obstruction lamps flash together; their faint halo only shows in the dark.
   if(surface.a==float(M_aviationLight)&&p.w<.5)p.w*=float(night)*step(.45,fract(seconds*.62));
   if(surface.a>=float(M_beaconLamp)&&surface.a<=float(M_beaconHalo)){
@@ -1235,17 +1149,12 @@ ${compact?'  }\n':''}  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
       p.w*=.80+.45*sweep;
     }else if(surface.a==float(M_beaconHalo))p.w*=.20+2.8*sweep;
   }
-  if(surface.a==float(M_duneSand)){
+  if(surface.a==float(M_duneSand)&&duneOffset<0){
     vec3 n=rotateQ(vec3(0,0,1),q);
-    if(duneOffset>=0){
-      // The fragment stage lights the sand by the dune's slope at each pixel.
-      duneSpot=vec4(p.xyz,1.);duneSlope=-n.xy/max(n.z,.3);
-    }else{
-      float incidence=max(0.,dot(n,sunDirection));
-      color*=mix(vec3(.43,.39,.38),vec3(1.13,1.12,1.05),smoothstep(.26,1.,incidence));
-      float shelter=clamp(.055*(p.z+12.),0.,1.)*(1.-incidence);
-      color=mix(color,color*vec3(.86,.87,.94),shelter);
-    }
+    float incidence=max(0.,dot(n,sunDirection));
+    color*=mix(vec3(.43,.39,.38),vec3(1.13,1.12,1.05),smoothstep(.26,1.,incidence));
+    float shelter=clamp(.055*(p.z+12.),0.,1.)*(1.-incidence);
+    color=mix(color,color*vec3(.86,.87,.94),shelter);
   }
   if(int(surface.a)==M_waterfallRivulet){
     float cycle=fract(seconds*1.14+fract(surface.a));
@@ -1257,16 +1166,12 @@ ${compact?'  }\n':''}  if(surface.a==float(M_streetlampGlow))p.w*=float(night);
     p.xy+=spread*cycle*1.34;p.z+=1.46*cycle*(1.-.55*cycle);
     s.xyz*=.76+.69*cycle;p.w*=sin(3.141593*cycle);
   }
-  if(surface.a==float(M_mistBank))p.x+=1.8*sin(seconds*.10+p.y*.021);
-${compact?compactEvents:`  // Meteor craters: one read of the impact map moves, turns and tints the splat.
-  // It draws each splat's own random numbers from where the splat lies, so it
-  // comes before anything that moves with the time.
-  impactSplat(p,s,q,surface,color,origin,pavedGrain);
-  // Wildfire (fire-shader.js): what the fire map says has burnt here, burns now or glows.
-  fireSplat(p,s,q,surface,color,origin);
-  // Lava (lava-shader.js): the ground lifted onto the flows, what they bury, the snags of trees.
-  lavaSplat(p,s,q,surface,color,origin);
-`}${moveBed}${riftShader}  // Grass sways a little; not where the storm has laid it flat.
+  if(surface.a==float(M_mistBank)){
+    p.w*=max(1.-smoothstep(0.,.6,cloudLift),showers.w*showerAt(p.xy).a);
+    p.x+=1.8*sin(seconds*.10+p.y*.021);
+  }
+${sceneEvents}
+${moveBed}${riftShader}  // Grass sways a little; not where the storm has laid it flat.
   if(surface.a==float(M_grass))p.x+=.028*sin(seconds*1.6+p.x*.6+p.y*.4)*(1.-smoothstep(.1,.4,stormWind));
   if(batchKind==0||batchKind==3||batchKind==4||batchKind==7||batchKind==8){
     if(looseType>0&&p.w>.001){
@@ -1287,6 +1192,7 @@ visibility:`  // Inside a broad puff the closest point of the ray can move behin
     // Tufts and grains go by their distance on the map, from the air too: the ground under a
     // high eye keeps its speckle (the draw call sets the reach of each level by the height).
     float d=length(delta.xy);
+    if(surface.a==float(M_foliageMass))p.w*=smoothstep(27.,67.,length(delta)*realism.y);
     p.w*=(coverFade.y>0.?smoothstep(coverFade.x,coverFade.y,d):1.)*(1.-smoothstep(coverFade.z,coverFade.w,d));
   }
   // Nothing beyond 550 m is drawn, except the sky and a landmark's far copy with its lamps.
@@ -1294,14 +1200,14 @@ visibility:`  // Inside a broad puff the closest point of the ray can move behin
   if(farBatch>0){
     // The far view: the world beyond the land drawn in full, out to the horizon, at every height
     // of the eye; it ends in the haze (lighting.js), not at an edge.
-    // Trees and houses change over by their true distance, the land by the distance on the map.
-    float d=batchKind==3||batchKind==5?length(vec3(delta.xy,farView.y)):length(delta.xy);
+    // Facades and their roofs share the same horizontal visibility range.
+    float d=batchKind==3?length(vec3(delta.xy,farView.y)):length(delta.xy);
     p.w*=smoothstep(coverFade.x,coverFade.y,d)*(1.-smoothstep(coverFade.z,coverFade.w,d));
   }else if(!(sky||dot(delta.xy,delta.xy)<(landmark?${landmarkReach.toFixed(1)}*${landmarkReach.toFixed(1)}:550.*550.)
     // (The pools' splats are placed in the world only as far as they mean to be: from the air
     // the eruption's fountain and the foot of its column stay in the world out to some 3 km,
     // eruption-pool.js.)
-    ||int(surface.a)==M_wheelDust&&float(firstSplat+modelIndex)>=fireSplats.x&&float(firstSplat+modelIndex)<fireSplats.y))visible=false;
+    ||distantParticle(int(surface.a))))visible=false;
   // The earth is one-sided. A camera below an extrapolated tangent would
   // otherwise see its broad underside as a floating ellipse against the sky.
   if(s.w==3.&&dot(-delta,rotateQ(vec3(0,0,1),q))<0.)visible=false;
@@ -1311,98 +1217,10 @@ visibility:`  // Inside a broad puff the closest point of the ray can move behin
     int kind=int(surface.a);
     if(kind==M_cliffSurf||(kind>=M_waterfallRivulet&&kind<=M_waterfallSheet)
       ||kind==M_mistBank||kind==M_pondWater||kind==M_pondRipple||kind==M_headlampBeam||kind==M_brakeGlow||kind==M_streetlampBulb
-      ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||kind==M_wheelDust
+      ||kind==M_streetlampGlow||(kind>=M_beaconLamp&&kind<=M_beaconHalo)||kind==M_aviationLight||kind==M_rainDrop||isParticle(kind)
       ||(kind==M_harbour&&fract(surface.a)>=.25))visible=false;
   }`,
 category:`    counter=sky?vec4(0,1,0,0):batchKind==1?vec4(0,0,1,0):batchKind==2?vec4(0,0,0,1):vec4(1,0,0,0);`,
-shade:compact?'':`  // Afloat the shade lies on the water, not on the sea bed under it (seen at a slant the two would part).
-  if((batchKind==4||batchKind==7||surfaceType==M_asphalt||surfaceType==M_ground)&&!(boatMorph>.5&&carWater.x>.5&&world.z<carWater.y-.04))color*=carShadowAt(world.xy);
-${carFinish}  // The seam of the morph glows like metal being re-formed.
-  if(batchKind==1)color+=morphGlow;
-  if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)){
-    // Curtain walls mirror the sky. Each pane sits a little out of plane, so
-    // neighbouring panes catch different parts of the sky and the sun.
-    float tintIndex=floor(mod(fract(surface.a),.5)*16.+.5);
-    vec3 tint=tintIndex>3.5?vec3(.55,.71,.78):tintIndex>2.5?vec3(.44,.60,.58):tintIndex>1.5?vec3(.80,.83,.86):tintIndex>.5?vec3(.86,.70,.52):vec3(.56,.76,.80);
-    vec3 pane=floor(vec3(p.x*.62+3.,p.z*.31,0.))+origin*vec3(.73,1.31,.29);
-    float wobble=fract(sin(dot(pane,vec3(12.9898,78.233,37.719)))*43758.5453);
-    vec3 n=orientation*normalize(vec3((wobble-.5)*.11,-1.,(fract(wobble*7.3)-.5)*.09));
-    vec3 view=normalize(world-eye);
-    vec3 mirrored=reflect(view,n);
-    vec3 sun=normalize(${sunVector});
-    float facing=clamp(-dot(view,n),0.,1.);
-    float fresnel=.30+.70*pow(1.-facing,5.);
-    vec3 skyDome=mix(vec3(.80,.85,.88),vec3(.42,.60,.76),smoothstep(.02,.55,mirrored.z));
-    // Low reflections pick up the town and the ground across the street.
-    vec3 environment=mix(vec3(.30,.29,.27),skyDome,smoothstep(-.04,.10,mirrored.z+.05*(wobble-.5)));
-    environment*=.90+.20*sin(9.*mirrored.x+4.*mirrored.y+7.*wobble);
-    float glint=pow(max(0.,dot(mirrored,sun)),220.);
-    color=mix(color,environment*tint,fresnel)+vec3(1.,.95,.84)*(2.4*glint+.10*pow(max(0.,dot(mirrored,sun)),12.));
-  }
-  if(!sky&&pass!=1&&pass!=4&&pass!=5&&pass!=6){
-    float shadow=surveyShadow(world);
-    // Where a light map covers the ground its casters include the rocks themselves.
-    float mapped=shadowing.z>.5?sunMapCoverage(world):0.;
-    if(rockCount>0)shadow=max(shadow,rockShade(world)*(1.-mapped));
-    // The stages leave the light maps to the composite, which reads them per pixel.
-    bool composite=(pass==0||box)&&shadowing.y>.5;
-    if(shadowing.x>0.){
-      float thrown=terrainShade(world);
-      // The boat's thin shell: its flat splats carry their outward normal. A face turned from
-      // the sun lies in its own shade; one turned to it asks the light map a hand's breadth
-      // outside itself, so the shell does not shade itself in patches.
-      vec3 shadeAt=world;float turned=0.,bounce=0.;
-      if(batchKind==1&&max(boatLocal,planeLocal)>.5&&s.z<.35*min(s.x,s.y)){
-        vec3 outward=bodyFrame*rotateQ(vec3(0,0,1),q);
-        shadeAt+=outward*.07;turned=1.-smoothstep(-.12,.10,dot(outward,normalize(sunDirection)));
-        // The flared topsides look down at the water, and the water throws part of the sun
-        // back up at them: a hull afloat is never as dark in its own shade as one ashore.
-        bounce=.42*smoothstep(.35,-.15,outward.z)*carWater.x;
-      }
-      if(mapped>0.&&!composite){
-        // The splat's own half-thickness along the light keeps it from shading itself (it is a
-        // caster too, and so are its neighbours of the same pebble or tuft); a broad flat disc
-        // lying in the sun is thin along it, but still needs part of its width.
-        vec3 along=rotateQ(rigid?transpose(orientation)*sunDirection:sunDirection,vec4(q.x,-q.yzw))/max(.0001,length(sunDirection));
-        thrown=max(thrown,1.-sunMapVisibility(surfaceType==M_harbour?harbourShadeAt(surface.a,world):shadeAt,max(.5*length(s.xyz*along),.3*max(s.x,max(s.y,s.z))),0.));
-      }
-      shadow=max(shadow,max(thrown,turned)*shadowing.x)*(1.-bounce);
-    }
-    sunShade=shadow;
-    // With the sky light on, a shadow takes only the sun's share (litColour in the light hook);
-    // a stage then tells the composite the sun it still receives (stageShade, light hook).
-    if(litSwitch.x>.5&&!night)sunShadow=sunShade;
-    else if(composite)stageShade=sunShade;
-    else color*=mix(vec3(1),shadowTint,sunShade);
-  }
-  vec3 headlightGlow=vec3(0);
-  if(batchKind!=1&&batchKind!=6&&!sky&&lamps.x>.5){
-    vec3 carLocal=transpose(bodyFrame)*(world-carPos);
-    // The sports car's light comes from its raised pop-up lenses, as they come up.
-    vec3 mount=mix(vec3(${[lampMount.x,lampMount.y,lampMount.z]}),vec3(${sportsPopupLamp.map(v=>v.toFixed(3))}),carMorph);
-    // The boat's light is the searchlight on its foredeck.
-    mount=mix(mount,vec3(.05,${boatLamp[1].toFixed(3)},${boatLamp[2].toFixed(3)}),boatMorph);
-    // The plane's are the landing lights in its nose bowl.
-    mount=mix(mount,vec3(${planeLines.lamp.map(v=>v.toFixed(3))}),planeMorph);
-    float d=carLocal.y-mount.y;
-    if(d>0. && d<${drivingLight.range}.){
-      // The main lamps spread across both verges. Four roof spots overlap
-      // nearer the horizon; all six share physical mount points with the car.
-      float spread=.64+.215*d,height=.35+.095*d;
-      vec2 offsets=(carLocal.x-vec2(-mount.x,mount.x))/spread;
-      float v=(carLocal.z-mount.z+.050*d)/height;
-      float mainPower=dot(exp(-.5*offsets*offsets),vec2(1.))*exp(-.5*v*v-d/49.)*(1.-smoothstep(66.,92.,d))*mix(1.,smoothstep(.3,1.,lampLift),carMorph);
-      float r=carLocal.y-${rallyLights.y},width=.33+.098*r;
-      vec4 roofOffsets=(carLocal.x-vec4(${rallyLights.x.join(',')})-r*vec4(-.057,-.016,.016,.057))/width;
-      float rv=(carLocal.z-${rallyLights.z}+.026*r)/(.28+.066*r);
-      float roofPower=(1.-carMorph)*(1.-boatMorph)*(1.-planeMorph)*dot(exp(-.5*roofOffsets*roofOffsets),vec4(.25))*exp(-.5*rv*rv-r/100.)*(1.-smoothstep(115.,${drivingLight.range}.,d));
-      vec3 receiver=vec3(.18)+.82*clamp(color,vec3(0),vec3(1));
-      headlightGlow=vec3(${drivingLight.color.map(v=>v.toFixed(2)).join(',')})*receiver*(.205*mainPower+.58*roofPower);
-      // Lava crust is rough, dark glass: it gives back little of the lamps (lava-shader.js).
-      headlightGlow*=1.-.65*lavaSkin;
-      if(!night)color+=headlightGlow*.31;
-    }
-  }`,
 axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]*s.z;}
   if(bentFlat){
     // A pressed-down plant: shear the splat's axes as its position was sheared, in the
@@ -1410,22 +1228,26 @@ axes:`  if(batchKind==9){ax=rockFrame[0]*s.x;ay=rockFrame[1]*s.y;az=rockFrame[2]
     // ray evaluation, keeping the volume. Stalks lie down; flat cushions stay flat.
     vec3 c0=rotateQ(vec3(s.x,0,0),q),c1=rotateQ(vec3(0,s.y,0),q),c2=rotateQ(vec3(0,0,s.z),q);
     c0=orientation*(c0+c0.z*bendShear);c1=orientation*(c1+c1.z*bendShear);c2=orientation*(c2+c2.z*bendShear);
-    if(dot(c1,c1)>dot(c0,c0)){vec3 t=c0;c0=c1;c1=t;}
-    if(dot(c2,c2)>dot(c0,c0)){vec3 t=c0;c0=c2;c2=t;}
-    if(dot(c2,c2)>dot(c1,c1)){vec3 t=c1;c1=c2;c2=t;}
-    float l0=length(c0);vec3 e0=c0/l0,e1=c1-dot(c1,e0)*e0;
-    float l1=max(length(e1),.00001);e1/=l1;
-    vec3 e2=cross(e0,e1);
-    float l2=max(abs(dot(c2,e2)),.00001);
-    s.xyz=vec3(l0,l1,l2);ax=e0*l0;ay=e1*l1;az=e2*l2;
+    if(surfaceType==M_shrubBranch){ax=c0;ay=c1;az=c2;}else{
+      if(dot(c1,c1)>dot(c0,c0)){vec3 t=c0;c0=c1;c1=t;}
+      if(dot(c2,c2)>dot(c0,c0)){vec3 t=c0;c0=c2;c2=t;}
+      if(dot(c2,c2)>dot(c1,c1)){vec3 t=c1;c1=c2;c2=t;}
+      float l0=length(c0);vec3 e0=c0/l0,e1=c1-dot(c1,e0)*e0;
+      float l1=max(length(e1),.00001);e1/=l1;
+      vec3 e2=cross(e0,e1);
+      float l2=max(abs(dot(c2,e2)),.00001);
+      s.xyz=vec3(l0,l1,l2);ax=e0*l0;ay=e1*l1;az=e2*l2;
+    }
   }`,
 medium:`  // A grazing sightline crosses a longer column of soil, foliage, smoke or cloud.
-  thick=(s.w==3.&&pass==0)||batchKind==3||batchKind==5||batchKind==8||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;`,
+  thick=(s.w==3.&&pass==0)||((batchKind==3||batchKind==8)&&surfaceType!=M_shrubBranch)||batchKind==5||surfaceType==M_mistBank||surfaceType==M_grass||surfaceType==M_solidRock||surfaceType==M_mesaFar||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||sky&&p.w<.9||batchKind==11;`,
 // Determine the most visible face of each modeled box.
 shape:primitiveShader.shape,
+projection:shootVertex,
 exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1;
   stoneShape=vec3(0);
-${compact?'  if(batchKind==0||batchKind==5){\n':''}  // The harbour's broad plates and its boats' planks keep their true depth at any distance:
+  if(batchKind==0||batchKind==5){
+  // The harbour's broad plates and its boats' planks keep their true depth at any distance:
   // a plate drawn at its middle's depth would stand in front of what lies on it or before it.
   // (So does the concrete slab of the quay, down to the small splats of its edge: the joints drawn on it
   // are sorted by its depth, and its rim must not stand before the kerb stones.)
@@ -1465,397 +1287,31 @@ ${compact?'  if(batchKind==0||batchKind==5){\n':''}  // The harbour's broad plat
       vec2 shalf=sqrt(max(vec2(0),smid*smid-(sc*sc-vec2(dot(sr,sr),dot(su,su)))/szz));
       local=(want-smid)/max(shalf,vec2(1e-5))*reach;
     }else local=want*2.*focal/viewport*reach;
-  }${compact?'\n  }':''}`,
-light:compact?`  if(batchKind==1){
+  }
+  }`,
+light:`  if(batchKind==1){
 ${carFinish}  }
-${compactLight}`:`  bool pavedSplat=surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain;
-  // Pressed soil, sand and grass are darker and a little wetter where the wheels have run.
-  // The first pass shows at once; each further pass darkens the rut a little more.
-  trackTone=vec4(0);trackPlane=vec4(0);trackSnow=vec4(0);trackKeep=trackOldKeep;
-  bool trackPixel=trackSurface&&(!pavedSplat||localSnow>.001);
-  if(trackPixel){
-    // The ground's tracks are drawn per pixel: the fragment shader needs the plane the splat
-    // lies in and what turns its colour into worn earth. Snow covers them.
-    vec3 size=vec3(length(ax),length(ay),length(az));
-    vec3 thinAxis=size.x<size.y?(size.x<size.z?ax:az):(size.y<size.z?ay:az);
-    vec3 n=min(size.x,min(size.y,size.z))<.45*max(size.x,max(size.y,size.z))?normalize(thinAxis):vec3(0.,0.,1.);
-    trackPlane=vec4(n,dot(n,delta));
-    if(!pavedSplat){
-      vec3 earth=trackEarth(color,surfaceType==M_duneSand);
-      trackTone=vec4(clamp(earth/max(color,vec3(.03)),.3,2.5),1.-smoothstep(.05,.45,localSnow));
+${sceneLight}
+${particleBlend}${particleTint}`,
+shapeTint:primitiveShader.shapeTint,
+fragmentTint:`    // The distant canopy has one projected ellipse per tree. Shape its
+    // silhouette in that footprint, softening branches smaller than a pixel.
+    if(groundCenter.w>0.){
+      float phase=fract(dot(groundCenter.xy,vec2(.237,.319)))*6.28;
+      float edge=clamp(fwidth(local.x)*.65,.12,.95);
+      float y=local.y, x=abs(local.x+.09*sin(phase+3.*y));
+      float branch=sin(phase+10.*y+2.*x)*(1.-smoothstep(.2,.8,edge));
+      float width=groundCenter.w==1.?min(.57*(2.08-y),3.*(y+1.94)):
+        1.65-.51*y*y;
+      float leaves=smoothstep(-edge,edge,width+.15*branch-x);
+      float trunk=.72*smoothstep(-edge,edge,.15-x)*smoothstep(-2.6,-2.1,y)*step(y,0.);
+      alpha=pigment.a*max(leaves,trunk);
+      tint*=mix(.48,1.+.14*y-.09*x+.12*branch,leaves);
     }
-  }else if(trackPress>.003&&!pavedSplat&&!(batchKind==4&&surfaceType==M_grass))color*=mix(vec3(1),vec3(.58,.53,.48),sqrt(trackPress));
-  if(localSnow>.001&&!sky&&batchKind!=1&&batchKind!=2&&batchKind!=6&&batchKind!=10&&snowable(surfaceType)){
-    // Snow settles first on flat, upward-facing splats and in patches, then covers the slopes.
-    vec3 lens=vec3(length(ax),length(ay),length(az));
-    vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
-    float flatness=1.-min(lens.x,min(lens.y,lens.z))/max(lens.x,max(lens.y,lens.z));
-    float up=box?max(0.,boxFacing.z):mix(.45,abs(normalize(thin).z),flatness);
-    bool foliage=surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown||surfaceType==M_leafSpray||surfaceType==M_coniferMass
-      ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage;
-    // Needles and leaves hold snow on their upper sides; dark gaps stay between the clumps.
-    if(foliage)up=max(up,.80);
-    float drift=.55*snowNoise(world.xy*.075)+.30*snowNoise(world.xy*.37+17.)+.15*snowNoise(world.xy*1.9+41.);
-    // Grains on the asphalt must match it, or the near road looks snowier than the road ahead.
-    bool road=(surfaceType==M_asphalt||surfaceType==M_mountainRoadPaint||pavedGrain)&&impactWreck<.4;
-    float amount=localSnow*1.32*(.20+.80*smoothstep(.08,.63,up));
-    float cover=smoothstep(drift-.09,drift+.09,mix(.04,1.,amount)-.08);
-    // Wheels push thin snow aside down to the ground; deep snow is only packed down.
-    float snowPress=!trackPixel&&tracksNear&&distance(world.xy,eye.xy)<70.?snowTrackDepth(world.xy):0.;
-    cover*=clamp(1.-snowPress*(1.3-.65*localSnow),0.,1.);
-    if(road)cover*=.81;
-    // A conifer marks the upper side of its boughs (type 9) and their underside (10); other crowns hold snow in clumps.
-    if(foliage)cover*=s.w==9.?1.:s.w==10.?.22:snowHash(world.xy*3.1+world.z)<.76?1.:.52;
-    float sparkle=fract(sin(dot(world.xy,vec2(12.9898,78.233)))*43758.5453);
-    vec3 fresh=vec3(.91,.94,.98)*(.85+.15*up)+.05*sparkle;
-    fresh*=1.-.13*snowPress;
-    if(box){
-      // Snow lies on a box's level faces and hardly on its upright ones (boxTones).
-      boxSnow=vec3(smoothstep(drift-.09,drift+.09,mix(.04,1.,localSnow*.26)-.08),smoothstep(drift-.09,drift+.09,mix(.04,1.,localSnow*1.32)-.08),1.);
-      boxBare=color;boxFresh=fresh;cover=boxSnowOn(up);
-    }
-    // Traffic keeps the asphalt to grey slush; the dashes stay faintly visible.
-    vec3 lying=road?mix(vec3(.50,.52,.55),fresh,.88)*(surfaceType==M_mountainRoadPaint?1.15:1.):fresh;
-    if(trackPixel&&!box){
-      // Per pixel (trackTint): what a wheel leaves of the splat's snow. Thin snow is pushed
-      // aside down to the wet ground, deep snow is packed to a greyer, shaded lane.
-      float left=cover*clamp(.65*localSnow-.3,0.,1.);
-      vec3 pressed=mix(color*(road?1.-.25*localSnow:.80),lying*vec3(.80,.83,.88),left);
-      trackSnow=vec4(clamp(pressed/max(mix(color,lying,cover),vec3(.03)),.2,1.6),1.);
-    }
-    color=mix(color,lying,cover);
-  }
-  // Light by the time of day (lighting.js; settings.realism skylight, aerial, wet).
-  // Lamps and fire shine by themselves; water, glass and mist only take the colour of the light.
-  bool glows=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens||surfaceType==M_headlampReflector
-    ||surfaceType==M_trafficTailLamp||surfaceType==M_trafficHeadlamp||surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow
-    ||(surfaceType>=M_beaconLamp&&surfaceType<=M_aviationLight)||surfaceType==M_rainDrop||(surfaceType==M_wheelDust&&surface.r>1.01)
-    ||(surfaceType==M_harbour&&harbourLamp(surface.a));
-  bool liquid=surfaceType==M_cliffSurf
-    ||(surfaceType>=M_waterfallRivulet&&surfaceType<=M_waterfallSheet)||surfaceType==M_mistBank||surfaceType==M_pondWater||surfaceType==M_pondRipple||surfaceType==M_moatWater
-    ||surfaceType==M_windowGlassFar||surfaceType==M_windowGlass||surfaceType==M_officeGlassFar||surfaceType==M_officeGlass;
-  bool vehicle=batchKind==1||batchKind==2;
-  // Leaves, grass and cars count as facing up and let light round their edges; dunes and the
-  // valley terrain are lit by their own normal in the source hook already.
-  bool soft=vehicle||batchKind==4||batchKind==8||surfaceType==M_grass||surfaceType==M_leafSpray||surfaceType==M_coniferMass
-    ||surfaceType==M_foliageMass||surfaceType==M_nearFoliage||(surfaceType>=M_pineCrown&&surfaceType<=M_oliveCrown)
-    ||(surfaceType>=M_cornCrown&&surfaceType<=M_cornDetail);
-  bool ownLight=liquid||surfaceType==M_duneSand;
-  // The ground's own splats (terrain, gravel, soil, verges, roads) make up one level surface:
-  // single tilted grains would light up as specks against a low sun.
-  bool level=batchKind<0||batchKind==7||surfaceType==M_ground||surfaceType==M_roadVerge||pavedSplat;
-  vec3 normal=vec3(0,0,1);
-  if(litSwitch.x>.5&&!sky&&!glows&&!soft&&!ownLight&&!level&&batchKind!=6&&batchKind!=10){
-    float flatness;normal=splatNormal(ax,ay,az,eye-world,flatness);
-    // A box is lit by its face that shows the most; its other faces follow (primitive.js).
-    if(box)normal=boxFacing;
-  }
-  // Wet roads: darker, with the sky, the sun and lamps mirrored (added after the weather below).
-  float mirror=0.;vec3 sheen=vec3(0);
-  float paved=pavedSplat?1.:(surfaceType==M_ground||surfaceType==M_roadVerge||surfaceType==M_duneSand||batchKind==7)
-    ?(world.x>290.&&world.x<544.&&abs(world.y)<124.?.7:.3):0.;
-  groundWet=litSwitch.z;
-  if(showers.w>0.&&!sky&&batchKind!=6&&batchKind!=10){
-    // Rain showers (showers.js). Their deck shades the sun where its shadow falls: the sun's
-    // share goes, the sky still lights the land, and thrown shadows soften with it.
-    if(!night){
-      float shade=showers.w*showerShadeAt(world,normalize(sunDirection));
-      if(litSwitch.x>.5)sunShadow=1.-(1.-sunShadow)*(1.-.94*shade);
-      else color*=mix(vec3(1),shadowTint,.9*shade);
-    }
-    if(!moving&&(paved>0.||batchKind<0||surfaceType==M_grass)){
-      // The ground is wet under the rain and along the trail the shower leaves; the trail
-      // dries in patches. Roads and puddles gleam by how wet they are (groundSheen); soil and
-      // sand stay dark until they are nearly dry, so the trail shows as a stripe across the land.
-      vec4 here=showerAt(world.xy);
-      float patches=(snowNoise(world.xy*.045)+.5*snowNoise(world.xy*.21+31.))/1.5;
-      // The far ground of the air view is too coarse for the patches.
-      if(farBatch==1)patches=.5;
-      float wet=showers.w*clamp(here.g*1.15-.24*patches*(1.-here.g),0.,1.);
-      groundWet=max(groundWet,litLevel.w*wet);
-      rainSky=showers.w*here.b;
-      if(!pavedSplat)color*=mix(vec3(1),vec3(.58,.54,.52),smoothstep(0.,.42,wet)*(surfaceType==M_grass?.35:1.));
-    }
-  }
-  if(paved>0.&&!sky&&!moving&&(groundWet>.002||litLevel.z>0.))
-    sheen=groundSheen(color,world,normalize(eye-world),paved,night||storm.x>.5||showerEye.x>.25,mirror);
-  // At night the mirrored sky is black: a full mirror would swallow the pools of lamps and headlights.
-  if(night)mirror*=.55;
-  vec3 sunAt=normalize(sunDirection);
-  if(!sky&&batchKind!=6&&batchKind!=10&&!glows&&!liquid&&realism.x>.5&&!vehicle&&farBatch!=1&&!box){
-    // Per-splat variation and material detail on the albedo, before the light, seeded by the
-    // world place (realism-detail.js). It belongs to the surface, so it stays at night too.
-    // (A box keeps the colour it was built with, or the pieces of one wall would differ; its
-    // faces get their grain per pixel instead, primitive.js boxGrain.)
-    vec3 lens=vec3(length(ax),length(ay),length(az));
-    vec3 thin=lens.x<lens.y?(lens.x<lens.z?ax:az):(lens.y<lens.z?ay:az);
-    vec3 n=length(thin)>.000001?normalize(thin):vec3(0,0,1);
-    if(n.z<0.)n=-n;
-    color=surfaceDetail(color,world,detailSeed,n,max(lens.x,max(lens.y,lens.z)),z,surfaceType,batchKind);
-  }
-  if(!sky&&!night&&batchKind!=6&&batchKind!=10&&!glows){
-    // Sun, sky and ground light by the splat's normal, in the colour of the hour.
-    // Crowns and leaves glow when the sun shines through them (foliageBacklight, wild-flora hooks).
-    bool backlit=soft&&!vehicle&&batchKind!=4&&surfaceType!=M_grass;
-    float wrap=soft&&!vehicle?.45:0.;
-    if(litSwitch.x>.5){
-      // Light through leaves: the light model's sun term takes realism-detail.js's
-      // translucency in the leaf's own glow colour (leafLight); its plain backlight stays
-      // only as the fallback with settings.content.backlight off. sunShadow shades both.
-      if(backlit&&contentDetail.x>.5){
-        leafLight=leafTranslucency(delta,sunAt,z)*leafGlow(color)/max(color,vec3(.05))*2.;
-        backlit=false;
-      }
-      color=litColour(color,normal,wrap,!soft&&!ownLight&&!box&&abs(normal.z)<.7&&(batchKind==0||batchKind==3||batchKind==5),
-        normalize(delta),backlit);
-      // A stage hands the composite the direct sun it still receives; the light maps take it there.
-      if((pass==0||box)&&shadowing.y>.5)stageShade=sunReach(normal,wrap);
-    }
-  }
-${houseLightHook.shade}  vec3 viewDir=normalize(delta);
-  // The dome by the time of day and the weather (lighting.js: clear, overcast, night): the same
-  // colours the haze takes, so that far land ends in the sky behind it.
-  if(sky&&litSwitch.x>.5&&surfaceType==M_plain)color=skyColourAt(viewDir);
-  if(sky&&!night&&litSwitch.x>.5){
-    // The sky by the time of day: its colour, the glow of a low sun, clouds and the sun in its light.
-    if(surfaceType==M_plain);
-    else if(surfaceType==M_cumulus)color=cloudColour(color,smoothstep(-.40,.86,dot(rotateQ(vec3(0,0,1),q),normalize(sunDirection))));
-    else if(surfaceType==M_cirrus||surfaceType==M_sunShaft)color=cloudColour(color,.7);
-    else if(surfaceType==M_showerShaft)color=cloudColour(color,.45);
-    else if(surfaceType==M_sunDisc||surfaceType==M_rainbow)color*=pow(litSun/vec3(1.,.97,.92),vec3(1./2.2));
-    // (Under a shower the sky overhead is hidden by the shower's own clouds in the cloud layer.)
-  }
-  // The air between the splat and the eye is the composite's (lighting.js, hazeShader): one
-  // atmosphere for every height of the eye, by day and night, in rain, snow and the mist of lowered
-  // clouds. Only without float targets, where there is no composite, a plain mist stands in for it.
-  float mist=sky||litSwitch.y>.5?0.:1.-exp(-.00175*max(0.,z-12.));
-  // Haze lies in front of a shadow: the stages' shadow darkens only what the haze lets through.
-  stageShade*=1.-mist;
-  pigment.rgb=mix(color,night?vec3(.039,.058,.086):vec3(.75,.78,.80),mist);
-  // The castle's mortar bed fills the joints and seals the wall, but the stones in
-  // front of it carry the colour; near by it turns lime grey, from afar it is the wall.
-  if(surfaceType==M_masonryBed)masonryBed(z,pigment.rgb,blendWeight);
-  // In the harbour an underlay (plaster under corner stones, the dark behind a door's planks)
-  // and the dark seal behind the joints leave the colour to what lies on or before them;
-  // spray and foam are thin and need more say than the wall behind.
-  // (In a thunderstorm the joints' beds weigh more, or the spray before a wall would show in its joints only.)
-  if(harbourRegion(world.xy)){
-    if(surfaceType==M_masonryStone&&fract(surface.a)>.965)blendWeight=fract(surface.a)>.985?mix(.05,.5,storm.x):.05;
-    if(surfaceType==M_masonryBed)blendWeight=max(blendWeight,.5*storm.x);
-  }
-  if(surfaceType==M_harbour)blendWeight=harbourWeight(surface.a);
-  // Thin wheel dust stays below the surface threshold, so it needs more say in the
-  // colour of the volume than the ground right behind it.
-  if(surfaceType==M_wheelDust){
-    blendWeight=10.;
-    // A cloud the camera is inside would only veil the whole picture; spray and foam on
-    // the water (marked by the fraction of their material) stay until right in front of it.
-    // The fire's pool (fire-pool.js) uses the same material; its fractions mark smoke and flames.
-    float splatIndex=float(firstSplat+modelIndex);
-    bool fireSplat=splatIndex>=fireSplats.x&&splatIndex<fireSplats.y;
-    pigment.a*=!fireSplat&&fract(surface.a)>.25?smoothstep(.8,2.4,z):smoothstep(2.,6.5,z);
-    // The fire's smoke and flames are veils.
-    if(fireSplat&&!sky&&fract(surface.a)>.015)blendWeight=surface.r>1.01?-4.:-3.25;
-    // (Spray in the air, fraction .75, is thin and stands before the hull: it needs more say than foam.)
-    if(!fireSplat&&fract(surface.a)>.25)blendWeight=fract(surface.a)>.6?7.:1.5;
-    // Foam and spray over water: the surface has
-    // a depth of its own, and a flake lying on it has one depth for all of its pixels, so
-    // the water would cut off the half of it that lies towards the eye. It is taken nearer
-    // by its own reach (its place in the picture stays).
-    if(!fireSplat&&fract(surface.a)>.4&&pass!=6)viewDepth-=2.*max(s.x,max(s.y,s.z))+.03;
-    // No piece of spray is drawn in front of the boat's topside: seen from abeam it would
-    // lie on the paint as white flakes. The topside is taken as a wall that leans out as
-    // the hull does (0.87 m from the keel line at the water, 1.03 m at the sheer, narrowing
-    // to the stem), from the boot stripe up to the sheer; a piece whose line of sight ends
-    // on that wall is left out. (So it is with the side of the wading car: an upright wall
-    // from the sill to the window line.)
-    if(!fireSplat&&fract(surface.a)>.6&&carWater.x>.5){
-      vec3 from=transpose(bodyFrame)*(eye-carPos),way=transpose(bodyFrame)*(world-carPos)-from;
-      bool hull=boatMorph>.5;
-      float side=from.x<0.?-1.:1.,lean=hull?.26:0.,out0=side*from.x-lean*from.z,run=side*way.x-lean*way.z;
-      if(out0>(hull?.84:.92)&&run<-1e-4){
-        float t=((hull?.771:.86)-out0)/run,on;
-        vec3 hit=from+way*t;
-        if(hull){
-          // The hull narrows to the stem: the wall stands where the side is at that length.
-          float taper=sqrt(max(0.,1.-pow(max(0.,(hit.y-.6)/2.45),2.)));
-          t=((.87*taper-lean*${boatLines.waterline.toFixed(2)})-out0)/run;hit=from+way*t;
-          on=smoothstep(-2.72,-2.58,hit.y)*(1.-smoothstep(2.75,2.95,hit.y))
-            *smoothstep(${(boatLines.waterline+.05).toFixed(2)},${(boatLines.waterline+.11).toFixed(2)},hit.z-.09*smoothstep(1.5,3.,hit.y))
-            *(1.-smoothstep(1.03,1.12,hit.z-.19*smoothstep(0.,3.,hit.y)));
-        }else on=smoothstep(-2.2,-2.05,hit.y)*(1.-smoothstep(2.05,2.2,hit.y))*smoothstep(.36,.44,hit.z)*(1.-smoothstep(.95,1.05,hit.z));
-        pigment.a*=1.-on*smoothstep(.98,1.02,t);
-      }
-    }
-  }
-  // The blur of the plane's propeller is thinner still: without more say it would show
-  // against the sky and vanish before the ground (plane-form.js).
-  if(batchKind==1&&planeVeil>.5)blendWeight=12.;
-  if(snow.y>.001&&!night){
-    // A low, bright overcast while it snows: no sun and soft light (the white murk of the falling
-    // snow is the composite's haze, lighting.js; the dome takes the overcast there too).
-    if(sky){
-      float elev=clamp(normalize(delta).z,0.,1.);
-      vec3 overcast=mix(vec3(.75,.78,.81),vec3(.56,.61,.67),smoothstep(0.,.8,elev));
-      if(surfaceType!=M_plain||litSwitch.x<.5)pigment.rgb=mix(pigment.rgb,surfaceType==M_plain?overcast:.92*overcast+.08*color,snow.y);
-    }else{
-      float luminance=dot(pigment.rgb,vec3(.27,.58,.15));
-      pigment.rgb=mix(pigment.rgb,mix(pigment.rgb,vec3(luminance),.35)*vec3(.93,.96,1.02),snow.y);
-    }
-  }
-  if(storm.x>.001){
-    if(sky&&surface.a<float(M_stormCloud)){
-      float elev=clamp(normalize(delta).z,0.,1.);
-      vec3 overcast=mix(vec3(.26,.292,.321),vec3(.103,.125,.165),smoothstep(.0,.73,elev));
-      if(surfaceType!=M_plain)pigment.rgb=.68*overcast+vec3(.080,.085,.095)*dot(color,vec3(.30,.55,.15));
-      else if(litSwitch.x<.5)pigment.rgb=overcast;
-    }else if(!sky){
-      if(surfaceType!=M_rainDrop){
-        float luminance=dot(color,vec3(.27,.58,.15));
-        pigment.rgb=mix(color,vec3(luminance),.35)*vec3(.36,.405,.46);
-        if(surfaceType==M_asphalt||surfaceType==M_ground||batchKind==7)
-          pigment.rgb=mix(pigment.rgb*.79,vec3(.17,.21,.23),.24*(1.-abs(normalize(delta).z)));
-      }
-      // (The rain's murk lies in the air between: the composite's haze, lighting.js.)
-      pigment.rgb+=headlightGlow*.95;
-    }
-    if(storm.y>.001&&(surface.a<float(M_lightningBolt)||surface.a>float(M_lightningBolt2))){
-      vec3 source=strikeCenter();
-      float flash=sky?.10+.90*pow(max(0.,dot(normalize(delta),normalize(source-eye))),3.5):
-        .12+.88*exp(-distance(world,source)*.006);
-      pigment.rgb+=vec3(.73,.80,.91)*storm.y*flash;
-    }
-  }
-  if(night){
-    if(sky){
-      if(surfaceType!=M_sunDisc&&surfaceType!=M_star){
-        float h=clamp(normalize(delta).z,0.,1.);
-        vec3 atmosphere=mix(vec3(.054,.080,.125),vec3(.010,.019,.050),smoothstep(.01,.60,h));
-        if(surfaceType!=M_plain)pigment.rgb=atmosphere+color*vec3(.028,.033,.040);
-        else if(litSwitch.x<.5)pigment.rgb=atmosphere;
-      }
-    }else{
-      // Moon and night sky by the normal (lighting.js), or the old flat moonlight.
-      vec3 moonlit=litSwitch.x>.5&&!glows?nightLight(normal):vec3(.13,.17,.22);
-      // The land lies in the moon's light by its slopes (the lattices' own normals): hills,
-      // valleys and the coast show faintly. The night's air is the composite's haze (lighting.js).
-      if(litSwitch.x>.5&&(batchKind==-1||farBatch==1)){
-        vec3 slope=rotateQ(vec3(0,0,1),q);
-        moonlit=nightLight(normalize(vec3(slope.xy*2.5,slope.z)));
-      }
-      vec3 ambient=mix(color*moonlit,vec3(.039,.058,.086),mist);
-      float emit=batchKind==1?(surfaceType==M_headlampReflector?lamps.x:surfaceType==M_tailLampLens?max(.36+.64*lamps.y,.86*lamps.x):surfaceType==M_headlampBeam?lamps.x:surfaceType==M_brakeGlow?max(lamps.y,.5*lamps.x):0.):0.;
-      // The dots of the car's swarm (fast-travel.js) shine by themselves.
-      if(batchKind==1)emit=max(emit,.5*swarmEmit);
-      if(batchKind==2&&surfaceType==M_trafficTailLamp)emit=.66+.34*trafficPose[firstTree+instance/modelLength][3].w;
-      if(batchKind==2&&surfaceType==M_trafficHeadlamp)emit=1.;
-      pigment.rgb=mix(ambient,color,emit)+headlightGlow*3.2;
-      pigment.rgb+=color*(streetIllumination(world)+harbourIllumination(world)*(surfaceType==M_harbour?harbourLit(surface.a):1.))*.72;
-      // The harbour's pale concrete under headlights: light grey, not white.
-      if(surfaceType==M_asphalt&&harbourRegion(world.xy))pigment.rgb=min(pigment.rgb,vec3(.72,.71,.68));
-      // Lit windows throw warm pools onto the pavement in front of them.
-      if(batchKind!=5)pigment.rgb+=(color+.05)*windowIllumination(world)*1.3;
-      if(surfaceType==M_streetlampBulb||surfaceType==M_streetlampGlow)pigment.rgb=vec3(1.,.88,.62);
-      if(surfaceType==M_beaconLamp||surfaceType==M_beaconBeam||surfaceType==M_beaconHalo||(surfaceType==M_harbour&&harbourLamp(surface.a)))pigment.rgb=surface.rgb;
-      if(surfaceType==M_aviationLight)pigment.rgb=vec3(1.,.10,.05)*(.25+1.6*step(.45,fract(seconds*.62)));
-      // Offices light whole floors of a wing; spandrel panels (fraction >= .5) stay dark.
-      if(batchKind==5&&(surfaceType==M_officeGlass||surfaceType==M_officeGlassFar)&&fract(surface.a)<.49){
-        uint floorSeed=scramble(uint(int(floor(origin.x/9.)+300.))*19349663u^uint(int(floor(origin.y/9.)+300.))*73856093u^uint(int(floor(origin.z/3.4))));
-        if(noise(floorSeed,7u)>.38){
-          vec3 tube=mix(vec3(.80,.88,.95),vec3(1.,.86,.62),noise(floorSeed,3u)*noise(floorSeed,3u));
-          float interior=.55+.45*clamp(dot(surface.rgb,vec3(.38,.47,.15))*2.2,0.,1.);
-          pigment.rgb=tube*(.50+.35*noise(floorSeed,5u))*interior;
-        }
-      }
-      if(batchKind==5&&(surfaceType==M_windowGlassFar||surfaceType==M_windowGlass)){
-        uint room=scramble(uint(int(floor(origin.x*5.)))*19349663u^uint(int(floor(origin.y*5.)))*73856093u^uint(int(floor(origin.z*2.))));
-        float on=noise(room,11u);
-        if(on>.44){
-          vec3 temperature=mix(vec3(1.,.69,.34),vec3(.86,.90,.80),noise(room,2u));
-          float interior=.56+.44*clamp(dot(surface.rgb,vec3(.38,.47,.15))*2.7,0.,1.);
-          pigment.rgb=temperature*(.47+.40*noise(room,5u))*interior;
-        }
-      }
-    }
-  }
-  // The harbour's lamps and the lighthouse are lit in a thunderstorm and from dusk too (harbour.js).
-  if(!night&&!sky){
-    float dark=harbourDark();
-    if(dark>.001){
-      if((surfaceType==M_harbour&&harbourLamp(surface.a))||(surfaceType>=M_beaconLamp&&surfaceType<=M_beaconHalo))pigment.rgb=surface.rgb;
-      else pigment.rgb+=color*harbourIllumination(world)*dark*mix(.3,.55,storm.x)*(surfaceType==M_harbour?harbourLit(surface.a):1.);
-    }
-  }
-${houseLightHook.glow}  if(!sky&&!moving&&(surfaceType==M_roadVerge||surfaceType==M_asphalt||surfaceType==M_ground||surfaceType==M_mountainRoadPaint||batchKind==7)
-      &&(pass==0||pass==2||pass==3)){
-    vec3 bounced=roadVehicleLight(world);
-    float exposure=night?1.:mix(.047,.37,storm.x);
-    pigment.rgb+=bounced*exposure*(.55+.80*dot(surface.rgb,vec3(.26,.64,.10)));
-  }
-  // The mirrored sky replaces part of the road's own colour; lamps and the sun add their glints.
-  // A lightning flash shows in the wet road as well.
-  if(storm.y>.001)sheen+=vec3(.73,.80,.91)*storm.y*mirror*.8;
-  pigment.rgb=pigment.rgb*(1.-mirror)+sheen;
-  pigment.rgb=impactLight(pigment.rgb,world,sky)+assembleGlow;
-  pigment.rgb=fireLight(pigment.rgb,surface.rgb,world,sky,surfaceType,surface.a,delta);
-  pigment.rgb=lavaLight(pigment.rgb,surface.rgb,world,sky,surfaceType,surface.a);
-  if(lavaTone.x>0.){
-    // The pattern of the molten surface is drawn per pixel on the splat's plane (lavaTint), as
-    // the tyre tracks are; the tracks under the lava are buried.
-    vec3 size=vec3(length(ax),length(ay),length(az));
-    vec3 thinAxis=size.x<size.y?(size.x<size.z?ax:az):(size.y<size.z?ay:az);
-    vec3 n=min(size.x,min(size.y,size.z))<.45*max(size.x,max(size.y,size.z))?normalize(thinAxis):vec3(0.,0.,1.);
-    trackPlane=vec4(n,dot(n,delta));trackTone.a=0.;trackSnow.a=0.;
-  }
-  // Meteor fire glows by itself (its colour is stored above 1).
-  if(surfaceType==M_wheelDust&&surface.r>1.01)pigment.rgb=mix(surface.rgb,pigment.rgb,.25);
-  // White water never outshines the sea it lies on: in a thunderstorm and at night it is
-  // a little lighter than the water round it, no more. (Glowing pieces, stored above 1, are no water.)
-  // (Nor are the smoke and steam of the fire's and the eruption's pools, which are lit from below.)
-  float poolIndex=float(firstSplat+modelIndex);
-  if(surfaceType==M_wheelDust&&fract(surface.a)>.25&&surface.r<=1.01&&!(poolIndex>=fireSplats.x&&poolIndex<fireSplats.y)){
-    if(night)pigment.rgb=min(pigment.rgb,vec3(.11,.17,.22));
-    else if(storm.x>.5)pigment.rgb=min(pigment.rgb,vec3(.235,.325,.39));
-  }
-  if(litSwitch.w>.5){
-    // With the tone curve on, lamps, the sun, lightning and fire may be brighter than white;
-    // the composite's bloom spreads that light.
-    bool dark=night||storm.x>.5;
-    float gain=1.;
-    if(sky&&surfaceType==M_sunDisc)gain=s.x>10.?1.25:night?1.8:6.;
-    else if(sky&&surfaceType>=M_lightningBolt&&surfaceType<=M_lightningBolt2)gain=3.5;
-    else if(sky&&surfaceType==M_star)gain=1.4;
-    else if(sky&&surfaceType==M_rainbow)gain=1.7;
-    else if(surfaceType==M_streetlampBulb)gain=night?4.:1.;
-    else if(surfaceType==M_streetlampGlow)gain=1.6;
-    else if(night&&(surfaceType==M_windowGlass||surfaceType==M_windowGlassFar||surfaceType==M_officeGlass||surfaceType==M_officeGlassFar))gain=1.5;
-    else if(surfaceType==M_beaconLamp)gain=3.;
-    else if(surfaceType==M_harbour&&harbourLamp(surface.a))gain=2.6;
-    else if(surfaceType==M_beaconHalo||surfaceType==M_beaconBeam)gain=1.4;
-    else if(surfaceType==M_aviationLight)gain=2.;
-    else if(batchKind==1&&surfaceType==M_headlampReflector)gain=1.+lamps.x*(dark?2.6:.8);
-    else if(batchKind==1&&surfaceType==M_headlampBeam)gain=dark?1.4:1.;
-    else if(batchKind==1&&(surfaceType==M_tailLampLens||surfaceType==M_brakeGlow))gain=1.+max(lamps.y,.5*lamps.x)*(dark?1.8:.6);
-    else if(batchKind==2&&surfaceType==M_trafficHeadlamp)gain=dark?3.:1.;
-    else if(batchKind==2&&surfaceType==M_trafficTailLamp)gain=dark?2.:1.;
-    else if(surfaceType==M_wheelDust&&surface.r>1.01)gain=1.6;
-    else if(batchKind==1&&swarmEmit>0.)gain=1.+swarmEmit*(dark?.6:.15);
-    pigment.rgb*=gain;
-  }
-  // The boat's lamps light the boat round them.
-  if(lamps.x>.01&&boatMorph>.5){
-    float lampGain=lamps.x*(night||storm.x>.5?1.:.2);
-    if(batchKind==1&&boatLocal>.5&&surfaceType!=M_headlampBeam&&surfaceType!=M_brakeGlow)pigment.rgb+=(.25+.75*surface.rgb)*boatWash(p.xyz)*lampGain;
-  }
-  // Local cloud illumination only. The composite shades the whole scene.
-  if(batchKind==11)pigment.rgb=cellColour(surface.rgb,headlightGlow);${primitiveShader.light}`,
-shapeTint:compact?primitiveShader.compactShapeTint:primitiveShader.shapeTint,
-fragmentTint:compact?'':`    if(trackTone.a>0.||trackSnow.a>0.)tint=trackTint(tint);
-    if(lavaTone.x>0.)tint=lavaTint(tint);`,
-fragmentDeclarations:`${bedDeclarations}${sunMapGLSL}${primitiveShader.fragmentDeclarations}
-${trackFragmentShader}
-${lavaFragmentShader}
-flat in vec3 groundCenter;
+`,
+fragmentDeclarations:`${bedDeclarations}${primitiveShader.fragmentDeclarations}
+uniform highp sampler2DArray shrubLeaves;
+flat in vec4 groundCenter;
 ${masonryStoneFragment}
 flat in vec3 impactPlane;
 ${pondFragmentShader}
@@ -1865,8 +1321,6 @@ uniform float seconds;
 uniform vec3 storm;
 uniform vec4 farView;
 uniform vec3 sunDirection;
-flat in vec4 duneSpot;
-flat in vec2 duneSlope;
 uniform int duneOffset;
 // The dune field's heights and slopes (dunes.js, duneHeights): height, dz/dx, dz/dy.
 const vec2 duneStart=vec2(${duneGrid.x.toFixed(1)},${duneGrid.y.toFixed(1)});
@@ -1885,19 +1339,7 @@ bool duneProfile(vec2 xy,out vec3 profile){
   profile=mix(mix(duneNode(ij),duneNode(ij+ivec2(1,0)),f.x),mix(duneNode(ij+ivec2(0,1)),duneNode(ij+ivec2(1,1)),f.x),f.y);
   return true;
 }
-// The light on dune sand against level sand: brighter on the faces turned to the sun, in the
-// blue of the sky on those turned away. Under a low sun the faces part more, the level sand
-// keeps the light of the land round it.
-vec3 duneTone(vec2 xy){
-  vec3 profile;
-  if(!duneProfile(xy,profile))return vec3(1);
-  vec3 n=normalize(vec3(-profile.yz,1.));
-  float level=max(sunDirection.z,.16),facing=max(0.,dot(n,sunDirection))/level;
-  vec3 tone=facing<1.?mix(vec3(.585,.575,.61),vec3(1),smoothstep(0.,1.,facing)):vec3(1.+.13*smoothstep(1.,2.2,facing)+.10*smoothstep(2.2,5.,facing));
-  return mix(vec3(1),tone,smoothstep(.01,.10,sunDirection.z));
-}
-
-${groundGridShader(compact)}
+${groundGridShader}
 float groundHeight(ivec2 cell){
   int i=cell.x+groundSide*cell.y;
   return texelFetch(cloud,ivec3((4*i)%2048,i/512,0),0).z;
@@ -1963,27 +1405,10 @@ surfaceCheck:groundOnly(`    // A broad Gaussian on a steep convexity can put it
     if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`),
 groundDepth:groundOnly(`      depth=groundOcclusion(depth);
       if(pondHole(depth))discard;`),
-fragmentClip:compact?`
-  if(mirrorIndex>=0)pondClip(depth);
-  if(stoneShape.x>0.)clipStone(r);`:`
-  if(duneSpot.w>.5&&pass==0){
-    // Where the sight line meets the splat's plane, the dune's slope lights the sand.
-    vec3 sight=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
-    float fall=sight.z-dot(duneSlope,sight.xy);
-    vec2 at=duneSpot.xy;
-    if(fall<-.0005){
-      vec2 off=(duneSpot.z-eye.z-dot(duneSlope,duneSpot.xy-eye.xy))/fall*sight.xy+eye.xy-duneSpot.xy;
-      at+=off*min(1.,3.2*groundCenter.z/max(.001,length(off)));
-    }
-    tint*=duneTone(at);
-  }
+fragmentClip:`${shootFragment}
   if(mirrorIndex>=0)pondClip(depth);
   if(stoneShape.x>0.)clipStone(r);`,
 };
-}
-const hooks=gameHooks(false);
-// For the shader tests: the game's hooks of the splat shader.
-export const splatHooks=hooks;
 
 // Whole tiles are tested on the CPU; nothing beyond 550 m is drawn.
 // World coordinates are bounded. These hot culling loops need no rescaling.
@@ -2015,38 +1440,11 @@ function rockBlocks(records,count){
   }
   return blocks;
 }
-// Which splat kinds share a program, per pass (engine/renderer.js programKey). The driver takes
-// 3 to 7 s to link each of these programs (README, Ladezeit), so fewer of them start the game
-// sooner; a kind compiled in alone runs fastest, as the GPU then sets aside only the registers
-// its own code needs. So the kinds that draw the most splats of a pass keep their own program
-// (in the accumulation land 0, cover 4, facades 5, rocks 9, the player's car 1; gravel 7 in the
-// stages; the car in the reference depth), and those that cost little or need much the same
-// code share one: the stages' grounds and land (0), the supercell and the details at
-// the car (0), all other kinds in the reference depth (1), trees with understory and traffic
-// with rain and supercell in the accumulation (2), the two grounds of the ground depth (4).
-// In a shared program batchKind is a uniform, narrowed to the group's kinds
-// (engine/shader-family.js), so a group costs about twice the link time of one kind, not the sum.
-// The surface depth (5) and the sun view (6) draw the batches without boxes with the program
-// with the hard shapes as well. 19 programs instead of 60, for about 0.1 ms more GPU time per
-// frame (README, Ladezeit); merging further costs more: all kinds of a pass in one program
-// (11 programs) +8 ms, 14 programs +2 ms.
-const programGroups={
-  gauss:{0:[[0,-1,-2],[6,11]],1:[[0,2,3,4,5,8,9,10,11]],2:[[3,8],[2,10,11]],4:[[-1,-2]]},
-  shapes:{1:[[0,5,8]],2:[[0,8]],6:[[0,1,2,3,5,8,9]]}};
-const shapesForAll=[5,6];
-function programKey(key){
-  if(key.countOnly)return key;
-  const gaussOnly=key.gaussOnly&&!shapesForAll.includes(key.pass);
-  const group=programGroups[gaussOnly?'gauss':'shapes'][key.pass]?.find(kinds=>kinds.includes(key.batchKind));
-  return {...key,gaussOnly,...(group?{batchKind:group}:{})};
-}
-// The engine of the game: context, shader programs and passes (engine/renderer.js).
-// Full shaders specialise by pass. Compact shaders share passes within each kind group.
+// All passes, including the debug counter, share one program per scene group.
 function makeEngine(canvas,options){
   try{
-    const compact=options.compact??true;
-    const engine=makeSplatRenderer(canvas,{hooks:compact?gameHooks(true):hooks,switches:{batchKind:'int'},
-      programKey:compact?compactKey:programKey,shareCount:compact,
+    return makeSplatRenderer(canvas,{hooks,switches:{batchKind:'int'},
+      programKey:sceneKey,shareCount:true,
       // The stages that prepare the opaque world, in drawing order.
       // The sky stage is the dome at infinity (colour, sun, moon, stars); everything that hangs
       // in the air at a place of the world (clouds, rain shafts, the thunderstorm's deck, the far
@@ -2065,7 +1463,6 @@ function makeEngine(canvas,options){
       atmosphere:hazeShader,
       // Light shafts (godrays.js); their sunVisibility includes the sun's light maps.
       godrays:{visibility:godrayVisibility}});
-    return Object.assign(engine,{compact});
   }catch(error){
     if(/WebGL 2/.test(error.message))throw Error('Splatdrive requires WebGL 2 with hardware acceleration enabled.');
     throw error;
@@ -2074,8 +1471,7 @@ function makeEngine(canvas,options){
 // Starts the compile of the programs of a drive: every pass of every splat kind the frames
 // draw (weather, supercell and sun view included), the occlusion, the half-resolution storm and
 // the light shafts of both quality levels. The driver compiles them in the background
-// (engine/gl.js); prepare() of the renderer waits for them. The full path also prepares
-// a separate debug counter, the compact path counts with the same programs.
+// (engine/gl.js). prepare() waits for them.
 // The uniforms of a batch (render.js batches: kind, length, firstTree, coarse, fade, air, stride).
 // Every batch sets every one of them, whatever its kind: what a batch left unset held the
 // value of whichever batch was drawn before it, so the picture depended on the order of drawing.
@@ -2091,18 +1487,7 @@ function prepareDrive(engine){
   // The small screen programs first (occlusion, half-resolution blend, light shafts): any
   // frame uses them, and a frame rehearsed before the others are ready (prepare) would wait for them.
   engine.pipeline.prepare({marches:Object.values(qualityLevels).map(q=>q.godrays).filter(Boolean)});
-  // The player's car (1) always has the shapes' code (switchesOf).
-  const floating=engine.pipeline.floating,main=[0,2,3,4,5,8,9,10,11],colour=floating?2:3;
-  const keys=[...[0,-1,-2,7,6,11].map(kind=>[0,kind]),[4,-1],[4,-2],[5,0],[1,0],...(floating?[[7,0],[7,11]]:[]),
-    ...(floating?main.map(kind=>[1,kind]):[]),...main.map(kind=>[colour,kind]),
-    // The casters of the sun's light maps.
-    ...(floating?[0,2,3,5,8,9].map(kind=>[6,kind]):[])];
-  // Those without the hard shapes' code serve the batches without boxes (gaussOnly, see switchesOf);
-  // with it the land, the facades and the player's car, which may hold boxes, and the understory
-  // where a cell of it does.
-  const full=[[0,0],...[1,colour,...(floating?[6]:[])].flatMap(pass=>[0,1,5,8].map(kind=>[pass,kind]))];
-  engine.prepare([...keys.map(([pass,batchKind])=>({pass,batchKind,countOnly:false,gaussOnly:true})),
-    ...full.map(([pass,batchKind])=>({pass,batchKind,countOnly:false,gaussOnly:false}))]);
+  engine.prepare(sceneGroups.map(([batchKind])=>({batchKind})));
 }
 // The engine before the world exists: the driver compiles the shader programs while the
 // world is generated. Give the result to makeRenderer as options.engine.
@@ -2127,8 +1512,8 @@ const lowRing=[[450,0],[-450,0],[0,450],[0,-450],[318,318],[-318,318],[318,-318]
 export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,options={}) {
   // Rain showers (showers.js): their map, and their fixed sky splats (rain shafts, rainbow).
   const showerFeed=makeShowerFeed(),showerSampler=new Int32Array([showerUnit]);
-  const showerSky=route?new Cloud(2400):null;
-  if(showerSky)addShowerSky(showerSky,showerFeed.map);
+  const showerSky=route?new Cloud(10000):null;
+  if(showerSky)addShowerSky(showerSky);
   const ground=route?makeGround(0,0,route):land,forest=land.forest;
   let end=ground.count;
   const levels=(route?coverLevels:[]).map(l=>{
@@ -2141,11 +1526,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const skyAt=end,landAt=skyAt+sky.count,playerAt=landAt+land.count,trafficAt=playerAt+car.count;
   const renderer=options.engine??makeEngine(canvas,options);
   const beams=trafficBeams(trafficCloud.types??[]),beamAt=trafficAt+trafficCloud.count;
-  const quay=route&&renderer.compact?quayLights():null,quayAt=beamAt+beams.cloud.count;
-  const spansAt=Math.ceil((quayAt+(quay?.count??0))/512)*512;
-  let spanCount=0;
-  end=spansAt+(route?.crossings?spanCapacity:0);
-  const facades=renderer.compact&&land.facades?officeLights(land.facades):land.facades??{models:[],instances:[]};
+  const quay=route?quayLights():null,quayAt=beamAt+beams.cloud.count;
+  end=quayAt+(quay?.count??0);
+  const facades=land.facades?officeLights(land.facades):land.facades??{models:[],instances:[]};
   const models=[...forest.models,...facades.models];
   const modelAt=models.map(m=>{const first=end;end+=m.cloud.count;return first});
   const rockTiles=Array.from(land.rockTiles?.values()??[],tile=>{
@@ -2170,14 +1553,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const dustOffset=chosenOffset+chosenRows*2048,dustRows=dustLimit*4/2048;
   // Then the tyre tracks around the camera, which the ground splats read.
   const looseOffset=dustOffset+dustRows*2048,trackOffset=looseOffset+looseTexels;
-  // Then the light of lit windows on the pavement, baked once, whole rows.
-  yield;
-  const windowLight=bakeWindowLight(facades.instances,facades.lamps);
-  yield;
-  const windowOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,windowRows=windowLight?Math.ceil(windowLight.texels/2048):0;
   // Last, the further forms of the player's car (its morph set, engine/morph.js): per form
   // one record for every car splat. sportsAt is the number of the sports car among them.
-  const morphOffset=windowOffset+windowRows*2048,morphSet=car.morph??null,sportsAt=morphSet?morphSet.index('sports'):-1,boatAt=morphSet?morphSet.index('boat'):-1;
+  const morphOffset=Math.ceil((trackOffset+trackTexels)/2048)*2048,morphSet=car.morph??null,sportsAt=morphSet?morphSet.index('sports'):-1,boatAt=morphSet?morphSet.index('boat'):-1;
   // Then the world-wide map of meteor impacts (meteor.js), whole rows.
   const impacts=route?.impacts,impactOffset=Math.ceil((morphOffset+(morphSet?.texels??0))/2048)*2048,impactRows=impacts?.rows??0;
   // Then the copies of the trees and plants that still pools mirror (pond-water.js), whole rows.
@@ -2216,9 +1594,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // Road and ground layers without a material of their own take the ground material.
     const layer=data[15*n+11],groundLayer=kind===0&&layer>=3&&layer<=7;
     let material=data[15*n+14]||(groundLayer?M.ground:M.plain);
-    // Compact lighting uses the existing night-only emissive material for
+    // Use the night-only emissive material for
     // lanterns and cabin lights. Keep the flash timing of the buoys.
-    if(renderer.compact&&material>=M.harbour+.5&&material<M.harbour+.75)material=M.streetlampGlow;
+    if(material>=M.harbour+.5&&material<M.harbour+.75)material=M.streetlampGlow;
     packSplat(texture,i,data,n,kind,material);
   }
   function pack(cloud,first,kind){
@@ -2284,7 +1662,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     });
     const box=sphereAround(balls);box.r+=3;
     if(g.layer===10)box.r+=beaconLength;
-    spans.push({...box,layer:g.layer,first,count:g.members.length});
+    spans.push({...box,layer:g.layer,boxes:isBox(d,g.members[0]),first,count:g.members.length});
     yield;
   }
   groups.clear();
@@ -2397,17 +1775,18 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const terrainShadow=route&&pipeline.floating?makeTerrainShadow(gl,store):null;
   if(sunMap)connectSunShadow(sunMap,terrainShadow);
   sunMapUnits.forEach((unit,i)=>splats.uniform1i('sunMap'+i,unit));
-  splats.uniform3f('shadowing',0,0,0);splats.uniform3f('shadowTint',.50,.55,.63);
+  splats.uniform3f('shadowing',0,0,0);
   // The horizon sampler keeps its own unit even without a terrain shadow (vehicle viewer): two
   // samplers of different types on one unit would stop every draw.
   splats.uniform1i('terrainHorizon',terrainShadowUnit);splats.uniform4f('terrainHorizonArea',0,0,1,0);
   splats.uniform1i('carMirror',-1);
   splats.uniform1i('showerMap',showerUnit);
+  bindShrubs(gl,splats);
   // The fire's two maps (fire-shader.js) on their own units; without a fire, empty ones.
-  splats.uniform1i('fireMap',fireUnit);splats.uniform1i('fireGlowMap',fireGlowUnit);
+  splats.uniform1i('fireMap',fireUnit);
   const fireFeed=makeFireFeed(gl,route?.fire??null,route?.fire?.pool??null);
   // The lava's two maps (lava-shader.js) on their own units; without a volcano, empty ones.
-  splats.uniform1i('riftMap',riftUnit);splats.uniform1i('lavaMap',lavaUnit);splats.uniform1i('lavaGlowMap',lavaGlowUnit);
+  splats.uniform1i('riftMap',riftUnit);splats.uniform1i('lavaMap',lavaUnit);
   const floodFeed=makeFloodFeed(gl,splats,route?.tsunami);
   const lavaFeed=makeLavaFeed(gl,route?.lava??null);
   const drawSky=sky.background?makeSkyBackground(gl):null;
@@ -2417,15 +1796,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   texture=new Float32Array(ground.count*16);
   const upload=(first,n)=>store.uploadRows(first/512,n/512,texture);
   const names=list=>Object.fromEntries(list.split(' ').map(name=>[name,name]));
-  const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] trafficWheel[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface nearbyLightCars');
-  const light=names('sunDirection rockCount rockBounds[0] rockScale[0] surveyOffset');
+  const u=names('eye rightDir upDir forwardDir carPos viewport bodyFrame focal pass lamps seconds cloudRows trafficPose[0] trafficWheel[0] firstSplat batchKind modelLength firstTree treeCoarse poseOffset splatStyle coverFade countOnly nearestSurface');
+  const light=names('sunDirection surveyOffset');
   const weather=names('snow storm roofCount rainRoofs[0] night lightningAnchor streetlights[0] highestStreetlamp');
-  if(windowLight){
-    const rows=new Float32Array(windowRows*2048*4);rows.set(windowLight.values);
-    store.uploadRows(windowOffset/2048,windowRows,rows);
-    splats.uniform4f('windowLightBox',windowLight.x0,windowLight.y0,windowLight.nx,windowLight.ny);
-    splats.uniform1i('windowLightOffset',windowOffset);
-  }
   splats.uniform1i('morphCount',0);
   if(route?.streetlights){
     splats.uniform4fv(weather['streetlights[0]'],route.streetlights);
@@ -2437,15 +1810,14 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const floating=pipeline.floating;
   // The programs of a drive, unless startRenderer has begun them already.
   if(route)prepareDrive(renderer);
-  const poseData=new Float32Array(16*52);
-  const localLightCars=new Float32Array(4),lightDistances=new Float64Array(4);
+  const poseData=new Float32Array(16*trafficLimit);
   const wheelUniform='wheelPose[0]',wheelData=new Float32Array(64),pivots=morphPivots(0),rallyHubs=morphPivots(0),hubData=new Float32Array(24);
   // The car's shape of a frame: the blend the shader draws, and the plain one from vehicle.morph.
   const carLeg={a:0,b:0,t:0},plainLeg={a:0,b:Math.max(1,sportsAt),t:0,wave:null};
   // The sports car's pop-up lids take 0.4 s to turn up or down.
   let lampLift=0,liftClock=null;
   const spoiler=makeSpoiler();
-  const wheelGeometry=new Float32Array(32);
+  const wheelGeometry=new Float32Array(4*trafficTypeNames.length);
   (trafficCloud.types??[]).forEach((t,i)=>wheelGeometry.set([t.hub.front,t.hub.rear,t.hub.R,t.hub.x],4*i));
   const trafficTypes=trafficCloud.types??[{levels:Array(3).fill({first:0,count:trafficCloud.count})}];
   const baseCount=ground.count+sky.count+land.count+car.count+traffic.cars.reduce((sum,v)=>sum+trafficTypes[(v.type??0)%trafficTypes.length].levels[0].count,0)+treeSplats+
@@ -2465,7 +1837,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1,occlusion:1,variation:1,sunShadows:1,terrainShadows:1},
     // Content detail (realism-detail.js): leaf backlight and per-instance variety, 0 or 1.
     content:{backlight:1,variety:1},
-    // How wet the roads are, 0 to 1; null follows the weather (lighting.js).
+    // How wet the roads are, 0 to 1; null uses the water cycle.
     wetness:null,
     // Rain showers that drift with the clouds in the weather 'day' and at night (showers.js).
     showers:true,
@@ -2484,17 +1856,14 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     primitive:'gauss'};
   const godrayFeed=makeGodrayFeed(sky,route);
   // The floor of the clouds (cloud-floor.js) on its own texture unit, read by the sky's splats.
-  const cloudFloor=makeCloudFloor(route),cloudFloorUnit=21;
+  const cloudFloor=makeCloudFloor(route);
   // The floor of the air for the composite's haze: the same map (lighting.js, hazeFloor).
   const floorSampler=new Int32Array([cloudFloorUnit]);
   // The sky's dome (colour, sun and moon, stars) comes first in its splats; the clouds and the
   // thunderstorm's deck after it (world.js makeSky, sky.dome).
   const domeCount=Math.min(sky.dome??sky.count,sky.count);
-  const lighting=makeLighting();
-  let lightClock=null;
   const casters=[...(route?.talus?.formations??[]).map(f=>({...f,arch:false})),
     ...(route?.archShadows??[]).map(f=>({...f,arch:true}))];
-  const rockBounds=new Float32Array(shadowLimit*4),rockScale=new Float32Array(shadowLimit*4);
   function sunlightAt(cam){
     const nearby=cam.eye[0]>surveyGrid.x-550&&cam.eye[0]<surveyGrid.x+surveyGrid.width*surveyGrid.step+550
       &&cam.eye[1]>surveyGrid.y-550&&cam.eye[1]<surveyGrid.y+surveyGrid.height*surveyGrid.step+550;
@@ -2502,21 +1871,19 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const az=settings.sunAzimuth/deg,alt=settings.sunElevation/deg;
     const sx=Math.sin(az)*Math.cos(alt),sy=Math.cos(az)*Math.cos(alt),sz=Math.sin(alt);
     splats.uniform3f(light.sunDirection,sx,sy,sz);
-    // Rank the projected shadow segment, including rocks outside the camera view.
-    const count=rankShadowCasters(casters,cam,[sx,sy,sz],shadowLimit);
+    return [sx,sy,sz];
+  }
+  // Only the light shafts use the projected rock bounds.
+  function rankGodrayCasters(cam,sun){
+    const {bounds,scale}=godrayFeed.rocks;
+    const count=rankShadowCasters(casters,cam,sun,rockLimit);
     for(let i=0;i<count;i++){
       const f=casters[i],weight=f.weight;
       const width=f.arch?1:.91,height=f.arch?.50:.47;
-      rockBounds.set([f.x,f.y,f.z+f.h*height,f.arch?-1:1],i*4);
-      rockScale.set([1/(f.rx*width),1/(f.ry*width),1/(f.h*height),weight],i*4);
+      bounds.set([f.x,f.y,f.z+f.h*height,f.arch?-1:1],i*4);
+      scale.set([1/(f.rx*width),1/(f.ry*width),1/(f.h*height),weight],i*4);
     }
-    splats.uniform1i(light.rockCount,count);
-    if(count){
-      splats.uniform4fv(light['rockBounds[0]'],rockBounds);
-      splats.uniform4fv(light['rockScale[0]'],rockScale);
-    }
-    Object.assign(godrayFeed.rocks,{count,bounds:rockBounds,scale:rockScale});
-    return [sx,sy,sz];
+    godrayFeed.rocks.count=count;
   }
   // Reuse a conservative list for each eye until the camera moves past
   // its margin. Exact frustum and LOD tests still run every frame, in order.
@@ -2541,8 +1908,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const airView=makeAirView(),rearAirView=makeAirView();
   let lodLift=0;
   const farFade=[520,550,farReach[0],farReach[1]],farSpan=new Array(models.length);
-  // Of a group of the land every farStride-th splat is drawn in the far view; a tree keeps about 40.
-  const farStride=8,farKinds=new Int32Array(16);
+  const farKinds=new Int32Array(16);
   // One switch set per splat kind (kinds run from -3 to 10); the engine keeps the programs.
   const kindSwitches=[];
   let carMirror=-1;
@@ -2731,17 +2097,6 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     function add(first,count,kind=0,length=1,firstTree=0,fade=null,coarse=0){
       batches.push({first,count,kind,length,firstTree,fade,coarse});
     }
-    const deck=route?.crossings?.geometry(cam.eye);
-    if(deck){
-      spanCount=Math.min(deck.count,spanCapacity);
-      const n=Math.ceil(spanCount/512)*512;
-      if(n){
-        const data=new Float32Array(n*16);
-        for(let i=0;i<spanCount;i++)packSplat(data,i,deck.data,i,0,M.roadSpan);
-        store.uploadRows(spansAt/512,n/512,data);
-      }
-    }
-    if(spanCount)add(spansAt,spanCount);
     floodFeed.bind();
     gl.activeTexture(gl.TEXTURE0);store.bind();
     // The two views share the terrain samples, horizon and GPU buffers.
@@ -2757,20 +2112,17 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // The same gloom as the composite gives the land under the eye; its light edge keeps the shadows.
     const anvil=700/Math.max(.3,sun[2]),gloom=cellShown?Math.max(gloomAt(cam.eye[0],cam.eye[1],cellShift),
       .85*gloomAt(cam.eye[0]+sun[0]*anvil,cam.eye[1]+sun[1]*anvil,cellShift)):0;
-    // Rain showers (showers.js): where their map lies now and what they do at the eye
-    // (rain, shade of the sun, deck overhead, rain within reach of the near drops).
-    const showerPower=route?showersOn(settings.weather,settings.showers):0;
-    const showerPlace=showerFeed.place(seconds,showerPower),showerHere=showerFeed.at(cam.eye,sun,seconds,showerPower,cloudFloor.at(cam.eye[0],cam.eye[1]));
+    // The local rain map also carries the residual surface film in clear weather.
+    const columns=route?.hydrology?.cycle?.air;
+    showerFeed.bind(gl,route?.hydrology);
+    const showerPower=route?showersOn(settings.weather,!!columns||settings.showers):0;
+    const showerPlace=showerFeed.place(seconds,showerPower);
     const clearWeather=settings.weather==='clear'&&sky.clearStart!=null;
-    const moisture=clearWeather?0:route?.hydrology?.cloudAt(cam.eye[0],cam.eye[1])??0;
-    const rainField=clearWeather||snowing?null:route?.hydrology?.cycle?.air;
+    const rainField=clearWeather||snowing?null:columns;
     const precipitation=snowing||rainNear(rainField,cam.eye[0],cam.eye[1],53)>0;
-    showerHere[0]=rainNear(rainField,cam.eye[0],cam.eye[1]);
-    showerHere[2]=Math.max(showerHere[2],moisture);
-    showerFeed.bind(gl);
     cloudFloor.bind(gl,cloudFloorUnit);
     splats.uniform1i('cloudFloor',cloudFloorUnit);splats.uniform3f('cloudFloorBox',...cloudFloor.box);
-    splats.uniform4f('showers',...showerPlace);splats.uniform4f('showerEye',showerHere[0],showerHere[1],showerHere[2],snowing||Number(!!settings.freezing));
+    splats.uniform4f('showers',...showerPlace);
     const sunStrength=night||rain||snowing?0:Math.min(1,Math.max(0,(settings.sunElevation-.5)/2.5))*(1-(t=>t*t*(3-2*t))(Math.min(1,Math.max(0,(gloom-.2)/.6))));
     const mesh=drawTerrain&&settings.terrain!=='splats'&&!route.assemble?.active;
     const realismSwitches=settings.realism;
@@ -2856,21 +2208,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     }
     if(splatsOn&&!frame.rear)scatter?.draw(cam.eye,tileSeen,tier.lod,store,batches,lift);
     const nearby=(frame.rear?rearGroups:mainGroups)(cam.eye,farOn?farFade[3]:550);
-    // Layer 12 holds fine detail (ivy leaves, the castle's stones), sent only within 150 m;
-    // layer 15 the smallest things and what stands inside the houses, within 60 m.
-    // The far copy of a landmark (layer landmarkLayer) is sent up to its own reach.
-    for(const g of nearby.land)if((g.layer!==10||beaconLit)&&((g.layer!==12&&g.layer!==15)||distanceTo(g.x-cam.eye[0],g.y-cam.eye[1],lift)<g.r+(g.layer===15?60:150)/tier.lod)&&(g.layer===landmarkLayer?sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,landmarkReach):seen(g))){
-      if(g.layer<8)groundBatches[g.layer].push({first:g.first,count:g.count,kind:0,length:1,firstTree:0});
-      else add(g.first,g.count);
-    }
-    // The far view: beyond 550 m every farStride-th splat of a group, grown to match; lamps all.
-    if(farOn)for(const g of nearby.land){
-      if(g.layer<8||g.layer===12||(g.layer===10&&!night))continue;
-      const d=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1]);
-      if(d+g.r<farFade[0]||d-g.r>farFade[3]||!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r))continue;
-      const stride=g.layer===10?1:farStride;
-      batches.push({first:g.first,count:Math.ceil(g.count/stride),kind:0,length:1,firstTree:0,fade:farFade,coarse:0,air:stride});
-    }
+    const buildingFade=collectLandBatches(nearby.land,{cam,hf,vf,lift,lod:tier.lod,beaconLit,night,
+      farFade:farOn?farFade:null},groundBatches,batches);
     for(const g of nearby.rocks){
       const distance=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1])-g.r;
       if(distance<223&&seen(g)){
@@ -2922,21 +2261,24 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       const bucket=treeBucket(fades,d,pad);
       chosen.keep(treeFirst+9*t.model+(frame.rear?Math.max(2,bucket):bucket),index);
     }
-    for(const g of nearby.trees)if(seen(g)){
+    for(const g of nearby.trees){
+      const facade=farOn&&g.kind===5;
+      if(!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r,facade?farFade[3]:550))continue;
       const reach=distanceTo(Math.max(0,distanceTo(g.x-cam.eye[0],g.y-cam.eye[1])-g.r),lift)*tier.lod;
       if(g.kind===8&&reach>212)continue;
       const groupLevel=reach<42?0:reach<g.far?1:2,e=g.extent,members=g.members;
       for(let i=0;i<members.length;i++){
         const t=members[i],flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]),distance=distanceTo(flat,lift),d=distance*tier.lod;
-        // Beyond 550 m from the eye the far view draws it.
-        if(g.kind===8?d>=212.01:farOn&&distance>=550)continue;
+        // Facade templates already start with a complete coarse wall.
+        // Keep it in the same batch across the tree handover at 550 m.
+        if(g.kind===8&&d>=212.01||g.kind===3&&farOn&&distance>=550)continue;
         // Understory leans with the slope, facades stretch in width.
         const visible=g.kind===8
           ?sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2)
-          :sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+2);
+          :sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+2,
+            facade?farFade[3]:Infinity);
         if(!visible)continue;
         if(g.kind===3&&hiddenTree(t,e))continue;
-        if(t.sweepable&&route.hydrology?.earth?.sample(t.x,t.y,1)>.5)continue;
         if(t.bank&&instanceRecords[(g.firstTree+i)*instanceFloats+3]<.002)continue;
         if(g.kind===3&&treeLevels[t.model]){
           keepTree(t,e,distance,g.firstTree+i);
@@ -2946,10 +2288,10 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         chosen.keep(g.bucket+Math.max(groupLevel,own),g.firstTree+i);
       }
     }
-    // The far view: trees and buildings beyond 550 m, each with a few splats of its coarsest level.
+    // Trees beyond 550 m use the coarsest level.
     const farFirst=9*models.length;
     if(farOn)for(const g of nearby.trees){
-      if(g.kind===8)continue;
+      if(g.kind!==3)continue;
       const reach=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1]);
       if(distanceTo(reach+g.r,lift)<550||reach-g.r>farFade[3]||!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r))continue;
       const e=g.extent,members=g.members,model=g.bucket/3%models.length;
@@ -2957,8 +2299,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       for(let i=0;i<members.length;i++){
         const t=members[i],flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]);
         if(distanceTo(flat,lift)<550||flat>farFade[3])continue;
-        if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*(g.kind===5?Math.max(1,t.width??1):1)*larger+2))continue;
-        if(g.kind===3&&treeLevels[model]){
+        if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*larger+2))continue;
+        if(treeLevels[model]){
           if(!hiddenTree(t,e))chosen.keep(treeFirst+9*model+8,g.firstTree+i);
           continue;
         }
@@ -3035,7 +2377,8 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       const g=bucketSpan[b-b%3],count=chosen.count(b);
       if(!count)continue;
       const n=b%3===0?g.fine:b%3===1?g.medium:g.coarse;
-      add(g.first,n*count,g.kind,n,chosenFirst+chosen.first(b),null,g.coarse);
+      const fade=g.kind===5?buildingFade:null;
+      batches.push({first:g.first,count:n*count,kind:g.kind,length:n,firstTree:chosenFirst+chosen.first(b),coarse:g.coarse,fade,air:fade?1:0});
     }
     if(farOn)for(let model=0;model<models.length;model++){
       const count=chosen.count(farFirst+model),g=farSpan[model];
@@ -3043,8 +2386,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       // Above 300 m over the ground fewer splats stand for a tree, down to half at 800 m: more
       // trees are in sight from there, and each is smaller.
       const thin=1+Math.min(1,Math.max(0,(lift-300)/500));
-      // A facade's far level of a few dozen boxes is drawn whole: every third box would leave holes in its walls.
-      const stride=g.kind===5?(g.coarse>48?3:1):Math.max(1,Math.round(g.coarse/tier.farTree*thin)),n=Math.ceil(g.coarse/stride);
+      const stride=Math.max(1,Math.round(g.coarse/tier.farTree*thin)),n=Math.ceil(g.coarse/stride);
       batches.push({first:g.first,count:n*count,kind:g.kind,length:n,firstTree:chosenFirst+chosen.first(farFirst+model),fade:farFade,coarse:g.coarse,air:stride});
     }
     // Light maps of the sun: choose casters for each cascade whose refresh starts now.
@@ -3081,10 +2423,12 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       loose.dirty=false;
     }
     splats.uniform3f('looseWindow',loose?.x??0,loose?.y??0,loose?.active?looseOffset:-1);
-    const dust=vehicle.dust;
+    const dust=vehicle.dust,foreground=[];
     if(route&&dust?.count){
       store.uploadRows(dustOffset/2048,Math.ceil(dust.count*4/2048),dust.records);
-      add(dustOffset/4,dust.count,0,1);
+      const clouds=floating?Math.min(dust.count,dust.clouds??0):0;
+      if(clouds)foreground.push({first:dustOffset/4,count:clouds,kind:0,length:1,firstTree:0});
+      if(dust.count>clouds)add(dustOffset/4+clouds,dust.count-clouds,0,1);
     }
     if(route){
       const tracks=vehicle.tracks,[tx,ty]=trackWindow.update(tracks,cam.eye[0],cam.eye[1]);
@@ -3100,25 +2444,24 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const assembly=route?.assemble?.active?route.assemble:null;
     splats.uniform4f('assembleWave',assembly?assembly.x:0,assembly?assembly.y:0,assembly?assembly.time:0,assembly?1:0);
     if(impacts){
-      const m=impacts.uniforms(seconds),flash=impacts.flash??[0,0,0,0];
+      const m=impacts.uniforms(seconds);
       impacts.upload(store,impactOffset);
       // Craters and the tornado's track (storm-track.js) share the map; it stays when the storm is off.
       splats.uniform1i('impactOffset',impacts.active?impactOffset:-1);
       splats.uniform4fv('impactBox',m.box);splats.uniform1i('impactRows',m.rows);
-      splats.uniform4fv('impactRecent[0]',m.recent);splats.uniform4fv('impactFelled[0]',m.felled);splats.uniform4fv('impactFlash',flash);
+      splats.uniform4fv('impactRecent[0]',m.recent);splats.uniform4fv('impactFelled[0]',m.felled);
     }else splats.uniform1i('impactOffset',-1);
     // Wildfire (fire.js): its maps, the frame's uniforms and its pool of flames and smoke.
     fireFeed.bind();
-    fireFeed.uniforms(splats,route?.fire?.air.wind(cam.eye[0],cam.eye[1]),rain,settings,cam.eye);
+    fireFeed.uniforms(splats,settings);
     const layered=floating&&!!route;
     const firePool=fireFeed.upload(store,fireOffset,cam.eye,layered,layered?cam.forward:null);
     // Lava (lava.js, eruption.js): its maps, the frame's uniforms and the eruption's pool.
-    lavaFeed.bind();lavaFeed.uniforms(splats,night);
+    lavaFeed.bind();lavaFeed.uniforms(splats);
     // (Its column and plume go over to the sky beyond 400 m and are drawn in the cloud layer,
     // from the ground as from the air.)
     const lavaPool=lavaFeed.upload(store,eruptionOffset,cam.eye,undefined,layered?cam.forward:null);
     const debris=disasterView.upload(store,disasterOffset,route?.disasters,cam,layered);
-    splats.uniform2f('fireSplats',fireOffset/4,treeStart);
     if(debris?.world.count)add(debris.world.first,debris.world.count,0,1);
     if(firePool?.world.count)add(firePool.world.first,firePool.world.count,0,1);
     if(lavaPool?.world.count)add(lavaPool.world.first,lavaPool.world.count,0,1);
@@ -3178,22 +2521,21 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         kind:0,length:1,firstTree:0,fade:canopy.fade,air:1});
     }
     const soilBatches=mesh?[]:[terrain,...groundTiles];
-    const all=[...soilBatches,...survey,...pavement,...details,...batches];
+    const all=[...soilBatches,...survey,...pavement,...details,...batches,...foreground];
     farKinds.fill(0);
     for(const b of all)farKinds[b.kind+3]+=b.count;
     meta.kinds=farKinds;
     meta.total=baseCount+loadedCover+(scatter?.total??0)+(cellShown?supercell.count:0);meta.submitted=domeCount+all.reduce((n,b)=>n+b.count,0);
     const sunAt=sunlightAt(cam);
     const godrays=!frame.rear&&floating&&tier.shafts&&gloom<.99?godrayFeed.frame({settings,cam,sun:sunAt,seconds,vehicle,now:began,
-      showers:showerPower?{unit:showerUnit,place:showerPlace,deck:showerDeck}:null,cloudBase:cloudFloor.at(cam.eye[0],cam.eye[1])}):null;
+      showerPlace,cloudFloor}):null;
+    if(godrays)rankGodrayCasters(cam,sunAt);
     if(godrays&&gloom>0)for(let i=0;i<3;i++)godrays.tint[i]*=1-gloom;
     if(godrays&&tier.godrays)Object.assign(godrays,tier.godrays);
     splats.uniform1f('godrayShafts',godrays?1:0);
     splats.uniform3f(u.carPos,vehicle.x,vehicle.y,vehicle.z);
     splats.uniformMatrix3fv(u.bodyFrame,false,vehicle.frame);
     if(poseData.length){splats.uniformMatrix4fv(u['trafficPose[0]'],false,poseData);splats.uniform4fv(u['trafficWheel[0]'],wheelGeometry)}
-    nearbyTrafficLights(traffic.cars,cam.eye,localLightCars,lightDistances);
-    splats.uniform4fv(u.nearbyLightCars,localLightCars);
     // The car's shape: a leg of its forms (vehicle.morphLeg, {a,b,t,wave?} as makeMorphState in
     // engine/morph.js gives it), or simply vehicle.morph, the share of the sports car. carMorph is
     // that share for the shading, sportsLook turns a splat's progress into its share.
@@ -3250,9 +2592,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const realism=settings.realism;
     splats.uniform4f('realism',tier.variation?realism.variation:0,tier.lod,0,0);
     // Light, sky, haze and wet roads by the time of day and the weather (lighting.js).
-    const litClock=began*.001,lit=lighting.update(settings,{night,storm:!!rain,snowing:!!snowing,snowCover},
-      lightClock===null?0:Math.min(1,litClock-lightClock));
-    lightClock=litClock;
+    const lit=lightingFor(settings,{night,storm:!!rain,snowing:!!snowing,snowCover,localWet:!!columns||!!showerPower});
     disasterHaze(route?.disasters,cam.eye,lit,night);
     // Without float targets there is no composite: the old per-splat mist stays.
     splats.uniform4f('litSwitch',lit.switches[0],floating?lit.switches[1]:0,lit.switches[2],floating?lit.switches[3]:0);
@@ -3260,10 +2600,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform4f('litLevel',...lit.levels);
     splats.uniform3f('skyZenith',...lit.zenith);splats.uniform3f('skyHorizon',...lit.horizon);
     splats.uniform4f('skyGlow',...lit.glow);splats.uniform4f('skyAnti',...lit.anti);splats.uniform4f('skyHalo',...lit.halo);
-    splats.uniform2f('cloudLift',settings.cloudHeight??1,route?route.surface(cam.eye[0],cam.eye[1]):0);
-    // The showers' deck and rain over the floor of the clouds where the eye is (showers.js, lighting.js).
-    const eyeFloor=cloudFloor.at(cam.eye[0],cam.eye[1]);
-    splats.uniform1f('showerFloor',eyeFloor);
+    splats.uniform1f('cloudLift',settings.cloudHeight??1);
     splats.uniform3f('shadowing',terrainOn||mapOn?sunStrength:0,Number(mapOn),Number(mapOn));
     splats.uniform2f('contentDetail',settings.content.backlight,settings.content.variety);
     splats.uniform2f(u.lamps,Number(vehicle.headlights)*carSolid,Number(vehicle.brakeLights)*carSolid);
@@ -3271,7 +2608,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     splats.uniform1i(weather.night,Number(night));
     if(rain)splats.uniform3f(weather.lightningAnchor,...strike.anchor,route.surface(...strike.position));
     splats.uniform3f(weather.storm,rain,strike.pulse,strike.site);
-    splats.uniform2f(weather.snow,snowCover,snowing);
+    splats.uniform3f(weather.snow,snowCover,snowing,snowing||Number(!!settings.freezing));
     let roofs=0;
     if(precipitation)for(const box of route.rainShelters??[]){
       if(box[2]<cam.eye[0]-61||box[0]>cam.eye[0]+61||box[3]<cam.eye[1]-61||box[1]>cam.eye[1]+61)continue;
@@ -3287,7 +2624,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const skyStart=drawSky&&lit.switches[0]>.5&&!assembly&&settings.sky!=='splats'?sky.background:0;
     const dome={first:skyAt+skyStart,count:domeCount-skyStart,kind:0,length:1,firstTree:0};
     const fields=clearWeather?[clearAir]:[normalAir,weatherAir];
-    if(showerPower)fields.push(showersAir);
+    if(showerPower||rain)fields.push(showersAir);
     const airborne=splatsOn?airBatches(cam,hf,vf,cloudFloor,seconds,settings.cloudHeight??1,settings.size,
       fields,cellSky,[firePool,lavaPool,debris]):[];
     meta.submitted+=airborne.reduce((n,b)=>n+b.count,0)-skyStart;
@@ -3308,7 +2645,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const skyBatches=skyStart?[{drawSurface:()=>drawSky(cam,hf,vf,lit)}]:[];
     const content={
       sky:[{pass:0,batches:skyBatches}],
-      terrain:drawTerrain?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift,groundEye)}]}]:[],
+      terrain:drawTerrain?[{pass:0,batches:[{drawSurface:()=>drawTerrain(cam,w,h,lit,settings,night,vehicle,meshTracks,seconds,lift,groundEye,showerPlace)}]}]:[],
       water:[{pass:0,batches:waterBatches}],
     };
     if(splatsOn){
@@ -3335,14 +2672,14 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       post:{grade:frame.rear?0:realism.grade,occlusion:!frame.rear&&tier.occlusion?realism.occlusion:0,bloom:!frame.rear&&realism.bloom?.08:0,exposure:lit.levels[1],
         // The one atmosphere (lighting.js): over land, sea, volume and the cloud layer alike.
         grading:lit.grading,atmosphere:floating&&lit.atmosphere?{...lit.atmosphere,...cellHaze,hazeFloor:floorSampler,hazeFloorBox:cloudFloor.box,
-          hazeShowerMap:showerSampler,hazeShowers:showerPlace,hazeCloudFloor:[eyeFloor],
+          hazeShowerMap:showerSampler,hazeShowers:showerPlace,
           floodDepth:[submerged]}:null,
         // Sun shadows of the stages: with the light model the composite takes out the sun's
         // share in the colour of the hour, else it darkens by the fixed tint.
         stageShadow:mapOn?sunStrength:0,shadowTint:[.50,.55,.63],shadowFade:[.00175,12],
         shadowLight:lit.switches[0]>0&&!night?{sky:lit.skyLight,sun:lit.sunLight}:null},
       sunMap:mapOn?sunMap:null,godrays,
-      content,volume:splatsOn?batches:noBatches,count:counting,census:frame.census??null});
+      content,foreground:splatsOn?foreground:noBatches,volume:splatsOn?batches:noBatches,count:counting,census:frame.census??null});
     // A counter readback from the last enabled frame can arrive after switching off.
     const counted=splatsOn?pipeline.stats.counted:[0,0,0,0];
     if(counted){
@@ -3358,7 +2695,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // of any program prepareDrive did not foresee, and those are waited for as well. The
   // rehearsal leaves the light maps unfinished, so they start anew, and the canvas black.
   // progress(share) runs from 0 to 1.
-  // firstFrame (main.js, ?shaders=first): the frame is rehearsed first and only its programs
+  // firstFrame (main.js, ?firstFrame): the frame is rehearsed first and only its programs
   // (about 34 of the 57 splat programs at the start in Puerto Sol) are waited for, moved to the
   // front of the paced line (preferPrograms); the others compile on while the game runs, and
   // one needed before its turn is compiled at once (checkProgram). The world shows earlier,

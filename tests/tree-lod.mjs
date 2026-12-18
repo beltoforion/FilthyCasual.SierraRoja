@@ -29,6 +29,43 @@ for(const level of levels){
     assert.ok(records[i+4]>0&&records[i+5]>0&&records[i+6]>0);
   }
 }
+// Local X is vertical on a near-upright stroke. It must not turn into
+// a horizontal crossbar when the distant crown replaces those strokes.
+{
+  const n=360,tree=new Float32Array(16*(n+treeStorage)),q=Math.SQRT1_2;
+  for(let i=0;i<n;i++){
+    const layer=i%2,angle=i*2.4,r=2*(1-i/n);
+    writeSplat(tree,i,layer
+      ?{position:[r*Math.cos(angle),r*Math.sin(angle),3+7*i/n],axes:[.35,.20,.25],
+        material:M.pineCrown,colour:[.14,.36,.15]}
+      :{position:[0,0,9*i/n],axes:[1.25,.10,.10],rotation:[q,0,-q,0],
+        material:M.plain,colour:[.24,.15,.13]});
+  }
+  const lod=makeTreeLevels(tree,0,{cloud:{count:n},coarse:n},n);
+  const parts=level=>Array.from({length:level.count},(_,i)=>tree.subarray(16*(level.first+i),16*(level.first+i+1)));
+  const green=parts(lod[2]).filter(s=>s[15]===M.pineCrown);
+  assert.ok(green.length>70&&green.length<110,'stride two keeps both leaves and wood');
+  for(const level of lod.slice(3)){
+    const bark=parts(level).filter(s=>s[15]===M.plain),crown=parts(level).filter(s=>s[15]===M.pineCrown);
+    assert.ok(bark.length&&bark.every(s=>s[6]>5*Math.max(s[4],s[5])),'trunk stays narrow and vertical');
+    assert.ok(crown.length>4&&crown.some(s=>s[2]>8),'the leader and its pine material survive');
+    assert.ok(crown.every(s=>Math.abs(Math.hypot(...s.subarray(8,12))-1)<1e-5),'unit rotations');
+  }
+}
+
+// An oblique spray of a broadleaf tree should remain long along the limb
+// and narrow across it even though its X and Y extents are equal.
+{
+  const n=48,tree=new Float32Array(16*(n+treeStorage));
+  for(let i=0;i<n;i++)writeSplat(tree,i,{position:[i/12,i/12,4],axes:[.18,.18,.18],
+    material:M.oliveCrown,colour:[.35,.4,.25]});
+  const far=makeTreeLevels(tree,0,{cloud:{count:n},coarse:n},n)[4];
+  for(let i=far.first;i<far.first+far.count;i++){
+    const k=16*i;
+    assert.equal(tree[k+15],M.oliveCrown);
+    assert.ok(tree[k+4]>tree[k+5]&&Math.abs(tree[k+11]-Math.sin(Math.PI/8))<.001);
+  }
+}
 const scan=makeKanaTree(),packed=new Float32Array(16*(scan.cloud.count+treeStorage));
 packed.set(scan.cloud.packed);
 const scanLevels=makeTreeLevels(packed,0,scan,scan.cloud.count);
@@ -60,9 +97,7 @@ for(const axis of [0,1])for(const sign of [-1,1]){
   assert.ok(!hidden(...tree,48,5));
   assert.ok(!hidden(tree[0]/5,tree[1]/5,3,2));
   assert.ok(!terrainOcclusion([wall(true)],eye,eye,0)(...tree,9,5));
-  const cut={sample:(x,y)=>(axis?y:x)===sign*28&&(axis?x:y)===1?-10:0};
-  assert.ok(!terrainOcclusion([wall(false)],eye,eye,0,cut)(...tree,9,5));
-  assert.ok(terrainOcclusion([wall(false)],eye,eye,0,cut)(...tree,9,0));
+  assert.ok(terrainOcclusion([wall(true)],eye,eye,0)(...tree,9,0));
   assert.ok(!terrainOcclusion([wall(false)],eye,[25,0,2],0)(...tree,9,5));
 }
 console.log('Tree silhouettes, transition ranges and hill occlusion OK');

@@ -1,11 +1,13 @@
-// Only vegetation uses splats in the distant landscape. The terrain mesh
-// supplies the mountains, hills and river beds all the way to the horizon.
+// Static scenery and the distant canopy. The terrain mesh supplies the
+// mountains, hills and river beds all the way to the horizon.
 import {shoreline} from './regions.js';
 import {cliffShore} from './cliffs.js';
-import {highlandForest} from './wilds.js';
+import {alpineCover,highlandForest} from './wilds.js';
 import {biomes,stands} from './biomes.js';
 import {packSplat,recordFloats} from './engine/splat-format.js';
 import {M} from './materials.js';
+import {sphereVisible} from './engine/visibility.js';
+import {landmarkLayer,landmarkReach} from './suspension-bridge.js';
 
 const side=160,step=24,snap=96,per=2;
 // How far volume content (buildings, rocks, trees) is drawn from the air: the frame's depth
@@ -16,6 +18,35 @@ export const farReach=[1750,2250];
 export const farRise=[18,55];
 // Height above the ground that the choice of detail ignores, so that no camera of a car changes it.
 const lodFree=12;
+
+// A box is an exact piece of a building. Draw the shell once all the way
+// to the same horizon as the facade modules. Only soft scenery may trade
+// eight overlapping splats for one enlarged sample.
+export function collectLandBatches(groups,{cam,hf,vf,lift,lod,beaconLit,night,farFade},ground,volume){
+  const buildingFade=farFade?[-1,0,farFade[2],farFade[3]]:null;
+  for(const g of groups){
+    const {layer,first,count,x,y,z,r}=g;
+    if(layer===10&&!beaconLit)continue;
+    // Layer 12 carries near details, layer 15 the interiors.
+    const dx=x-cam.eye[0],dy=y-cam.eye[1],flat=Math.sqrt(dx*dx+dy*dy);
+    const detail=layer===12||layer===15;
+    if(detail&&Math.sqrt(flat*flat+lift*lift)>=r+(layer===15?60:150)/lod)continue;
+    const reach=layer===landmarkLayer?landmarkReach:550;
+    // A landmark already is the distant model. Its own fade covers the full reach.
+    const distant=farFade&&layer>=8&&!detail&&layer!==landmarkLayer;
+    if(!sphereVisible(cam,hf,vf,x,y,z,r,distant?Math.max(reach,farFade[3]):reach))continue;
+    if(distant&&g.boxes){
+      volume.push({first,count,kind:0,length:1,firstTree:0,fade:buildingFade,air:1});
+      continue;
+    }
+    if(flat<reach+r)
+      (layer<8?ground[layer]:volume).push({first,count,kind:0,length:1,firstTree:0});
+    if(!distant||flat+r<farFade[0]||flat-r>farFade[3]||(layer===10&&!night))continue;
+    const stride=layer===10?1:8;
+    volume.push({first,count:Math.ceil(count/stride),kind:0,length:1,firstTree:0,fade:farFade,air:stride});
+  }
+  return buildingFade;
+}
 
 const stand=biomes.map(b=>stands[b.key]??[0,1,1,[[0,0,0]]]);
 function hash(ix,iy,n){
@@ -36,22 +67,24 @@ function sample(data,x,y,route){
   const each=step*step/10000/per;
   for(let n=0;n<per;n++){
     const to=15*n;
+    const tx=x+(hash(ix,iy,7*n+1)-.5)*step,ty=y+(hash(ix,iy,7*n+2)-.5)*step;
+    // Use the same tree line as the detailed forest, at the actual root.
+    if(hash(ix,iy,7*n+6)<alpineCover(tx,ty))continue;
     // Each distant crown represents a small clump within the fixed
     // drawing budget. Keep breaks in the canopy at the same locations.
     if(hash(ix,iy,7*n+135)<forest){
-      const dx=(hash(ix,iy,7*n+1)-.5)*step,dy=(hash(ix,iy,7*n+2)-.5)*step;
       const size=.75+.52*hash(ix,iy,7*n+3),light=.72+.56*hash(ix,iy,7*n+5);
-      data.set([x+dx,y+dy,route.ground(x+dx,y+dy)+10*size,4.7*size,4.7*size,6.6*size,
+      data.set([tx,ty,route.ground(tx,ty)+8.5*size,3.8*size,3.8*size,6.*size,
         .11*light,.19*light,.16*light,0,.98,2,0,0,M.foliageMass],to);
       continue;
     }
     let pick=hash(ix,iy,7*n)/trees,kind=-1;
     for(let i=0;i<stand.length&&kind<0;i++){pick-=weights[i]*stand[i][0]*each;if(pick<0)kind=i}
     if(kind<0)continue;
-    const [,radius,tall,colours]=stand[kind],dx=(hash(ix,iy,7*n+1)-.5)*step,dy=(hash(ix,iy,7*n+2)-.5)*step;
+    const [,radius,tall,colours]=stand[kind];
     const size=.7+.6*hash(ix,iy,7*n+3),colour=colours[Math.floor(hash(ix,iy,7*n+4)*colours.length)],light=.85+.3*hash(ix,iy,7*n+5);
     const wide=.62*radius*size,high=.30*tall*size;
-    data.set([x+dx,y+dy,route.ground(x+dx,y+dy)+.55*tall*size,wide,wide,high,colour[0]*light,colour[1]*light,colour[2]*light,0,.96,2,0,0,M.foliageMass],to);
+    data.set([tx,ty,route.ground(tx,ty)+.48*tall*size,wide,wide,high,colour[0]*light,colour[1]*light,colour[2]*light,0,.96,2,0,0,M.foliageMass],to);
   }
 }
 

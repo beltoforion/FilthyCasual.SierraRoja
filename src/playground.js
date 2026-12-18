@@ -1,34 +1,34 @@
 // Meteors that fall ahead of the car over about six seconds: where (metres ahead, metres
-// to the right) and when (seconds after the start). No more than four are ever on their
-// way or in their shock (meteor.js recentLimit): a fifth waits for the first to settle.
+// to the right) and when (seconds after the start).
 const showerPlan=[[150,-28,0],[92,36,1],[176,14,1.95],[68,-40,3],[124,30,4],[54,-10,4.95],[104,46,5.95]];
 // meteors: makeMeteors(...) of the game. count: how many fall (5 to 7).
 export function makeMeteorShower(meteors,{count=6,lead=1.3}={}){
-  let from=0,next=showerPlan.length;
+  const showers=[];
   return {
-    get active(){return next<count},
-    // Starts a shower at time `now` (seconds, the meteors' clock). False while one is falling.
+    get active(){return showers.length>0},
     start(now){
-      if(next<count)return false;
-      from=now;next=0;
+      // Alternate sides so the next shower also has its own targets at rest.
+      showers.push({from:now,next:0,side:-(showers.at(-1)?.side??-1)});
       return true;
     },
-    // Every frame: drops the meteors that are due, ahead of where the car will be when they land.
+    // Each shower keeps its own timing, targeting the car's current path.
     step(vehicle,now){
-      while(next<count&&now-from>=showerPlan[next][2]){
-        const [ahead,side]=showerPlan[next],fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
-        const far=ahead+Math.max(0,vehicle.speed??0)*lead;
-        let done='water';
-        // Into the sea none falls: the place is tried on the other side, then nearer.
-        for(const [d,l] of [[far,side],[far,-side],[.6*far,0]]){
-          done=meteors.dropAt(vehicle.x+fx*d+fy*l,vehicle.y+fy*d-fx*l,now,fx,fy,undefined,vehicle.eyeHeight);
-          if(done!=='water')break;
+      if(!showers.length)return;
+      const fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
+      for(let i=showers.length-1;i>=0;i--){
+        const shower=showers[i];
+        while(shower.next<count&&now-shower.from>=showerPlan[shower.next][2]){
+          const [ahead,offset]=showerPlan[shower.next++];
+          const far=ahead+Math.max(0,vehicle.speed??0)*lead,side=offset*shower.side;
+          // If the target is over water try the other side, then nearer.
+          for(const [d,l] of [[far,side],[far,-side],[.6*far,0]]){
+            if(meteors.dropAt(vehicle.x+fx*d+fy*l,vehicle.y+fy*d-fx*l,now,fx,fy,undefined,vehicle.eyeHeight)!=='water')break;
+          }
         }
-        if(done==='busy')return;
-        next++;
+        if(shower.next>=count)showers.splice(i,1);
       }
     },
-    stop(){next=showerPlan.length},
+    stop(){showers.length=0},
   };
 }
 

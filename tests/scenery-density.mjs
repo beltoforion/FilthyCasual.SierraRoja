@@ -57,7 +57,7 @@ for(let i=0;i<lit.instances.length;i++){
 }
 assert.ok(lights>100&&dark>100);
 assert.ok(quayLights().count>=45);
-const beams=trafficBeams([...trafficTypeNames,'grader'].map(name=>({name})));
+const beams=trafficBeams(trafficTypeNames.map(name=>({name})));
 for(const b of beams.spans){
   assert.ok(b.count>0&&b.count<=32);
   for(let i=b.first;i<b.first+b.count;i++){
@@ -94,5 +94,18 @@ function loadTile(ix,iy){
   return records;
 }
 const originalTile=loadTile(-18,8);
-for(const width of [17,9,5])loadTile(-18-width,8);
+for(const width of [17,6,4])loadTile(-18-width,8);
 assert.deepEqual(loadTile(-18,8),originalTile);
+
+// The close and middle bands must use real shoots in every biome with shrubs.
+let planted=0;
+for(const [ix,iy] of [[-18,8],[5,7],[-37,-9],[0,-2],[-2,-9]]){
+  const [far,middle,near]=ix===-18?originalTile:loadTile(ix,iy);
+  const count=(d,m)=>{let n=0;for(let i=15;i<d.length;i+=16)n+=Number(d[i]===m);return n};
+  const roots=count(far,M.foliageMass)/4;
+  if(roots)planted++;
+  assert.equal(count(middle,M.shrubBranch),roots*6);
+  assert.equal(count(near,M.shrubBranch),roots*12);
+  assert.equal(count(near,M.foliageMass),0);
+}
+assert.ok(planted>=3);

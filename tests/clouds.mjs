@@ -7,7 +7,8 @@ import {fakeGl} from './fake-gl.mjs';
 import {makePipeline,composite} from '../src/engine/pipeline.js';
 import {buildSplatShader,passes} from '../src/engine/splat-shader.js';
 import {makeCloudFloor,cloudFloorSpan} from '../src/cloud-floor.js';
-import {makeShowerFeed,showerDeck} from '../src/showers.js';
+import {godrayVisibility} from '../src/godrays.js';
+import {showerShader,rainDeckShader} from '../src/showers.js';
 import {makeCourse} from '../src/world.js';
 
 const source=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
@@ -35,7 +36,7 @@ const source=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
 }
 { // The splat shader fades a layer splat out before the surface in front of it, over its own size.
   const {fragment}=buildSplatShader({});
-  assert.match(fragment,/alpha\*=smoothstep\(0\.,layerSoft,scene-depth\)/,'weich ausgeblendet vor dem Land, nicht hart abgeschnitten');
+  assert.match(fragment,/alpha\*=smoothstep\(0\.,layerSoft,scene\.r-depth\)/,'weich ausgeblendet vor dem Land, nicht hart abgeschnitten');
   // The composite hazes the layer by its own depth, not by the depth of the land behind it.
   const glsl=composite({});
   assert.match(glsl,/float far=cover\.r\/max\(cover\.g/,'die Schicht kennt ihre eigene Tiefe');
@@ -68,14 +69,14 @@ const source=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
   assert.ok(floor.at(-840,240)+75>185,`die tiefsten Wolken ziehen über den Vulkan (${(floor.at(-840,240)+75).toFixed(0)} m)`);
   assert.ok(floor.low(-840,240)<floor.at(-840,240)-40,'der Nebel liegt tiefer als die Wolken über dem Vulkan');
 }
-{ // An eye that has climbed over a shower's deck is out of its rain and its shade.
-  const feed=makeShowerFeed(),sun=[0,.6,.8];
-  // The first shower crosses some place at some time: look for rain under it.
-  let at=null;
-  for(let x=-1300;x<1300&&!at;x+=20)for(let y=-1300;y<1300&&!at;y+=20)if(feed.map.rain(x,y,0)>.5)at=[x,y];
-  assert.ok(at,'ein Schauer im Feld');
-  const below=feed.at([at[0],at[1],20],sun,0,1,10),above=feed.at([at[0],at[1],10+showerDeck+200],sun,0,1,10);
-  assert.ok(below[0]>.3,'darunter regnet es');
-  assert.deepEqual(above,[0,0,0,0],'über der Wolkendecke regnet es nicht');
+{ // The rainbow, scene lighting and light shafts share the local base,
+  // including cover, ground fog and the user's cloud-height setting.
+  for(const shader of [showerShader,godrayVisibility]){
+    assert.ok(shader.includes(rainDeckShader));
+    assert.match(shader,/showerShadeAt\((eye|world),/);
+  }
+  assert.match(rainDeckShader,/height=rainBase\(at.xy,showerAt\(at.xy\),0.\)-at.z/);
+  assert.match(rainDeckShader,/if\(height<=-60.\)return 0./);
+  assert.doesNotMatch(source('render.js'),/showerFeed.at|showerEye/);
 }
 console.log('clouds ok');

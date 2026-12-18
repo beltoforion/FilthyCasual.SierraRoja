@@ -64,7 +64,6 @@ vehicle.loose=makeLooseGround();
 route.impacts=makeImpactMap(route);
 const tsunami=route.hydrology=route.tsunami=makeWaterSystem(route);
 const waterWeather={storm:false,snow:false,night:false,showers:null};
-const localRain=(x,y)=>fireGame.showers?.rain(x,y,fireGame.seconds)??0;
 const meteors=makeMeteors(route,wheelDust);
 // Wildfire: one fire map for the whole world, its spread, and its flames and smoke (fire.js).
 const fire=route.fire=makeWorldFire(route,{tracks});
@@ -368,7 +367,6 @@ function dropMeteor(){
   if(travel.active)return;
   const done=meteors.drop(meteorView(),seconds);
   if(done==='water')tell('Meteors can only strike land');
-  else if(done==='busy')tell('Wait for the current meteor strikes to finish');
 }
 const playground=setupPlayground();
 // Pointer actions return control to the game. Keep focus for keyboard navigation.
@@ -388,7 +386,7 @@ el('restore-hud').onclick=()=>hideHud(false);
 const shower=makeMeteorShower(meteors);
 el('meteor-shower').onclick=()=>{
   if(travel.active)return;
-  tell(shower.start(seconds)?'Meteor shower':'Meteor shower already in progress');
+  shower.start(seconds);tell('Meteor shower');
 };
 // The tornado comes to a point 350 m ahead and wanders on from there, across the car's way.
 el('tornado-here').onclick=()=>{
@@ -411,22 +409,20 @@ function lightFire(){
 function erupt(){
   const done=eruption.start();
   if(done==='healing'){tell('Wait for the world to reset before triggering an eruption');return}
-  if(done==='erupting'){tell(volcanoSite.name+' is already erupting');return}
   const dx=volcanoSite.x-vehicle.x,dy=volcanoSite.y-vehicle.y,d=Math.hypot(dx,dy);
   tell(volcanoSite.name+' is erupting'+(d>600?' · '+km(d)+' '+['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8]:''));
 }
 el('volcano').onclick=erupt;
 el('fissure').onclick=()=>{
   const result=eruption.startFissure();
-  tell(result==='healing'?'World reset in progress':result==='erupting'?'Fissure already erupting · '+eruption.location():
+  tell(result==='healing'?'World reset in progress':
     'Fissure '+(eruption.segment.line+1)+' · '+Math.round(eruption.segment.length)+' m · '+eruption.location());
 };
 for(const button of document.querySelectorAll('[data-disaster]'))button.onclick=()=>{
   if(travel.active)return;
   if(healWave.active){tell('World reset in progress');return}
   if(!stormReady||!tsunami.water){tell('Preparing the landscape');return}
-  const kind=button.dataset.disaster,label=disasters.names[kind];
-  if(disasters.events.has(kind)){tell(label+' already in progress');return}
+  const kind=button.dataset.disaster;
   const view=kind==='sand'&&freeCam.active?{x:freeCam.eye[0],y:freeCam.eye[1],angle:freeCam.yaw}:meteorView();
   const e=disasters.start(kind,view);
   if(!e){tell('No suitable slope nearby · try the mountains');return}
@@ -434,12 +430,12 @@ for(const button of document.querySelectorAll('[data-disaster]'))button.onclick=
   const origin=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];
   const dx=e.x-origin[0],dy=e.y-origin[1],d=Math.hypot(dx,dy);
   const direction=['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8];
-  tell(label+' · '+(d<1000?Math.round(d)+' m':km(d))+' '+direction+(e.seeded?' · local snow slab':''));
+  tell(disasters.names[kind]+' · '+(d<1000?Math.round(d)+' m':km(d))+' '+direction+(e.seeded?' · local snow slab':''));
 };
 for(const button of document.querySelectorAll('[data-wave]'))button.onclick=()=>{
   const crest=Number(button.dataset.wave);
   if(healWave.active){tell('World reset in progress');return}
-  if(!tsunami.start(crest)){tell('Tsunami already in progress');return}
+  if(!tsunami.start(crest))return;
   tell(crest+' m tsunami · approaching Costa Clara from the east');
 };
 syncCamera();
@@ -749,7 +745,7 @@ function* startup(engine){
   boat.attach(yield* boatFormSteps(car));
   plane.attach(yield* planeFormSteps(car));
   travel.swarm=car.morph.index(swarmName);
-  const fleet=makeTrafficFleet(true);
+  const fleet=makeTrafficFleet();
   yield 'Uploading the splats to the GPU';
   return yield* rendererSteps(canvas,sky,land,car,traffic,fleet,route,{engine});
 }
@@ -762,10 +758,8 @@ async function start(){
   paceCompiles(true);
   // For a measurement: ?fresh links every program anew, past the browser's program cache.
   if(new URLSearchParams(location.search).has('fresh'))freshPrograms(Date.now().toString(36)+Math.random().toString(36).slice(2,8));
-  const requested=new URLSearchParams(location.search).get('shaders');
-  const engine=startRenderer(canvas,{compact:(benchmarkWorld?.shaders??requested)!=='full'});
-  const {gl,compact}=engine;
-  const shaders=compact?'compact':'full';
+  const engine=startRenderer(canvas);
+  const {gl}=engine;
   const names=gl.getExtension('WEBGL_debug_renderer_info');
   const driver=gl.getParameter(names?.UNMASKED_RENDERER_WEBGL??gl.RENDERER);
   // The GL objects the page makes, for the play account (start-report.js).
@@ -774,7 +768,7 @@ async function start(){
   // (start-report.js progress), so that a start somebody gives up on still tells its driver
   // and which programs were ready when.
   if(startReport){
-    const note=()=>startReport.progress({driver,compact,shaders,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
+    const note=()=>startReport.progress({driver,batches:gl?linkBatches(gl):[],programs:gl?linkPrograms(gl):[]});
     note();
     const timer=setInterval(()=>{if(el('loading').hidden)clearInterval(timer);else note()},2000);
   }
@@ -792,12 +786,12 @@ async function start(){
   bindRenderControls(renderer.settings);
   aloftFromAddress();freeFromAddress();
   // The shader programs of the first frame, ready before it is drawn: nothing in it waits
-  // for the driver, and the bar shows how far the compile has come. ?shaders=first waits only
+  // for the driver, and the bar shows how far the compile has come. ?firstFrame waits only
   // for the programs of the first frame and compiles the others while the game runs
   // (render.js prepare).
   await loadingStep('Compiling the shaders');
   renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;
-  await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:requested==='first'});
+  await renderer.prepare(camera(performance.now()),vehicle,loadingShare,{firstFrame:viewOptions.has('firstFrame')});
   await loadingStep('Drawing the first frame');
   // The bar goes when the first frame has been drawn and shown, at the start of the next one.
   let drawn=false,shown=false,playReport=null;
@@ -806,14 +800,14 @@ async function start(){
   let shownAt=0,drivePhase=testDrive?'wait':null;
   let prev=performance.now(),frames=0,since=prev,uiTime=0,frameMs=16.7;
   const circuit=benchmarkWorld?makeGameplayBenchmark(route,canvas,traffic,{
-    load,compact,zoneName:(x,y)=>zoneText(x,y,route.wilds).split(' · ')[0],
+    load,zoneName:(x,y)=>zoneText(x,y,route.wilds).split(' · ')[0],
     gpu:{
       renderer:driver,vendor:gl.getParameter(names?.UNMASKED_VENDOR_WEBGL??gl.VENDOR),
       webgl:gl.getParameter(gl.VERSION),timerQueries:renderer.timer
     }
   }):null;
   const benchmark=benchmarkWorld?null:bindBenchmark({
-    load,route,map,shaders,
+    load,route,map,
     start(){
       pressed.clear();playground.close();toggleDebug();
       playReport?.send();
@@ -837,7 +831,7 @@ async function start(){
     if(startReport){
       // The account of this start for the development server (start-report.js).
       let swarm=null;try{swarm=JSON.parse(el('stage').dataset.intro??'null')}catch{}
-      startReport.shown({driver,compact,shaders,
+      startReport.shown({driver,
         batches:gl?linkBatches(gl):[],programs:load.shaderPrograms,warmUp:renderer.primeFrames??[],swarm:swarm&&{frames:swarm.frames,longest:swarm.longest,worker:swarm.worker},
         splats:renderer.modelCount,quality:renderer.settings.quality,laps,
         weather:weatherMode,time:timeMode,supercell:supercellOn,stormTime:Math.round(stormTime),form:formName?.(formNow?.())??null});
@@ -888,7 +882,7 @@ async function start(){
       const wasAloft=vehicle.flying&&vehicle.airborne,wasFlying=vehicle.flying;
       const driver=wasAloft||!travel.claims?nobody:vehicle;
       // During a benchmark the circuit driver advances traffic at fixed physics steps.
-      if(!circuit)traffic.step(dt,driver,freeCam.active?{x:freeCam.eye[0],y:freeCam.eye[1]}:driver);
+      if(!circuit)traffic.step(dt,driver);
       // The change runs on; the driving model follows the shape (vehicle.morph: the share of
       // the sports car), the renderer draws the blend (vehicle.morphLeg).
       waterWeather.storm=weatherMode==='storm';
@@ -898,7 +892,8 @@ async function start(){
       waterWeather.sunAzimuth=renderer.settings.sunAzimuth;
       waterWeather.foot=route.stormFoot;
       waterWeather.clear=weatherMode==='clear';
-      waterWeather.showers=renderer.settings.showers&&weatherMode==='day'?localRain:null;
+      waterWeather.seconds=seconds;
+      waterWeather.showers=renderer.settings.showers&&weatherMode==='day'?renderer.showers.rain:null;
       if(stormReady){worldMemory.worldTime+=dt;route.hydrology.step(dt,waterWeather,timeLapse.rate===1?3:7)}
       snowCover=route.hydrology.snowAt(vehicle.x,vehicle.y);
       boat.sea(route,seconds,weatherMode);

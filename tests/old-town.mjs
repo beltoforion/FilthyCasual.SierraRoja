@@ -4,7 +4,6 @@
 // with it and rain stops under its roof.
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape} from '../src/world.js';
-import {bakeWindowLight,windowCell} from '../src/window-light.js';
 import {isBox} from '../src/engine/splat-format.js';
 import {M} from '../src/materials.js';
 import {Cloud} from '../src/cloud.js';
@@ -12,11 +11,10 @@ import {pilotSide,addOldTown} from '../src/buildings/old-town.js';
 import {roomCode,roomBits,SURFACE} from '../src/buildings/house-shader.js';
 
 const route=makeCourse(),land=makeLandscape(route);
-const {lamps}=route.oldTown;
 // The street once more in a cloud of its own: the land cloud is packed again after the
 // town is built, so a house's place in it is not known.
 const own=new Cloud(4096);
-const houses=addOldTown(own,{rainShelters:[]},(x,y)=>route.surface(x,y),null,{lamps:[]},route.oldTown.footprints),d=own.data;
+const houses=addOldTown(own,{rainShelters:[]},(x,y)=>route.surface(x,y),null,route.oldTown.footprints),d=own.data;
 assert.deepEqual(houses.map(h=>[h.id,h.counts.total,h.base]),route.oldTown.houses.map(h=>[h.id,h.counts.total,h.base]),'derselbe Bau');
 
 // ---- The street: both sides, more than 120 m, a family of different houses ----------
@@ -162,20 +160,8 @@ for(const kind of Object.values(SURFACE))assert.ok(kinds.has(Math.round(kind*16)
 assert.equal(Math.floor(roomCode({tone:3,lit:true,lamp:true,glow:true,open:true})),M.houseRoom);
 assert.equal(roomBits(roomCode({tone:2,lit:true,open:true})),2+4+32);
 
-// ---- Lit windows and shop fronts feed the pavement light --------------------------------
-assert.ok(lamps.length>=40,'beleuchtete Fenster');
-const light=bakeWindowLight(land.facades.instances,lamps);
-const lightAt=(x,y)=>{
-  const cx=Math.floor((x-light.x0)/windowCell),cy=Math.floor((y-light.y0)/windowCell);
-  return cx<0||cy<0||cx>=light.nx||cy>=light.ny?0:(light.values[cy*light.nx+cx]%256)/255;
-};
-for(const l of lamps){
-  assert.ok(Math.abs(Math.hypot(l.nx,l.ny)-1)<1e-6&&l.source>.5&&l.half>.1&&l.brightness>0);
-  assert.ok(Math.abs(l.ground-route.surface(l.x+l.nx*1.5,l.y+l.ny*1.5))<.35,'Licht fällt auf den Gehweg');
-  const out=l.source/Math.sqrt(3);
-  if(l.source<3)assert.ok(lightAt(l.x+l.nx*out,l.y+l.ny*out)>.12,`Licht vor dem Fenster bei ${l.x.toFixed(1)},${l.y.toFixed(1)}`);
-}
-// Only the new houses' own windows (no old bays) lie in the pilot street.
+const litOpenings=houses.flatMap(h=>h.openings).filter(o=>o.lit);
+assert.ok(litOpenings.length>=40,'beleuchtete Fenster');
 const shops=houses.filter(h=>h.rooms.some(r=>r.kind==='shop'&&r.lit));
 assert.ok(shops.length>=3,'beleuchtete Läden');
 
@@ -197,4 +183,4 @@ for(const h of houses){
   const cx=(h.x0+h.x1)/2,cy=(h.y0+h.y1)/2;
   assert.ok(route.rainShelters.some(s=>cx>s[0]&&cx<s[2]&&cy>s[1]&&cy<s[3]&&s[4]>h.top),`${h.id}: Regen hält unter dem Dach`);
 }
-console.log(`altstadt ok: ${houses.length} Häuser, ${total} Primitive (${boxes} Quader), fern ${far}, ${lamps.length} Lichter`);
+console.log(`altstadt ok: ${houses.length} Häuser, ${total} Primitive (${boxes} Quader), fern ${far}, ${litOpenings.length} beleuchtete Fenster`);

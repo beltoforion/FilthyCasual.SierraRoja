@@ -93,3 +93,18 @@ const parts=new Set();
 for(let at=bodyOffset+56;at<bytes.length;at+=57)parts.add(bytes[at]);
 assert.deepEqual([...parts],[0,1,2,3,4]);
 console.log('Vier Radgruppen, Abrollrichtung, Ackermann-Lenkung, Stillstand, Handbremse, Rückwärtsfahrt und PLY-Export geprüft.');
+
+{ // Keep close tyre smoke separate from solid debris and other effects using the same pool.
+  const {makeWheelDust,dustLimit}=await import('../src/wheel-dust.js');
+  const dust=makeWheelDust(()=>[.5,.4,.3]);
+  const car={x:0,y:0,vx:0,vy:0,frame:[1,0,0,0,1,0],spec:{wheels:[{x:0,y:0}]},
+    ground:[0],load:[1],wheels:{slip:[0],spin:[11]}};
+  dust.burst('clod',20,0,1,0,0,0,[.4,.3,.2]);
+  dust.emit(car,.125);
+  dust.step(.1);
+  const {clouds,count,records}=dust.pack();
+  assert.ok(clouds>0&&count===clouds+1);
+  assert.ok(records[0]<1&&records[clouds*16]>19);
+  for(let i=0;i<dustLimit;i++)dust.burst('smoke',0,0,0,0,0,0,[.4,.4,.4]);
+  assert.equal(dust.pack().clouds,0,'recycled slots must lose their old foreground flag');
+}

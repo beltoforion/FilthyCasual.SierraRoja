@@ -1,26 +1,14 @@
-// Rain showers in the "Sun & clouds" weather (and at night).
-//
-// A handful of showers lie in the cumulus field and drift with it: the field repeats every
-// 2.64 km and moves with cumulusWind, and so do they. In the field's own frame nothing ever
-// changes, so one small map, baked once, holds all of it:
-//   r  how hard it rains (0 dry .. 1 the core of a shower), with soft, irregular edges
-//   g  how wet the ground is: 1 under the rain, then the trail the shower leaves behind
-//      it along its track, drying like the roads do after a thunderstorm (dryingTime)
-//   b  the shower's dark cloud deck, a little wider than its rain
-// A point of the world reads the map at (xy - wind*seconds) / period: the position of every
-// shower, the rain and the wet trail are pure functions of the shader time. Nothing is
-// updated per frame and no splat is ever added: the splat shader reads the map once or
-// twice per splat (showerShader), darkens and lowers the cumulus over a shower, shades
-// the sun under it, wets the ground, and gates the near rain of weather.js by the rain
-// where each drop falls. The rain shafts under the showers and the rainbow are fixed sets
-// of sky splats, built once (addShowerSky).
+// Prescribed rain fronts drift with the cumulus. They supply the water
+// cycle and fixed-time preview scenes. In play, the renderer samples the
+// resulting local weather, including condensation from evaporated water.
+import {tsunamiGrid} from './tsunami-flow.js';
 import {random,rgb,shade,TAU} from './cloud.js';
-import {cumulusWind} from './godrays.js';
+import {airTileSide,cumulusWind,dryingTime,showerRain,stormRain} from './water-air.js';
+import {cloudFloorGLSL} from './cloud-floor.js';
 import {M} from './materials.js';
 
-// The period of the cumulus field (world.js makeSky), the map's size in texels, and the
-// time constant with which the ground dries (as lighting.js dries the roads after rain).
-export const showerPeriod=2640,showerMapSize=256,dryingTime=150;
+// The period of the cumulus field (world.js makeSky) and the map's size in texels.
+export const showerPeriod=2640,showerMapSize=256;
 // The showers' cloud base in world metres: below it the rain falls and the deck shades the sun.
 export const showerDeck=118;
 // The rainbow's angle from the point opposite the sun, in degrees.
@@ -110,24 +98,15 @@ export function makeShowerMap(){
     }
   }
   for(let k=0;k<wet.length;k++)wet[k]=Math.max(0,(wet[k]-dryRest)/(1-dryRest));
-  // Rain within about 60 m: whether the drops round the camera have to be drawn at all.
-  const near=new Float32Array(n*n),reach=Math.ceil(60/texel);
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    if(!rain[j*n+i])continue;
-    for(let b=-reach;b<=reach;b++)for(let a=-reach;a<=reach;a++){
-      const k=((j+b)%n+n)%n*n+((i+a)%n+n)%n;
-      if(near[k]<rain[j*n+i])near[k]=rain[j*n+i];
-    }
-  }
   const bytes=new Uint8Array(n*n*4);
-  for(let k=0;k<n*n;k++)bytes.set([Math.round(255*rain[k]),Math.round(255*wet[k]),Math.round(255*deck[k]),255],4*k);
+  for(let k=0;k<n*n;k++)bytes.set([Math.round(255*rain[k]),Math.round(255*wet[k]),Math.round(255*deck[k]),0],4*k);
   const read=field=>(x,y,seconds=0)=>{
     const u=((x-cumulusWind[0]*seconds)/showerPeriod+.5)*n-.5,v=((y-cumulusWind[1]*seconds)/showerPeriod+.5)*n-.5;
     const i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j,at=(a,b)=>field[((b%n)+n)%n*n+((a%n)+n)%n];
     return (at(i,j)*(1-fx)+at(i+1,j)*fx)*(1-fy)+(at(i,j+1)*(1-fx)+at(i+1,j+1)*fx)*fy;
   };
   const rainAt=read(rain);
-  return {size:n,bytes,rain:rainAt,wetness:read(wet),deck:read(deck),near:read(near),
+  return {size:n,bytes,rain:rainAt,wetness:read(wet),deck:read(deck),
     // When the next shower crosses (x,y) after `from`: {enter,leave,middle} in shader seconds,
     // for a crossing of at least `least` seconds of solid rain; null if none comes within `span`.
     passage(x,y,from=0,least=40,span=5400){
@@ -144,22 +123,50 @@ export function makeShowerMap(){
     }};
 }
 
-// The splat shader's share (render.js binds the map and sets the uniforms per frame).
-export const showerShader=`
-// Rain showers (showers.js): r rain, g wetness of the ground with its drying trail,
-// b the shower's cloud deck. The map repeats with the cumulus field and drifts with it.
+// The mesh, splats and shafts read the same world coordinates. Disabling
+// shower clouds (showers.w) does not erase the film left on the ground.
+export const weatherMapShader=`
+// R precipitation in shower units, G wet trail, B cloud cover, A local fog.
 uniform highp sampler2D showerMap;
-// xy the map's place (the drift of the field, in periods), z one over the period,
-// w the strength of the showers (0 without them: thunderstorm, snow, switched off).
 uniform vec4 showers;
-// At the eye: x the rain, y how much the showers' deck hides the sun, z the deck overhead, w flakes.
-uniform vec4 showerEye;
-// The floor of the clouds at the eye (cloud-floor.js): the deck hangs ${showerDeck} m above it.
-uniform float showerFloor;
 vec4 showerAt(vec2 xy){return textureLod(showerMap,xy*showers.z-showers.xy,0.);}
-// The deck's shade of the sun at a point: where its ray to the sun meets the cloud base.
+float surfaceWetness(vec4 column,float snowPack,float fixedWet,float localGain){
+  return (fixedWet+localGain*column.g)*(1.-clamp(snowPack,0.,1.));
+}
+`;
+
+// One world-space base for the cloud underside, curtains, drops and shadows.
+// Lowering the clouds into mist settles them onto the plain valley floor.
+export const rainDeckShader=`
+${weatherMapShader}
+${cloudFloorGLSL}
+uniform float cloudLift;
+float cloudAltitude(vec2 xy,float built){
+  vec2 floorZ=textureLod(cloudFloor,(xy-cloudFloorBox.xy)*cloudFloorBox.z,0.).rg;
+  return mix(floorZ.y,floorZ.x,smoothstep(0.,.6,cloudLift))+built*cloudLift;
+}
+float rainBase(vec2 xy,vec4 column,float stormAmount){
+  float deck=mix(${showerDeck}.-26.*column.b,60.,stormAmount);
+  return cloudAltitude(xy,deck*(1.-column.a));
+}
+// Only fair-weather showers have direct sunlight to shade.
 float showerShadeAt(vec3 at,vec3 sun){
-  return showerAt(at.xy+sun.xy/max(sun.z,.12)*max(0.,showerFloor+${showerDeck}.-at.z)).b;
+  float height=rainBase(at.xy,showerAt(at.xy),0.)-at.z;
+  if(height<=-60.)return 0.;
+  vec2 xy=at.xy+sun.xy/max(sun.z,.12)*max(0.,height);
+  return showerAt(xy).b*clamp(1.+height/60.,0.,1.);
+}
+`;
+
+export const showerShader=`
+${rainDeckShader}
+// Drops use the exact column that received the water. Light and mist sample
+// the same texture with linear filtering so column edges stay invisible.
+float fallingRain(vec2 xy){
+  ivec2 size=textureSize(showerMap,0);
+  ivec2 tile=ivec2(floor((xy*showers.z-showers.xy)*vec2(size)));
+  if(any(lessThan(tile,ivec2(0)))||any(greaterThanEqual(tile,size)))return 0.;
+  return min(1.,texelFetch(showerMap,tile,0).r*${showerRain/stormRain});
 }
 vec4 turnQ(vec4 a,vec4 b){return vec4(a.x*b.x-dot(a.yzw,b.yzw),a.x*b.yzw+b.x*a.yzw+cross(a.yzw,b.yzw));}
 // The rainbow (addShowerSky): turns its arc, built round +z with its top towards +x, onto the
@@ -173,40 +180,29 @@ void placeRainbow(inout vec4 p,inout vec4 q,vec3 sun,bool dark){
   p.xyz=p.xyz+2.*cross(both.yzw,cross(both.yzw,p.xyz)+both.x*p.xyz);
   q=turnQ(both,q);
   vec3 dir=normalize(p.xyz);
-  float reach=min(650.,max(0.,showerFloor+${showerDeck}.-eye.z)/max(dir.z,.03)),path=0.;
+  float reach=min(650.,max(0.,rainBase(eye.xy,showerAt(eye.xy),storm.x)-eye.z)/max(dir.z,.03)),path=0.;
   for(int i=0;i<3;i++)path+=showerAt(eye.xy+dir.xy*reach*(float(i)+.5)/3.).r;
   // A low sun makes the bow; above ${rainbowAngle} degrees it lies below the horizon anyway.
   float low=smoothstep(.0,.07,sun.z)*(1.-smoothstep(.60,.67,sun.z));
-  p.w*=showers.w*(dark?0.:1.)*low*(1.-exp(-path*reach*.0045))*(1.-.9*showerEye.y)*step(-.02,dir.z);
+  p.w*=showers.w*(dark?0.:1.)*low*(1.-exp(-path*reach*.0045))*(1.-.9*showerShadeAt(eye,sun))*step(-.02,dir.z);
 }
 `;
 
-// The showers' fixed sky splats, added once to the sky (world.js makeSky):
-//   rain shafts  grey veils and slanted streaks hanging from the cloud base to the ground under
-//                every shower, in the frame of the cumulus field (they drift and repeat with it)
-//   rainbow      an arc of small splats in six colours, 42 degrees round the point
-//                opposite the sun (placeRainbow turns it there and gates it by the rain)
-export function addShowerSky(sky,map=makeShowerMap()){
-  const rand=random(40977),veil=rgb('77808c'),streak=rgb('8d97a3');
-  // The rain lags behind its cloud: a shaft leans back against the wind towards the ground.
-  const lean=g=>[-g*along[0],-g*along[1]];
-  let shafts=0;
-  const scatter=(spacing,add)=>{
-    const n=Math.round(showerPeriod/spacing);
-    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-      const x=(i+rand(.1,.9))*spacing-showerPeriod/2,y=(j+rand(.1,.9))*spacing-showerPeriod/2,r=map.rain(x,y);
-      const dice=rand(0,1);
-      if(r>.18&&dice<.35+.65*r){add(x,y,r);shafts++}
-    }
-  };
-  scatter(46,(x,y,r)=>{
-    const [gx,gy]=lean(rand(.22,.34));
-    sky.add(x,y,rand(50,60),rand(34,52),rand(28,44),rand(40,48),shade(veil,rand(.9,1.08)),rand(0,TAU),.10+.17*r,1,gx,gy,M.showerShaft);
-  });
-  scatter(19,(x,y,r)=>{
-    const [gx,gy]=lean(rand(.20,.40)),tall=rand(30,46);
-    sky.add(x,y,rand(46,64),rand(4.5,9),rand(4,7.5),tall,shade(streak,rand(.82,1.12)),rand(0,TAU),(.10+.20*r)*rand(.6,1),1,gx,gy,M.showerShaft);
-  });
+// A reusable distribution of cloud bases and hanging rain in the moving
+// cumulus frame. Only precipitating columns give them opacity. This also
+// covers showers formed by condensation away from any prescribed front.
+export function addShowerSky(sky){
+  const rand=random(40977),veil=rgb('77808c'),streak=rgb('8d97a3'),base=rgb('89919d');
+  const side=55,step=showerPeriod/side;
+  for(let j=0;j<side;j++)for(let i=0;i<side;i++){
+    const x=(i+rand(.08,.92))*step-showerPeriod/2,y=(j+rand(.08,.92))*step-showerPeriod/2;
+    const a=rand(0,TAU),lean=rand(.14,.28);
+    sky.add(x,y,showerDeck,rand(32,56),rand(28,48),rand(10,21),shade(base,rand(.85,1.16)),a,rand(.28,.57),1,0,0,M.rainCloud);
+    sky.add(x,y,rand(48,63),rand(27,39),rand(25,36),rand(35,46),shade(veil,rand(.88,1.08)),a,
+      rand(.17,.33),1,-lean*along[0],-lean*along[1],M.showerShaft);
+    sky.add(x+rand(-18,18),y+rand(-18,18),rand(44,68),rand(5,11),rand(5,9),rand(32,45),
+      shade(streak,rand(.85,1.1)),a,rand(.16,.33),1,-lean*along[0],-lean*along[1],M.showerShaft);
+  }
   // Red outside, violet inside; each band about 0.38 degrees wide, on a sphere of 1000 m.
   const bands=['ff3b30','ff8a1f','ffe14a','58d35a','3a8dff','8a5cf0'].map(rgb),segments=96,span=200*Math.PI/180;
   bands.forEach((colour,b)=>{
@@ -216,40 +212,49 @@ export function addShowerSky(sky,map=makeShowerMap()){
       sky.add(ring*Math.cos(a),ring*Math.sin(a),1000*Math.cos(polar),ring*span/segments*.62,3.6,3.6,colour,a+Math.PI/2,.16,1,0,0,M.rainbow);
     }
   });
-  return {shafts,rainbow:bands.length*segments};
+  return {shafts:2*side*side,bases:side*side,rainbow:bands.length*segments};
 }
 
 // One per renderer: the map as a texture on its own unit, and the frame's uniforms.
 export const showerUnit=11;
+// A square with a dry border lets all shader passes use the same world
+// coordinates. The first column begins half a terrain cell before x0.
+const {nx,ny,dx,x0,y0}=tsunamiGrid;
+const size=Math.ceil(Math.max(nx,ny)/airTileSide)+2,span=size*airTileSide*dx;
+const offset=p=>(p-dx*.5)/span-1/size;
 export function makeShowerFeed(){
-  const map=makeShowerMap();
-  let texture=null;
+  const map=makeShowerMap(),pixels=new Float32Array(size*size*4);
+  let texture,source,version;
   return {map,
-    // Binds the map to its unit; every shader that reads it samples that unit.
-    bind(gl){
+    bind(gl,wave){
+      const air=wave?.cycle?.air;
       gl.activeTexture(gl.TEXTURE0+showerUnit);
-      if(!texture){
-        texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.size,map.size,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
-      }else gl.bindTexture(gl.TEXTURE_2D,texture);
+      texture??=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      if(source!==(air??map)){
+        source=air??map;version=-1;
+        const wrap=air?gl.CLAMP_TO_EDGE:gl.REPEAT;
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);
+        if(air)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,size,size,0,gl.RGBA,gl.FLOAT,null);
+        else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.size,map.size,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
+      }
+      if(air&&version!==wave.airVersion){
+        for(let i=0;i<air.rainRate.length;i++){
+          const k=4*(1+i%air.width+(1+Math.floor(i/air.width))*size);
+          pixels[k]=air.rainRate[i]/showerRain;
+          pixels[k+1]=air.wetness[i];pixels[k+2]=air.cover[i];pixels[k+3]=air.fog[i];
+        }
+        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,size,size,gl.RGBA,gl.FLOAT,pixels);
+        version=wave.airVersion;
+      }
       gl.activeTexture(gl.TEXTURE0);
     },
-    // [offset x, offset y, 1/period, strength]: a shader reads the map at xy*z - offset.
     place(seconds,strength){
+      if(source&&source!==map)return [offset(x0),offset(y0),1/span,strength];
       const part=v=>{const t=v*seconds/showerPeriod;return t-Math.floor(t)};
       return [part(cumulusWind[0])-.5,part(cumulusWind[1])-.5,1/showerPeriod,strength];
-    },
-    // The showers at the eye: rain, the deck's shade of the sun, the deck overhead, rain near by.
-    // floor: the floor of the clouds there (cloud-floor.js), above which the deck hangs at
-    // showerDeck; an eye that has climbed over the deck is out of its rain and shade.
-    at(eye,sun,seconds,strength,floor=0){
-      if(!strength)return [0,0,0,0];
-      const deck=floor+showerDeck,reach=Math.max(0,deck-eye[2])/Math.max(sun[2],.12);
-      const below=1-Math.min(1,Math.max(0,(eye[2]-deck)/60));
-      if(!(below>0))return [0,0,0,0];
-      return [map.rain(eye[0],eye[1],seconds),map.deck(eye[0]+sun[0]*reach,eye[1]+sun[1]*reach,seconds),
-        map.deck(eye[0],eye[1],seconds),map.near(eye[0],eye[1],seconds)].map(v=>v*strength*below);
     }};
 }

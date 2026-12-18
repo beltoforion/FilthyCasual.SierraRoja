@@ -34,15 +34,30 @@ export function makeDisasterView(){
       a[k+4]=r;a[k+5]=r*.91;a[k+6]=h;a[k+7]=cloud?2:0;
       a[k+8]=1;
       a[k+12]=tint[0]*value;a[k+13]=tint[1]*value;a[k+14]=tint[2]*value;
-      a[k+15]=M.wheelDust+(cloud?.02:0);
+      a[k+15]=cloud?M.smokeVeil:M.airDebris;
     }
-    const sand=effects.events.get('sand');
-    if(sand){
-      const {ux,uy}=sand;
-      for(let i=0;i<320;i++){
+    // Share one upload across all fronts. Spread the retained samples over
+    // the whole wall of dust, even when the particle buffer is saturated.
+    let demand=0;
+    for(const e of effects.events){
+      if(e.kind==='sand')demand+=320;
+      else for(const f of e.fronts)if(!f.stopped&&f.z!=null)demand+=52;
+    }
+    for(const p of effects.trail)demand+=now-p.born<=1.3?15:9;
+    let remainder=0;
+    function samples(n){
+      if(demand<=disasterLimit)return n;
+      remainder+=disasterLimit*n;
+      const count=Math.floor(remainder/demand);
+      remainder-=count*demand;
+      return count;
+    }
+    for(const sand of effects.events)if(sand.kind==='sand'){
+      const {ux,uy,seed=0}=sand,t=sand.t+now-effects.tickTime,n=samples(320);
+      for(let j=0;j<n;j++){
+        const i=(211*j+17*seed)%320;
         const side=(i%80-39.5)*22+12*sin(i*8.2);
-        const t=sand.t+now-effects.tickTime;
-        const height=noise(i+1),r=18+18*noise(i+2);
+        const height=noise(i+1+320*seed),r=18+18*noise(i+2+320*seed);
         const d=335-t*29+19*sin(.008*side+t*.32)+height*42+8*sin(i+t);
         const z=sand.z+18+height*97+13*sin(side*.013-t*.55);
         const fade=smooth(t/2)*smooth((53-t)/4)*smooth((910-Math.abs(side))/140);
@@ -50,12 +65,11 @@ export function makeDisasterView(){
       }
     }
     // Keep the leading snow on the slope, ahead of the powder cloud.
-    const avalanche=effects.events.get('snow');
-    if(avalanche)for(const f of avalanche.fronts){
+    for(const avalanche of effects.events)if(avalanche.kind==='snow')for(const f of avalanche.fronts){
       if(f.stopped||f.z==null)continue;
       const w=f.width;
       const u=cos(f.angle),v=sin(f.angle),lead=(now-effects.tickTime)*f.speed;
-      for(let j=0;j<52;j++){
+      for(let j=0,n=samples(52);j<n;j++){
         const side=(noise(j+288)-.5)*w*1.65;
         const d=lead+(noise(j+76)-.54)*w*.9-.34*Math.abs(side);
         const r=w*(.045+.108*noise(j+11));
@@ -68,7 +82,7 @@ export function makeDisasterView(){
       if(f>=1)continue;
       const w=p.width;
       const u=cos(p.angle),v=sin(p.angle),fade=1-smooth(f),seed=p.seed*97;
-      for(let j=0;j<9;j++){
+      for(let j=0,n=samples(9);j<n;j++){
         const k=seed+j*7+1,side=(noise(k)-.5)*w*1.9;
         const d=(noise(k+1)-.5)*w+p.speed*age*.14;
         const r=w*(.23+.26*noise(k+2))*(1+1.5*f);
@@ -77,7 +91,7 @@ export function makeDisasterView(){
       }
       // Airborne snow clumps.
       if(age>1.3)continue;
-      for(let j=0;j<6;j++){
+      for(let j=0,n=samples(6);j<n;j++){
         const k=seed+j*11+57,side=w*(noise(k)-.5)*(1.3+age);
         const d=age*p.speed*(.6+.5*noise(k+1));
         const z=age*(3+noise(k+2)*5-4.905*age);
