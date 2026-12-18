@@ -1,7 +1,7 @@
 import {paseoPaving} from './promenade-plan.js';
 import {duneField,duneCover} from './dunes.js';
 import {mesaCover} from './mesa-habitat.js';
-import {townGravel} from './regions.js';
+import {inTown,townGravel} from './regions.js';
 import {slopes,woods} from './world.js';
 import {pinarCover} from './pinar-slope.js';
 import {autumnCover} from './indian-summer.js';
@@ -32,7 +32,7 @@ export function makeCoverTile(tx,ty,level,route){
     // Only solid paving is permanent. The shader checks the current
     // water column for every root, including former ponds and moats.
     const paved=townscapePaving(x,y),basin=mesaCover(x,y),aeolian=duneField(x,y)*(1-paved),autumn=autumnCover(x,y);
-    const floor=birchFloor(x,y),sealed=sweptPaving(x,y)||paseoPaving(x,y);
+    const floor=birchFloor(x,y),sealed=inTown(x,y)||sweptPaving(x,y)||paseoPaving(x,y);
     const birch=sealed?4:floor===4?null:floor;
     const z=ground(x,y,near);
     data.set([x,y,z,step,

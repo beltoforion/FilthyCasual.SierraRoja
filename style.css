@@ -28,6 +28,7 @@ kbd{font:11px var(--mono);padding:2px 5px;color:#d0d5ce;border:1px solid #ffffff
 #forces-toggle svg:first-child{color:#ff9974}
 .choices{position:absolute;left:0;top:calc(100% + 12px);width:min(222px,90vw);padding:6px;max-height:calc(100dvh - var(--edge)*2 - 60px);overflow:auto;background:#151d1bf7;box-shadow:0 8px 26px #05090747}
 .tools .choices{left:auto;right:0}
+#forces-panel{width:min(252px,90vw)}
 .choices strong{display:block;color:#b1bdb5;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;padding:9px 10px}
 .choices button{width:100%;justify-content:flex-start;gap:11px;min-height:42px}
 .choices kbd{margin-left:auto}
@@ -287,6 +288,7 @@ h1 small{font:700 clamp(13px,1.3vw,20px) var(--mono);letter-spacing:0;vertical-a
   #open-atlas svg,#transform svg{width:16px}
   #transform-label,.flight .horizon{display:none}
   .flight{grid-template-columns:1fr}
+  .map-bottom span{display:none}
   .map-bottom{font-size:10px;padding:5px 8px}
   .map-coordinates{padding:5px 6px 0;word-spacing:-2px}
   .telemetry{padding:6px 9px;font-size:9px;gap:6px}

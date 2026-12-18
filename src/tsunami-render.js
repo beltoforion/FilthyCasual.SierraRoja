@@ -1,7 +1,7 @@
 // Terrain displacement and the state used by spray, floating objects and clouds.
 import {tsunamiGrid} from './tsunami-flow.js';
 import {pavingOffset} from './road-works.js';
-import {airTileSide,rainStrength} from './water-air.js';
+import {airTileSide,rainStrength,snowCoverage} from './water-air.js';
 
 const {nx,ny,dx,x0,y0}=tsunamiGrid;
 export const bedUnit=22;
@@ -24,21 +24,22 @@ uniform highp sampler2D bedChange;
 uniform bool bedMoved;
 uniform float waterPhase;
 // Red holds sediment. Green/blue are consecutive marine levels, alpha
-// is the liquid water in the local air column.
+// holds local snow. Rain and condensate share the air-column atlas.
 vec4 bedPatch(vec2 uv){return texelFetch(bedChange,ivec2(uv)+ivec2(${nx},0),0);}
 vec3 roadWork(vec2 uv,vec4 patchInfo){
   if(patchInfo.y<=0.)return vec3(0.);
   return textureLod(bedChange,(patchInfo.xy+fract(uv)*${dx}.+.5)/vec2(${atlasWidth}.,${atlasHeight}.),0.).gba;
 }
-float bedOffset(vec2 uv,vec4 patchInfo){
+vec3 bedSurface(vec2 uv,vec4 patchInfo){
   vec2 atlas=vec2(${atlasWidth}.,${atlasHeight}.);
-  float dz=textureLod(bedChange,(uv+.5)/atlas,0.).r;
+  vec2 field=textureLod(bedChange,(uv+.5)/atlas,0.).ra;
+  float dz=field.x;
   if(patchInfo.y>0.)dz+=textureLod(bedChange,(patchInfo.xy+fract(uv)*${dx}.+.5)/atlas,0.).r;
-  return dz;
+  return vec3(dz,field);
 }
 float bedSample(vec2 uv){
   uv=clamp(uv,vec2(0),vec2(${nx-1}.,${ny-1}.));
-  return bedOffset(uv,bedPatch(uv));
+  return bedSurface(uv,bedPatch(uv)).x;
 }
 // Relative root height, in decimetres. A dry cell has no water stage.
 float bankHeight(vec2 p,float z,float initial){
@@ -58,20 +59,23 @@ float seaStage(vec2 p){
   vec4 h=waterField(p);
   return mix(h.g,h.b,waterPhase);
 }
-float fallingRain(vec2 p){
-  if(!bedMoved)return 0.;
+vec2 airColumn(vec2 p){
+  if(!bedMoved)return vec2(0.);
   vec2 uv=(p-vec2(${x0}.,${y0}.))/${dx}.;
-  if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,vec2(${nx-1}.,${ny-1}.))))return 0.;
+  if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,vec2(${nx-1}.,${ny-1}.))))return vec2(0.);
   ivec2 tile=ivec2(floor(uv+.5))/${airTileSide};
-  return texelFetch(bedChange,tile+ivec2(${2*nx},0),0).r;
+  return texelFetch(bedChange,tile+ivec2(${2*nx},0),0).rg;
 }
+float fallingRain(vec2 p){return airColumn(p).r;}
 `;
 export const moveBed=`
-  if(bedMoved&&s.w!=2.&&(batchKind<=0||batchKind==3||batchKind==4||batchKind==5||batchKind==7||batchKind==8)&&!noGround(int(surface.a))){
+  float localSnow=snow.x;
+  if(bedMoved&&s.w!=2.&&(batchKind<=0||batchKind==3||batchKind==4||batchKind==5||batchKind==7||batchKind==8||batchKind==9)&&!noGround(int(surface.a))){
     bool rooted=batchKind==3||batchKind==5||batchKind==8;
     vec2 uv=((rooted?origin.xy:p.xy)-vec2(${x0}.,${y0}.))/${dx}.;
     if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(${nx-1}.,${ny-1}.)))){
-      vec4 patchInfo=bedPatch(uv);float dz=bedOffset(uv,patchInfo);
+      vec4 patchInfo=bedPatch(uv);
+      vec3 land=bedSurface(uv,patchInfo);float dz=land.x;localSnow=land.z;
       bool oldRoad=batchKind==0&&(surface.a==float(M_asphalt)||surface.a==float(M_ground)
           ||surface.a==float(M_roadVerge)||surface.a==float(M_mountainRoadPaint));
       if(patchInfo.y>0.&&(oldRoad||batchKind==3||batchKind==8||batchKind==4||batchKind==7)){
@@ -123,7 +127,7 @@ export function makeFloodFeed(gl,splats,wave){
       const earth=wave.earth;
       let changed=false;
       if(cycle!==wave.cycle){
-        cycle=wave.cycle;pages.clear();info.fill(0);changed=true;
+        cycle=wave.cycle;airVersion=-1;pages.clear();info.fill(0);changed=true;
         if(earth)for(const k of earth.tiles.keys())earth.dirty.add(k);
       }
       if(earth?.dirty.size){
@@ -144,7 +148,10 @@ export function makeFloodFeed(gl,splats,wave){
       }
       if(cycle&&airVersion!==wave.airVersion){
         const {rainRate}=cycle.air;
-        for(let i=0;i<rainRate.length;i++)rainData[4*i]=rainStrength(rainRate[i]);
+        for(let i=0;i<rainRate.length;i++){
+          rainData[4*i]=rainStrength(rainRate[i]);
+          rainData[4*i+1]=cycle.air.tileCover(i);
+        }
         gl.texSubImage2D(gl.TEXTURE_2D,0,2*nx,0,airWidth,airHeight,gl.RGBA,gl.FLOAT,rainData);
         for(let k=0;k<nx*ny;k++){
           info[k*4+2]=cycle.wetTime[k];
@@ -161,7 +168,8 @@ export function makeFloodFeed(gl,splats,wave){
             packed[at+1]=wave.last[at];
             packed[at+2]=wave.water[at];
           }else packed[at+1]=packed[at+2]=0;
-          if(airVersion!==wave.airVersion)packed[at+3]=wave.cycle?.air.cover(k)??0;
+          if(airVersion!==wave.airVersion)packed[at+3]=cycle?.snowPresent?snowCoverage(cycle.snow[k]):0;
+          else if(wave.active&&!cycle.snow[k])packed[at+3]=0;
         }
         gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,nx,ny,gl.RGBA,gl.FLOAT,packed);
         version=wave.version;airVersion=wave.airVersion;

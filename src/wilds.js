@@ -26,11 +26,11 @@ export function highlandForest(x,y){
 // name, chance per point, smallest and largest size in metres.
 // Large elements are tried every 8 m, small plants every 4 m.
 const recipes={
-  desert:{big:[['saguaro',.05,2.4,7.5],['cholla',.025,.9,2.2],['ocotillo',.014,3,5.5],['boulderRed',.055,.5,2.4],['outcropRed',.014,1.2,3.6],['deadTree',.008,3,6],['juniper',.012,2,4]],
-    small:[['dryShrub',.10,.6,1.5],['pricklyPear',.035,.6,1.6],['barrel',.025,.35,1.0],['goldGrass',.03,.6,1.1],['daisies',.006,.8,1.3]]},
-  badlands:{big:[['outcropRed',.035,1.4,4.8],['outcropGranite',.012,1.2,3.4],['boulderRed',.07,.6,2.8],['boulderGranite',.03,.5,2],['juniper',.022,2,4.5],['deadTree',.012,3,7]],
-    small:[['dryShrub',.11,.6,1.5],['pricklyPear',.012,.6,1.3],['goldGrass',.03,.6,1.1]]},
-  savanna:{big:[['acacia',.04,5,9.5],['termite',.014,1.4,3.6],['boulderRed',.012,.5,1.8]],
+  desert:{big:[['saguaro',.05,2.4,7.5],['cholla',.025,.9,2.2],['ocotillo',.014,3,5.5],['boulderRed',.087,.5,2.4],['outcropRed',.014,1.2,3.6],['deadTree',.008,3,6],['juniper',.012,2,4]],
+    small:[['dryShrub',.16,.6,1.5],['pricklyPear',.062,.6,1.6],['barrel',.025,.35,1.0],['goldGrass',.03,.6,1.1],['daisies',.006,.8,1.3]]},
+  badlands:{big:[['outcropRed',.035,1.4,4.8],['outcropGranite',.012,1.2,3.4],['boulderRed',.108,.6,2.8],['boulderGranite',.048,.5,2],['juniper',.022,2,4.5],['deadTree',.012,3,7]],
+    small:[['dryShrub',.17,.6,1.5],['pricklyPear',.046,.6,1.3],['goldGrass',.03,.6,1.1]]},
+  savanna:{big:[['acacia',.071,5,9.5],['termite',.014,1.4,3.6],['boulderRed',.012,.5,1.8]],
     small:[['goldGrass',.33,.8,1.5],['dryShrub',.04,.7,1.4]]},
   // The Mediterranean heath (garrigue): clumps of kermes oak, lentisk, gorse, rosemary and
   // rockrose close up in patches, thickest on the cooler slopes facing north; holm oaks and
@@ -43,11 +43,11 @@ const recipes={
       ['boulderGranite',.028,.5,1.8,{steep:1.2}],['outcropGranite',.01,1.2,3.4]],
     small:[['lavender',.085,.7,1.3,{patch:[23,304,.6]}],['thyme',.06,.6,1.1],['rosemary',.035,.7,1.2],['cistus',.03,.7,1.2],
       ['goldGrass',.05,.6,1.1],['poppies',.012,.9,1.5]]},
-  pines:{big:[['pine',.12,7,17],['umbrella',.035,5,9],['juniper',.02,2.5,5],['oak',.02,6,11],['boulderGranite',.02,.6,2.6]],
-    small:[['fern',.17,.8,1.6],['mushrooms',.012,.3,.5],['dryShrub',.03,.6,1.2]]},
-  blossom:{big:[['cherry',.075,4,7.5],['oak',.012,6,10],['boulderGranite',.008,.5,1.5]],
+  pines:{big:[['pine',.32,7,18,{patch:[48,713,.60]}],['umbrella',.084,5,11],['juniper',.057,2.5,5],['oak',.044,6,11],['boulderGranite',.055,.6,2.6]],
+    small:[['fern',.23,.8,1.6],['mushrooms',.012,.3,.5],['dryShrub',.03,.6,1.2]]},
+  blossom:{big:[['cherry',.13,4,7.5],['oak',.012,6,10],['boulderGranite',.008,.5,1.5]],
     small:[['daisies',.13,.8,1.5],['bluebells',.09,.8,1.4],['fern',.03,.7,1.2]]},
-  autumn:{big:[['birchGold',.075,7,14],['birchFlame',.045,7,13],['oak',.015,6,10],['deadTree',.005,3,6],['boulderBasalt',.014,.5,2.2]],
+  autumn:{big:[['birchGold',.129,7,14],['birchFlame',.079,7,13],['oak',.015,6,10],['deadTree',.005,3,6],['boulderBasalt',.014,.5,2.2]],
     small:[['mushrooms',.05,.35,.55],['fern',.09,.8,1.5]]},
   // Spruces and firs of every age, with weathered, dead and fallen ones between them (conifers.js).
   snow:{big:[['spruce',.030,7,16],['fir',.018,6,15],['spruceOld',.007,13,21],['spruceWorn',.006,7,14],['spruceYoung',.009,2.2,5],['snag',.003,5,12],['fallenSpruce',.002,6,10],
@@ -254,7 +254,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       const pitch=wildCell/points;
       // Interleave rows so reaching the instance limit in dense stands
       // does not leave a bare strip along one edge of every cell.
-      const dense=highlandForest(cx,cy)>0;
+      const dense=highlandForest(cx,cy)>0||habitat(cx,cy)==='pines';
       for(let row=0;row<points;row++)for(let i=0;i<points;i++){
         const j=dense?(row*5+i*3)%points:row;
         const jx=rand(.08,.92),jy=rand(.08,.92),dice=rand(0,1),size=rand(0,1),keep=rand(0,1);

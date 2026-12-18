@@ -4,42 +4,52 @@
 // Leave more than a kilometre of outflow beyond the westernmost road.
 // Keep the incident boundary at x=1360 and the original cell alignment.
 export const tsunamiGrid=Object.freeze({x0:-4480,y0:-2912,dx:16,nx:366,ny:421});
+export const floodDepth=.04;
 const g=9.81,dry=.015;
+export {g as gravity,dry};
 const peakTime=23,pulseEnd=70;
 
 // Calibrated against the Costa Clara gauge at y=220 on the unmodified bed.
 // The previous 40 m and 100 m forcings are retained for resuming old saves.
 const offshore={5:2.142,15:9.21,30:21.65,40:31.37,50:42.72,100:97.45};
-export function incident(t,crest=40){
+// Puerto Sol and the breakwaters reflect part of the wave back towards
+// the gauge. Calibrate the offshore forcing separately for a built coast.
+const builtCoast={5:2.31,15:9.1,30:20.02,40:28.58,50:38.65,100:97.45};
+export function incident(t,crest=40,built=false){
   if(t<=0||t>=pulseEnd)return 0;
   const phase=t<peakTime?t/peakTime:(pulseEnd-t)/(pulseEnd-peakTime);
   const a=Math.sin(phase*Math.PI*.5);
-  return offshore[crest]*a*a;
+  return (built?builtCoast:offshore)[crest]*a*a;
 }
 
 // Rusanov fluxes with hydrostatic reconstruction (Audusse et al., 2004).
 // Normal and transverse axes swap on the north faces. Every internal flux
 // is applied to both cells. Remove each cell's constant pressure on BOTH
 // faces analytically, leaving only the pressure difference across the step.
-function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv,channel,barrier){
+export function fluxPair(i,r,bed,h,u,v,c,dh,du,dv,channel,crest){
+  // Spring-fed rivers and lakes retain a base column. Reconstruct
+  // over the shared sill so a sloping river at base flow stays put.
+  const sill=Math.max(bed[i]+channel[i],bed[r]+channel[r],crest);
+  const lH=Math.max(0,h[i]-(sill-bed[i])),rH=Math.max(0,h[r]-(sill-bed[r]));
+  if(lH+rH===0)return;
+  const ul=u[i],ur=u[r],a=Math.max(Math.abs(ul)+c[i],Math.abs(ur)+c[r]);
+  const l=.5*lH*(ul+a),rFlux=.5*rH*(ur-a);
+  const volume=l+rFlux,advect=l*ul+rFlux*ur,cross=l*v[i]+rFlux*v[r];
+  const pressure=.25*g*(rH-lH)*(rH+lH);
+  dh[i]-=volume;dh[r]+=volume;
+  du[i]-=advect+pressure;du[r]+=advect-pressure;
+  dv[i]-=cross;dv[r]+=cross;
+}
+
+function faces(nx,ny,stride,bed,h,u,v,c,dh,du,dv,channel,barrier,base){
   const cols=stride===1?nx-1:nx,rows=stride===1?ny:ny-1;
   for(let j=0;j<rows;j++){
     const end=j*nx+cols;
     for(let i=j*nx;i<end;i++){
       const r=i+stride;
       if(h[i]+h[r]<=1e-6)continue;
-      // Spring-fed rivers and lakes retain a base column. Reconstruct
-      // over the shared sill so a sloping river at base flow stays put.
-      const sill=Math.max(bed[i]+channel[i],bed[r]+channel[r],barrier?barrier[i]:-Infinity);
-      const lH=Math.max(0,h[i]-(sill-bed[i])),rH=Math.max(0,h[r]-(sill-bed[r]));
-      if(lH+rH===0)continue;
-      const ul=u[i],ur=u[r],a=Math.max(Math.abs(ul)+c[i],Math.abs(ur)+c[r]);
-      const l=.5*lH*(ul+a),rFlux=.5*rH*(ur-a);
-      const volume=l+rFlux,advect=l*ul+rFlux*ur,cross=l*v[i]+rFlux*v[r];
-      const pressure=.25*g*(rH-lH)*(rH+lH);
-      dh[i]-=volume;dh[r]+=volume;
-      du[i]-=advect+pressure;du[r]+=advect-pressure;
-      dv[i]-=cross;dv[r]+=cross;
+      if(base&&(base[i]>=0||base[r]>=0))continue;
+      fluxPair(i,r,bed,h,u,v,c,dh,du,dv,channel,barrier?barrier[i]:-Infinity);
     }
   }
 }
@@ -66,19 +76,21 @@ export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,
     }
   }
 
-  const state={...grid,barriers,bed,depth,vx,vy,time:0,step,syncDepth};
+  const state={...grid,fine:null,barriers,bed,depth,vx,vy,time:0,step,syncDepth};
   // Resynchronise wave speed after precipitation or a quiet runoff step.
   function syncDepth(){
+    state.fine?.sync();
     maxSpeed=24;
     for(let k=0;k<N;k++){
       c[k]=Math.sqrt(g*depth[k]);
       maxSpeed=Math.max(maxSpeed,Math.max(Math.abs(vx[k]),Math.abs(vy[k]))+c[k]);
     }
   }
-  function advance(dt){
+  function advance(dt,snow,reserve){
+    const fine=state.fine,base=fine?.base;
     dh.fill(0);du.fill(0);dv.fill(0);
-    faces(nx,ny,1,bed,depth,vx,vy,c,dh,du,dv,channel,barriers?.east);
-    faces(nx,ny,nx,bed,depth,vy,vx,c,dh,dv,du,channel,barriers?.north);
+    faces(nx,ny,1,bed,depth,vx,vy,c,dh,du,dv,channel,barriers?.east,base);
+    faces(nx,ny,nx,bed,depth,vy,vx,c,dh,dv,du,channel,barriers?.north,base);
     const pulse=wave(state.time+.5*dt);
     for(let k=nx-1;k<N;k+=nx){
       // Prescribe the incoming Riemann invariant only. The outgoing one
@@ -108,7 +120,13 @@ export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,
     for(let k=0;k<N;k++){
       const old=depth[k];
       if(old===0&&dh[k]===0)continue;
-      const h=Math.max(0,old+r*dh[k]);
+      if(base&&base[k]>=0)continue;
+      let h=Math.max(0,old+r*dh[k]);
+      // Entrain the snow water equivalent at the advancing front, before
+      // computing wave speed. A short surge may recede between weather ticks.
+      if(snow&&snow[k]>0&&h-reserve[k]>floodDepth){
+        h+=snow[k];snow[k]=0;
+      }
       depth[k]=h;c[k]=Math.sqrt(g*h);
       if(h<dry){vx[k]=0;vy[k]=0;continue}
       const u=(old*vx[k]+r*du[k])/h,v=(old*vy[k]+r*dv[k])/h;
@@ -117,13 +135,27 @@ export function makeTsunamiFlow({ground,roughness,initialDepth,channel,barriers,
       vx[k]=u/loss;vy[k]=v/loss;
       maxSpeed=Math.max(maxSpeed,Math.max(Math.abs(vx[k]),Math.abs(vy[k]))+c[k]);
     }
+    if(fine){
+      fine.advance(dt,drag,channel);
+      // Restrict after the substeps, including coarse interface cells.
+      let melt=false;
+      for(let i=0;i<fine.owner.length;i+=i<fine.size?16:1){
+        const k=fine.owner[i];
+        if(snow&&snow[k]>0&&depth[k]-reserve[k]>floodDepth){
+          depth[k]+=snow[k];snow[k]=0;melt=true;
+        }
+        c[k]=Math.sqrt(g*depth[k]);
+        maxSpeed=Math.max(maxSpeed,Math.max(Math.abs(vx[k]),Math.abs(vy[k]))+c[k]);
+      }
+      if(melt)fine.sync();
+    }
     state.time+=dt;
   }
-  function step(seconds){
+  function step(seconds,snow,reserve){
     // Both dimensions advance together. The maximum outward flux per cell
     // is bounded by 2*h*maxSpeed, so keep the Courant number below 1/2.
     const until=state.time+seconds;
-    while(until-state.time>1e-10)advance(Math.min(until-state.time,.44*dx/maxSpeed));
+    while(until-state.time>1e-10)advance(Math.min(until-state.time,.44*dx/maxSpeed),snow,reserve);
   }
   return state;
 }

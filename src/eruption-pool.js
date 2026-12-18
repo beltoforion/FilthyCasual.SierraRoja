@@ -42,6 +42,7 @@
 // resolved scene, including nearby trees. With no such layer the fallback
 // keeps nearby puffs in the world and hands distant ones to the sky.
 import {M} from './materials.js';
+import {makeAirSort} from './atmosphere.js';
 
 // Records: the slots and room for the bombs' trails and glowing cracks and for the splats
 // drawn twice while they pass from world to sky.
@@ -428,7 +429,7 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
   // Writes the live splats as records, those of the world first, then those drawn with the
   // sky (their place relative to the eye). Returns {records,world,sky} (counts).
   // reach: where the column starts to pass to the sky.
-  const order=new Uint32Array(eruptionPoolLimit),distance=new Float32Array(eruptionPoolLimit);
+  const sortAir=makeAirSort(eruptionPoolLimit);
   function pack(at,reach=handStart,forward=null){
     let world=0,sky=0;
     // The cross-fade from world to sky at distance d of a splat.
@@ -661,21 +662,9 @@ export function makeEruptionPool({surface=()=>0,seed=7}={}){
       // (Nor is a puff or the gas with the sky: a dense core reads as a dark dot from afar.)
       if(hand>0||kind===GLOW){put(skyAt(sky),px-at[0],py-at[1],pos[3*i+2]-at[2],(kind===GAS?Math.min(.3,a):a)*(kind===GLOW?1:hand),r,r,r*flat,2,cr,cg,cb,material,upright,skyRecords);sky++}
     }
-    if(forward&&sky>1){
-      // Alpha over requires far-to-near order along the camera axis.
-      // Keep the scratch buffers across frames, including rear views.
-      for(let i=0;i<sky;i++){
-        const k=i*16;
-        order[i]=i;
-        distance[i]=skyRecords[k]*forward[0]+skyRecords[k+1]*forward[1]+skyRecords[k+2]*forward[2];
-      }
-      order.subarray(0,sky).sort((a,b)=>distance[b]-distance[a]);
-      for(let i=0;i<sky;i++){
-        const dst=(world+i)*16,src=order[i]*16;
-        for(let j=0;j<16;j++)records[dst+j]=skyRecords[src+j];
-      }
-    }else records.set(skyRecords.subarray(0,16*sky),16*world);
-    return {records,world,sky};
+    const runs=forward?sortAir(records,world,sky,skyRecords,0,forward):null;
+    if(!forward)records.set(skyRecords.subarray(0,16*sky),16*world);
+    return {records,world,sky,runs};
   }
   // Lets the pool run for `seconds` at a fixed step, so that a still picture shows it settled.
   function settle(seconds,e,dt=1/15){for(let t=0;t<seconds;t+=dt)step(dt,e)}

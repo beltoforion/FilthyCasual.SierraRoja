@@ -1,7 +1,7 @@
 import {random,rgb,shade,TAU} from './cloud.js';
 
 export const rainInstances=25*25*14+25*25*9;
-const cellWidth=490;
+export const cellWidth=490;
 const strikeSites=[[61,52],[-68,-100],[32,142]];
 export function lightning(seconds,x,y){
   const cycle=Math.floor(seconds/21),site=(cycle%3+3)%3;
@@ -85,11 +85,11 @@ vec3 strikeCenter(){
 }
 void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material){
   bool far=id>=8750;int slot=far?id-8750:id;
-  bool flakes=snow.y>.001;
+  bool flakes=showerEye.w>.5;
   float spacing=far?(flakes?3.4:4.7):(flakes?1.25:1.75),vertical=far?(flakes?3.2:5.0):(flakes?1.5:2.5);
   vec3 lattice=vec3(spacing,spacing,vertical);
   // Snow sinks slowly and drifts with the wind; rain falls fast and slanted.
-  // A thunderstorm rains everywhere; otherwise the drops belong to a shower.
+  // A cold shower uses the same footprint and intensity as a warm one.
   bool shower=!flakes&&storm.x<.5;
   vec3 velocity=flakes?(far?vec3(1.1,-.5,-1.35):vec3(${snowWind},-1.55)):
     shower?(far?vec3(${showerRainWind.map(v=>(v*.86).toFixed(2))},-22.):vec3(${showerRainWind},-28.)):far?vec3(7.5,-2.4,-22.):vec3(${rainWind},-28.);
@@ -104,7 +104,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   float veil=far?smoothstep(12.,20.,d)*(1.-smoothstep(42.,53.,d)):1.-smoothstep(12.5,17.5,d);
   float gust=.73+.27*sin(.030*at.x-.061*at.y+seconds*.78);
   float opacity=veil*(.30+.48*jitter.z)*gust*smoothstep(1.7,3.8,d);
-  if(!flakes)opacity*=fallingRain(at.xy);
+  if(snow.y<.5)opacity*=fallingRain(at.xy);
   vec3 cabin=transpose(bodyFrame)*(at-carPos);
   if((abs(cabin.x)<1.02&&abs(cabin.y)<1.58&&cabin.z<1.58&&cabin.z>0.))opacity=0.;
   for(int i=0;i<12;i++){
@@ -118,7 +118,7 @@ void growRain(int id,inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 material)
   if(flakes){
     // Round flakes of varying size; a few clumped ones are larger.
     spread=(far?.075:.026+.028*jitter.y)*(noise(seed,7u)>.9?1.3:1.);length=spread*.8;
-    opacity=min(1.,opacity*1.55)*snow.y;
+    opacity=min(1.,opacity*1.55);
     length*=1.+min(rush*.12,6.);
   }else length*=1.+min(rush*.022,1.5);
   p=vec4(at,opacity);s=vec4(spread,spread*.82,length,0.);

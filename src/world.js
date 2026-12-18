@@ -666,7 +666,7 @@ export function* landscapeSteps(route){
   }
   yield 'Growing the forests';
   const forest=makeForest();
-  land.forest=forest;
+  land.forest=forest;route.canopyTrees=forest.trees;
   function plant(type,x,y,h){
     const base=route.surface(x,y);
     forest.plant(type,x,y,base,h);
@@ -719,6 +719,20 @@ export function* landscapeSteps(route){
       const clearing=.55+.23*sin(x*.047+y*.032)+.19*cos(y*.074-x*.015);
       if(rand(0,1)>clearing||route.pavementDistance(x,y)<=0||inTown(x,y))continue;
       plant(i%7===0?'olive':i%4===0?'umbrella':'pine',x,y,rand(3.2,15.4));
+    }
+  }
+  // Fill the gaps between old stands, including the western foothills.
+  // Jittered spacing and a slower canopy mask leave irregular clearings.
+  const sapling=random(719183);
+  for(const [cx,cy,rx,ry] of [...groves,[-1015,-604,290,154]]){
+    for(let v=-ry;v<ry;v+=9)for(let u=-rx;u<rx;u+=9){
+      if(due())yield;
+      const x=cx+u+sapling(-4,4),y=cy+v+sapling(-4,4);
+      const cover=noise(x/46,y/46,719)*smooth((1.1-(u/rx)**2-(v/ry)**2)*3);
+      if(sapling(0,1)>cover*1.22||inTown(x,y)||inFarmland(x,y)||!route.plantable(x,y)||
+        volcanoAuthored(x,y)>.1||valleyCoverage(x,y)>.45||route.nearest(x,y).d<9||elevation(x,y)>68)continue;
+      const pick=sapling(0,1);
+      plant(pick<.68?'pine':pick<.82?'umbrella':pick<.94?'oak':'juniper',x,y,pick<.94?sapling(6,17):sapling(2.6,5));
     }
   }
   yield 'Raising Valle del Granito';

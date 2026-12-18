@@ -53,6 +53,14 @@ export function makeCloudFloor(route){
   for(let k=0;k<n*n;k++)ground[k]=Math.max(ground[k],high[k]);
   blur(ground,data,1,0);blur(data,ground,0,1);
   blur(plain,data,1,0);blur(data,plain,0,1);
+  // Smooth the approaches to isolated peaks without losing clearance over
+  // the summit. Mist still follows the local plain. Bound the gradient of
+  // the bilinear field on both axes with a forward and a backward sweep.
+  const drop=.19*texel;
+  for(const stride of [1,n]){
+    for(let i=stride;i<n*n;i++)if(stride===n||i%n)ground[i]=Math.max(ground[i],ground[i-stride]-drop);
+    for(let i=n*n-stride-1;i>=0;i--)if(stride===n||(i+1)%n)ground[i]=Math.max(ground[i],ground[i+stride]-drop);
+  }
   data.set(ground);
   const pairs=new Float32Array(2*n*n);
   for(let k=0;k<n*n;k++){pairs[2*k]=data[k];pairs[2*k+1]=plain[k]}

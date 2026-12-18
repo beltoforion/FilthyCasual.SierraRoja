@@ -545,7 +545,7 @@ export function makeLavaFeed(gl,lava){
       const packed=pool.pack(eye,reach,forward),total=packed.world+packed.sky;
       if(!total)return null;
       store.uploadRows(offset/2048,Math.ceil(total*4/2048),packed.records);
-      return {world:{first:offset/4,count:packed.world},sky:{first:offset/4+packed.world,count:packed.sky}};
+      return {world:{first:offset/4,count:packed.world},sky:{first:offset/4+packed.world,count:packed.sky,runs:packed.runs}};
     },
     // The frame's uniforms.
     // night: whether it is night.

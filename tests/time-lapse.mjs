@@ -21,3 +21,12 @@ assert.equal(clock.rate,60);
 clock.set(NaN);
 assert.equal(clock.rate,60);
 assert.equal(clock.frame(0,()=>assert.fail()),0);
+
+// A solver which yields must be able to finish the current work without
+// accruing more accelerated time. Returning to 1x restores real time at once.
+let calls=0;
+assert.equal(clock.frame(.05,dt=>{calls++;return false}),.1);
+assert.equal(calls,1);
+assert.equal(clock.frame(.05,dt=>assert.equal(dt,0),true),0);
+clock.toggle();
+assert.equal(clock.frame(.016,dt=>assert.equal(dt,.016),true),.016);

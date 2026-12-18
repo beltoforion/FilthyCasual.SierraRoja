@@ -153,7 +153,8 @@ const map=makeShowerMap();
   // ground, the haze and the light shafts read the showers.
   assert.match(showerShader,/vec4 showerAt\(vec2 xy\)/);
   // Incoming shower fronts and condensate from the local water cycle.
-  assert.match(rainShader,/if\(!flakes\)opacity\*=fallingRain\(at\.xy\)/);
+  assert.match(rainShader,/bool flakes=showerEye\.w>\.5/);
+  assert.match(rainShader,/if\(snow\.y<\.5\)opacity\*=fallingRain\(at\.xy\)/);
   assert.ok(near(showerRainWind[0]*cumulusWind[1]-showerRainWind[1]*cumulusWind[0],0,.01),'der Schauerregen fällt mit dem Wolkenwind');
   assert.match(lightingShader,/float groundWet=0\.;/);
   assert.match(lightingShader,/float wet=groundWet\*paved;/);

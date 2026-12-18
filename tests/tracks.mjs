@@ -44,6 +44,13 @@ assert.equal(cells('bend').max,255,'umgefahrene Pflanzen bleiben liegen');
   t.melt();
   assert.equal([...t.tiles.values()].reduce((n,u)=>n+u.snow.filter(v=>v).length,0),0,'mit dem Schnee schmelzen seine Spuren');
 }
+// The player is on bare ground. Only traffic on the snowy side leaves snow tracks.
+{
+  const t=makeTracks();
+  for(const y of [0,2])t.rollTraffic([-32,32].map(x=>({x,y,sin:0,cos:1})),0,x=>x>0?1:0);
+  assert.ok(t.tiles.size>0);
+  assert.ok([...t.tiles.values()].every(tile=>tile.tx>=0));
+}
 console.log('Reifenspuren und umgefahrene Pflanzen ok');
 
 // Stored changes come back: a fresh map restored from the changes looks the same.

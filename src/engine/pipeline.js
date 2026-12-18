@@ -95,16 +95,11 @@ float sceneDepth(ivec2 p){
 // The scene's depth for a layer stage, per pixel of the layer: the nearest surface of the stages
 // (where they cover the pixel by half) or the volume, along the view axis in metres; 60000 open.
 // A half-resolution layer takes the farthest of its four pixels: it is kept wherever it shows in
-// one of them, and the composite takes it off the others. With covered, the groups of the layer
-// drawn so far are passed on as well: g their depth (as they cover each other), b how much of the
-// pixel they cover. A splat behind them is dimmed by that cover (splat-shader.js, pass 7): a rain
-// shaft behind a dense cloud is hidden by it, one behind a thin cloud shows through it, one before
-// it is not touched; the cover runs as smoothly as the clouds' own edges.
+// one of them, and the composite takes it off the others.
 const layerDepthPass=`#version 300 es
 precision highp float;
-uniform sampler2D stageDepth, volumeDepth, layerCover;
+uniform sampler2D stageDepth, volumeDepth;
 uniform int scale;
-uniform bool covered;
 out vec4 result;
 float surface(ivec2 p){
   float volume=texelFetch(volumeDepth,p,0).r*2400.;
@@ -116,8 +111,7 @@ void main(){
   ivec2 p=ivec2(gl_FragCoord.xy)*scale,size=textureSize(volumeDepth,0)-1;
   float far=surface(p);
   if(scale>1)for(int i=1;i<4;i++)far=max(far,surface(min(p+ivec2(i&1,i>>1),size)));
-  vec2 cover=covered?texelFetch(layerCover,ivec2(gl_FragCoord.xy),0).rg:vec2(0);
-  result=cover.g>.001?vec4(far,cover.r/cover.g,min(cover.g,1.),1.):vec4(far,60000.,0.,1.);
+  result=vec4(far,0.,0.,1.);
 }`;
 // Half-resolution ambient occlusion: r occlusion (1 open), g depth of its pixel.
 const occlusionPass=`#version 300 es
@@ -344,9 +338,12 @@ void main(){
     float veil=1.-exp(-texelFetch(opticalDepth,p,0).g);
     if(veil>.002&&owned<2399.)c+=veil*(1.-transmission)*(volumeColour*(1.-frontT)-frontIn);
   }
+  // Light shafts use the terrain depth. Apply them before the air covers
+  // the terrain, or even an opaque cloud inherits the silhouette behind it.
+  ${shafts?'if(shafted)c=godrayTint.w>1.5?godrayApply(vec3(0),shaft,open,false):godrayApply(c,shaft,open,hazed);':''}
   // 4. The layer (clouds, rain, distant smoke) over all of it, hazed by its own depth: a cloud in
   // front of far land is as hazy as the air between it and the eye, not as the land behind it.
-  if(layerOn.x>0.&&post.y<1.5){
+  if(layerOn.x>0.&&post.y<1.5${shafts?'&&godrayTint.w<1.5':''}){
     vec4 cloud;vec2 cover;
     if(layerOn.y>1.5){
       // At half resolution each layer texel was tested against the farthest surface of its four
@@ -386,8 +383,6 @@ void main(){
       c=c*(1.-cloud.a)+colour;
     }
   }
-  // 5. The light shafts: over the haze only their forward-scattered light beyond the haze's own.
-  ${shafts?'if(shafted)c=godrayTint.w>1.5?godrayApply(vec3(0),shaft,open,false):godrayApply(c,shaft,open,hazed);':''}
   // The frame is written in half-float when post.js finishes it: further light may be added
   // there before the tone curve.
   result=vec4(c,1.);
@@ -516,15 +511,15 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
   }
   function buildLayer(){
-    if(!layerProgram){layerProgram=compileProgram(gl,screenVertex,layerDepthPass);layerUniforms=uniformLocations(gl,layerProgram,'stageDepth volumeDepth layerCover scale covered')}
+    if(!layerProgram){layerProgram=compileProgram(gl,screenVertex,layerDepthPass);layerUniforms=uniformLocations(gl,layerProgram,'stageDepth volumeDepth scale')}
   }
   // The layer stage: the scene's depth at its scale, then its splats (pass 7) into its own target,
-  // group by group; before each further group the depth takes in the groups drawn so far.
+  // all sources share the same scene depth and arrive in back-to-front order.
   function drawLayer(stage,groups,draw){
     const scale=stage.half?2:1;
     if(!layer){
       const lw=Math.max(1,Math.ceil(width/scale)),lh=Math.max(1,Math.ceil(height/scale));
-      const textures=[gl.RGBA16F,gl.RGBA16F,gl.RGBA16F].map(f=>targetTexture(gl,f,lw,lh));
+      const textures=[gl.RGBA16F,gl.RGBA16F,gl.R16F].map(f=>targetTexture(gl,f,lw,lh));
       for(const t of textures.slice(0,2)){
         gl.bindTexture(gl.TEXTURE_2D,t);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -534,16 +529,15 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
       layer={textures,lw,lh,scale,fbo:framebuffer(gl,textures.slice(0,2)),depthFbo:framebuffer(gl,[textures[2]])};
     }
     buildLayer();
-    const sceneDepth=covered=>{
+    const sceneDepth=()=>{
       gl.activeTexture(gl.TEXTURE0+layerDepthUnit);gl.bindTexture(gl.TEXTURE_2D,null);
       screenPass(layerProgram,layer.depthFbo,layer.lw,layer.lh);
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(false);gl.colorMask(true,true,true,true);
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,deep.stage);gl.uniform1i(layerUniforms.stageDepth,3);
       gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,targets.nearest);gl.uniform1i(layerUniforms.volumeDepth,4);
-      gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,covered?layer.textures[1]:null);gl.uniform1i(layerUniforms.layerCover,8);
-      gl.uniform1i(layerUniforms.scale,layer.scale);gl.uniform1i(layerUniforms.covered,covered?1:0);
+      gl.uniform1i(layerUniforms.scale,layer.scale);
       gl.drawArrays(gl.TRIANGLES,0,3);
-      for(const unit of [8,4,3]){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,null)}
+      for(const unit of [4,3]){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,null)}
       // The splats read the scene's depth on the unit of layerDepth (splat-shader.js).
       gl.activeTexture(gl.TEXTURE0+layerDepthUnit);gl.bindTexture(gl.TEXTURE_2D,layer.textures[2]);gl.activeTexture(gl.TEXTURE0);
       gl.bindFramebuffer(gl.FRAMEBUFFER,layer.fbo);gl.viewport(0,0,layer.lw,layer.lh);
@@ -551,13 +545,8 @@ export function makePipeline(gl,{stages,family,forceFallback=false,noTimer=false
     };
     gl.bindFramebuffer(gl.FRAMEBUFFER,layer.fbo);gl.viewport(0,0,layer.lw,layer.lh);
     gl.clearColor(0,0,0,0);gl.colorMask(true,true,true,true);gl.clear(gl.COLOR_BUFFER_BIT);
-    let drawn=0;
-    for(const group of groups){
-      if(!group.batches.length)continue;
-      family.release();sceneDepth(drawn>0);
-      for(const b of group.batches)draw(b,group.pass,false);
-      drawn++;
-    }
+    family.release();sceneDepth();
+    for(const group of groups)for(const b of group.batches)draw(b,group.pass,false);
     gl.disable(gl.BLEND);family.release();
     gl.activeTexture(gl.TEXTURE0+layerDepthUnit);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
     gl.viewport(0,0,width,height);

@@ -3,7 +3,7 @@
 // including backflow. Unconfined water can also leave across any grid face.
 import {finishSteps} from './engine/steps.js';
 
-export function makeChannelFlow(grid,lines,paths,stages,bed,sea){
+export function makeChannelFlow(grid,lines,paths,stages,bed,sea,walls=null){
   const {nx,dx,x0,y0}=grid,area=dx*dx;
   const springs=[],next=new Map(),rate=new Map(),links=[];
   for(let i=0;i<lines.length;i++){
@@ -53,7 +53,28 @@ export function makeChannelFlow(grid,lines,paths,stages,bed,sea){
   // the changed bed every dx/4. The lowest continuous passage controls
   // overtopping. Storage stays on the parent grid, so no water is created
   // when a reach enters or leaves the active footprint.
-  const barriers={east:null,north:null};
+  // Keep terrain controls separate for the surge patches, which resolve
+  // their own walls on each of the four subfaces.
+  const barriers={east:null,north:null,terrain:{east:new Map(),north:new Map()}};
+  // The fast surge, sheet runoff and channel links share the higher
+  // of the structural crest and the changing terrain on each face.
+  function merge(l){
+    const key=l.ux?'east':'north',k=Math.min(l.a,l.b);
+    l.crest=Math.max(l.terrain??-Infinity,walls?.barriers[key]?.[k]??-Infinity);
+    if(!barriers[key]&&l.crest===-Infinity)return;
+    barriers[key]??=new Float32Array(bed.length).fill(-Infinity);
+    barriers[key][k]=l.crest;
+  }
+  function refreshWalls(initial=false){
+    if(!walls||(!initial&&!walls.refresh()))return false;
+    for(const key of ['east','north'])if(walls.barriers[key]){
+      barriers[key]??=new Float32Array(bed.length);
+      barriers[key].set(walls.barriers[key]);
+    }
+    for(const l of links)merge(l);
+    return true;
+  }
+  refreshWalls(true);
   function refine(intersects,offset){
     for(const l of links){
       const {x,y,ux,uy,a,b}=l;
@@ -74,11 +95,11 @@ export function makeChannelFlow(grid,lines,paths,stages,bed,sea){
         }
         if(lowest>Math.max(za,zb)+.001)crest=lowest;
       }
-      if(crest===l.crest)continue;
-      l.crest=crest;
-      const key=ux?'east':'north';
-      barriers[key]??=new Float32Array(bed.length).fill(-Infinity);
-      barriers[key][Math.min(a,b)]=crest;
+      if(crest===(l.terrain??-Infinity))continue;
+      const controls=barriers.terrain[ux?'east':'north'],k=Math.min(a,b);
+      if(crest===-Infinity)controls.delete(k);
+      else controls.set(k,crest);
+      l.terrain=crest;merge(l);
     }
   }
   function* steps(depth,dt,budget,liveBed){
@@ -104,5 +125,5 @@ export function makeChannelFlow(grid,lines,paths,stages,bed,sea){
     }
     for(const k of indices)depth[k]=h[k];
   }
-  return {springs,steps,step(...args){finishSteps(steps(...args))},current,reference,directed,refine,barriers};
+  return {springs,steps,step(...args){finishSteps(steps(...args))},current,reference,directed,refine,barriers,refreshWalls};
 }

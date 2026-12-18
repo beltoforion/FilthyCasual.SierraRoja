@@ -55,7 +55,7 @@ function pierRestaurant(land,route,z,rand,block){
   for(const u of [a,b-.17])gable(g,{u0:u,u1:u+.17,v0:0,v1:w,ze:h-.04,vr:w/2,zr:h+rise,colour:cream});
   g.slab(a-.53,b+.53,w/2-.17,w/2+.17,h+rise-.09,h+rise+.12,tile,FAR);
   ridge(g,rand,{u0:a-.52,u1:b+.52,v:w/2,z:h+rise,tile});
-  route.rainShelters.push([x-w/2,y-d/2,x+w/2,y+d/2,z+h+rise]);
+  route.rainShelters.push(Object.assign([x-w/2,y-d/2,x+w/2,y+d/2,z+h+rise],{openBelow:true}));
 }
 
 export function* addPromenade(land,route,{solid,forest,obstacle,elevation,lamp}){

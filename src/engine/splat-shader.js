@@ -377,10 +377,8 @@ ${hook('fragmentTint')}
   gl_FragDepth=clamp(depth/2400.,0.,1.);
   thickness=vec4(0);
   if(pass==7){
-    // The scene's surfaces hide the layer softly; the groups drawn before cover it as far as they
-    // cover the pixel (engine/pipeline.js, layerDepthPass).
-    vec3 scene=texelFetch(layerDepth,ivec2(gl_FragCoord.xy),0).rgb;
-    alpha*=smoothstep(0.,layerSoft,scene.r-depth)*(1.-scene.b*smoothstep(0.,layerSoft,depth-scene.g));
+    float scene=texelFetch(layerDepth,ivec2(gl_FragCoord.xy),0).r;
+    alpha*=smoothstep(0.,layerSoft,scene-depth);
   }
   if(pass==0||pass==7){
     pixel=vec4(tint*alpha,alpha);

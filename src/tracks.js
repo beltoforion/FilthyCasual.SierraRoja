@@ -128,9 +128,10 @@ export function makeTracks(){
       down:car.load[i]>0,dig:(car.flying?.25+.5*Math.min(1,car.gearPress??1):1)+Math.min(1.5,(car.wheels.spin[i]+car.wheels.slip[i])/5)})),loose,snowy);
   }
   // Traffic keeps to the roads, so it leaves tracks only in snow.
-  function rollTraffic(cars,snowCover=0){
-    if(snowCover<.04)return;
+  function rollTraffic(cars,snowCover=0,snowAt=null){
+    if(!snowAt&&snowCover<.04)return;
     cars.forEach((c,n)=>{
+      if(snowAt&&snowAt(c.x,c.y)<.04)return;
       const fx=c.sin,fy=c.cos,rx=c.cos,ry=-c.sin;
       rollWheels(n,[[-.78,1.32],[.78,1.32],[-.78,-1.28],[.78,-1.28]].map(([a,b])=>
         ({x:c.x+rx*a+fx*b,y:c.y+ry*a+fy*b,down:true,dig:1})),false,true);
@@ -139,12 +140,13 @@ export function makeTracks(){
   // Falling snow fills the tracks in the snow again, in about two and a half
   // minutes; the ruts in the ground beneath are kept.
   let filling=0;
-  function fill(dt){
+  function fill(dt,snowingAt=null){
     filling+=dt*255/150;
     const step=Math.floor(filling);
     if(!step)return;
     filling-=step;
     for(const [k,t] of tiles){
+      if(snowingAt&&!snowingAt((t.tx+.5)*tileSpan,(t.ty+.5)*tileSpan))continue;
       let any=false;
       for(let i=0;i<t.snow.length;i++)if(t.snow[i]){t.snow[i]=Math.max(0,t.snow[i]-step);any=true}
       if(any)touch(k,t);

@@ -7,6 +7,9 @@ export const airTileSide=8;
 // the storm rate as its unit of visual intensity, independent of playback.
 export const mmPerHour=1/3600000,stormRain=36*mmPerHour;
 const showerRain=12*mmPerHour,snowfall=3.6*mmPerHour;
+// The stored pack is liquid-equivalent metres. A dusting already covers
+// exposed surfaces. Three minutes at the preset rate fills the gaps.
+export const snowCoverage=pack=>Math.sqrt(Math.min(1,Math.max(0,pack)/(180*snowfall)));
 export const rainStrength=rate=>Math.min(1,rate/stormRain);
 export function makeWaterAir({nx,ny,dx,x0,y0}){
   const side=airTileSide,width=Math.ceil(nx/side),height=Math.ceil(ny/side),n=width*height;
@@ -26,6 +29,7 @@ export function makeWaterAir({nx,ny,dx,x0,y0}){
     values.set(scratch);
   }
   function advance(dt,{storm,snow,night,showers,clear}){
+    let precipitating=false;
     drift(vapour,dt);drift(cloud,dt);
     const saturation=snow ? .009 : night ? .015 : .023;
     for(let k=0;k<n;k++){
@@ -43,11 +47,14 @@ export function makeWaterAir({nx,ny,dx,x0,y0}){
       cloud[k]-=fall;rain[k]=fall/a;
       const x=x0+((k%width)*side+4)*dx,y=y0+(Math.floor(k/width)*side+4)*dx;
       external[k]=dt*(snow?snowfall:storm?stormRain:(showers?.(x,y)??0)*showerRain);
-      // Readout only, in metres per second. The water budget uses the two
-      // original amounts, including precipitation that falls as snow.
+      if(external[k]+rain[k]>0)precipitating=true;
+      // Liquid equivalent for the rain and shower presets. The ground and
+      // the eye determine the phase at their own elevation.
       rainRate[k]=snow||dt<=0?0:(rain[k]+external[k])/dt;
     }
+    return precipitating;
   }
-  const cover=k=>Math.min(1,cloud[tiles[k]]/(area[tiles[k]]*.012));
-  return {advance,vapour,cloud,rain,external,rainRate,tiles,cover};
+  const tileCover=t=>Math.min(1,cloud[t]/(area[t]*.012));
+  const cover=k=>tileCover(tiles[k]);
+  return {advance,vapour,cloud,rain,external,rainRate,tiles,cover,tileCover};
 }

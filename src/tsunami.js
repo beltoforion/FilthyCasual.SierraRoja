@@ -1,13 +1,16 @@
 // Shared water field for weather, sea, channels, flooded terrain and biota.
 // A tsunami changes the open boundary. It never replaces existing storage.
 import {finishSteps} from './engine/steps.js';
-import {incident,makeTsunamiFlow,tsunamiGrid} from './tsunami-flow.js';
+import {floodDepth,incident,makeTsunamiFlow,tsunamiGrid} from './tsunami-flow.js';
 import {smooth} from './regions.js';
 import {boundaryField,connectedWater,makeWaterSupply,suppliedDepth} from './water-boundary.js';
 import {makeRiverBed} from './river-bed.js';
 import {makeChannelFlow} from './channel-flow.js';
 import {streamCells} from './streams.js';
-import {rainStrength} from './water-air.js';
+import {rainStrength,snowCoverage} from './water-air.js';
+import {makeFineFlow} from './fine-flow.js';
+import {makeFloodWalls} from './flood-walls.js';
+import {outsideTemperature} from './temperature.js';
 import {makeWaterCycle} from './water-cycle.js';
 import {makeEarthworks} from './road-works.js';
 import {surveyRock} from './geology.js';
@@ -27,6 +30,7 @@ function sample(values,x,y){
 export function moveSediment(flow,soil,dt,runoff=false){
   const minimum=runoff ? .065 : .08;
   const {bed,depth,vx,vy}=flow,{load,next,change,limit}=soil;
+  let moved=false;
   next.fill(0);
   for(let k=0;k<count;k++){
     const h=depth[k],u=vx[k],v=vy[k];
@@ -40,6 +44,7 @@ export function moveSediment(flow,soil,dt,runoff=false){
     // Faster exchange in shallow, slack water. A drying cell strands its load.
     const delta=mass>transport?Math.min(.95-change[k],(mass-transport)*(h<minimum?1:dt/(1+.24*h))):
       -Math.min(Math.max(0,limit[k]+change[k]),(transport-mass)*dt*.45);
+    if(delta)moved=true;
     change[k]+=delta;bed[k]+=delta;mass-=delta;
     if(mass<=0)continue;
     const fraction=Math.min(dt/dx,1/(Math.abs(u)+Math.abs(v)+1e-6));
@@ -50,6 +55,7 @@ export function moveSediment(flow,soil,dt,runoff=false){
     if(v>0?k<count-nx:k>=nx)next[k+(v>0?nx:-nx)]+=north;
   }
   soil.load=next;soil.next=load;
+  if(moved)soil.temperature?.invalidate();
 }
 
 // Extend the free surface into the first dry cell, cutting the edge where it
@@ -93,19 +99,23 @@ function surface(flow,level,wet,cliff){
 
 export function makeWaterSystem(route){
   let flow=null,soil,level,wet,force,previous,cycle,preparing=null,elapsed=0,frame=0,dirty=false;
-  let settling=null;
+  let unpublished=false,settling=null,bankWork=null,bankSnapshot=null;
   let pending=null,waterDirty=false,weatherTime=0;
   let bankTime=0,terrain=null,nextImpact=0,lavaRow=0,lavaRows=0;
   const earth=makeEarthworks(reshape);
+  const precipitationAt=(x,y)=>cycle&&inside(x,y)?rainStrength(cycle.air.rainRate[cycle.air.tiles[cell(x,y)]]):0;
+  const snowingAt=(x,y)=>!!cycle&&inside(x,y)&&cycle.snowingAt(cell(x,y));
   const wave={earth,wetAt,markWaterDirty(){waterDirty=true},grade(cuts){
     for(const cut of cuts)earth.write(...cut);
     waterDirty=true;
   },crest:40,banks:null,active:false,visible:false,cycle:null,marine:null,reserve:null,time:0,version:0,airVersion:0,mix:1,change:null,water:null,last:null,cliff:null,
     get updating(){return settling!==null},
-    start,step,levelAt,current,seaOffset,stressAt,baseLevel,waterAt,bedAt,displacement,
-    snowAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,sample(cycle.snow,x,y)/.081):0,
+    start,step,seedSlab,pushSlab,levelAt,current,seaOffset,stressAt,baseLevel,waterAt,bedAt,displacement,
+    temperatureAt:(x,y,z,weather)=>outsideTemperature(x,y,z,weather,precipitationAt(x,y)),
+    snowingAt,
+    snowAt:(x,y)=>cycle&&inside(x,y)?snowCoverage(sample(cycle.snow,x,y)):0,
     cloudAt:(x,y)=>cycle&&inside(x,y)?cycle.air.cover(cell(x,y)):0,
-    rainAt:(x,y)=>cycle&&inside(x,y)?rainStrength(cycle.air.rainRate[cycle.air.tiles[cell(x,y)]]):0,
+    rainAt:(x,y)=>snowingAt(x,y)?0:precipitationAt(x,y),
     dampAt:(x,y)=>cycle&&inside(x,y)?Math.min(1,cycle.soil[cell(x,y)]/.045):0,
     restoreWater(data){
       if(!flow&&data?.depth?.length===count)pending=data;
@@ -115,13 +125,13 @@ export function makeWaterSystem(route){
       if(!flow||!waterDirty)return null;
       waterDirty=false;
       // IndexedDB clones these typed arrays synchronously on put.
-      return {depth:flow.depth,load:soil.load,vx:wave.active?flow.vx:null,vy:wave.active?flow.vy:null,
+      return {depth:flow.depth,fine:flow.fine?.save(),load:soil.load,vx:wave.active?flow.vx:null,vy:wave.active?flow.vy:null,
         earth:earth.tiles,bridges:route.crossings?.save(),active:wave.active,crest:wave.crest,frame,bankTime,bankAges:route.bankHabitat?.save(),marshAge:cycle.marshAge,marshStage:cycle.marshStage,
         snow:cycle.snow,vapour:cycle.air.vapour,cloud:cycle.air.cloud,soil:cycle.soil,wetTime:cycle.wetTime,quietTime:cycle.quietTime};
     },
     height:(x,y)=>wave.change&&inside(x,y)?sample(wave.change,x,y)+earth.sample(x,y):0,
     beginHeal(){
-      settling=preparing=flow=soil=level=wet=wave.cliff=force=previous=null;
+      unpublished=false;bankWork=bankSnapshot=settling=preparing=flow=soil=level=wet=wave.cliff=force=previous=null;
       cycle=wave.cycle=wave.marine=wave.reserve=pending=terrain=null;
       earth.restore();route.crossings?.restore();wave.banks=null;bankTime=0;route.bankHabitat?.restore();
       nextImpact=lavaRow=lavaRows=0;
@@ -141,6 +151,23 @@ export function makeWaterSystem(route){
       if(bed.length===count){wave.change=bed;wave.version++}
     }
   };
+  // Move snow in cell-sized steps with the avalanche. Each transfer
+  // removes exactly the water equivalent it adds to the next column.
+  function seedSlab(x,y){
+    if(!cycle||!inside(x,y))return;
+    const k=cell(x,y);
+    for(const i of [k,k+1,k-1,k+nx,k-nx])if(!wave.marine[i])cycle.addSnow(i,.00036);
+    waterDirty=true;
+  }
+  function pushSlab(x,y,X,Y){
+    if(!cycle||!inside(x,y)||!inside(X,Y))return;
+    const a=cell(x,y),b=cell(X,Y);
+    if(a===b||!cycle.snow[a])return;
+    const moved=.9*cycle.snow[a];cycle.snow[a]-=moved;
+    if(wave.marine[b])flow.depth[b]+=moved;
+    else cycle.addSnow(b,moved);
+    waterDirty=true;
+  }
   function start(crest=40){
     if(wave.active||pending?.active||route.heal?.active)return false;
     if(![5,15,30,40,50].includes(crest))return false;
@@ -148,6 +175,7 @@ export function makeWaterSystem(route){
     wave.crest=crest;wave.active=true;wave.time=elapsed=frame=0;
     if(flow){
       weatherTime=0;
+      flow.fine=makeFineFlow(flow,route,soil.buildings);
       flow.time=0;flow.syncDepth();previous.fill(0);force.fill(0);
       for(const house of soil.buildings)house.stress=0;
     }else preparing??=survey();
@@ -172,14 +200,15 @@ export function makeWaterSystem(route){
     const buildings=[];
     route.impacts?.syncStructures();
     for(const list of route.obstacles?.values()??[])for(const {x,y} of list)if(inside(x,y))density[cell(x,y)]++;
-    for(const [a,b,c,d] of route.rainShelters??[]){
+    for(const box of route.rainShelters??[]){
+      const [a,b,c,d]=box;
       const cx=(a+c)/2,cy=(b+d)/2;
       if(inside(cx,cy)){
         // Use the short side of the footprint as a proxy for resistance.
         // A long, narrow shelter still behaves like a light structure.
         const width=Math.min(c-a,d-b);
         const endurance=15*Math.max(.7,Math.min(1.7,.6+width/20));
-        buildings.push({x:cx,y:cy,k:cell(cx,cy),endurance,stress:0});
+        buildings.push({x:cx,y:cy,k:cell(cx,cy),box,endurance,stress:0});
       }
       for(let y=b;y<=d+dx/2;y+=dx/2)for(let x=a;x<=c+dx/2;x+=dx/2)
         if(inside(x,y))roughness[cell(x,y)]=.055;
@@ -226,22 +255,24 @@ export function makeWaterSystem(route){
         stages.set(k,level);
       }
     }
-    const channels=makeChannelFlow(tsunamiGrid,lines,paths,stages,ground,originalSea);
+    const walls=makeFloodWalls(tsunamiGrid,route,buildings);
+    const channels=makeChannelFlow(tsunamiGrid,lines,paths,stages,ground,originalSea,walls);
     const heads=channels.springs.map(s=>s.k);
     const supply=makeWaterSupply(tsunamiGrid,stages,heads);
     const {channel,marine,reserve}=supply;
     for(let k=0;k<count;k++)ground[k]+=terrain[k]+change[k];
     supply.refresh(ground);
-    flow=makeTsunamiFlow({ground,roughness,channel,barriers:channels.barriers,wave:t=>incident(t,wave.crest)});
+    flow=makeTsunamiFlow({ground,roughness,channel,barriers:channels.barriers,wave:t=>incident(t,wave.crest,!!route.townscape)});
     for(let k=0;k<count;k++){
       flow.depth[k]=pending?.depth[k]??reserve[k];
       if(!marine[k])reserve[k]=Math.min(reserve[k],flow.depth[k]);
     }
     wave.marine=marine;wave.reserve=reserve;
-    cycle=wave.cycle=makeWaterCycle(flow,{reserve,marine,permeability});
-    const load=pending?.load??field();
+    cycle=wave.cycle=makeWaterCycle(flow,{reserve,marine,permeability,lava:route.lava,route});
+    const load=pending?.load??field(),fine=pending?.fine;
     if(pending){
-      for(const key of ['soil','wetTime','quietTime','snow'])cycle[key].set(pending[key]);
+      cycle.restoreSnow(pending.snow);
+      for(const key of ['soil','wetTime','quietTime'])cycle[key].set(pending[key]);
       route.bankHabitat?.restore(pending.bankAges);
       bankTime=pending.bankTime??0;
       if(pending.marshAge)cycle.marshAge.set(pending.marshAge);
@@ -254,9 +285,10 @@ export function makeWaterSystem(route){
       }
       pending=null;
     }
+    if(wave.active)flow.fine=makeFineFlow(flow,route,buildings,fine);
     flow.syncDepth();
     wave.change=change;
-    soil={limit,exposed,buildings,change,load,next:field(),stages,supply,channels,originalSea,closed:new Uint8Array(count)};
+    soil={temperature:cycle.temperature,limit,exposed,buildings,change,load,next:field(),stages,supply,channels,originalSea,closed:new Uint8Array(count)};
     refineChannels();
     markDetached();
     if(route.waterRegions){
@@ -280,7 +312,7 @@ export function makeWaterSystem(route){
       data[4*k]=level[k];data[4*k+1]=h;data[4*k+2]=vx[k];data[4*k+3]=vy[k];
       if(!show&&(wave.marine[k]?Math.abs(level[k])>.035&&wet[k]>0:h>.035))show=true;
     }
-    wave.visible=show;wave.version++;
+    unpublished=false;wave.visible=show;wave.version++;
   }
   function damage(dt){
     if(!route.impacts)return;
@@ -304,23 +336,34 @@ export function makeWaterSystem(route){
     // full load per simulated second, even for an extreme first impact.
     let changed=false;
     for(const house of soil.buildings){
-      const {x,y,k}=house;
-      if(house.stress>=1||depth[k]<.12)continue;
-      const h=Math.min(3.5,depth[k]+Math.min(0,bed[k]));
-      const flux=h*(vx[k]*vx[k]+vy[k]*vy[k]);
+      const {x,y}=house;
+      if(house.stress>=1)continue;
+      // The centre may stay dry as the wave hits the outside facade.
+      const f=flow.fine,probes=f?.probes.get(house),local=probes?.length;
+      const H=local?f.h:depth,U=local?f.u:vx,V=local?f.v:vy;
+      let k=house.k,flux=0;
+      for(const q of local?probes:house.probes??[k]){
+        if(H[q]<.12)continue;
+        const h=Math.min(3.5,H[q]+Math.min(0,bed[local?f.owner[q]:q]));
+        const force=h*(U[q]*U[q]+V[q]*V[q]);
+        if(force>flux){flux=force;k=q}
+      }
       if(flux<=70)continue;
       house.stress+=dt*Math.min(1,(flux-70)/900)/house.endurance;
       if(house.stress<1)continue;
-      const dir=Math.round(Math.atan2(vy[k],vx[k])*128/Math.PI)&255;
+      const dir=Math.round(Math.atan2(V[k],U[k])*128/Math.PI)&255;
       changed=route.impacts.surgeBuilding(x,y,dir)||changed;
     }
     if(changed)route.impacts.finishSurge();
+    flow.fine?.refresh();
+    if(soil.channels.refreshWalls())cycle.temperature.invalidate();
   }
   // Rain can initialise the field long before a crater or lava dam forms.
   // Change the bed under existing water, leaving the column volume alone.
   function reshape(i,j){
     const x=x0+i*dx,y=y0+j*dx,k=i+j*nx;
     const dz=earth.sample(x,y)+(route.impacts?.craterHeight(x,y)??0)+(route.lava?.height(x,y)??0);
+    if(Math.fround(dz)!==terrain[k])cycle?.temperature.invalidate();
     flow.bed[k]+=dz-terrain[k];terrain[k]=dz;
   }
   function updateTerrain(){
@@ -370,7 +413,20 @@ export function makeWaterSystem(route){
       return false;
     },displacement);
   }
-  function* refreshBanks(dt){
+  // The detailed river ribbons are derived data. Take a consistent
+  // snapshot, then let the live water solver continue between slices.
+  function queueBanks(){
+    if(bankWork)return;
+    bankSnapshot??={change:field(),terrain:field(),closed:new Uint8Array(count),
+      depth:new Float64Array(count),current:field()};
+    const b=bankSnapshot;
+    b.change.set(wave.change);b.terrain.set(terrain);b.closed.set(soil.closed);
+    b.depth.set(flow.depth);b.current.set(soil.channels.current);
+    const {directed,reference}=soil.channels;
+    bankWork=wave.banks.updateSteps(b.change,b.terrain,b.closed,{directed,reference,current:b.current},b.depth);
+  }
+  function* refreshBanks(dt,sliced){
+    if(!wave.active&&soil.channels.refreshWalls())cycle.temperature.invalidate();
     refineChannels();
     soil.supply.refresh(flow.bed);
     yield;
@@ -382,15 +438,15 @@ export function makeWaterSystem(route){
       if(!wave.marine[k])wave.reserve[k]=Math.min(wave.reserve[k],flow.depth[k]);
     }
     bankTime=(bankTime+1)%5;
-    if(!bankTime&&wave.banks)yield* wave.banks.updateSteps(wave.change,terrain,soil.closed,soil.channels,flow.depth);
+    if(!bankTime&&wave.banks){
+      if(sliced)queueBanks();
+      else yield* wave.banks.updateSteps(wave.change,terrain,soil.closed,soil.channels,flow.depth);
+    }
   }
-  // One second of quiet flow is expensive, especially on the fifth tick
-  // when the detailed beds change. Resume between stages during normal play.
-  // Saves, fast waves and accelerated time finish the same steps in order.
-  function* weatherTick(fast,span,weather){
+  function* weatherTick(fast,span,weather,sliced){
     updateTerrain();
-    yield* refreshBanks(span);
-    const wetLand=cycle.weather(span,weather);
+    yield* refreshBanks(span,sliced);
+    const wetLand=yield* cycle.weatherSteps(span,weather);
     yield;
     let changed=fast;
     if(fast)flow.syncDepth();
@@ -416,6 +472,22 @@ export function makeWaterSystem(route){
       }
     }
   }
+  function* waterTick(tick,weather,sliced){
+    const fast=wave.active;
+    if(fast){
+      unpublished=true;frame++;wave.time=frame<=3000?frame*.1:300+(frame-3000)*.2;
+      flow.step(tick,cycle.snowPresent?cycle.snow:null,wave.reserve);
+      yield;
+      if(frame%2===0||tick===.2){moveSediment(flow,soil,.2);dirty=true;yield}
+      if(frame%5===0){damage(tick*5);yield}
+    }
+    weatherTime+=tick;
+    if(weatherTime>=1-1e-8){
+      const span=weatherTime;weatherTime=0;
+      yield* weatherTick(fast,span,weather,sliced);
+    }else if(fast){update();waterDirty=true}
+    if(wave.active&&wave.time>=900){wave.active=false;flow.fine=null}
+  }
   function finishTick(){
     if(settling){finishSteps(settling);settling=null}
   }
@@ -432,37 +504,28 @@ export function makeWaterSystem(route){
       if(preparing)return;
     }
     elapsed+=dt;
-    const deadline=Number.isFinite(budgetMs)?performance.now()+budgetMs:Infinity;
-    function resume(){
-      if(deadline===Infinity||elapsed>=1||wave.active)finishTick();
-      while(settling){
-        if(settling.next().done)settling=null;
-        else if(performance.now()>=deadline)return false;
-      }
-      return true;
+    const sliced=Number.isFinite(budgetMs),deadline=sliced?performance.now()+budgetMs:Infinity;
+    if(bankWork){
+      const until=sliced?performance.now()+Math.min(1.4,budgetMs*.4):Infinity;
+      do{
+        if(bankWork.next().done){bankWork=null;break}
+      }while(performance.now()<until);
     }
-    if(!resume())return;
-    // High-energy flow needs a short CFL-limited step. Quiet drainage
-    // uses the same columns and bed with local, bounded face transfers.
-    while(true){
-      const fast=wave.active,tick=fast?(frame<3000?.1:.2):1;
+    // Never force an entire weather/erosion tick on a single frame when
+    // switching playback speed. Only saves and explicit offline steps flush.
+    for(;;){
+      if(settling){
+        if(!sliced)finishTick();
+        else if(settling.next().done)settling=null;
+        if(sliced&&performance.now()>=deadline)break;
+        if(settling)continue;
+      }
+      const tick=wave.active?(frame<3000?.1:.2):1;
       if(elapsed+1e-9<tick)break;
       elapsed-=tick;
-      if(fast){
-        frame++;wave.time=frame<=3000?frame*.1:300+(frame-3000)*.2;
-        flow.step(tick);
-        if(frame%2===0||tick===.2){moveSediment(flow,soil,.2);dirty=true}
-        if(frame%5===0)damage(tick*5);
-      }
-      weatherTime+=tick;
-      if(weatherTime>=1-1e-8){
-        settling=weatherTick(fast,weatherTime,{...weather});
-        weatherTime=0;
-        if(!resume())return;
-      }else if(fast){update();waterDirty=true}
-      if(wave.active&&wave.time>=900)wave.active=false;
+      settling=waterTick(tick,{...weather},sliced);
     }
-    wave.mix=wave.active?Math.max(0,elapsed/(frame<3000?.1:.2)):1;
+    wave.mix=wave.active&&!unpublished?Math.min(1,Math.max(0,elapsed/(frame<3000?.1:.2))):1;
   }
   function seaOffset(x,y){
     if(!flow||!inside(x,y)||!wave.marine[cell(x,y)])return 0;
@@ -531,12 +594,21 @@ export function makeWaterSystem(route){
   function levelAt(x,y){
     if(!wave.visible||!flow||!inside(x,y))return null;
     const h=sampleWater(x,y,1);
-    if(h<=.04)return h<=-dx?null:bankLevel(x,y);
+    if(h<=floodDepth)return h<=-dx?null:bankLevel(x,y);
     const z=sampleWater(x,y,0);
     return z>.035||!wave.marine[cell(x,y)]||!soil.originalSea[cell(x,y)]?z:null;
   }
   function current(x,y,out){
-    if(!flow||!inside(x,y)||sampleWater(x,y,1)<.04)return false;
+    if(!flow||!inside(x,y))return false;
+    // Keep the hull on the rendered surface, but let a breakwater or
+    // building shield it from the current on the other side.
+    const f=flow.fine,i=f?.cell(x,y);
+    if(i>=0){
+      const k=f.owner[i];
+      if(f.h[i]-(wave.marine[k]?0:wave.reserve[k])<floodDepth)return false;
+      out[0]=f.u[i];out[1]=f.v[i];return true;
+    }
+    if(sampleWater(x,y,1)<floodDepth)return false;
     if(!wave.active&&wave.marine[cell(x,y)]&&Math.abs(sampleWater(x,y,0))<.035)return false;
     out[0]=sampleWater(x,y,2);out[1]=sampleWater(x,y,3);return true;
   }

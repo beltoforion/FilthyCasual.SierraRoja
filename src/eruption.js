@@ -464,7 +464,7 @@ export function makeEruption(route,{fire=route.fire??null,random=Math.random}={}
     const drop=faults.drop(x,y);
     return map.wave&&drop?drop*healKeep(map.wave.age(x,y),healTimes.ground):drop;
   }
-  return {map,pool,uniform,faults,location,get segment(){return segment},get opened(){return front||Number(segments.length>1||reopened)},coversBuilding,restoreWall,start,startFissure,displacement,frame,
+  return {map,pool,uniform,radius:S.rim,faults,location,get segment(){return segment},get opened(){return front||Number(segments.length>1||reopened)},coversBuilding,restoreWall,start,startFissure,displacement,frame,
     get front(){return front},get split(){return split},get splitHeat(){return fissureRate(split)/F.peak},settle,shakeAt,status,advance,beginHeal,endHeal,takeChanges,restore,resume,clear,
     // What the physics and the traffic ask: lava height [m], molten lava at a place, its state.
     height:(x,y)=>map.height(x,y)-displacement(x,y),molten:(x,y)=>map.molten(x,y),stateAt:(x,y,out)=>map.stateAt(x,y,out),

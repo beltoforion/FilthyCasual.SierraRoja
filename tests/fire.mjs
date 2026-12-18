@@ -136,6 +136,9 @@ function extent(map,x,y){
   assert.ok(a.burntCells<=before+8,'und flammt danach nicht wieder auf');
   assert.equal(a.ignite(100,100,3,rain),0,'nasses Gras lässt sich nicht anzünden');
   assert.equal(a.ignite(100,100,3,air({snow:1})),0,'unter Schnee brennt nichts');
+  const local=air({snow:1,snowAt:x=>x>200?1:0});
+  assert.equal(a.ignite(300,100,3,local),0);
+  assert.ok(a.ignite(100,100,3,local)>0);
   const night=makeFireMap(box,grass),cool=air({wind:()=>[3,0],dry:.6});
   night.ignite(300,400,3,cool);night.advance(120,cool);
   assert.ok(night.burntCells<.8*a.burntCells,'ein trockener Nachmittag brennt am besten');
@@ -231,6 +234,9 @@ function extent(map,x,y){
   const records=pool.pack([380,380,2]).records;
   pool.settle(40,[380,380,2],{wind:[5,1]});
   const packed=pool.pack([380,380,2]);
+  const layered=pool.pack([380,380,2],true);
+  assert.ok(layered.sky>0&&layered.world<packed.world,'Rauch vor Gelände und Wald zusammen einblenden');
+  assert.ok(layered.world+layered.sky<=firePoolLimit);
   assert.ok(packed.world>800,'Flammen, Funken und Rauch am Feuer: '+packed.world);
   assert.ok(packed.world+packed.sky<=firePoolLimit);
   assert.equal(packed.records,records,'immer derselbe Puffer');

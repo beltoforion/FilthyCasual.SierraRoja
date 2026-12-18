@@ -140,10 +140,10 @@ export const compactLight=`
         color*=carShadowAt(world.xy);
         color*=1.-.42*trackPress;
       }
-      if(surfaceType==M_asphalt||pavedGrain)color*=1.-.35*litSwitch.z;
+      if(surfaceType==M_asphalt||pavedGrain){color*=1.-.35*litSwitch.z;localSnow*=.83;}
     }
-    if(snow.x>0.&&n.z>0.&&batchKind!=1&&batchKind!=2)
-      color=mix(color,vec3(.89,.92,.96),.93*snow.x*n.z*(1.-trackPress));
+    if(localSnow>0.&&batchKind!=1&&batchKind!=2)
+      color=mix(color,vec3(.93,.96,.99),localSnow*clamp(1.8*n.z,0.,.97)*(1.-trackPress));
     if(night)color*=nightLight(n)+.72*streetIllumination(world);
     else if(litSwitch.x>.5)color=litColour(color,n,0.,false,view,false);
     if(box)faceTone=boxTones(boxNormals(ax,ay,az,-delta),boxChief,night);
@@ -158,6 +158,5 @@ export const compactLight=`
   if(surfaceType==M_wheelDust)blendWeight=surface.r>1.01?-4.:10.;
   if(surfaceType==M_harbour)blendWeight=harbourWeight(surface.a);
   if(batchKind==11)color=cellColour(surface.rgb,vec3(0));
-  else if(cellOn)color*=1.-.65*cellGloomAt(world.xy);
   pigment.rgb=color+emission+morphGlow;
   if(litSwitch.y<.5&&!sky)pigment.rgb=mix(pigment.rgb,night?vec3(.039,.058,.086):vec3(.75,.78,.80),1.-exp(-.00175*max(0.,z-12.)));`;

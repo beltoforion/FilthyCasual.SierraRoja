@@ -152,7 +152,7 @@ uniform highp sampler2D showerMap;
 // xy the map's place (the drift of the field, in periods), z one over the period,
 // w the strength of the showers (0 without them: thunderstorm, snow, switched off).
 uniform vec4 showers;
-// At the eye: x the rain, y how much the showers' deck hides the sun, z the deck overhead.
+// At the eye: x the rain, y how much the showers' deck hides the sun, z the deck overhead, w flakes.
 uniform vec4 showerEye;
 // The floor of the clouds at the eye (cloud-floor.js): the deck hangs ${showerDeck} m above it.
 uniform float showerFloor;

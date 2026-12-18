@@ -590,3 +590,26 @@ export function makeTrafficFleet(service=false){
   })}));
   return fleet;
 }
+
+// A pair of overlapping cones per model, shared by every car at every
+// detail level. Submitted separately at night, never to the shadow maps.
+export function trafficBeams(types){
+  const cloud=new Cloud(128),white=rgb('fff1d2');
+  const spans=types.map(({name})=>{
+    const spec=specs.find(s=>s.name===name)??(name==='grader'?grader:specs[0]);
+    const lamp=spec.nose.lamps.find(l=>!l.amber),first=cloud.count;
+    for(const side of [-1,1]){
+      const x=side*lamp.x;
+      cloud.add(x,spec.front+.09,lamp.z,.19,.16,.17,white,0,.54,8,0,0,M.streetlampGlow);
+      for(const d of [.65,1.55,3.2,5.9,9.8,15.4,22]){
+        const spread=.10+.13*d,length=.22+.30*d;
+        cloud.add(x+side*d*.038,spec.front+d,lamp.z*.93-.016*d,spread,length,.09+.041*d,white,0,
+          .23/(1+.14*d),8,0,-.016,M.streetlampGlow);
+        if(d>1)cloud.add(x+side*d*.038,spec.front+d,.30,spread*1.14,length,.115,white,0,
+          .31/(1+.051*d),8,0,0,M.streetlampGlow);
+      }
+    }
+    return {first,count:cloud.count-first};
+  });
+  return {cloud,spans};
+}

@@ -137,7 +137,7 @@ export function makeLighting(){
     const aerial=realism.aerial??0;
     return {
       sun,wetness,elevation,
-      switches:[realism.skylight??0,aerial,(realism.wet??0)*wetness,realism.grade?1:0],
+      switches:[realism.skylight??0,aerial,(realism.wet??0)*wetness*(1-clamp01(snowCover)),realism.grade?1:0],
       sunLight:now.direct,skyLight:now.sky,groundLight:ground,
       // x level ground's luminance, y exposure of the picture, z dry sheen of asphalt, w whether wet reflections are on
       levels:[level,1,(realism.wet??0)*(night||overcastLight?0:.5+.5*low),realism.wet?1:0],
@@ -238,28 +238,25 @@ void aerialPerspective(vec3 eye,vec3 ray,float distance,out vec3 transmittance,o
   vec3 tau=dome?vec3(0):hazeLevel.rgb*d*hazeMean(h0,h1,hazeLevel.w);
   if(hazeMurk.x>0.)tau+=hazeMurk.x*d*hazeMean(h0,h1,hazeMurk.y);
   if(hazeMurk.z>0.)tau+=hazeMurk.z*d*hazeMean(h0,h1,hazeMurk.w);
-  transmittance=exp(-min(tau,vec3(60.)));
+  vec3 transmission=exp(-min(tau,vec3(60.)));
+  transmittance=transmission;
   // The colour of the air: the sky at the horizon in this direction. A sight line that rises
   // meets less air than the sky above it: its haze stays near the horizon's colour.
-  vec3 tone=skyDome(normalize(vec3(ray.xy,min(ray.z,.02+.3*max(ray.z,0.)))),hazeSun,1.),shade=vec3(1);
+  vec3 tone=skyDome(normalize(vec3(ray.xy,min(ray.z,.02+.3*max(ray.z,0.)))),hazeSun,1.);
   if(hazeGloom.z>0.){
-    // Under the storm the air is in its shade: it scatters only the light the storm lets through,
-    // dark and greenish grey. Six samples along the sight line as far as it runs below the
-    // storm's anvil (12 km at most), each by the share of the light that comes from there. The
-    // dome is this air seen to its end: it darkens alike, so land and sky meet in one colour.
-    float under=ray.z>.0001?max(0.,hazeGloomTop-start.z)/ray.z:1e6;
-    float reach=min(min(d,12000.),under),g=0.,left=1.,step=hazeLevel.g*reach/6.;
-    for(int i=0;i<6;i++){
-      vec2 at=start.xy+ray.xy*reach*(float(i)+.5)/6.;
-      float r=max(0.,length(at-hazeGloom.xy)-hazeGloom.w),next=left*exp(-step);
-      g+=(left-next+.001)*exp(-r*r/(hazeGloomTone.w*hazeGloomTone.w));
-      left=next;
-    }
-    shade=mix(vec3(1),hazeGloomTone.rgb,clamp(g/(1.-left+.006)*hazeGloom.z,0.,1.));
-    tone*=shade;
+    // A single footprint on every receiver, including blended roads, trees,
+    // clouds and mesh. Sample the air half way to the receiver, capped at
+    // one optical length so the sky and distant land converge at the horizon.
+    float reach=min(distance,1./hazeLevel.g);
+    vec3 air=eye+ray*(.5*reach);
+    vec3 receiver=dome?air:end;
+    vec2 r=max(vec2(0),vec2(length(air.xy-hazeGloom.xy),length(receiver.xy-hazeGloom.xy))-hazeGloom.w);
+    vec2 g=exp(-r*r/(hazeGloomTone.w*hazeGloomTone.w))*hazeGloom.z;
+    g*=1.-smoothstep(.45*hazeGloomTop,hazeGloomTop,vec2(air.z,receiver.z));
+    tone*=mix(vec3(1),hazeGloomTone.rgb,g.x);
+    transmittance*=mix(vec3(1),hazeGloomTone.rgb,g.y);
   }
-  inscatter=tone*(1.-transmittance);
-  if(dome)transmittance*=shade;
+  inscatter=tone*(1.-transmission);
   if(hazeShowers.w>0.&&!dome){
     // Six places along the sight line within 1.2 km (beyond, and before the open sky, the showers'
     // own shafts in the cloud layer show their rain); rain falls below the cloud base (about 120 m).

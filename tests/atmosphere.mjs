@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {makeLighting,hazeShader,hazeHeight,mist} from '../src/lighting.js';
+import {airBatches,makeAirSort,weatherPatches} from '../src/atmosphere.js';
+import {M} from '../src/materials.js';
 import {meshSteps,radius} from '../src/terrain-mesh.js';
 
 const source=name=>readFileSync(new URL(`../src/${name}`,import.meta.url),'utf8');
@@ -43,6 +45,30 @@ assert.ok(!/sceneDepth[^\n]*550\./.test(pipeline)&&pipeline.includes('60000.'),'
 
 // The storm is a cloud of the layer: no ridge, no split, no haze of its own.
 for(const name of ['makeHorizon','cellSplit','cellRidge','14000.'])assert.ok(!supercell.includes(name),`Superzelle ohne ${name}`);
-assert.match(render,/clouds:layered\?\[\{pass:7,batches:cloudBatches\},\{pass:7,batches:\[\.\.\.cellSky/,'die Superzelle hängt in der Wolkenschicht');
+assert.match(render,/clouds:layered\?\[\{pass:7,batches:airborne\}\]/,'eine gemeinsame Schicht für alle Wetterquellen');
+assert.doesNotMatch(source('compact-shaders.js')+render,/cellGloomAt\(world\.xy\)|cellGloom\(pigment/,'keine separate Abdunklung von Straßen-Splats');
+assert.match(hazeShader,/transmittance\*=mix\(vec3\(1\),hazeGloomTone/,'derselbe Schatten auf Mesh und Splats');
+
+// Smoke behind and ahead of a cloud, with a rotating storm between them.
+// Swap the camera axis to check sorting and the packing of the view-relative records.
+const sort=makeAirSort(4),src=new Float32Array(64),dst=new Float32Array(80);
+const cam={eye:[10,20,0],right:[1,0,0],up:[0,0,1],forward:[0,1,0]};
+for(const [i,d] of [100,700,110,440].entries()){src[i*16+1]=d;src[i*16+7]=2}
+const runs=sort(dst,1,4,src,0,cam.forward);
+assert.deepEqual([1,2,3,4].map(i=>dst[16*i+1]),[700,440,110,100]);
+assert.equal(runs.length,3);
+const records=new Float32Array(64);
+for(const [i,y] of [320,570,300].entries()){
+  records[16*i]=10;records[16*i+1]=y;records[16*i+15]=M.cumulus;
+}
+const fields=weatherPatches(records,0,3);
+assert.deepEqual(fields.map(p=>p.count),[2,1]);
+assert.deepEqual([0,1,2].map(i=>records[16*i+1]),[320,300,570]);
+const stormBatch={first:500,count:1,kind:11,far:200};
+const queue=airBatches(cam,1,1,{at:()=>0},0,1,.7,[fields],[stormBatch],[{sky:{first:100,count:4,runs}}]);
+assert.deepEqual(queue.map(b=>b.first),[100,2,101,0,500,102]);
+assert.equal(queue.reduce((sum,b)=>sum+b.count,0),8);
+sort(dst,1,4,src,0,[0,-1,0]);
+assert.deepEqual([1,2,3,4].map(i=>dst[16*i+1]),[100,110,440,700]);
 
 console.log('Atmosphäre: ein Dunst für jede Augenhöhe, Wetter und Tageszeit; die Welt reicht bis zum Horizont');

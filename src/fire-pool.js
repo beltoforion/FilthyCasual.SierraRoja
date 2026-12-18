@@ -25,6 +25,7 @@
 // cross-faded in between, so a column is seen from kilometres away. A puff fades in
 // when it is born and out when it dies, so a column never jumps when its fire moves on.
 import {M} from './materials.js';
+import {makeAirSort} from './atmosphere.js';
 import {fireCell,fireBlock,glowCells,fuels,fuelIndex} from './fire.js';
 
 // Slots by kind, and the pool's size in splats (a far puff in the cross-fade is drawn twice).
@@ -332,8 +333,6 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
     records[o+12]=r;records[o+13]=g;records[o+14]=b;records[o+15]=material;
   }
   const upright=[1,0,0,0],lean=[1,0,0,0];
-  // Sky records are gathered at the end of the store and moved behind the world's.
-  const skyAt=k=>16*(firePoolLimit-1-k);
   // The fraction of the material marks the fire's splats for the renderer (they are veils)
   // and says how much the fire lights a puff of smoke from below: .02 not at all, more by the
   // light (fire-shader.js). Only near the flames: the light falls off with the height over the
@@ -343,8 +342,12 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
   const lit=i=>M.wheelDust+.02+Math.min(.96,Math.max(.075,under[i]*(night?1:.6))*lift(i));
   // Writes the live splats as records: those of the world first, then those drawn with the
   // sky (their place relative to the eye). Returns {records,world,sky} (counts).
-  function pack(at=eye){
-    let world=0;
+  const sortAir=makeAirSort(firePoolLimit),air=new Float32Array(firePoolLimit*16);
+  function pack(at=eye,layered=false,forward=null){
+    // Put the layer after the largest possible world block. copyWithin
+    // can then compact both in one move even when the ranges overlap.
+    const skyBase=16*(layered?first[2]:first[GLOW]);
+    let world=0,sky=0;
     for(let i=0;i<first[3];i++){
       if(age[i]>=life[i])continue;
       const t=age[i]/life[i],o=16*world;
@@ -366,13 +369,17 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
         // Smoke thins as it spreads: it grows fainter, and only a little paler (a white blanket
         // of spent smoke over the land round a fire read as a low fog bank).
         const pale=1+.25*grown;
-        put(o,pos[3*i],pos[3*i+1],pos[3*i+2]+.3*r,alpha[i]*fade*(1-.45*grown),r,r,r*.8,0,upright,
+        const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2]+.3*r;
+        put(layered?skyBase+16*sky:o,layered?x-at[0]:x,layered?y-at[1]:y,layered?z-at[2]:z,
+          alpha[i]*fade*(1-.45*grown),r,r,r*.8,layered?2:0,upright,
           Math.min(.7,tint[3*i]*pale),Math.min(.7,tint[3*i+1]*pale),Math.min(.7,tint[3*i+2]*pale),lit(i));
+        if(layered){sky++;continue}
       }
       world++;
     }
-    // The far puffs and the glow: in the world near the eye, with the sky further off.
-    let sky=0;
+    // A broad plume must attenuate both mesh and splats by the same
+    // amount. Composite it over their shared depth like volcanic steam.
+    // Without a depth-tested cloud layer only distant puffs go in the sky.
     // With the sky the puffs are painted one over the other in this order: the shaded lobes,
     // the bodies, then the lobes the sun lights; the other way round when the sun stands behind the smoke.
     let behind=false;
@@ -389,7 +396,7 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
       if(world+sky+2>firePoolLimit)break;
       const glow=i>=first[GLOW],t=age[i]/life[i];
       const d=Math.hypot(pos[3*i]-at[0],pos[3*i+1]-at[1]);
-      const far=Math.min(1,Math.max(0,(d-handStart)/(handEnd-handStart))),hand=far*far*(3-2*far);
+      const far=Math.min(1,Math.max(0,(d-handStart)/(handEnd-handStart))),hand=layered&&!glow?1:far*far*(3-2*far);
       let r,a,cr,cg,cb,material=M.wheelDust+.02,long=1;
       if(glow){
         // The glow on the horizon belongs to the night.
@@ -419,10 +426,15 @@ export function makeFirePool(fire,{surface=()=>0,seed=5}={}){
       if(!glow)r=Math.max(r,.01*d*hand);
       const q=glow?upright:lean,flat=glow?.45:.8-.2*(long-1)/4;
       if(hand<1&&!glow){put(16*world,pos[3*i],pos[3*i+1],pos[3*i+2],a*(1-hand),r*long,r,r*flat,0,q,cr,cg,cb,material);world++}
-      if(hand>0){put(skyAt(sky),pos[3*i]-at[0],pos[3*i+1]-at[1],pos[3*i+2]-at[2],a*hand,glow?r:r*long,r,r*flat,2,q,cr,cg,cb,material);sky++}
+      if(hand>0){put(skyBase+16*sky,pos[3*i]-at[0],pos[3*i+1]-at[1],pos[3*i+2]-at[2],a*hand,glow?r:r*long,r,r*flat,2,q,cr,cg,cb,material);sky++}
     }
     // The sky's splats follow the world's in the store.
-    for(let k=0;k<sky;k++)records.copyWithin(16*(world+k),skyAt(k),skyAt(k)+16);
+    if(sky&&forward){
+      air.set(records.subarray(skyBase,skyBase+16*sky));
+      const runs=sortAir(records,world,sky,air,0,forward);
+      return {records,world,sky,runs};
+    }
+    if(sky)records.copyWithin(16*world,skyBase,skyBase+16*sky);
     return {records,world,sky};
   }
   // How much smoke stands between the eye and the sun (sun: unit vector towards it), 0..1:

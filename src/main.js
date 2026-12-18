@@ -38,6 +38,7 @@ import {makeCompass,windAt,bearing} from './compass.js';
 import {makeHealWave} from './heal.js';
 import {makeWorldFire} from './fire-world.js';
 import {makeWaterSystem} from './tsunami.js';
+import {makeDisasters} from './disasters.js';
 import {makeEruption} from './eruption.js';
 import {volcanoSite} from './volcano.js';
 import {makeIntro} from './intro.js';
@@ -71,6 +72,7 @@ const fire=route.fire=makeWorldFire(route,{tracks});
 const fireGame={weather:'day',supercell:false,foot:null,seconds:0,showers:null,showersOn:true,snowCover:0,sunElevation:45,night:false,eye:[0,0,0]};
 // The Volcán Tizón: its eruptions and the lava they leave, read by shader, physics and traffic (eruption.js).
 const eruption=route.lava=makeEruption(route,{fire});
+const disasters=route.disasters=makeDisasters(route);
 const lavaGame={seconds:0,night:false,eye:[0,0,0],wind:[0,0]};
 // The tornado travels through the world while the supercell is on, by its own clock
 // (storm time, seconds), and leaves its trail of devastation in the impact map (storm-track.js).
@@ -84,7 +86,7 @@ let stormTime=0,stormReady=false;
 // (heal.js): what the front passes re-forms. The store is emptied at once, and the
 // storm goes back to where it was born. What is damaged during the wave stays.
 // The benchmark owns a fresh world and never opens the player's world database.
-const worldMemory=rememberTracks(tracks,{temporary:!!benchmarkWorld,impacts:route.impacts,storm:{get time(){return stormTime}},fire,lava:eruption,tsunami});
+const worldMemory=rememberTracks(tracks,{temporary:!!benchmarkWorld,impacts:route.impacts,storm:{get time(){return stormTime}},fire,lava:eruption,tsunami,disasters});
 let pageTime=0,snowMelted=true;
 worldMemory.ready.then(()=>{
   stormTime=worldMemory.stormTime??0;stormDamage.resume(stormTime);stormReady=true;
@@ -92,7 +94,7 @@ worldMemory.ready.then(()=>{
   if(spawn.storm&&stormTime>0){spawn=atStorm(spawn);resetVehicle(vehicle,route,spawn);follow=spawn.angle}
   worldMemory.page(vehicle.x,vehicle.y);
 });
-const healWave=route.heal=makeHealWave([tracks,route.impacts,fire,eruption,tsunami],route.impacts.reach);
+const healWave=route.heal=makeHealWave([tracks,route.impacts,fire,eruption,tsunami,disasters],route.impacts.reach);
 // Pressed again while the wave runs: another wave follows it, for what has been damaged since.
 let healAgain=false;
 function healWorld(){
@@ -354,9 +356,17 @@ const nobody={x:1e9,y:1e9,angle:0,speed:0};
 let accumulator=0;
 showModel();
 el('transform').onclick=transform;
+// In free flight aim ahead of the eye. The parked car may be kilometres away.
+function meteorView(){
+  if(!freeCam.active)return vehicle;
+  const [x,y,z]=freeCam.eye;
+  const altitude=Math.max(0,z-route.surface(x,y));
+  const lead=Math.min(250,altitude/Math.max(.45,Math.tan(-freeCam.pitch)));
+  return {x:x+lead*Math.sin(freeCam.yaw),y:y+lead*Math.cos(freeCam.yaw),angle:freeCam.yaw,eyeHeight:z};
+}
 function dropMeteor(){
   if(travel.active)return;
-  const done=meteors.drop(vehicle,seconds);
+  const done=meteors.drop(meteorView(),seconds);
   if(done==='water')tell('Meteors can only strike land');
   else if(done==='busy')tell('Wait for the current meteor strikes to finish');
 }
@@ -410,6 +420,21 @@ el('fissure').onclick=()=>{
   const result=eruption.startFissure();
   tell(result==='healing'?'World reset in progress':result==='erupting'?'Fissure already erupting · '+eruption.location():
     'Fissure '+(eruption.segment.line+1)+' · '+Math.round(eruption.segment.length)+' m · '+eruption.location());
+};
+for(const button of document.querySelectorAll('[data-disaster]'))button.onclick=()=>{
+  if(travel.active)return;
+  if(healWave.active){tell('World reset in progress');return}
+  if(!stormReady||!tsunami.water){tell('Preparing the landscape');return}
+  const kind=button.dataset.disaster,label=disasters.names[kind];
+  if(disasters.events.has(kind)){tell(label+' already in progress');return}
+  const view=kind==='sand'&&freeCam.active?{x:freeCam.eye[0],y:freeCam.eye[1],angle:freeCam.yaw}:meteorView();
+  const e=disasters.start(kind,view);
+  if(!e){tell('No suitable slope nearby · try the mountains');return}
+  if(kind==='sand'){tell('Sandstorm approaching · take shelter');return}
+  const origin=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];
+  const dx=e.x-origin[0],dy=e.y-origin[1],d=Math.hypot(dx,dy);
+  const direction=['N','NE','E','SE','S','SW','W','NW'][Math.round(bearing(dx,dy)/45)%8];
+  tell(label+' · '+(d<1000?Math.round(d)+' m':km(d))+' '+direction+(e.seeded?' · local snow slab':''));
 };
 for(const button of document.querySelectorAll('[data-wave]'))button.onclick=()=>{
   const crest=Number(button.dataset.wave);
@@ -618,7 +643,7 @@ function camera(now){
   fov=intro.view(eye,target,fov,vehicle);
   return lastView=cameraFrame(eye,target,fov,canvas.clientWidth<canvas.clientHeight,roll);
 }
-let gaugeForm,gaugeAloft=false,lavaWarned=false;
+let gaugeForm,gaugeAloft=false,lavaWarned=false,outsideReading=0;
 // The compass rose turns with the camera every frame; its wind arrow follows the weather.
 const compass=makeCompass(el('compass'));
 const revs=Array.from({length:22},()=>el('revbar').appendChild(document.createElement('i')));
@@ -657,6 +682,8 @@ function telemetry(){
   }
   el('speed').textContent=String(speed);el('gear').textContent=gear;
   el('distance').textContent=km(vehicle.distance);
+  const temperature=outsideReading;
+  el('temperature').textContent=(Math.round(temperature*10)/10).toFixed(1)+' °C';
   // Follow the marker even while the free camera has its own readout.
   const precision=compactMap.matches?0:1;
   el('map-x').textContent=vehicle.x.toFixed(precision);
@@ -867,9 +894,12 @@ async function start(){
       waterWeather.storm=weatherMode==='storm';
       waterWeather.snow=weatherMode==='snow';
       waterWeather.night=timeMode==='night';
+      waterWeather.sunElevation=renderer.settings.sunElevation;
+      waterWeather.sunAzimuth=renderer.settings.sunAzimuth;
+      waterWeather.foot=route.stormFoot;
       waterWeather.clear=weatherMode==='clear';
       waterWeather.showers=renderer.settings.showers&&weatherMode==='day'?localRain:null;
-      if(stormReady){worldMemory.worldTime+=dt;route.hydrology.step(dt,waterWeather,timeLapse.rate===1?3:Infinity)}
+      if(stormReady){worldMemory.worldTime+=dt;route.hydrology.step(dt,waterWeather,timeLapse.rate===1?3:7)}
       snowCover=route.hydrology.snowAt(vehicle.x,vehicle.y);
       boat.sea(route,seconds,weatherMode);
       const wasAfloat=vehicle.afloat;
@@ -880,6 +910,7 @@ async function start(){
       if(freeCam.active&&wallDt)freeCam.step(wallDt,{forward:Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown')),
         right:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),up:Number(down('KeyE','Space'))-Number(down('KeyQ')),boost:down('ShiftLeft','ShiftRight')});
       const driving=!travel.active&&!freeCam.active;
+      if(disasters.active)disasters.step(dt,driving?vehicle:null);
       if(freeCam.active&&!travel.active&&settleBoat(vehicle,route)){boat.step(vehicle);showModel()}
       accumulator=driving?accumulator+dt:0;
       while(accumulator>=1/120){stepVehicle(vehicle,circuit?circuit.input(vehicle):input,route,1/120);accumulator-=1/120}
@@ -905,24 +936,24 @@ async function start(){
       if(driving)lavaTyreSmoke(wheelDust,vehicle,dt);
       if(vehicle.lavaWall&&!lavaWarned)tell('Lava blocks the road');
       lavaWarned=!!vehicle.lavaWall;
-      shower.step(vehicle,seconds);
+      if(shower.active)shower.step(meteorView(),seconds);
       meteors.step(dt,seconds);
       wheelDust.step(dt,waterAt);
-      vehicle.dust=wheelDust.pack();
+      vehicle.dust=meteors.pack(wheelDust.pack());
       vehicle.loose.step(vehicle,dt,driving,fire.air,snowCover);
       if(driving)tracks.roll(vehicle,snowCover);
       // Where the car has just flattened the plants the fire finds less to burn (a firebreak).
       if(driving&&(vehicle.dirt??0)>.5)fire.refuel(vehicle.x,vehicle.y,3.5);
-      tracks.rollTraffic(traffic.cars,snowCover);
+      tracks.rollTraffic(traffic.cars,snowCover,route.hydrology.cycle?.snowPresent?route.hydrology.snowAt:null);
       // While the supercell is on, the storm's clock runs: the tornado moves on and lays
       // its damage into the impact map a few times a second (storm-track.js).
       if(supercellOn&&stormReady){stormTime+=dt;stormDamage.advance(stormTime)}
       // The healing wave runs on; when it is over, the one asked for meanwhile starts.
       if(healWave.active&&!healWave.step(dt)&&healAgain){healAgain=false;healWorld()}
       route.stormFoot=supercellOn?route.storm.at(stormTime):null;
-      if(weatherMode==='snow')tracks.fill(dt);
-      else if(snowCover<.01&&!snowMelted){tracks.melt();snowMelted=true}
-      if(snowCover>=.04)snowMelted=false;
+      if(route.hydrology.cycle?.snowFalling)tracks.fill(dt,route.hydrology.snowingAt);
+      else if(!route.hydrology.cycle?.snowPresent&&!snowMelted){tracks.melt();snowMelted=true}
+      if(route.hydrology.cycle?.snowPresent)snowMelted=false;
       follow+=(vehicle.angle-follow)*(1-Math.exp(-5*dt));
     }
     if(wallDt)intro.step(wallDt);
@@ -961,12 +992,16 @@ async function start(){
       const tick=dt=>{
         cam=simulate(dt,now,wallDt);
         wallDt=0; // camera controls and the intro run once per displayed frame
+        return !route.hydrology.updating;
       };
-      if(shown&&stormReady&&intro.released)timeLapse.frame(elapsed,tick);
+      if(shown&&stormReady&&intro.released)timeLapse.frame(elapsed,tick,route.hydrology.updating);
       else tick(wallDt);
     }
     if(!cam){intro.step(wallDt);cam=camera(now)}
     renderer.settings.weather=weatherMode;renderer.settings.supercell=supercellOn;renderer.settings.stormTime=stormTime;
+    outsideReading=freeCam.active?route.hydrology.temperatureAt(...freeCam.eye,waterWeather)
+      :route.hydrology.temperatureAt(vehicle.x,vehicle.y,vehicle.z,waterWeather);
+    renderer.settings.freezing=outsideReading<0;
     renderer.settings.snowCover=route.hydrology.snowAt(cam.eye[0],cam.eye[1]);
     thunder(seconds,cam.eye[0],cam.eye[1],weatherMode==='storm');
     lap('weather');
@@ -980,10 +1015,10 @@ async function start(){
       el('coordinates').textContent=coords;el('view-angle').textContent=look;
       if(shots.pending)shots.capture([el('biome').textContent+'   '+(freeCam.active?'Free':modes[mode])+'   '+coords,
         look+'   Camera XYZ '+cam.eye.map(pos).join(' / ')+' m   Field of view '+pos(degrees(cam.fov))+'°',
-        'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent+'   World age '+el('world-time').textContent]);
+        'Transparency '+el('transparency').value+'%   Splat size '+el('splat-size').value+'%   FPS '+el('fps').textContent+'   World age '+el('world-time').textContent+'   '+el('temperature').textContent]);
     }
-    if(now-uiTime>70){telemetry();compass.wind(windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(freeCam.active?zoneText(freeCam.eye[0],freeCam.eye[1],route.wilds):zoneText(vehicle.x,vehicle.y,route.wilds)).split(' · ')[0];
-      const burning=eruption.status()??fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
+    if(now-uiTime>70){telemetry();compass.wind(disasters.sandWind(vehicle.x,vehicle.y)??windAt(weatherMode,supercellOn,vehicle.x,vehicle.y,route.stormFoot??undefined));el('biome').textContent=(freeCam.active?zoneText(freeCam.eye[0],freeCam.eye[1],route.wilds):zoneText(vehicle.x,vehicle.y,route.wilds)).split(' · ')[0];
+      const burning=disasters.status()??eruption.status()??fire.status();el('fire-status').hidden=!burning;if(burning)el('fire-status').textContent=burning.replace(/^[^·]+/,words=>words.toUpperCase());uiTime=now}
     // The stored changes of the world are paged in around the eye of the free camera too.
     if(now-pageTime>1000){const at=freeCam.active?freeCam.eye:[vehicle.x,vehicle.y];worldMemory.page(at[0],at[1]);pageTime=now}
     if(now-since>800){el('splats').textContent=numbers.format(renderer.settings.primitive==='off'?0:renderer.meta.total);frameMs=(now-since)/frames;if(!el('debug').hidden)updateMetrics(renderer.meta,frameMs);el('fps').textContent=Math.round(1000*frames/(now-since));frames=0;since=now}

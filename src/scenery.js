@@ -1,3 +1,4 @@
+import {furnishBlock} from './street-furniture.js';
 import {paseoPaving} from './promenade-plan.js';
 import {mesaValley} from './mesa-habitat.js';
 import {duneField,duneCover} from './dunes.js';
@@ -247,6 +248,7 @@ export function* populateZones(cloud,route,height,plant){
     const tree=i===1&&j===0?'scan':(i+j)%2?'olive':'umbrella';
     plant(tree,cx+14.2,cy+15.9,rand(5.8,8.6));
     addStreetlights(cloud,route,height,i,j,line);
+    furnishBlock(cloud,route,height,obstacle,cx,cy,i,j);
   }}
   for(const x of gridX){if(due())yield;for(const y of gridY){
     if(due())yield;

@@ -136,12 +136,13 @@ export function makeFireWeather(route){
   const slopeKey=new Int32Array(slots).fill(0x7FFFFFFF),slopeXY=new Float32Array(2*slots),slopeOut=[0,0];
   let now=0;
   const weather={snow:0,dry:1,rain:0,
+    snowAt(x,y){return route.hydrology?.cycle?route.hydrology.snowAt(x,y):weather.snow},
     // What the game's wind is in m/s: the drift of the clouds, the slant of the rain, the tornado's pull.
     wind(x,y){
       if(state.wind)return state.wind;
       const i=Math.floor(x/16),j=Math.floor(y/16),key=(i&0xFFFF)<<16|j&0xFFFF,slot=(Math.imul(i,73856093)^Math.imul(j,19349663))&(slots-1);
       if(windKey[slot]!==key||now-windAge[slot]>1||now<windAge[slot]){
-        const w=windAt(state.weather,state.supercell,(i+.5)*16,(j+.5)*16,state.foot??undefined),k=w.source==='tornado'?3.2:1;
+        const w=route.disasters?.sandWind(x,y)??windAt(state.weather,state.supercell,(i+.5)*16,(j+.5)*16,state.foot??undefined),k=w.source==='tornado'?3.2:1;
         windKey[slot]=key;windAge[slot]=now;windXY[2*slot]=w.to[0]*k;windXY[2*slot+1]=w.to[1]*k;
       }
       windOut[0]=windXY[2*slot];windOut[1]=windXY[2*slot+1];
@@ -160,6 +161,7 @@ export function makeFireWeather(route){
       return Math.min(1,m);
     },
     rainAt(x,y){
+      if(route.hydrology?.snowingAt?.(x,y))return 0;
       if(state.weather==='storm')return 1;
       const map=state.showers;
       const local=map&&state.showersOn&&(state.weather==='day'||state.weather==='night')?map.rain(x,y,state.seconds):0;
@@ -205,8 +207,8 @@ export function makeWorldFire(route,{tracks=null}={}){
     // The Fire button: lights the vegetation 30 to 50 m ahead of the car, or the nearest
     // fuel around that place. Returns {x,y,fuel,cells} or a reason: 'snow', 'wet', 'none'.
     lightAhead(vehicle,distance=40){
-      if(weather.snow>=.25)return 'snow';
       const x=vehicle.x+Math.sin(vehicle.angle)*distance,y=vehicle.y+Math.cos(vehicle.angle)*distance;
+      if(weather.snowAt(x,y)>=.25)return 'snow';
       const spot=map.fuelNear(x,y,60);
       if(!spot)return 'none';
       if(weather.moist(spot.x,spot.y)>igniters.flame)return 'wet';

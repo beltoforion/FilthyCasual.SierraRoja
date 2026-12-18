@@ -75,7 +75,18 @@ assert.equal(map.height(250,0),0,'ohne Einschlag bleibt der Boden');
   assert.equal(meteors.dropAt(800,0,0),'water','über Wasser fällt kein Meteor');
   assert.equal(meteors.dropAt(x,y,0),true);
   assert.equal(map.height(x,y,fallTime-.01),0,'vor dem Einschlag ist der Boden unverändert');
-  for(let t=0;t<fallTime+1;t+=1/60){meteors.step(1/60,t);dust.step(1/60)}
+  for(let t=0;t<fallTime+1;t+=1/60){
+    meteors.step(1/60,t);dust.step(1/60);
+    if(t<fallTime){
+      const full={count:2048,records:new Float32Array(16*2048)};
+      const {count,records}=meteors.pack(full);
+      assert.equal(count,2048);
+      const head=16*(count-6);
+      assert.equal(records[head+15],M.wheelDust);
+      assert.ok(records[head+3]>.9&&records[head+12]>1);
+      assert.ok(records[head+2]<records[16*(count-1)+2]);
+    }
+  }
   assert.ok(dust.pack().count>500,'Feuer, Staub und Brocken aus dem Partikelvorrat');
   const depth=map.height(x,y);
   assert.ok(depth< -1.8&&depth> -3.5,`Kratertiefe ${depth.toFixed(2)} m`);

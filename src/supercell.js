@@ -15,7 +15,7 @@
 //
 // The storm darkens the land and the sky around it: under the cell it is dark
 // with a greenish grey light, the dark fades out over two kilometres, and
-// further away the weather is as the buttons say (cellGloom in the shader).
+// further away the weather is as the buttons say (aerialPerspective in lighting.js).
 // Within 60 m of the tornado the wind pushes the car (tornadoWind, physics.js),
 // and along its way it leaves a trail of devastation in the impact map, which the
 // world remembers (storm-track.js, meteor.js). All of it only while the Supercell
@@ -176,7 +176,7 @@ export function makeSupercell(surface){
     // Broad veils of rain that hide the land behind the core.
     const a=rand(0,6.3),r=600*Math.sqrt(rand(0,1)),x=rainCentre[0]+r*Math.cos(a),y=rainCentre[1]+r*Math.sin(a);
     const ground=surface(x,y),top=z0+H.base+20,s=rand(140,220);
-    put(x,y,(ground+top)/2,s,s*.9,(top-ground)*.45,parts.rain,0,yaw(a),grey(rand(.26,.34),green),.45);
+    put(x,y,(ground+top)/2,s,s*.9,(top-ground)*.45,parts.rain,0,yaw(a),grey(rand(.26,.34),green),.10);
   }
   for(let i=0;i<120;i++){
     // A shaft: stacked splats from the base to the ground, slanting with the outflow.
@@ -186,7 +186,7 @@ export function makeSupercell(surface){
     for(let k=0;k<6;k++){
       const f=(k+.5)/6,z=top+(ground-top)*f;
       put(x+Rt[0]*slant*f,y+Rt[1]*slant*f,z,w*rand(.85,1.15),w*rand(.85,1.15),(top-ground)/9,parts.rain,0,yaw(a),grey(v,green),
-        (hail?.42:.36)*(1-.3*f*f));
+        (hail?.27:.18)*(1-.3*f*f));
     }
   }
   backToFront();
@@ -400,20 +400,15 @@ export function supercellUniforms(seconds,eye,weather,groundZ,shift=[0,0,0]){
   flash.x+=shift[0];flash.y+=shift[1];
   const night=weather==='night',storm=weather==='storm',snow=weather==='snow';
   const light=night?1:storm?.62:snow?.95:1,strength=night?.55:storm?.75:snow?.9:1;
-  const day=[.70,.75,.78],dark=[.24,.29,.28];
-  const haze=night?[.025,.035,.05]:storm?[.22,.25,.27]:snow?[.66,.69,.72]:day.map((c,i)=>c+(dark[i]-c)*.75*g);
-  const sky=night?[.012,.016,.022]:storm?[.09,.11,.115]:snow?[.30,.34,.34]:[.13,.165,.16];
-  return {light:[light,strength,g,flash.pulse>.01?flash.pulse:0],flash:[flash.x,flash.y,flash.z,flash.pulse>.01?flash.bolt:-1],haze,sky,
+  return {light:[light,strength,g,flash.pulse>.01?flash.pulse:0],flash:[flash.x,flash.y,flash.z,flash.pulse>.01?flash.bolt:-1],
     on:Math.hypot(eye[0]-gloomCentre[0]-shift[0],eye[1]-gloomCentre[1]-shift[1])<9000};
 }
 
 const f=v=>v.toFixed(3);
-// GLSL: placing the storm's splats (placeStorm), their colour (cellColour) and
-// the dark the storm casts on everything else (cellGloom).
+// GLSL: placing the storm's splats (placeStorm), and their local colour (cellColour).
 export const supercellShader=`
 uniform vec4 cellLight;   // x: light on the storm, y: strength of its dark, z: dark at the eye, w: lightning
 uniform vec4 cellFlash;   // xyz: where it flashes, w: the bolt that strikes (-1 none)
-uniform vec3 cellSky;
 uniform bool cellOn;
 const vec2 cellT=vec2(${f(tornadoSite.x)},${f(tornadoSite.y)}),cellM=vec2(${mesoCentre.map(f)}),cellW=vec2(${wallCentre.map(f)});
 const vec2 cellC=vec2(${rainCentre.map(f)}),cellG=vec2(${gloomCentre.map(f)}),cellF=vec2(${F.map(f)});
@@ -524,8 +519,7 @@ void placeStorm(inout vec4 p,inout vec4 s,inout vec4 q,inout vec4 surface){
   cellNormal=length(outward)>.01?normalize(vec3(normalize(outward)*sqrt(max(0.,1.-up*up)),up)):vec3(0,0,1);
   cellWorld=at;
   float d=distance(at,eye);
-  // Whirled soil and debris the eye is inside would only veil the picture.
-  if(part==6||part==7)p.w*=smoothstep(1.2,3.5,d/max(s.x,.5))*(part==7?smoothstep(12.,30.,d):1.);
+  if(part==7)p.w*=smoothstep(12.,30.,d);
   // Placed round the eye as every cloud is (s.w 2), at its place in the world.
   p.xyz=at-eye;
   s.w=2.;
@@ -537,15 +531,11 @@ vec3 cellColour(vec3 albedo,vec3 lamp){
   if(cellPart>=8)return albedo*1.6;
   vec3 sun=normalize(sunDirection);
   float direct=max(0.,dot(cellNormal,sun))*cellSunlit,skylight=.5+.5*cellNormal.z;
-  // With the light model on, in the light of the hour (lighting.js): at a low sun the storm
-  // darkens with the land and its sunlit tops take the sun's colour; at noon as before.
-  vec3 ambient=vec3(1),sunlight=vec3(1.,.95,.86);
-  if(litSwitch.x>.5&&!night){
-    ambient=pow(max(litSky+litSun*max(sun.z,0.),vec3(0))/max(.01,litLevel.x),vec3(1./2.2));
-    sunlight=pow(max(litSun,vec3(0))/max(.01,litLevel.x),vec3(1./2.2));
-  }
-  vec3 c=albedo*((vec3(.36,.39,.40)+vec3(.24,.27,.29)*skylight)*ambient+sunlight*direct)*cellLight.x*(cellPart==6?.75:1.);
-  if(night)c=albedo*vec3(.030,.038,.052);
+  // The same daylight as the other clouds. Local contrast comes from
+  // the rotating faces. The composite supplies the shadow of the anvil.
+  vec3 c=albedo*(.82+.38*skylight+direct)*cellLight.x;
+  if(night)c=albedo*vec3(.04,.05,.07);
+  else if(litSwitch.x>.5)c=cloudColour(c,direct);
   // (The haze of its distance is the composite's, lighting.js, as for every cloud.)
   if(cellLight.w>.002){
     float k=exp(-distance(cellWorld,cellFlash.xyz)/420.);
@@ -553,39 +543,4 @@ vec3 cellColour(vec3 albedo,vec3 lamp){
   }
   return c+lamp*(night?2.4:.8);
 }
-// What the storm does to every other splat: under it and in the shadow of its anvil
-// the land turns dark and greenish grey; the sky towards it darkens where a
-// sightline meets the height of its base near the storm, and the sun, fair-weather
-// clouds and stars vanish there; lightning lights both.
-void cellGloom(inout vec4 pigment,vec3 world,vec3 delta,bool sky,int m,vec3 lamp){
-  if((m>=M_tailLampLens&&m<=M_brakeGlow)||m==M_trafficTailLamp||m==M_trafficHeadlamp||(m>=M_lightningBolt&&m<=M_lightningBolt2)
-    ||(m>=M_streetlampBulb&&m<=M_streetlampGlow)||(m>=M_beaconLamp&&m<=M_aviationLight))return;
-  float g;vec3 dark,v=normalize(delta);
-  if(sky){
-    float reach=min(${cellHeights.base}./max(v.z,.0001),9000.);
-    g=cellGloomAt(eye.xy+v.xy*reach);
-    // Fair-weather clouds and showers stand at a place of the world (the cloud layer): under
-    // the storm and in the shadow of its anvil they are gone, wherever the eye sees them from.
-    if(m>=M_sunShaft&&m<=M_rainbow){
-      vec2 at=eye.xy+delta.xy;vec3 sun=normalize(sunDirection);
-      g=max(g,max(cellGloomAt(at),.85*cellGloomAt(at+sun.xy/max(.3,sun.z)*700.)));
-    }
-    if(m>=M_sunDisc&&m<=M_rainbow||m==M_star)pigment.a*=1.-g;
-    // The open sky is the air seen to its end: with the haze of the composite on, that darkens it
-    // in the storm's shade as it does the air before the land (lighting.js, hazeGloom).
-    if(litSwitch.y>.5&&!(m>=M_sunShaft&&m<=M_rainbow))g=0.;
-    dark=cellSky*mix(2.3,1.,smoothstep(0.,.45,v.z));
-  }else{
-    vec3 sun=normalize(sunDirection);
-    g=max(cellGloomAt(world.xy),.85*cellGloomAt(world.xy+sun.xy/max(.3,sun.z)*700.));
-    float l=dot(pigment.rgb,vec3(.27,.58,.15));
-    dark=mix(pigment.rgb,vec3(l),.4)*vec3(.34,.40,.37);
-  }
-  g*=cellLight.y;
-  pigment.rgb=mix(pigment.rgb,dark,g);
-  if(!sky)pigment.rgb+=lamp*g*.9;
-  if(cellLight.w>.002){
-    float k=sky?.06+.6*pow(max(0.,dot(v,normalize(cellFlash.xyz-eye))),6.):.9*exp(-distance(world,cellFlash.xyz)/650.);
-    pigment.rgb+=vec3(.62,.67,.80)*cellLight.w*k*max(g,.2);
-  }
-}`;
+`;

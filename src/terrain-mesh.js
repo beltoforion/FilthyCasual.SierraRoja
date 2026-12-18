@@ -103,6 +103,7 @@ uniform highp sampler2DArray cloud;
 uniform int cloudRows;
 uniform vec3 eye,forwardDir;
 uniform int rockMode;
+uniform vec4 weather;
 uniform highp sampler2D terrain;
 uniform highp sampler2D lavaMap;
 uniform vec4 lavaArea,lavaRect;
@@ -123,7 +124,8 @@ out float geology;
 uniform vec4 grid,fireArea;
 uniform vec3 rightDir,upDir;
 uniform vec2 zoom,gridEye;
-out vec3 where,soil,normal,changes;
+out vec3 where,soil,normal;
+out vec4 changes;
 out vec2 road;
 ${bedDeclarations}
 ${healShader}
@@ -138,7 +140,7 @@ vec4 project(vec3 p){
 void main(){
   if(rockMode!=0){
     where=position;soil=pigment;normal=rockNormal;road=vec2(32.,0.);
-    changes=vec3(0,0,1);geology=0.;
+    changes=vec4(0,0,1,bedMoved?waterField(position.xy).a:weather.z);geology=0.;
     gl_Position=project(where);
     return;
   }
@@ -159,11 +161,11 @@ void main(){
   ivec2 e=ivec2(1,0);
   vec2 slope=vec2(readCell(ij+e).x-readCell(ij-e).x,readCell(ij+e.yx).x-readCell(ij-e.yx).x)/(2.*grid.z);
   vec2 uv=(xy-vec2(${x0}.,${y0}.))/${dx}.;
-  float sediment=0.;
+  float sediment=0.,pack=bedMoved?0.:weather.z;
   if(bedMoved&&all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(${nx-1}.,${ny-1}.)))){
     vec4 patchInfo=bedPatch(uv);
-    z+=bedOffset(uv,patchInfo);
-    sediment=waterField(xy).r;
+    vec3 land=bedSurface(uv,patchInfo);
+    z+=land.x;sediment=land.y;pack=land.z;
     if(patchInfo.y>0.)sediment*=1.-smoothstep(.0,.5,-road.x);
   }
   impactAt(xy,.35);
@@ -189,7 +191,7 @@ void main(){
     if(all(greaterThanEqual(p,ivec2(0)))&&all(lessThan(p,textureSize(fireMap,0))))
       burnt=max(burnt,step(.001,texelFetch(fireMap,p,0).b));
   }
-  changes=vec3(sediment,burnt,keep);
+  changes=vec4(sediment,burnt,keep,pack);
   if(impactCore>.4)road.x=8.;
   normal=normalize(vec3(-slope-impactSlope,1));
   where=vec3(xy,z);
@@ -199,7 +201,8 @@ void main(){
 const fragment=`#version 300 es
 ${common}
 ${bedDeclarations}
-in vec3 where,soil,normal,changes;
+in vec3 where,soil,normal;
+in vec4 changes;
 in vec2 road;
 in float geology;
 uniform float distantOnly;
@@ -212,7 +215,6 @@ vec2 coastBounds(int i){
   return texelFetch(terrain,ivec2(i%${pitch},${pitch*meshSteps.length}+i/${pitch}),0).xy;
 }
 uniform vec3 sunDirection,litSky,litSun,litGround,horizon,car,heading;
-uniform vec4 weather;
 uniform float lamps,storm;
 uniform vec2 trackWindow;
 uniform int trackOffset;
@@ -297,7 +299,7 @@ void main(){
   tint=mix(tint,vec3(.39,.30,.21),.68*smoothstep(.015,.3,changes.x));
   tint*=1.-.32*smoothstep(.03,.6,-changes.x);
   tint*=1.-.69*changes.y;
-  float snow=weather.z,wet=weather.y;
+  float snow=changes.w,wet=weather.y;
   if(trackOffset>=0&&d<74.){
     vec2 g=xy/${trackCell}-.5;
     ivec2 c=ivec2(floor(g));
@@ -332,7 +334,7 @@ void main(){
       }
     }
   }
-  tint=mix(tint,vec3(.89,.92,.95),snow*smoothstep(.38,.88,n.z));
+  tint=mix(tint,vec3(.93,.96,.99),snow*smoothstep(.08,.58,n.z)*(1.-.19*asphalt));
   float direct=max(0.,dot(n,sunDirection))*(1.-terrainShade(where));
   vec3 light=mix(litGround,litSky,.5+.5*n.z)+litSun*direct;
   tint*=weather.w>0.?vec3(.13,.17,.22)*(.65+.35*direct):pow(max(vec3(.001),light/max(.01,weather.x)),vec3(1./2.2));

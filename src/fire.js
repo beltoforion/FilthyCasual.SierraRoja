@@ -97,7 +97,7 @@ export const calm={wind:()=>[0,0],moist:()=>0,slope:()=>[0,0],snow:0,dry:1};
 // (fire-world.js: lightning, lava, a volcano's bombs).
 export const energies={flame:.7,ember:.45};
 // How wet a cell is for the fire, by the weather `env`.
-const wetness=(env,x,y,t)=>env.snow>=.25?1:env.moist(x,y,t);
+const wetness=(env,x,y,t)=>(env.snowAt?.(x,y)??env.snow)>=.25?1:env.moist(x,y,t);
 
 // The fire map over the rectangle box ({x0,y0,nx,ny} in cells of fireCell metres).
 // fuelOf(x,y) names the fuel of a cell (an index into fuels, 0: does not burn);

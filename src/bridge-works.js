@@ -378,7 +378,7 @@ function buildOldBridge(land,route,works,kit,rand){
   // The water mirrors the bridge; rain does not fall under it.
   for(let u=0;u<=L;u+=2.5)works.shade(...at3(f,u,0,0).slice(0,2),3,zd(u)+parapet,0);
   const corners=[at3(f,from,-W-2.2,0),at3(f,from,W+2.2,0),at3(f,to,-W-2.2,0),at3(f,to,W+2.2,0)];
-  route.rainShelters?.push([Math.min(...corners.map(c=>c[0])),Math.min(...corners.map(c=>c[1])),Math.max(...corners.map(c=>c[0])),Math.max(...corners.map(c=>c[1])),zd(L/2)]);
+  route.rainShelters?.push(Object.assign([Math.min(...corners.map(c=>c[0])),Math.min(...corners.map(c=>c[1])),Math.max(...corners.map(c=>c[0])),Math.max(...corners.map(c=>c[1])),zd(L/2)],{openBelow:true}));
 }
 
 // ---- Timber --------------------------------------------------------------------------
@@ -562,7 +562,7 @@ function buildLakeLanding(land,route,works,kit,rand){
     const post=posts.reduce((a,s)=>Math.abs(s-u-1.2*bow)<Math.abs(a-u-1.2*bow)?s:a);
     land.stroke(at3(f,u+1.75*bow,d.half+.95,level+.5),at3(f,post,d.half-.1,zd+.45),.012,rope,.95);
   }
-  route.rainShelters?.push(boxOf([at3(f,0,-d.half,0),at3(f,0,d.half,0),at3(f,L,-d.half,0),at3(f,L,d.half,0)],zd));
+  route.rainShelters?.push(Object.assign(boxOf([at3(f,0,-d.half,0),at3(f,0,d.half,0),at3(f,L,-d.half,0),at3(f,L,d.half,0)],zd),{openBelow:true}));
 
   // The boathouse beside it: boards on a timber frame over a wet dock, a roof of corrugated
   // iron, the water side open. A plank walk leads to its side door from the jetty.
@@ -689,7 +689,7 @@ function buildLakeLanding(land,route,works,kit,rand){
   const wall=(ua,va,ub,vb)=>{const n=Math.ceil(Math.hypot(ub-ua,vb-va)/.8);for(let i=0;i<=n;i++)works.solid(...at3(f,ua+(ub-ua)*i/n,va+(vb-va)*i/n,0).slice(0,2),.45,level-5,ridge)};
   wall(u0,v0,u1,v0);wall(u0,v1,u1,v1);wall(u0,v0,u0,v1);wall(u1,v0,u1,vc-door-.3);wall(u1,vc+door+.3,u1,v1);
   for(const [u,v] of [[u0+2,vc],[u0+4.7,vc],[u0+7.4,vc]])works.shade(...at3(f,u,v,0).slice(0,2),3.5,ridge-.5,0);
-  route.rainShelters?.push(boxOf([at3(f,u0,v0,0),at3(f,u0,v1,0),at3(f,u1,v0,0),at3(f,u1,v1,0)],ridge));
+  route.rainShelters?.push(Object.assign(boxOf([at3(f,u0,v0,0),at3(f,u0,v1,0),at3(f,u1,v0,0),at3(f,u1,v1,0)],ridge),{openBelow:true}));
   return {level};
 }
 const boxOf=(points,top)=>[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1])),top];
@@ -797,7 +797,7 @@ function buildTarnPier(land,route,works,kit,rand){
   const p=at3(f,d.length-4.2,-d.half-.85,0);
   skiff(land,works,kit,rand,p[0],p[1],f.ux,f.uy,level,{length:3.4,beam:.62,paint:rgb('6b7f86'),sheer:rgb('d7d2c2')});
   land.stroke(at3(f,d.length-2.6,-d.half-.85,level+.48),at3(f,d.length-2.6,-d.half+.1,zd+.45),.012,rope,.95);
-  route.rainShelters?.push(boxOf([at3(f,0,-d.half,0),at3(f,0,d.half,0),at3(f,d.length,-d.half,0),at3(f,d.length,d.half,0)],zd));
+  route.rainShelters?.push(Object.assign(boxOf([at3(f,0,-d.half,0),at3(f,0,d.half,0),at3(f,d.length,-d.half,0),at3(f,d.length,d.half,0)],zd),{openBelow:true}));
   // A cairn where the path comes down to the water.
   const c=at3(f,-4.5,3.4,0),granite=['a39e94','b3aea3','928d84','c0bbb0'].map(rgb);
   // A heap of field stones, layer on layer, each ring drawn in and bedded on the gaps below.

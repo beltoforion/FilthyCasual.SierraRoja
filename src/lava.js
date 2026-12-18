@@ -583,8 +583,8 @@ export function makeLavaMap({x0,y0,n=lavaSide,rows=n,cell=lavaCell,blockX=0,bloc
   // depth) and up to 64 cells where it rose.
   function takeSteam(){const out={amount:steamed,cells:steamCells.splice(0)};steamed=contacts=0;return out}
   // The k-th cell with molten lava (k below map.flowing), for the fumes over the flows.
-  const liveCell=k=>live[k];
-  Object.assign(map,{at,centre,land,liveCell,pour,heap,churn,shown,step,advance,height,thickness,stateAt,molten,takeFresh,setWall,takeTiles,allTiles,takeCoarse,
+  const liveCell=k=>live[k],coolCell=k=>cooling[k];
+  Object.assign(map,{at,centre,land,liveCell,coolCell,pour,heap,churn,shown,step,advance,height,thickness,stateAt,molten,takeFresh,setWall,takeTiles,allTiles,takeCoarse,
     beginHeal,endHeal,quench,setWater,takeSteam,water,takeChanges,restore,clear,reground,spill,soften});
   return map;
 }

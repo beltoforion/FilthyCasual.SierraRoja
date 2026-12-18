@@ -9,14 +9,17 @@ export function makeTimeLapse(clock=()=>performance.now()){
     if(rate>1)lastFast=rate;
     elapsed=advanced=0;actual=rate;
   }
-  function frame(seconds,step){
+  function frame(seconds,step,waiting=false){
     const start=clock();
     let remaining=Math.min(.1,seconds)*rate,total=0;
+    // Finish a sliced update before accepting another accelerated tick.
+    // A zero-time frame still polls the camera, draws and services water.
+    if(waiting&&rate>1){step(0);remaining=0}
     while(remaining>1e-8){
       const dt=Math.min(.1,remaining);
-      step(dt);
+      const busy=step(dt)===false;
       total+=dt;remaining-=dt;
-      if(remaining>1e-8&&clock()-start>=18)break;
+      if(busy||remaining>1e-8&&clock()-start>=12)break;
     }
     elapsed+=seconds;advanced+=total;
     if(elapsed>=.85){

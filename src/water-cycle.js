@@ -1,3 +1,6 @@
+import {finishSteps} from './engine/steps.js';
+import {floodDepth} from './tsunami-flow.js';
+import {makeTemperature} from './temperature.js';
 import {advanceDrought} from './bank-habitat.js';
 import {makeWaterAir,mmPerHour} from './water-air.js';
 
@@ -12,46 +15,66 @@ const evaporation=5.2*mmPerDay,uptake=24*mmPerHour,percolation=34*mmPerDay;
 // runoff. In quiet weather the inertia-free limit needs only one step/s.
 // The channel solver moves in-bank storage. Overbank water can leave
 // across any submerged saddle. The sea is an open boundary in the slow regime.
-export function makeWaterCycle(flow,{reserve,marine,permeability}){
+export function makeWaterCycle(flow,{reserve,marine,permeability,lava,route}){
   const {bed,depth,vx,vy,nx,ny,dx}=flow,n=depth.length;
   const field=()=>new Float32Array(n);
   const wetTime=field(),quietTime=field(),soil=new Float64Array(n),delta=field(),snow=new Float64Array(n);
   const marshAge=field(),marshStage=field();
-  const air=makeWaterAir(flow);
+  const air=makeWaterAir(flow),temperature=makeTemperature(flow,air,lava,route);
+  let snowPresent=false,snowFalling=false;
   // Fluxes across the model boundary, in cell-metres. Multiplying by
   // dx² gives cubic metres. Phase changes are internal transfers.
   const budget={precipitation:0,groundwater:0,ocean:0,springs:0};
-  function weather(dt,forcing={}){
-    const {storm,snow:freezing,night}=forcing;
-    air.advance(dt,forcing);
-    const demand=freezing?0:evaporation*dt*(night ? .4 : 1)*(storm ? .08 : 1);
-    const thaw=freezing?0:dt*mmPerHour*(storm?2:night ? .2 : 1);
-    let wet=false,precipitation=0,groundwater=0,ocean=0;
-    for(let k=0;k<n;k++){
+  function weather(dt,forcing){return finishSteps(weatherSteps(dt,forcing))}
+  function* weatherSteps(dt,forcing={}){
+    const {storm,night}=forcing;
+    const precipitation=air.advance(dt,forcing);
+    const demand=evaporation*dt*(night ? .4 : 1)*(storm ? .08 : 1);
+    if(precipitation||snowPresent)yield* temperature.update(forcing,snowPresent);
+    const state={wet:false,packLeft:false,flakes:false};
+    // Keep the numeric loop outside the generator. A full-island thaw
+    // can pause between strips when the normal frame budget runs out.
+    const strip=32768;
+    for(let start=0;start<n;start+=strip){
+      if(start)yield;
+      applyWeather(start,Math.min(n,start+strip),dt,demand,state);
+    }
+    snowPresent=state.packLeft;snowFalling=state.flakes;
+    return state.wet;
+  }
+  function applyWeather(start,end,dt,demand,state){
+    let packLeft=false,flakes=false,wet=false,precipitation=0,groundwater=0,ocean=0;
+    for(let k=start;k<end;k++){
       const tile=air.tiles[k],input=air.external[tile]+air.rain[tile];
       precipitation+=air.external[tile];
+      const frozen=input>0&&temperature.airAt(k)<0;
+      const loss=frozen?0:demand;
       if(marine[k]){
         // In the open sea the reservoir replenishes evaporation and
         // absorbs precipitation without changing the mean boundary level.
-        const moisture=Math.min(depth[k],demand);
-        air.vapour[tile]+=moisture;ocean+=input-moisture;
+        const moisture=Math.min(depth[k],loss);
+        air.vapour[tile]+=moisture;ocean+=input+snow[k]-moisture;snow[k]=0;
         continue;
       }
       let h=depth[k];
       if(h===0&&!input&&!soil[k]&&!snow[k]&&!wetTime[k]&&!quietTime[k]&&!reserve[k])continue;
-      if(freezing)snow[k]+=input;
+      if(frozen){snow[k]+=input;flakes=true}
       else h+=input;
-      // The pack stores water equivalent, not visual snow thickness.
-      // Rain on snow and warm daylight release meltwater more rapidly.
-      const melt=Math.min(snow[k],thaw);
-      snow[k]-=melt;h+=melt;
+      if(snow[k]>0){
+        // Rain washes away 0.6 mm of snow water equivalent per mm of rain,
+        // even on frozen ground. Overbank water carries off the entire pack.
+        const wash=frozen?0:.6*input;
+        const released=h-reserve[k]>floodDepth?snow[k]:Math.min(snow[k],wash+dt*temperature.thaw(k));
+        snow[k]-=released;h+=released;
+        if(snow[k]>0)packLeft=true;
+      }
       const p=permeability[k],capacity=.018+.035*p;
       const infiltration=Math.min(h,Math.max(0,capacity-soil[k]),dt*uptake*p);
       soil[k]+=infiltration;h-=infiltration;
       const drainage=Math.min(soil[k],dt*percolation*p*p);
       soil[k]-=drainage;groundwater+=drainage;
-      const surfaceLoss=Math.min(h,demand);
-      const soilLoss=Math.min(soil[k],(demand-surfaceLoss)*.22);
+      const surfaceLoss=Math.min(h,loss);
+      const soilLoss=Math.min(soil[k],(loss-surfaceLoss)*.22);
       h-=surfaceLoss;soil[k]-=soilLoss;
       air.vapour[tile]+=surfaceLoss+soilLoss;
       // The in-bank reserve only limits lateral runoff. It cannot
@@ -60,8 +83,8 @@ export function makeWaterCycle(flow,{reserve,marine,permeability}){
       if(reserve[k]>h)reserve[k]=h;
       if(h-reserve[k]>.001)wet=true;
     }
+    state.packLeft||=packLeft;state.wet||=wet;state.flakes||=flakes;
     budget.precipitation+=precipitation;budget.groundwater+=groundwater;budget.ocean+=ocean;
-    return wet;
   }
 
   // At most a fifth of the donor's available column per face. Equal
@@ -120,5 +143,13 @@ export function makeWaterCycle(flow,{reserve,marine,permeability}){
       }else marshStage[k]=marshAge[k]=0;
     }
   }
-  return {weather,runoff,exposure,soil,wetTime,quietTime,marshAge,marshStage,snow,air,budget};
+  return {weather,weatherSteps,runoff,exposure,soil,wetTime,quietTime,marshAge,marshStage,snow,air,budget,temperature,
+    get snowFalling(){return snowFalling},
+    snowingAt(k){
+      const t=air.tiles[k];
+      return air.external[t]+air.rain[t]>0&&temperature.airAt(k)<0;
+    },
+    addSnow(k,h){snow[k]+=h;snowPresent=true},
+    get snowPresent(){return snowPresent},
+    restoreSnow(pack){snow.set(pack);snowPresent=snow.some(h=>h>0)}};
 }

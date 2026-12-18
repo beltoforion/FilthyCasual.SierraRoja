@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {snowCoverage} from '../src/water-air.js';
 import {makeWaterCycle} from '../src/water-cycle.js';
 import {makeWaterSystem,moveSediment} from '../src/tsunami.js';
 import {makeWetland} from '../src/wetland.js';
@@ -26,9 +27,15 @@ function basin(initial=0){
 const centre=9*nx+8;
 {
   const {cycle,flow,run}=basin();
-  run(180,{snow:true});
+  run(30,{snow:true});
+  assert.ok(snowCoverage(cycle.snow[centre])>.4);
+  run(150,{snow:true});
+  assert.ok(snowCoverage(cycle.snow[centre])>.999);
   assert.ok(Math.abs(cycle.snow[centre]-.00018)<1e-10&&flow.depth.every(x=>!x));
-  run(650,{});
+  run(60,{});
+  assert.ok(snowCoverage(cycle.snow[centre])>.9&&snowCoverage(cycle.snow[centre])<1);
+  run(590,{});
+  assert.equal(snowCoverage(cycle.snow[centre]),0);
   assert.ok(cycle.soil[centre]>0&&cycle.snow.every(x=>!x));
   assert.ok(cycle.air.vapour.some(x=>x>0));
   assert.ok(cycle.air.cloud.every(x=>!x),'three minutes of snow cannot saturate dry air');
@@ -160,3 +167,27 @@ const centre=9*nx+8;
   assert.equal(sliced.airVersion,version+3);
 }
 console.log('Rain, melt, runoff, storage, vapour, wetlands, erosion and restoration passed');
+
+// Active waves used to force the entire weather/erosion tick synchronously.
+// A switch to a small frame budget must publish the same final state and
+// must never interpolate back towards the previous surface during a slice.
+{
+  const route={ground:x=>x>760?-10:1,nearest:()=>({d:20,half:2})};
+  const direct=makeWaterSystem(route),sliced=makeWaterSystem(route);
+  for(const w of [direct,sliced]){
+    w.start(15);while(!w.water)w.step(0);
+    w.step(.99,{storm:true});
+  }
+  direct.step(.01,{storm:true});
+  const old=sliced.version;
+  sliced.step(.01,{storm:true},0);
+  assert.ok(sliced.updating);
+  assert.equal(sliced.version,old);
+  assert.equal(sliced.mix,1);
+  let count=0;
+  while(sliced.updating&&++count<80)sliced.step(0,{storm:false},0);
+  assert.ok(count>4&&count<80);
+  assert.equal(sliced.version,direct.version);
+  assert.deepEqual(sliced.water,direct.water);
+  assert.deepEqual(sliced.takeWater().depth,direct.takeWater().depth);
+}

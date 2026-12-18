@@ -19,7 +19,7 @@ mat3 boxNormals(vec3 ax,vec3 ay,vec3 az,vec3 toEye){
   vec3 n0=normalize(ax),n1=normalize(ay),n2=normalize(az);
   return mat3(dot(n0,toEye)<0.?-n0:n0,dot(n1,toEye)<0.?-n1:n1,dot(n2,toEye)<0.?-n2:n2);
 }
-float boxSnowOn(float up){return mix(boxSnow.x,boxSnow.y,smoothstep(.35,.93,max(0.,up)));}
+float boxSnowOn(float up){return mix(boxSnow.x,boxSnow.y,smoothstep(.12,.65,max(0.,up)));}
 // Colour factors of a box's faces: face "chief" (boxFacing, one of the three in n) was lit by the
 // light hook with all it knows; the other two take the sun, sky and ground light of their own
 // normals relative to it, and their own share of snow. The chief's own light is one of the three,

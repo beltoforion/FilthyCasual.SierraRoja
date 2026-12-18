@@ -607,7 +607,7 @@ export function* addSuspensionBridgeSteps(land,route,works){
   // group, and their tops are the deck, under which no rain falls.
   for(let u=house.rear;u<L-house.rear;u+=25.4){if(due())yield;
     const p=at(u,-10.2,0),q=at(Math.min(u+25.4,L-house.rear),10.2,0);
-    route.rainShelters?.push([Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1]),deckZ(u+12.7)-.4,bridgeGroup]);
+    route.rainShelters?.push(Object.assign([Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1]),deckZ(u+12.7)-.4,bridgeGroup],{openBelow:true}));
   }
   // Nothing grows where the anchorage houses stand: no tufts (ground-cover.js, as on open water)
   // and no wild plants (wilds.js) that would show through or over their walls.

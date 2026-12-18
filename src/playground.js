@@ -21,7 +21,7 @@ export function makeMeteorShower(meteors,{count=6,lead=1.3}={}){
         let done='water';
         // Into the sea none falls: the place is tried on the other side, then nearer.
         for(const [d,l] of [[far,side],[far,-side],[.6*far,0]]){
-          done=meteors.dropAt(vehicle.x+fx*d+fy*l,vehicle.y+fy*d-fx*l,now,fx,fy);
+          done=meteors.dropAt(vehicle.x+fx*d+fy*l,vehicle.y+fy*d-fx*l,now,fx,fy,undefined,vehicle.eyeHeight);
           if(done!=='water')break;
         }
         if(done==='busy')return;

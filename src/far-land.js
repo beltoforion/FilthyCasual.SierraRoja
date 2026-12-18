@@ -3,7 +3,7 @@
 import {shoreline} from './regions.js';
 import {cliffShore} from './cliffs.js';
 import {highlandForest} from './wilds.js';
-import {biomes} from './biomes.js';
+import {biomes,stands} from './biomes.js';
 import {packSplat,recordFloats} from './engine/splat-format.js';
 import {M} from './materials.js';
 
@@ -17,12 +17,6 @@ export const farRise=[18,55];
 // Height above the ground that the choice of detail ignores, so that no camera of a car changes it.
 const lodFree=12;
 
-// The trees of open country as single crowns (the recipes of wilds.js, seen from afar):
-// trees per hectare, radius and height of a crown in metres, and its colours.
-const stands={desert:[4,1.3,3,[[.30,.36,.22]]],badlands:[5,1.6,3.4,[[.25,.30,.20]]],savanna:[6,3.8,5.5,[[.36,.42,.20],[.42,.44,.22]]],
-  lavender:[12,2.6,7.5,[[.13,.17,.10],[.16,.21,.12],[.11,.17,.10],[.20,.24,.14]]],pines:[30,3.4,11,[[.13,.22,.11],[.17,.26,.12],[.20,.27,.13]]],
-  blossom:[14,3.2,5.5,[[.86,.66,.72],[.90,.76,.80],[.24,.34,.16]]],autumn:[21,3,10,[[.80,.55,.15],[.78,.36,.12],[.70,.46,.14]]],
-  snow:[11,2.3,11,[[.10,.17,.12],[.13,.20,.14],[.20,.25,.22]]]};
 const stand=biomes.map(b=>stands[b.key]??[0,1,1,[[0,0,0]]]);
 function hash(ix,iy,n){
   let h=Math.imul(ix,374761393)^Math.imul(iy,668265263)^Math.imul(n+1,1274126177);

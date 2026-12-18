@@ -54,8 +54,8 @@ export function addMarket(cloud,route,height,obstacle){
         add(u,v,border,.13,.06,.153,shade(c,.84));
       }
     }
-    route.rainShelters.push([cx-Math.abs(Math.cos(a))*hx-Math.abs(Math.sin(a))*hy,cy-Math.abs(Math.sin(a))*hx-Math.abs(Math.cos(a))*hy,
-      cx+Math.abs(Math.cos(a))*hx+Math.abs(Math.sin(a))*hy,cy+Math.abs(Math.sin(a))*hx+Math.abs(Math.cos(a))*hy,height(cx,cy)+eave+ridge]);
+    route.rainShelters.push(Object.assign([cx-Math.abs(Math.cos(a))*hx-Math.abs(Math.sin(a))*hy,cy-Math.abs(Math.sin(a))*hx-Math.abs(Math.cos(a))*hy,
+      cx+Math.abs(Math.cos(a))*hx+Math.abs(Math.sin(a))*hy,cy+Math.abs(Math.sin(a))*hx+Math.abs(Math.cos(a))*hy,height(cx,cy)+eave+ridge],{openBelow:true}));
     const front=.49*hy;
     for(const u of [-hx+.37,hx-.37])for(const v of [front-.35,front+.35])line(u,v,foot(u,v),u,v,.92,.056,wood);
     for(let u=-hx+.20;u<hx-.16;u+=.20){

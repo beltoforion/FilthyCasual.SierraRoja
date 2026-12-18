@@ -23,8 +23,8 @@ const source=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
   assert.deepEqual(drawn,['dome:0','land:4','v:1','v:2','cumulus:7','rain:7'],
     'die Wolken kommen nach dem Land und dem Volumen, nicht als Kulisse davor');
   assert.equal(pipeline.passNames.includes('clouds'),true,'die Wolkenschicht ist ein eigener Durchgang');
-  // Two depth passes for the layer (one per group) and the composite.
-  assert.equal(gl.calls.filter(c=>c[0]==='drawArrays').length,3,'vor jeder Gruppe die Tiefe der Szene, dann das Composite');
+  // The same scene depth for every group, then the composite.
+  assert.equal(gl.calls.filter(c=>c[0]==='drawArrays').length,2,'eine Szenentiefe für alle Gruppen, dann das Composite');
 }
 { // Without float buffers there is no layer: the game paints its clouds with the sky.
   const stages=[{name:'clouds',mode:'layer'}];
@@ -35,8 +35,7 @@ const source=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
 }
 { // The splat shader fades a layer splat out before the surface in front of it, over its own size.
   const {fragment}=buildSplatShader({});
-  assert.match(fragment,/alpha\*=smoothstep\(0\.,layerSoft,scene\.r-depth\)/,'weich ausgeblendet vor dem Land, nicht hart abgeschnitten');
-  assert.match(fragment,/1\.-scene\.b\*smoothstep\(0\.,layerSoft,depth-scene\.g\)/,'hinter den Wolken gedämpft nach ihrer Deckung, ohne Schwelle');
+  assert.match(fragment,/alpha\*=smoothstep\(0\.,layerSoft,scene-depth\)/,'weich ausgeblendet vor dem Land, nicht hart abgeschnitten');
   // The composite hazes the layer by its own depth, not by the depth of the land behind it.
   const glsl=composite({});
   assert.match(glsl,/float far=cover\.r\/max\(cover\.g/,'die Schicht kennt ihre eigene Tiefe');

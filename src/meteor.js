@@ -12,7 +12,8 @@
 import {makeRebuilding} from './rebuilding.js';
 import {shoreline} from './regions.js';
 import {healTimes,healKeep} from './heal.js';
-import {boxType} from './engine/splat-format.js';
+import {boxType,towards,writeSplat} from './engine/splat-format.js';
+import {M} from './materials.js';
 
 export const impactCell=3,recentLimit=4,felledLimit=2;
 // Seconds the meteor falls, and the radius of a crater [m].
@@ -642,6 +643,12 @@ export function makeImpactMap(route,{cell=impactCell,margin=260}={}){
 }
 
 // The falling meteors and their blast, drawn with the particles of the wheel dust.
+// Offset along the wake, radius, length, opacity and radiance.
+const streak=[
+  [0,1.55,2.1,.99,[3.5,2.9,1.6]],[0,2.9,3.8,.29,[2.8,1.25,.25]],
+  [4,1.42,3.6,.89,[3.2,1.8,.43]],[11,1.23,5.6,.82,[3.1,1.15,.22]],
+  [21,.98,8,.69,[2.9,.75,.14]],[35,.73,10,.42,[2.1,.44,.10]]
+];
 export function makeMeteors(route,dust,map=route.impacts){
   const flying=[];
   let flash=0,shake=0,seed=7,flashAt=[0,0,0];
@@ -651,9 +658,9 @@ export function makeMeteors(route,dust,map=route.impacts){
   function drop(vehicle,now,distance=50){
     const fx=Math.sin(vehicle.angle),fy=Math.cos(vehicle.angle);
     const x=vehicle.x+fx*distance,y=vehicle.y+fy*distance;
-    return dropAt(x,y,now,fx,fy);
+    return dropAt(x,y,now,fx,fy,undefined,vehicle.eyeHeight);
   }
-  function dropAt(x,y,now,fx=0,fy=1,r=craterRadius*(.9+.2*rand())){
+  function dropAt(x,y,now,fx=0,fy=1,r=craterRadius*(.9+.2*rand()),eyeHeight=0){
     // Nor into a lake or river (riverscape.js).
     if(shoreline(y)-x<r+6||route.inlandWater?.(x,y)?.depth>.3)return 'water';
     map.settle(now);
@@ -661,9 +668,11 @@ export function makeMeteors(route,dust,map=route.impacts){
     const z=route.surface(x,y);
     // It comes in from far ahead and a little to the right, low enough that the
     // chase camera sees it streak down.
-    const from=[x+fx*250+fy*60,y+fy*250-fx*60,z+95];
+    const from=[x+fx*250+fy*60,y+fy*250-fx*60,Math.max(z+95,eyeHeight+68)];
     const impact=map.stamp(x,y,r,now+fallTime);
-    flying.push({impact,from,to:[x,y,z],last:null,hit:false});
+    const to=[x,y,z],distance=Math.hypot(from[0]-x,from[1]-y,from[2]-z);
+    const axis=from.map((v,i)=>(v-to[i])/distance);
+    flying.push({impact,from,to,axis,rotation:towards(axis),last:null});
     return true;
   }
   function burst(m){
@@ -698,11 +707,29 @@ export function makeMeteors(route,dust,map=route.impacts){
       for(let k=0;k<steps;k++){
         const f=(k+rand())/steps,q=last.map((a,i)=>a+(p[i]-a)*f);
         dust.burst('fire',q[0],q[1],q[2],rand(-1,1),rand(-1,1),rand(-1,1),[2.8,1.6,.6],1,rand(1.2,2));
-        if(k%2===0)dust.burst('smoke',q[0]+rand(-.5,.5),q[1]+rand(-.5,.5),q[2],rand(-.5,.5),rand(-.5,.5),rand(0,.6),[.42,.40,.38],2,rand(1.2,2));
+        if(k%2===0)dust.burst('smoke',q[0]+rand(-.5,.5),q[1]+rand(-.5,.5),q[2],rand(-.5,.5),rand(-.5,.5),rand(0,.6),[.42,.40,.38],.55,rand(.65,1.15));
       }
       m.last=p;
       if(s>=1){burst(m);flying.splice(n,1)}
     }
+  }
+  // Keep the head and its tapering hot wake together even at low frame
+  // rates. A fresh particle fades in over 90 ms, by which time the head
+  // has travelled up to 28 m. Reserve the last records in the dust upload
+  // for the instantaneous streak, even during overlapping impact bursts.
+  function pack(particles){
+    if(!flying.length)return particles;
+    const records=particles.records;
+    let count=Math.min(particles.count,records.length/16-streak.length*flying.length);
+    for(const {last,axis,rotation} of flying){
+      if(!last)continue;
+      for(const [offset,width,length,opacity,colour] of streak){
+        const position=last.map((v,i)=>v+axis[i]*offset);
+        writeSplat(records,count++,{position,axes:[width,width,length],rotation,colour,opacity,material:M.wheelDust});
+      }
+    }
+    particles.count=count;
+    return particles;
   }
   // Camera shake [m] for a camera at (x,y): strongest close to the blast.
   function shakeAt(x,y,now){
@@ -712,7 +739,7 @@ export function makeMeteors(route,dust,map=route.impacts){
     const k=shake*.55*Math.exp(-Math.max(0,near-20)/90);
     return [k*Math.sin(now*71),k*Math.sin(now*53+1),k*.7*Math.sin(now*89+2)];
   }
-  return {drop,dropAt,step,shakeAt,get flash(){return flash},clear(){flying.length=0;flash=0;shake=0}};
+  return {drop,dropAt,step,pack,shakeAt,get flash(){return flash},clear(){flying.length=0;flash=0;shake=0}};
 }
 
 

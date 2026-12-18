@@ -219,7 +219,7 @@ export function* addVolcano(land,route,{height,detail,obstacle,forest}){
   if(forest.understory){let n=0;for(const t of forest.understory){if(due())yield;if(volcanoBare(t.x,t.y)<.4)forest.understory[n++]=t;}forest.understory.length=n}
   yield* addVisitorCentre(land,route,{height,obstacle,forest,detail});
   // Blocks and bombs thrown out in eruptions long ago, strewn over the upper cone.
-  for(let i=0;i<520;i++){
+  for(let i=0;i<2200;i++){
     if(due())yield;
     const a=rand(0,TAU),r=S.rim+Math.pow(rand(0,1),1.6)*(S.foot*.55),x=S.x+r*Math.cos(a),y=S.y+r*Math.sin(a);
     if(volcanoBare(x,y)<.5)continue;

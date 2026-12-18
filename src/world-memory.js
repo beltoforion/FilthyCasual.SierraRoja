@@ -24,8 +24,8 @@ import {tileSpan} from './tracks.js';
 // lava: the volcano (eruption.js). The changed blocks of its lava map are stored the same way,
 // with the eruption's state; all are loaded, a flow or an eruption that was running runs on,
 // and the buildings the lava has reached are down again.
-export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null,tsunami=null}={}){
-  const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear();lava?.clear();tsunami?.beginHeal?.()};
+export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,every=5000,near=200,far=320,impacts=null,storm=null,fire=null,lava=null,tsunami=null,disasters=null}={}){
+  const forget=()=>{tracks.clearAll();impacts?.clear();fire?.clear();lava?.clear();tsunami?.beginHeal?.();disasters?.beginHeal()};
   const memory={ready:Promise.resolve(0),save(){},page(){},clear:forget,empty(){memory.worldTime=0},stormTime:0,worldTime:0};
   if(!globalThis.indexedDB)return memory;
   // The benchmark runs the same paging and save workload in its own empty
@@ -78,7 +78,7 @@ export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,e
     if(impacts&&storm){
       for(const r of damage){
         if(r.key==='recovery')continue;
-        if(r.key==='time')memory.stormTime=r.t;
+        if(r.key==='time'){memory.stormTime=r.t;disasters?.restore(r.disasters)}
         else if(r.key==='water')tsunami?.restoreWater?.(r);
         else if(r.key==='seabed')tsunami?.restoreBed(r.change);
         else impacts.restoreStorm(r);
@@ -128,7 +128,7 @@ export function rememberTracks(tracks,{name='splatdrive-world',temporary=false,e
         if(blocks.length||t!==memory.stormTime||memory.worldTime){
           const store=db.transaction('storm','readwrite').objectStore('storm');
           for(const r of blocks)store.put(r);
-          store.put({key:'time',t,worldTime:memory.worldTime});memory.stormTime=t;
+          store.put({key:'time',t,worldTime:memory.worldTime,disasters:disasters?.save()});memory.stormTime=t;
         }
       }
       if(fire){

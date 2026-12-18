@@ -490,14 +490,14 @@ export function makeFireFeed(gl,fire,pool=null){
     },
     // Uploads the pool's splats behind the store, from texel `offset` (a row start).
     // Returns {world,sky}: first splat and count of the splats drawn in the world and with the sky.
-    upload(store,offset,eye){
+    upload(store,offset,eye,layered=false,forward=null){
       if(!pool)return null;
-      const packed=pool.pack(eye);
+      const packed=pool.pack(eye,layered,forward);
       const total=packed.world+packed.sky;
       if(!total)return null;
       store.uploadRows(offset/2048,Math.ceil(total*4/2048),packed.records);
       poolRows=Math.ceil(total*4/2048);
-      return {world:{first:offset/4,count:packed.world},sky:{first:offset/4+packed.world,count:packed.sky}};
+      return {world:{first:offset/4,count:packed.world},sky:{first:offset/4+packed.world,count:packed.sky,runs:packed.runs}};
     },
     get poolRows(){return poolRows}};
   return feed;
