@@ -4,6 +4,7 @@ import {packSplat} from './engine/splat-format.js';
 import {M} from './materials.js';
 import {makeCellRing} from './engine/cells.js';
 import {random,TAU} from './cloud.js';
+import {alpineCover} from './granite-range.js';
 import {noise} from './biomes.js';
 import {inTown,shoreline} from './regions.js';
 import {fieldAt} from './farmland.js';
@@ -30,6 +31,7 @@ export function scatterTile(route,ix,iy,data){
     const dx=(elevation(cx+3,cy)-elevation(cx-3,cy))/6,dy=(elevation(cx,cy+3)-elevation(cx,cy-3))/6;
     const steep=Math.hypot(dx,dy),dry=red>green*1.10,ice=blue>.72;
     const shale=noise(cx/32,cy/32,708);
+    const alpine=alpineCover(cx,cy),stone=route.wilds.bedrock(cx,cy);
     for(let n=0;n<16;n++){
       const x=cx-6+3*(n%4)+rand(0,3),y=cy-6+3*(n>>2)+rand(0,3);
       const bare=volcanoBare(x,y)>.23;
@@ -39,6 +41,7 @@ export function scatterTile(route,ix,iy,data){
       const group=.7*patch+.3*noise(x/7,y/7,721);
       if(rand(0,1)>(bare?.57:.27)+group*.94||x>=shoreline(y)-1||inTown(x,y)||cliffBare(x,y)>.25||cultivated(x,y,route))continue;
       const rock=bare||ice||steep>.62||rand(0,1)<.09+.35*shale+.24*steep+(dry?.11:0);
+      if(alpine&&rand(0,1)<alpine*(rock?.88:.97))continue;
       const scale=rand(0,1)**1.85;
       const width=(rock?(bare?.40+1.55*scale:.29+1.10*scale):.43+.86*scale)*(.57+.94*group);
       const near=route.nearest(x,y);
@@ -61,6 +64,11 @@ export function scatterTile(route,ix,iy,data){
       data[at+7]=rock?0:1;
       data[at+8]=dx;data[at+9]=dy;data[at+10]=rand(0,TAU);data[at+11]=rand(.52,1.23);
       data[at+12]=rand(1,16777216);
+      data[at+13]=0;
+      if(rock){
+        const ids=route.wilds.models['boulder'+(bare?'Basalt':stone)];
+        data[at+13]=ids[Math.floor(data[at+12])%ids.length];
+      }
     }
   }
   return count;
@@ -72,11 +80,12 @@ function expand(groups,count,from,pieces,out){
   const piece=new Float32Array(15);
   let written=0;
   for(let i=0;i<count*16;i+=16){
-    const rock=groups[i+7]===0,w=groups[i+3],h=w*groups[i+11];
+    if(groups[i+7]===0)continue;
+    const w=groups[i+3],h=w*groups[i+11];
     const dx=groups[i+8],dy=groups[i+9],rand=random(groups[i+12]+from*317);
     for(let k=from;k<from+pieces;k++){
       const a=groups[i+10]+k*2.39996+rand(0,.42),c=Math.cos(a),s=Math.sin(a),pick=rand(0,1);
-      if(!rock&&from>0){
+      if(from>0){
         // Six scaffold shoots and twelve shorter side shoots. All start
         // at the same root so the simulation can move the plant as a unit.
         const outer=k>=10,spread=outer?.48+.44*pick:.12+.51*pick;
@@ -89,23 +98,13 @@ function expand(groups,count,from,pieces,out){
         packSplat(out,written++,piece,0,4,M.shrubBranch);
         continue;
       }
-      let r,d,z,tone,tilt;
-      if(rock){
-        r=k===0?.58:k<4?.27+.18*pick:k<10?.12+.14*pick:.035+.09*pick;
-        d=w*(k===0?0:k<4?.38:k<10?.55+.38*pick:.69+.64*pick);
-        z=r*h*.35;tilt=pick-.5;tone=rand(.72,1.20);
-        piece[3]=r*w;piece[4]=r*w*rand(.56,.94);piece[5]=r*h*.81;
-      }else{
-        r=k===0?.42:.31;
-        d=w*(k===0?0:.38);
-        z=h*(k===0?.26:.25+.17*pick);
-        tilt=.35;tone=k===0?.62:rand(.79,1.29);
-        piece[3]=w*r;piece[4]=w*r*.74;piece[5]=h*r*.84;
-      }
+      const r=k===0?.42:.31,d=w*(k===0?0:.38),z=h*(k===0?.26:.25+.17*pick);
+      const tilt=.35,tone=k===0?.62:rand(.79,1.29);
+      piece[3]=w*r;piece[4]=w*r*.74;piece[5]=h*r*.84;
       piece[0]=groups[i]+c*d;piece[1]=groups[i+1]+s*d;piece[2]=groups[i+2]+d*(dx*c+dy*s)+z;
       for(let j=0;j<3;j++)piece[6+j]=groups[i+4+j]*tone;
-      piece[9]=a;piece[10]=rock?.99:.91;piece[12]=dx+c*tilt;piece[13]=dy+s*tilt;
-      packSplat(out,written++,piece,0,4,rock?M.plain:M.foliageMass);
+      piece[9]=a;piece[10]=.91;piece[12]=dx+c*tilt;piece[13]=dy+s*tilt;
+      packSplat(out,written++,piece,0,4,M.foliageMass);
     }
   }
   return written;
@@ -123,7 +122,17 @@ export function makeGroundScatter(route,start){
   }
   const bands=[band(side,0,4,380),band(6,4,6,98),band(4,10,12,46)];
   return {end,get total(){return total},
-    draw(eye,visible,lod,store,batches,lift){
+    draw(eye,visible,lod,store,batches,lift,stones){
+      function loose(root){
+        if(!stones)return;
+        const a=root.data;
+        for(let i=0;i<root.count*16;i+=16){
+          if(a[i+7]!==0)continue;
+          const dx=a[i]-eye[0],dy=a[i+1]-eye[1],dz=a[i+2]-eye[2],w=a[i+3];
+          const range=(dx*dx+dy*dy+dz*dz)*lod*lod/(w*w);
+          if(range<48000)stones.scatter(a[i+13],a,i,w*Math.min(1,(48000-range)/22000));
+        }
+      }
       for(const b of bands){
         const radius=b.reach/(b.from?lod:Math.sqrt(lod));
         b.fade[3]=Math.sqrt(Math.max(0,radius*radius-lift*lift));
@@ -140,7 +149,10 @@ export function makeGroundScatter(route,start){
           const {width,slots}=b;
           const index=(tile.ix%width+width)%width+width*((tile.iy%width+width)%width);
           const old=slots[index],first=b.first+index*capacity*b.pieces;
-          if(old&&old.ix===tile.ix&&old.iy===tile.iy)submit(first,old.count,b.fade);
+          if(old&&old.ix===tile.ix&&old.iy===tile.iy){
+            if(!b.from)loose(roots[tile.slot]);
+            submit(first,old.count,b.fade);
+          }
           else pending.push({tile,b,index,first});
         }
       });
@@ -155,6 +167,7 @@ export function makeGroundScatter(route,start){
           root.count=scatterTile(route,ix,iy,root.data);
           root.ix=ix;root.iy=iy;
         }
+        if(!b.from)loose(root);
         const count=expand(root.data,root.count,b.from,b.pieces,out);
         total+=count-(b.slots[index]?.count??0);
         b.slots[index]={ix,iy,count};

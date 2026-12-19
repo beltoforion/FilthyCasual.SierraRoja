@@ -27,7 +27,8 @@ function climate(x,y,size,seed){
 // the heath's shrubs between its pale stony ground (wilds.js soil).
 export const biomes=[
   {key:'desert',  name:'Desierto Rojo',       type:'Desert',    warm:.84,wet:.14,soil:[.73,.50,.36],bare:0.62},
-  {key:'badlands',name:'Tierras de Piedra',   type:'Badlands',  warm:.56,wet:.07,soil:[.66,.58,.50],bare:0.78},
+  {key:'badlands',name:'Tierras de Piedra',   type:'Badlands',  warm:.56,wet:.07,soil:[.68,.54,.41],bare:.55,
+    mottle:{colour:[.32,.37,.22],size:61,share:.74}},
   {key:'savanna', name:'Sabana Dorada',       type:'Savanna',   warm:.88,wet:.50,soil:[.72,.61,.38],bare:0},
   {key:'lavender',name:'Campos de Lavanda',   type:'Heath',     warm:.60,wet:.38,soil:[.62,.56,.45],bare:0.3,
     mottle:{colour:[.31,.34,.22],size:34,share:.85}},
@@ -44,11 +45,13 @@ export const moistureAt=(x,y)=>climate(x+4100,y-2700,size*.87,29);
 // Borders are a few dozen metres wide, so neighbouring biomes interleave.
 // warmer shifts the climate, for places that should stay free of snow.
 export function biomeAt(x,y,weights=new Float32Array(biomes.length),warmer=0){
-  const warm=clamp(climate(x,y,size,11)+warmer,0,1),wet=moistureAt(x,y);
+  // Break up long climate contours with local variation in drainage.
+  const warm=clamp(climate(x,y,size,11)+warmer+.062*(noise(x/157,y/141,381)-.5),0,1);
+  const wet=clamp(moistureAt(x,y)+.085*(noise(x/97,y/130,382)-.5),0,1);
   let sum=0,best=0;
   for(let i=0;i<biomes.length;i++){
     const b=biomes[i],d=(warm-b.warm)**2+(wet-b.wet)**2;
-    weights[i]=Math.exp(-d*260);sum+=weights[i];
+    weights[i]=Math.exp(-d*116);sum+=weights[i];
     if(weights[i]>weights[best])best=i;
   }
   for(let i=0;i<biomes.length;i++)weights[i]/=sum;
@@ -57,7 +60,7 @@ export function biomeAt(x,y,weights=new Float32Array(biomes.length),warmer=0){
 
 // The trees of open country as single crowns (the recipes of wilds.js, seen from afar):
 // trees per hectare, radius and height of a crown in metres, and its colours.
-export const stands={desert:[4,1.3,3,[[.30,.36,.22]]],badlands:[5,1.6,3.4,[[.25,.30,.20]]],savanna:[10,3.8,5.5,[[.36,.42,.20],[.42,.44,.22]]],
+export const stands={desert:[4,1.3,3,[[.30,.36,.22]]],badlands:[18,2.4,5.8,[[.25,.30,.20],[.34,.36,.19]]],savanna:[10,3.8,5.5,[[.36,.42,.20],[.42,.44,.22]]],
   lavender:[12,2.6,7.5,[[.13,.17,.10],[.16,.21,.12],[.11,.17,.10],[.20,.24,.14]]],pines:[65,4.4,13,[[.13,.22,.11],[.17,.26,.12],[.20,.27,.13]]],
   blossom:[22,3.2,5.5,[[.86,.66,.72],[.90,.76,.80],[.24,.34,.16]]],autumn:[33,3,10,[[.80,.55,.15],[.78,.36,.12],[.70,.46,.14]]],
   snow:[11,2.3,11,[[.10,.17,.12],[.13,.20,.14],[.20,.25,.22]]]};

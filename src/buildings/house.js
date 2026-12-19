@@ -87,7 +87,7 @@ export function buildHouse(cloud,spec,env){
     pierce(0,length,k?zf[k]:foot,zf[k+1],open,(a0,a1,z0,z1)=>{
       // No piece longer than some nine metres.
       const parts=Math.ceil((a1-a0)/9);
-      for(let p=0;p<parts;p++)g.slab(a0+(a1-a0)*p/parts,a0+(a1-a0)*(p+1)/parts,0,thick,z0,z1,colour,PLASTER);
+      for(let p=0;p<parts;p++)g.slab(a0+(a1-a0)*p/parts,a0+(a1-a0)*(p+1)/parts,0,thick,z0,z1,colour,S.wallMaterial??PLASTER);
     });
   }
   for(let k=0;k<n;k++)storeyWall(f,k,lay[k],W,arcade&&k===0?.5:T);
@@ -328,11 +328,12 @@ export function buildHouse(cloud,spec,env){
   }else{
     const pitch=roof.pitch??.42,vr=D*(roof.ridge??.5),R=pitch*vr,over=roof.overhang??.5,back=.3,pb=R/(D-vr),zr=E+.04+R;
     // The verge hangs over an open end and over a lower neighbour, not into a higher one.
-    const vl=leftOpen||leftCover<E-.3?.14:0,vrg=rightOpen||rightCover<E-.3?.14:0;
+    const verge=roof.verge??.14;
+    const vl=leftOpen||leftCover<E-.3?verge:0,vrg=rightOpen||rightCover<E-.3?verge:0;
     roofPlane(f,rand,{u0:-vl,u1:W+vrg,ve:-over,ze:E+.04-over*pitch,vr:vr+.03,zr:zr+.03*pitch,tile:C.tile});
     roofPlane(f,rand,{u0:-vl,u1:W+vrg,ve:D+back,ze:E+.04-back*pb,vr:vr-.03,zr:zr+.03*pb,tile:shade(C.tile,.97),ribs:.54});
     ridge(f,rand,{u0:-vl,u1:W+vrg,v:vr,z:zr,tile:C.tile});
-    for(const [u0,u1,cover] of [[0,T,leftCover],[W-T,W,rightCover]])if(cover<zr-.2)gable(f,{u0,u1,v0:0,v1:D,ze:E,vr,zr:E+R,colour:C.wall});
+    for(const [u0,u1,cover] of [[0,T,leftCover],[W-T,W,rightCover]])if(cover<zr-.2)gable(f,{u0,u1,v0:0,v1:D,ze:E,vr,zr:E+R,colour:C.wall,material:S.wallMaterial});
     cornice(f,rand,{u0:-vl*.5,u1:W+vrg*.5,z:E-.1,colour:C.trim,kind:S.cornice??'moulded'});
     if(S.gutter!==false)gutter(f,{u0:-vl,u1:W+vrg,v:-over-.01,z:E+.04-over*pitch-.02,ud:spec.pipe==='right'?W-.2:.2,ground:pave(spec.pipe==='right'?W-.2:.2)});
     for(const [uf,vf] of roof.chimneys??[[.2,.62]]){
@@ -454,7 +455,7 @@ export function buildHouse(cloud,spec,env){
     const count=windows?Math.max(1,Math.min(Math.round(span/3.3)+1,Math.floor(span/2.4)+1)):0,solid=!dress&&!skip;
     if(solid){
       const z0=Math.max(foot,from),parts=Math.ceil((b-a)/9),rows=Math.ceil((E-z0)/9.5);
-      for(let p=0;p<parts;p++)for(let r=0;r<rows;r++)g.slab(a+(b-a)*p/parts,a+(b-a)*(p+1)/parts,0,T,z0+(E-z0)*r/rows,z0+(E-z0)*(r+1)/rows,C.wall,PLASTER);
+      for(let p=0;p<parts;p++)for(let r=0;r<rows;r++)g.slab(a+(b-a)*p/parts,a+(b-a)*(p+1)/parts,0,T,z0+(E-z0)*r/rows,z0+(E-z0)*(r+1)/rows,C.wall,S.wallMaterial??PLASTER);
     }
     for(let k=0;k<n;k++){
       const za=k?zf[k]:foot,zb=zf[k+1];
@@ -469,7 +470,7 @@ export function buildHouse(cloud,spec,env){
       if(skip&&k===0)open.push({a0:skip[0],a1:skip[1],z0:foot,z1:skip[2]}),open.sort((p,q)=>p.a0-q.a0);
       if(!solid)pierce(a,b,Math.max(za,from),zb,open,(a0,a1,z0,z1)=>{
         const parts=Math.ceil((a1-a0)/9);
-        for(let p=0;p<parts;p++)g.slab(a0+(a1-a0)*p/parts,a0+(a1-a0)*(p+1)/parts,0,T,z0,z1,C.wall,PLASTER);
+        for(let p=0;p<parts;p++)g.slab(a0+(a1-a0)*p/parts,a0+(a1-a0)*(p+1)/parts,0,T,z0,z1,C.wall,S.wallMaterial??PLASTER);
       });
       for(const o of open)if(o.u!=null)plainWindow(g,o.u,o.z0,.95,1.35,dress,solid);
     }

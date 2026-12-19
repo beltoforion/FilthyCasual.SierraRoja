@@ -187,18 +187,41 @@ void rockSurface(vec3 p,float footprint,float amount,inout vec3 colour,inout vec
   vec4 mass=mineral(p,.068,footprint);
   // Upright granite blocks, flatter sedimentary beds. Keep the existing
   // bedding colour of the mesh and carry its dip through the finer breaks.
-  vec3 q=p+mass.yzw*7.;
+  vec3 q=p+mass.yzw*(rockMode==0?7.:2.4);
   q.xy+=vec2(.56,-.56)*q.yx;
-  q.z=rockMode==0?.45*q.z+.12*p.x-.23*p.y:2.*q.z+.11*p.y-.08*p.x;
+  q.z=rockMode==0?.45*q.z+.12*p.x-.23*p.y:2.*(q.z+.05*p.x-.027*p.y);
   float span=footprint*(rockMode==0?1.:2.);
   vec4 slab=fracture(q,.63,span);
   vec3 stone=colour;
-  if(rockMode==0){
-    float gold=smoothstep(-.28,.32,mass.x+slab.y*.27);
-    stone=mix(vec3(.50,.51,.54),vec3(.86,.78,.65),gold);
-    stone+=.24*mass.z;
-    float run=mineral(p*vec3(1.,1.,.12),.37,footprint).x;
-    stone*=1.-.33*smoothstep(.04,.44,run+mass.w);
+  if(rockMode==2){
+    // Weathered granite has cross-cutting joints, sandstone retains its bedding.
+    bool sandstone=colour.r>1.3*colour.b;
+    vec3 split=p+mass.xyz*.38;
+    split.z*=sandstone?1.8:1.;
+    vec4 joint=fracture(split,2.1,footprint);
+    vec4 grain=mineral(p,4.2,footprint);
+    float seam=smoothstep(.04,.32,-joint.w);
+    stone*=.86+.25*mass.y+.26*grain.w-.48*seam;
+    if(sandstone)stone*=1.+.23*mineral(vec3(.12*p.xy,p.z+.16*mass.w),8.,footprint).x;
+    else stone=mix(stone,vec3(.29,.32,.19),.38*smoothstep(.05,.46,mass.x+grain.y));
+    slab.xyz+=joint.xyz*.83;
+  }else if(rockMode==0){
+    // Tilted sequences of pale and dark beds. Fractures interrupt the
+    // bands without breaking the whole cliff into isolated colour spots.
+    float level=p.z-.085*p.x+.11*p.y+14.*sin((-p.x-1230.)/188.)+2.6*mass.y;
+    vec4 bed=mineral(vec3(.084*p.xy,level),.78,footprint);
+    float joint=fracture(vec3(p.xy,.47*p.z)+mass.xyz*3.,.87,footprint).w;
+    float band=.16*bed.y+.13*bed.w;
+    stone=vec3(.368,.378,.405)*(1.+band+.14*mass.x+.55*joint);
+    stone+=vec3(.069,.048,.015)*smoothstep(-.17,.23,bed.z);
+    slab.z+=bed.y*.74;
+  }else{
+    // Wind-deposited laminae follow the same dip as the regional beds.
+    // The volume mip chain filters them out as they fall below a pixel.
+    float level=p.z+.05*p.x-.027*p.y+.52*mass.w;
+    vec4 layers=mineral(vec3(.026*p.xy,level),9.,footprint);
+    stone*=1.+.26*layers.x+.13*layers.y+.15*mass.z;
+    slab.z+=.38*layers.y;
   }
   vec3 relief=.63*slab.xyz;
   stone*=1.+.66*slab.w;

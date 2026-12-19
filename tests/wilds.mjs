@@ -15,7 +15,7 @@ assert.equal(wilds.cell(40,-33),wilds.cell(40,-33),'aus dem Zwischenspeicher');
 
 const used=new Set(),byModel=new Map();
 Object.entries(models).forEach(([name,made])=>made.forEach(i=>byModel.set(i,name)));
-let big=0,small=0,empty=0,cells=0,circles=0;
+let big=0,small=0,empty=0,cells=0;
 for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
   // Far to the south-west: open country, away from road, sea and the warm core.
   const c=wilds.cell(ix-80,iy-80);cells++;
@@ -25,7 +25,6 @@ for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
   // A fallen spruce blocks along its whole trunk: six circles.
   assert.equal(c.obstacles.length,c.big.filter(t=>t.tint>0).reduce((n,t)=>n+(byModel.get(t.model)==='fallenSpruce'?6:1),0),'jedes feste große Element hat einen festen Fuß');
   if(c.big.length+c.small.length===0)empty++;
-  if(c.big.filter(t=>byModel.get(t.model)==='menhir').length>=9)circles++;
   for(const t of [...c.big,...c.small]){
     used.add(byModel.get(t.model));
     assert.ok(t.x>=c.ix*wildCell&&t.x<(c.ix+1)*wildCell&&t.y>=c.iy*wildCell&&t.y<(c.iy+1)*wildCell,'liegt in seiner Zelle');
@@ -37,7 +36,9 @@ for(let iy=-40;iy<40;iy+=3)for(let ix=-40;ix<40;ix+=3){
 // No empty land: every cell of open country holds something.
 assert.equal(empty,0,`${empty} von ${cells} Zellen sind leer`);
 assert.ok(big/cells>3&&small/cells>4,`im Mittel ${(big/cells).toFixed(1)} große und ${(small/cells).toFixed(1)} kleine Elemente je Zelle`);
-assert.ok(circles>=1,'Steinkreise kommen vor');
+const rocks=wilds.cell(7,20).obstacles.filter(o=>/^(boulder|outcrop)/.test(o.name));
+assert.ok(rocks.length>=9&&rocks.some(o=>o.size>3)&&rocks.some(o=>o.size<1));
+assert.equal(new Set(rocks.map(o=>o.name.replace(/^(boulder|outcrop)/,''))).size,1);
 for(const name of ['saguaro','outcropRed','acacia','termite','cypress','lavender','pine','fern','cherry','birchGold','birchFlame','mushrooms','spruce','fir','spruceOld','spruceYoung','outcropSnow','goldGrass','boulderRed'])
   assert.ok(used.has(name),name+' kommt nirgends vor');
 
@@ -64,4 +65,4 @@ const c=wilds.cell(-70,-70),o=c.obstacles[0],found=[];
 wilds.obstaclesNear(o.x+1,o.y-1,20,f=>found.push(f));
 assert.ok(found.includes(o));
 for(const f of found)assert.ok(Math.abs(f.x-o.x-1)<20+f.r+1e-9&&Math.abs(f.y-o.y+1)<20+f.r+1e-9);
-console.log(`wilds ok: ${(big/cells).toFixed(1)} große, ${(small/cells).toFixed(1)} kleine Elemente je Zelle, ${circles} Steinkreise in ${cells} Zellen`);
+console.log(`wilds ok: ${(big/cells).toFixed(1)} große, ${(small/cells).toFixed(1)} kleine Elemente je Zelle in ${cells} Zellen`);

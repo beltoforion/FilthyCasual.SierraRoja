@@ -2,7 +2,7 @@
 // rocks, trees and small plants of its biome. A cell is a pure function of its
 // coordinates: the renderer asks for the cells around the camera, the physics
 // for the trunks around the car, and both always get the same answer.
-import {rangeHeight} from './granite-range.js';
+import {rangeHeight,alpineCover} from './granite-range.js';
 import {biomes,biomeAt,biomeIndex,noise} from './biomes.js';
 import {clamp,TAU,random} from './cloud.js';
 import {smooth,shoreline,inTown} from './regions.js';
@@ -13,16 +13,17 @@ export const wildCell=64;
 // The most large elements (rocks, trees) and small plants one cell can hold.
 export const wildLimits={big:40,small:88};
 
-export const alpineCover=(x,y)=>smooth((rangeHeight(x,y)-85)/85);
+export {alpineCover};
 
 // The western highlands extend into the backcountry. Use the same
 // irregular stand edges for solid trees and the distant canopy.
 export function highlandForest(x,y){
   const west=smooth((-x-1470+310*(noise(x/360,y/380,180)-.5))/480);
   const north=smooth((y-1.05*x-1490+370*(noise(x/640,y/580,214)-.5))/830);
-  if(!west||!north)return 0;
+  const lower=smooth(rangeHeight(x,y)/26);
+  if(!lower&&(!west||!north))return 0;
   const gaps=noise(x/124,y/115,172)+.42*noise(x/46,y/44,169);
-  return west*north*(.26+.74*smooth((gaps-.21)/.39))*(1-alpineCover(x,y));
+  return Math.max(lower,west*north)*(.41+.59*smooth((gaps-.21)/.39))*(1-alpineCover(x,y));
 }
 
 // name, chance per point, smallest and largest size in metres.
@@ -30,7 +31,8 @@ export function highlandForest(x,y){
 const recipes={
   desert:{big:[['saguaro',.05,2.4,7.5],['cholla',.025,.9,2.2],['ocotillo',.014,3,5.5],['boulderRed',.087,.5,2.4],['outcropRed',.014,1.2,3.6],['deadTree',.008,3,6],['juniper',.012,2,4]],
     small:[['dryShrub',.16,.6,1.5],['pricklyPear',.062,.6,1.6],['barrel',.025,.35,1.0],['goldGrass',.03,.6,1.1],['daisies',.006,.8,1.3]]},
-  badlands:{big:[['outcropRed',.035,1.4,4.8],['outcropGranite',.012,1.2,3.4],['boulderRed',.108,.6,2.8],['boulderGranite',.048,.5,2],['juniper',.022,2,4.5],['deadTree',.012,3,7]],
+  badlands:{big:[['juniper',.084,3.3,7.2,{patch:[61,62,1.35]}],['acacia',.051,4.5,8.5,{patch:[61,62,1.45]}],
+      ['garrigue',.094,1.7,3.9,{patch:[61,62,1.1]}],['outcropRed',.053,1.7,4.6],['boulderRed',.139,.55,2.4],['deadTree',.012,3,7]],
     small:[['dryShrub',.17,.6,1.5],['pricklyPear',.046,.6,1.3],['goldGrass',.03,.6,1.1]]},
   savanna:{big:[['acacia',.071,5,9.5],['termite',.014,1.4,3.6],['boulderRed',.012,.5,1.8]],
     small:[['goldGrass',.33,.8,1.5],['dryShrub',.04,.7,1.4]]},
@@ -59,6 +61,7 @@ const recipes={
       ['spruceWorn',.03,11,20],['spruceYoung',.045,3,9],['snag',.008,6,16],['fallenSpruce',.005,6,10],
       ['boulderGranite',.06,1.1,4.7,{patch:[56,196,.84]}],['boulderSnow',.041,1.2,3.8],['outcropGranite',.022,1.7,5.1]],
     small:[['fern',.10,.6,1.5],['mushrooms',.012,.3,.5],['dryShrub',.035,.5,1.2]]},
+  pasture:{big:[['boulderGranite',.052,.5,1.7]],small:[['daisies',.113,.6,1.3],['bluebells',.084,.7,1.4],['fern',.054,.7,1.1]]},
   alpine:{big:[['outcropGranite',.085,2,6],['boulderGranite',.15,.85,4],['boulderSnow',.05,1,3.8]],
     small:[['dryShrub',.045,.4,.85],['goldGrass',.04,.5,.9]]},
   coast:{big:[['palm',.02,6,10],['palmFan',.02,3,6],['boulderGranite',.006,.5,1.4]],
@@ -67,13 +70,13 @@ const recipes={
 // Templates modelled 10 m tall are scaled by their height.
 const trees=['deadTree','acacia','birchGold','birchFlame','cherry','spruce','spruceOld','fir','spruceWorn','spruceYoung','snag','fallenSpruce','cypress',
   'pine','umbrella','olive','palm','palmFan','oak','juniper','holmOak','corkOak'];
-const tall=new Set([...trees,'saguaro','ocotillo','termite','menhir']);
+const tall=new Set([...trees,'saguaro','ocotillo','termite']);
 // The shrine and planted palm groups also use this template catalogue.
 export const wildTrees=new Set([...trees,'palmClump','sugi','momiji','momijiRed']);
 // Large elements a car drives through and bends over (where they are smaller than this).
 const pliant={juniper:3.2,spruceYoung:3.2,garrigue:Infinity};
 // Radius of the solid foot as a share of the size, for collisions.
-const foot={saguaro:.055,cholla:.22,ocotillo:.02,termite:.2,menhir:.12,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
+const foot={saguaro:.055,cholla:.22,ocotillo:.02,termite:.2,outcropRed:1.05,outcropGranite:1.05,outcropSnow:1.05,boulderRed:.5,boulderGranite:.5,boulderBasalt:.5,boulderSnow:.5};
 
 // The same templates occur in the open country and in authored roadside stands.
 // Keep model units, yielding plants, ground alignment and solid feet consistent.
@@ -123,10 +126,10 @@ function cellSeed(ix,iy){
 // models: name -> template indices. surface(x,y): ground height. slopes(x,y).
 // authored(x,y): 1 where a hand-made region already fills the land, 0 where not.
 // roads: paths with length and at(s), kept clear of everything.
-// habitat(x,y): the key of a biome that an authored region continues into open country, or null.
+// woodland(x,y): share of the adjoining woodland in the local climate mix.
 // lanes: side roads and tracks (side-roads.js). They leave the biome as it is and only keep
 // their carriageway free: plants up to its edge, rocks and trunks a little further off.
-export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat=()=>null,route=null}){
+export function makeWilds({models,surface,slopes,authored,roads,lanes=[],woodland=()=>0,route=null}){
   const laneEdge=lanes.length?laneEdges(lanes):null;
   // Distance to the nearest road, rasterised once.
   const step=16,reach=176,samples=[];
@@ -166,23 +169,24 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
   function biome(x,y,weights=scratch){
     const far=outside(x,y),found=biomeAt(x,y,weights,.30*(1-smooth((far-250)/650)));
     const rest=1-weights[snow]*(1-smooth((far-450)/500));
-    if(rest>=1)return found;
+    const forest=woodland(x,y);
+    if(rest>=1&&!forest)return found;
     weights[snow]-=1-rest;
     let best=0;
-    for(let i=0;i<weights.length;i++){weights[i]/=Math.max(rest,1e-6);if(weights[i]>weights[best])best=i}
+    for(let i=0;i<weights.length;i++){weights[i]=weights[i]*(1-forest)/Math.max(rest,1e-6)+(i===biomeIndex.pines?forest:0);if(weights[i]>weights[best])best=i}
     return {index:best,weights};
   }
   // The biome a visitor is told about: the coast strip has its own.
   function place(x,y){
     if(wildness(x,y)<.5)return null;
     if(shoreline(y)-x<118)return {name:'Costa Brava',type:'Coast'};
-    const forced=highlandForest(x,y)>.4?'pines':habitat(x,y);
-    return biomes[forced?biomeIndex[forced]:biome(x,y).index];
+    return biomes[highlandForest(x,y)>.4?biomeIndex.pines:biome(x,y).index];
   }
   // Ground colour: the authored colour, turned towards the biome's soil in open country.
   function soil(x,y,colour){
     const w=wildness(x,y);
-    if(w<=0||shoreline(y)-x<75)return colour;
+    const coast=smooth((shoreline(y)-x-75)/72);
+    if(w<=0||!coast)return colour;
     const {weights}=biome(x,y);
     let r=0,g=0,b=0;
     for(let i=0;i<biomes.length;i++){r+=weights[i]*biomes[i].soil[0];g+=weights[i]*biomes[i].soil[1];b+=weights[i]*biomes[i].soil[2]}
@@ -194,34 +198,41 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       r+=(m.colour[0]-biomes[i].soil[0])*patch;g+=(m.colour[1]-biomes[i].soil[1])*patch;b+=(m.colour[2]-biomes[i].soil[2])*patch;
     }
     const grain=(.93+.12*noise(x/23,y/23,91))*(1-.27*highlandForest(x,y));
-    return [colour[0]+(r*grain-colour[0])*w,colour[1]+(g*grain-colour[1])*w,colour[2]+(b*grain-colour[2])*w];
+    return [colour[0]+(r*grain-colour[0])*w*coast,colour[1]+(g*grain-colour[1])*w*coast,colour[2]+(b*grain-colour[2])*w*coast];
   }
 
   // Share of the ground without grass: snow, sand and stone stay open.
   function bare(x,y){
     const w=wildness(x,y);
     if(w<=0||shoreline(y)-x<118)return 0;
-    const forced=habitat(x,y);
-    if(forced)return w*biomes[biomeIndex[forced]].bare;
+    const high=alpineCover(x,y);
     const {weights}=biome(x,y);
     let sum=0;
     for(let i=0;i<biomes.length;i++)sum+=weights[i]*biomes[i].bare;
-    return w*sum;
+    return w*(sum+(smooth((rangeHeight(x,y)-137)/66)-sum)*high);
   }
   const names=biomes.map(b=>b.key);
   function recipeAt(x,y,rand){
     if(shoreline(y)-x<118)return recipes.coast;
     const alpine=alpineCover(x,y);
-    if(alpine>0&&rand(0,1)<alpine)return recipes.alpine;
+    if(alpine>0&&rand(0,1)<alpine)
+      return rangeHeight(x,y)<179?recipes.pasture:recipes.alpine;
     const cover=highlandForest(x,y);
     if(cover>0&&rand(0,1)<cover)return recipes.forest;
-    const forced=habitat(x,y);
-    if(forced)return recipes[forced];
+    if(rangeHeight(x,y)>55)return recipes.pasture;
     const {weights}=biome(x,y);
     // Pick by weight, so neighbouring biomes interleave along their border.
     let pick=rand(0,1),i=0;
     while(i<weights.length-1&&(pick-=weights[i])>0)i++;
     return recipes[names[i]];
+  }
+  // Bedrock follows the dominant regional formation. Plants can mingle
+  // freely across the same boundary without randomising the local rock.
+  function bedrock(x,y){
+    if(rangeHeight(x,y)>0||highlandForest(x,y)>.4)return 'Granite';
+    if(route?.sandstone?.rockDistance(x,y)<48||route?.talus?.nearby(x,y).length)return 'Red';
+    const {index}=biome(x,y);
+    return index===biomeIndex.badlands||index===biomeIndex.desert||index===biomeIndex.savanna?'Red':'Granite';
   }
   function submerged(x,y){
     const w=route?.hydrology;
@@ -232,7 +243,9 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
   function generate(ix,iy){
     const rand=random(cellSeed(ix,iy)),big=[],small=[],obstacles=[],ox=ix*wildCell,oy=iy*wildCell;
     const cx=ox+wildCell/2,cy=oy+wildCell/2;
-    function put(list,name,x,y,size,isSmall){
+    function put(list,name,x,y,size,isSmall,rock){
+      if(name==='outcropRed'||name==='outcropGranite')name='outcrop'+(rock??bedrock(x,y));
+      if(name==='boulderRed'||name==='boulderGranite')name='boulder'+(rock??bedrock(x,y));
       const made=models[name];
       if(!made||route?.plantable&&!route.plantable(x,y)||submerged(x,y)||roadEdge(x,y)<=(isSmall?0:wildRadius(name,size)))return;
       const t=wildInstance(made,name,x,y,surface(x,y),size,isSmall,rand,slopes);
@@ -242,28 +255,33 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       }else if(t.tint>0)obstacles.push({x,y,r:wildRadius(name,size),name,size,bottom:t.z,top:t.z+wildHeight(name,size)});
       list.push(t);
     }
-    // A rare landmark: a ring of standing stones around a clearing.
-    const circle=rand(0,1)<.035&&wildness(cx,cy)>.95&&shoreline(cy)-cx>150;
-    if(circle){
-      const stones=9+Math.floor(rand(0,4)),radius=rand(8,11);
-      for(let i=0;i<stones;i++){
-        const a=i*TAU/stones+rand(-.06,.06);
-        put(big,'menhir',cx+Math.cos(a)*radius,cy+Math.sin(a)*radius,rand(2.6,4.6));
+    // Fragments fan out downhill from a common exposure of bedrock.
+    if(rand(0,1)<.035&&wildness(cx,cy)>.95&&shoreline(cy)-cx>150){
+      const rock=bedrock(cx,cy),[gx,gy]=slopes(cx,cy);
+      const a=Math.hypot(gx,gy)>.02?Math.atan2(-gy,-gx):rand(0,TAU);
+      const c=Math.cos(a),s=Math.sin(a),x=cx-4*c,y=cy-4*s;
+      const place=(type,d,w,size)=>put(big,type+rock,x+c*d-s*w,y+s*d+c*w,size,false,rock);
+      place('outcrop',0,0,rand(3.3,4.7));
+      place('outcrop',rand(2,5),rand(3,5)*(rand(0,1)<.5?-1:1),rand(1.7,2.8));
+      const count=Math.floor(rand(7,14));
+      for(let i=0;i<count;i++){
+        const d=rand(3,18);
+        place('boulder',d,rand(-1,1)*(2+.38*d),rand(.58,1.14)*(2.6-.11*d));
       }
-      put(big,'boulderGranite',cx,cy,rand(1.6,2.2));
     }
+    const fragments=obstacles.length;
     for(const [list,points,isSmall,limit] of [[big,8,false,wildLimits.big],[small,16,true,wildLimits.small]]){
       const pitch=wildCell/points;
       // Interleave rows so reaching the instance limit in dense stands
       // does not leave a bare strip along one edge of every cell.
-      const dense=highlandForest(cx,cy)>0||habitat(cx,cy)==='pines';
+      const dense=highlandForest(cx,cy)>0||woodland(cx,cy)>.3;
       for(let row=0;row<points;row++)for(let i=0;i<points;i++){
         const j=dense?(row*5+i*3)%points:row;
         const jx=rand(.08,.92),jy=rand(.08,.92),dice=rand(0,1),size=rand(0,1),keep=rand(0,1);
         const recipe=recipeAt(ox+(i+.5)*pitch,oy+(j+.5)*pitch,rand);
         const x=ox+(i+jx)*pitch,y=oy+(j+jy)*pitch;
         if(list.length>=limit||keep>wildness(x,y))continue;
-        if(circle&&Math.hypot(x-cx,y-cy)<14)continue;
+        if(fragments&&obstacles.some((o,k)=>k<fragments&&(x-o.x)**2+(y-o.y)**2<o.r*o.r))continue;
         // Bedrock shows in places, with open ground between.
         const grouped=.25+2.6*smooth((noise(x/85,y/85,5)-.52)/.16);
         let chance=dice,gradient=null;
@@ -276,7 +294,7 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
     }
     const made={ix,iy,big,small,obstacles};
     if(route?.impacts?.rebuilding){
-      made.base={big:big.length,small:small.length,circle};
+      made.base={big:big.length,small:small.length};
       made.sites=wildSites(made,species,slopes,bare(cx,cy));
       made.base.solid=made.obstacles.length;
       grow(made);
@@ -314,7 +332,6 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       const x=parent.x+r*Math.cos(a),y=parent.y+r*Math.sin(a);
       const u=x-c.ix*wildCell,v=y-c.iy*wildCell;
       if(Math.min(u,v,wildCell-u,wildCell-v)<(small?.6:2)||wildness(x,y)<.85)continue;
-      if(c.base.circle&&Math.hypot(u-32,v-32)<14)continue;
       if(route?.plantable&&!route.plantable(x,y)||roadEdge(x,y)<=(small?0:wildRadius(name,size)))continue;
       if(c.big.some(t=>Math.hypot(t.x-x,t.y-y)<(small?1.4:4))||
          small&&list.some(t=>Math.hypot(t.x-x,t.y-y)<1.2))continue;
@@ -362,6 +379,6 @@ export function makeWilds({models,surface,slopes,authored,roads,lanes=[],habitat
       for(let ix=Math.floor((x-reach)/wildCell);ix<=Math.floor((x+reach)/wildCell);ix++)
         for(const o of cell(ix,iy).obstacles)if(Math.abs(o.x-x)<reach+o.r&&Math.abs(o.y-y)<reach+o.r)visit(o);
   }
-  return {cell,grow,wildness,place,soil,bare,obstaclesNear,roadDistance,biome,models};
+  return {cell,grow,bedrock,wildness,place,soil,bare,obstaclesNear,roadDistance,biome,models};
 }
 export {biomeIndex};

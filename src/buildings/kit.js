@@ -451,15 +451,15 @@ export function ridge(g,rand,{u0,u1,v,z,tile}){
 // up to the two slopes (ridge at vr, zr), and under each slope a band a finger proud of the
 // wall that closes the steps of the courses. No two faces of these boxes lie in one plane:
 // faces that do shade each other in the sun (README "Häuser bauen").
-export function gable(g,{u0,u1,v0,v1,ze,vr,zr,colour}){
+export function gable(g,{u0,u1,v0,v1,ze,vr,zr,colour,material=PLASTER}){
   const rise=zr-ze,pf=rise/(vr-v0),pb=rise/(v1-vr),depth=.7,step=.66;
   for(let z=0;z<rise-.05;z+=step){
     const top=Math.min(rise,z+step),a=v0+top/pf,b=v1-top/pb;
-    if(b-a>.3)g.slab(u0,u1,a,b,ze+z,ze+top,colour,PLASTER);
+    if(b-a>.3)g.slab(u0,u1,a,b,ze+z,ze+top,colour,material);
   }
   for(const [ve,side,proud] of [[v0,1,.012],[v1,-1,.024]]){
     const run=vr-ve,len=Math.hypot(run,rise),s=[0,run/len,rise/len],n=[0,-side*rise/len,Math.abs(run)/len];
-    g.free([(u0+u1)/2,ve+s[1]*len/2-n[1]*depth/2,ze+s[2]*len/2-n[2]*depth/2],[(u1-u0)/2+proud,len/2,depth/2],[1,0,0],n,colour,PLASTER);
+    g.free([(u0+u1)/2,ve+s[1]*len/2-n[1]*depth/2,ze+s[2]*len/2-n[2]*depth/2],[(u1-u0)/2+proud,len/2,depth/2],[1,0,0],n,colour,material);
   }
 }
 // A television aerial on a mast at (u,v) from z0: a boom with a row of rods.

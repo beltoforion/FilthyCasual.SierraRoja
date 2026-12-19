@@ -145,7 +145,7 @@ export const sceneLight=`
         else color*=carShadowAt(world.xy);
         color*=1.-.42*trackPress;
       }
-      if(surfaceType==M_asphalt||pavedGrain){color*=1.-.35*surfaceWetness(showerAt(world.xy),localSnow,litSwitch.z,litLevel.w);localSnow*=.83;}
+      if(surfaceType==M_asphalt){color*=1.-.35*surfaceWetness(showerAt(world.xy),localSnow,litSwitch.z,litLevel.w);localSnow*=.83;}
     }
     if(surfaceType==M_shrubBranch)
       leafLight=contentDetail.x*leafTranslucency(view,normalize(sunDirection),z)*leafGlow(color);

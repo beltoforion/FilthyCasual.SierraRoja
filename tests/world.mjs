@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,makeSky,elevation} from '../src/world.js';
+import {sampleRoad} from '../src/road-surface.js';
+import {alpineCover,rangeHeight} from '../src/granite-range.js';
 import {createTraffic} from '../src/traffic.js';
 import {shoreline,gridX,gridY,coastRoad} from '../src/regions.js';
 import {wawonaMain,wawonaAccess} from '../src/yosemite-road.js';
@@ -107,23 +109,25 @@ assert.ok(elevation(-1250,-914)>valleyFloor+100,'Granitwand im Norden');
 assert.ok(elevation(-1120,-1145)>valleyFloor+85,'Südwand');
 assert.ok(elevation(-1156,-941)<valleyFloor+30,'Seitental zwischen den Rücken');
 assert.ok(valleyFloor>10&&valleyFloor<40,'Sohle des Granittals');
-const loop=route.roads[0],intersection=loop.points[112*4];
-const branch=route.roads.find(road=>road.points.at(-1)===intersection),approach=branch.at(branch.length);
-let surveySplats=0,paintedEdges=0,paintedDashes=0;
+// The terrain carries signed distances to the paint and both sets of wheel tracks.
+function roadAt(x,y){
+  const cell=new Float32Array(4);
+  sampleRoad(route,route.nearest(x,y),x,y,cell,0,0);
+  return {edge:cell[1]%16384/256-8,offset:Math.abs(Math.floor(cell[1]/16384)-512)/96,
+    dash:(Math.floor(cell[3]/512)%64-32)/10,paint:(Math.floor(cell[3]/32768)%16)/5,other:Math.floor(cell[3]/524288)/6};
+}
+const junction=roadAt(417.24,-45.14),crosswalk=roadAt(416,-54.65),edge=roadAt(420.18,-68);
+assert.ok(junction.dash<0&&junction.paint===0);
+assert.ok(Math.abs(junction.offset-1.24)<.02&&Math.abs(junction.other-2.86)<.09,'Fahrspuren beider Achsen fehlen');
+assert.ok(crosswalk.paint>2&&crosswalk.dash<0,'Zebrastreifen ohne Mittellinie');
+assert.ok(edge.paint===1&&Math.abs(edge.edge+.24)<.05,'Randlinie');
+let surveySplats=0;
 for(let i=0;i<land.count;i++){
   const k=15*i,d=land.data;
-  if(d[k+11]===6&&Math.abs(d[k+4]-.70)<.001&&Math.hypot(d[k]-intersection[0],d[k+1]-intersection[1])<28){
-    const align=Math.abs(Math.cos(d[k+9])*approach.nx+Math.sin(d[k+9])*approach.ny);
-    const owner=align>.995?branch:loop,gap=route.clearance(owner,d[k],d[k+1]);
-    assert.ok(gap>.79,'Straßenmarkierung quert die fremde Fahrfläche');
-    if(gap<8)assert.ok(Math.abs(d[k+2]-.054-route.surface(d[k],d[k+1]))<.003,'Straßenmarkierung schwebt am Übergang');
-    if(Math.abs(d[k+3]-.062)<.001)paintedEdges++;
-    if(Math.abs(d[k+3]-.077)<.001)paintedDashes++;
-  }
-  if(d[k+14]!==49)continue;
-  surveySplats++;
+  if(d[k+11]===6&&Math.abs(d[k+4]-.70)<.001&&Math.hypot(d[k]-416,d[k+1]+48)<28)
+    assert.fail('Alte Markierung aus Splats');
+  if(d[k+14]===49)surveySplats++;
 }
-assert.ok(paintedEdges>36&&paintedDashes>8,'Rand- und Mittelmarkierungen jenseits der Einmündung fehlen');
 assert.equal(surveySplats,0,'Die Granitwand hat keine zweite Oberfläche aus Splats');
 assert.equal(land.valleyHeights.length,grid.width*grid.height);
 for(let j=0;j<grid.height;j+=27)for(let i=0;i<grid.width;i+=25){
@@ -132,6 +136,19 @@ for(let j=0;j<grid.height;j+=27)for(let i=0;i<grid.width;i+=25){
 }
 const mesas=route.rockMeshes.filter(m=>m.kind==='mesa');
 assert.ok(mesas.length>0&&mesas.every(m=>m.data.every(Number.isFinite)),'Tafelberge mit gültigen Mesh-Koordinaten');
+
+for(const {data,cols} of mesas){
+  const centre=data.slice(-6);
+  for(let i=1;i<=cols;i++)assert.deepEqual(data.slice(-6*(i+1),-6*i),centre,'Die Kappe muss im Zentrum nahtlos schließen');
+}
+assert.ok(route.alpineHuts.length>=5&&route.alpineHuts.length<30);
+for(const hut of route.alpineHuts){
+  const {x,y,base,top,foot}=hut;
+  assert.ok(alpineCover(x,y)>.7&&rangeHeight(x,y)<160);
+  assert.ok(foot<route.surface(x,y)&&top>base+4&&route.wilds.wildness(x,y)===0);
+  assert.ok(route.rainShelters.some(([a,b,c,d,z])=>x>a&&x<c&&y>b&&y<d&&z>top));
+  assert.ok(!land.forest.trees.some(t=>Math.hypot(t.x-x,t.y-y)<7));
+}
 
 const hillside=land.forest.trees.filter(t=>t.x>325&&t.x<512&&t.y>355&&t.y<655);
 assert.ok(hillside.length>240&&new Set(hillside.map(t=>t.model)).size>=4,

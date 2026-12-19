@@ -4,7 +4,7 @@ import {bankGrowth,withering} from './bank-habitat.js';
 import {moistureAt} from './biomes.js';
 import {smooth} from './regions.js';
 
-const inert=/^(?:boulder|outcrop|deadTree|snag|fallenSpruce|menhir|termite)/;
+const inert=/^(?:boulder|outcrop|deadTree|snag|fallenSpruce|termite)/;
 export const livingSpecies=name=>!inert.test(name);
 const hash=(x,y)=>{
   let n=Math.imul(Math.floor(x*16),374761393)^Math.imul(Math.floor(y*16),668265263);
@@ -18,6 +18,7 @@ const ripe=age=>age>=.24&&age<.85;
 // chose the habitat and mature dimensions. Competition and drainage affect
 // time to maturity, never enlarge a plant beyond its original clearance.
 export function plantSite(t,small,stem,neighbours,slope,bare=0){
+  if(t.sowing)return {...t.sowing,scale:t.scale,tint:t.tint,small,grade:t.grade,donor:-1};
   const age=hash(t.x,t.y),variation=hash(t.y+37,t.x-19);
   const moisture=moistureAt(t.x,t.y);
   const stress=Math.min(1,.34*(1-moisture)+.36*slope+.2*bare+.32*Math.min(1,neighbours/(small?22:9)));
@@ -133,7 +134,12 @@ export function* prepareForestLife(route,groups,records,mirror){
     }
     const solid=updateStem(site,state,route.fire);
     // Retain a tiny nonzero scale for the shader's local coordinate frame.
-    records[at+3]=site.scale*Math.max(.001,state.size);
+    if(site.grade!=null){
+      // A crop patch has fixed row spacing. Pack vertical compression into
+      // the unused fraction of its two integer slope bytes (0 = full height).
+      records[at+3]=site.scale;
+      records[at+7]=site.grade+.5*(1-state.size);
+    }else records[at+3]=site.scale*Math.max(.001,state.size);
     records[at+6]=site.stem&&!solid?-Math.abs(state.tint):state.tint;
     if(!site.small)records[at+7]=state.leaves;
   }
@@ -158,7 +164,7 @@ export function* prepareForestLife(route,groups,records,mirror){
       if(t.bank&&route.bankPreview?.has(t.bank))preview.push(i);
       sites.push(site);offsets.push(offset);
       mirror?.bindPlant(t,offset);
-      link(sites,i,donors,key*65536+t.model);
+      if(!t.sowing)link(sites,i,donors,key*65536+t.model);
       if((i&4095)===4095)yield;
     }
   }

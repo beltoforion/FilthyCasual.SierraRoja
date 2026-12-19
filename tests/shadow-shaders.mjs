@@ -9,7 +9,7 @@ import {fakeGl} from './fake-gl.mjs';
 import {makePipeline} from '../src/engine/pipeline.js';
 import {makeTerrainShadow} from '../src/terrain-shadow.js';
 import {sunShadowGLSL} from '../src/sun-shadow.js';
-import {makeSurface,waterGrid} from '../src/water-grid.js';
+import {makeSurface,waterGrid,waterGridSkip} from '../src/water-grid.js';
 import {tsunamiGrid} from '../src/tsunami-flow.js';
 import {startRenderer} from '../src/render.js';
 
@@ -68,7 +68,7 @@ try{
   await context.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1')?r.continue():r.abort());
   const page=await context.newPage();
   await page.goto('about:blank');
-  const failures=await page.evaluate(({programs,side,dx})=>{
+  const failures=await page.evaluate(({programs,side,dx,skips})=>{
     const gl=document.createElement('canvas').getContext('webgl2');
     if(!gl)return null;
     const out=[];
@@ -90,7 +90,8 @@ try{
         const row=new Float32Array(3*side),target=gl.TRANSFORM_FEEDBACK_BUFFER;
         gl.bindBufferBase(target,0,gl.createBuffer());
         gl.bufferData(target,row.byteLength,gl.STREAM_READ);
-        for(const x of [-336.001,-335.999,15.999,16.001]){
+        for(const skip of skips)for(const x of [-1987.1,-493.9,-336.001,-335.999,15.999,16.001]){
+          gl.uniform1f(gl.getUniformLocation(program,'gridSkip'),skip);
           gl.uniform3f(gl.getUniformLocation(program,'eye'),x,0,95);
           gl.beginTransformFeedback(gl.POINTS);
           gl.drawArrays(gl.POINTS,side*(side-1)/2,side);
@@ -98,7 +99,8 @@ try{
           gl.getBufferSubData(target,0,row);
           const xs=row.filter((_,i)=>i%3===0);
           if(xs.some((v,i)=>!Number.isFinite(v)||i>0&&v<=xs[i-1]))out.push('water: folded grid');
-          for(let u=Math.ceil((x-960)/dx)*dx;u<x+960;u+=dx){
+          const reach=skip>=142?3000:960;
+          for(let u=Math.ceil((x-reach)/dx)*dx;u<x+reach;u+=dx){
             if(!xs.includes(u)){out.push('water: missing flow line '+u+' at '+x);break}
           }
         }
@@ -106,7 +108,7 @@ try{
       }
     }
     return out;
-  },{programs,side:waterGrid().side,dx:tsunamiGrid.dx});
+  },{programs,side:waterGrid().side,dx:tsunamiGrid.dx,skips:[2,20,48,95,205,351].map(waterGridSkip)});
   if(failures===null)console.log('Schatten-Shader: übersprungen (kein WebGL 2)');
   else{
     assert.deepEqual(failures,[],'Shader übersetzen');

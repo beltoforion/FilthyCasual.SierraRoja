@@ -9,6 +9,11 @@ import {waterUnit,waterStateShader,waterAtlasShader,waterFragmentShader,makeWate
 
 const {nx,ny}=tsunamiGrid;
 const half=240,side=2*half+1;
+// Omit 16, 32, 96 or 128 metres of fine bands when seen from above.
+// These widths are whole multiples of the solver pitch, so no seam shifts.
+export function waterGridSkip(clearance){
+  return clearance>128?158:clearance>64?142:clearance>32?78:clearance>16?52:0;
+}
 export function waterGrid(){
   const indices=new Uint32Array(6*(side-1)**2);
   for(let y=0,k=0;y<side-1;y++)for(let x=0;x<side-1;x++){
@@ -23,7 +28,7 @@ const vertex=`#version 300 es
 precision highp float;
 uniform vec3 eye,forwardDir,rightDir,upDir,storm;
 uniform vec2 zoom;
-uniform float seconds;
+uniform float seconds,gridSkip;
 uniform highp sampler2D waterMap,waterMapB;
 ${waterAtlasShader}
 out vec3 where;
@@ -39,17 +44,18 @@ void main(){
   // Align each band in world space. Round towards the centre so the seam
   // is never wider than one interval of the coarser band.
   vec2 a=abs(cell),dir=sign(cell);
-  vec2 span=.25*a+.25*max(a-40.,vec2(0))+.5*max(a-72.,vec2(0));
-  vec2 pitch=vec2(1);
-  // From 96 m out: 2, 4, 8 and 16 m intervals up to 1024 m.
-  const float ends[4]=float[4](142.,158.,166.,174.);
-  for(int j=0;j<4;j++){
-    span+=pitch*max(a-ends[j],vec2(0));
-    pitch+=pitch*step(ends[j]+.5,a);
+  // From above, reassign the sub-pixel shore bands to the floodplain.
+  // Never skip a solver line, even at the join between two bands.
+  vec2 span=.25*a,pitch=vec2(.25);
+  const float ends[6]=float[6](40.,72.,142.,158.,166.,174.);
+  for(int j=0;j<6;j++){
+    float end=max(0.,ends[j]-gridSkip);
+    span+=pitch*max(a-end,vec2(0));
+    pitch+=pitch*step(end+.5,a);
   }
-  // Beyond a kilometre, spread the remaining rows out to the horizon.
+  // Increase the spacing gradually beyond the last aligned cell.
   vec2 outer=max(a-224.,vec2(0));
-  span+=outer*outer*(.5+outer*5.667);
+  span+=outer*16.*(exp2(.41*outer)-1.);
   vec2 centre=floor(eye.xy);
   vec2 offset=dir*(span-mod(dir*centre,pitch));
   vec2 xy=centre+offset;
@@ -122,7 +128,7 @@ function texture(gl,unit,w,h,format){
 export function makeSurface(gl,route){
   const feed=makeWaterFeed(route.waterSkyline,route.ground),lamps=new Float32Array(4*waterLampLimit);
   const program=compileProgram(gl,vertex,waterFragmentShader,'Water');
-  const u=uniformLocations(gl,program,'phase seconds eye forwardDir rightDir upDir zoom sunDirection skyZenith skyHorizon skyGlow skyAnti skyHalo litSun litLevel night storm snow focal aerial fair waterMap waterMapB waterFields waterBox[0] waterSize[0] waterBounds[0] waterTexel waterLamps[0] waterLampCount previousState nextState evolving');
+  const u=uniformLocations(gl,program,'phase seconds gridSkip eye forwardDir rightDir upDir zoom sunDirection skyZenith skyHorizon skyGlow skyAnti skyHalo litSun litLevel night storm snow focal aerial fair waterMap waterMapB waterFields waterBox[0] waterSize[0] waterBounds[0] waterTexel waterLamps[0] waterLampCount previousState nextState evolving');
   const {indices}=waterGrid(),vao=gl.createVertexArray();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
@@ -150,6 +156,9 @@ export function makeSurface(gl,route){
     if(wave?.visible)version=wave.version;
     gl.activeTexture(gl.TEXTURE0);
     const scale=1/Math.tan(cam.fov*.5);
+    const [x,y,z]=cam.eye;
+    const clearance=z-Math.max(route.ground(x,y),wave?.waterAt(x,y)??0);
+    gl.uniform1f(u.gridSkip,waterGridSkip(clearance));
     gl.uniform2f(u.zoom,scale*h/w,scale);gl.uniform1f(u.focal,h*scale*.5);
     gl.uniform3fv(u.eye,cam.eye);gl.uniform3fv(u.forwardDir,cam.forward);
     gl.uniform3fv(u.rightDir,cam.right);gl.uniform3fv(u.upDir,cam.up);

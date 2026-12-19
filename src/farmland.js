@@ -5,7 +5,7 @@
 // in this order: a handful of soft masses that only show far away, the body of
 // the plants for the middle distance, and fine detail that is dropped beyond 42 m.
 import {Cloud,TAU,clamp,random,rgb,shade} from './cloud.js';
-import {inTown} from './regions.js';
+import {inTown,smooth} from './regions.js';
 import {M} from './materials.js';
 import {mesaValley} from './mesa-habitat.js';
 import {groveDensity} from './mediterranean-grove.js';
@@ -33,6 +33,19 @@ export const fieldAt=(x,y)=>fields.find(f=>x>=f.x0&&x<=f.x1&&y>=f.y0&&y<=f.y1)??
 // The fields with the open land round them (margin, 22 m unless the field says otherwise), where
 // the open country grows nothing of its own.
 export const inFarmland=(x,y)=>fields.some(f=>{const m=f.margin??22;return x>f.x0-m&&x<f.x1+m&&y>f.y0-m&&y<f.y1+m});
+
+// Keep the working margin clear, then let wild ground and vegetation
+// return gradually around the outside of the cultivated area.
+export function farmCover(x,y){
+  let nearest=36;
+  for(const f of fields){
+    const m=f.margin??22;
+    const dx=Math.max(0,f.x0-x-m,x-f.x1-m),dy=Math.max(0,f.y0-y-m,y-f.y1-m);
+    if(!dx&&!dy)return 1;
+    if(dx<nearest&&dy<nearest)nearest=Math.min(nearest,Math.hypot(dx,dy));
+  }
+  return smooth(1-nearest/36);
+}
 
 // Footprint of one plant group: along the rows and across them, in metres.
 const footprint={sunflower:[2.5,2.4],lavender:[2.6,2.8],wheat:[2.6,2.4],barley:[2.6,2.4],rye:[2.6,2.4],rapeseed:[2.6,2.4],
@@ -345,6 +358,8 @@ export function* addFarmlandSteps(land,route,height){
     const c=Math.cos(field.rows),s=Math.sin(field.rows),cx=(field.x0+field.x1)/2,cy=(field.y0+field.y1)/2;
     const reach=Math.hypot(field.x1-field.x0,field.y1-field.y0)/2;
     const colours=ground[field.crop].map(rgb),cereal=['wheat','barley','rye','rapeseed'].includes(field.crop);
+    // A field is sown together. Each template covers several square metres.
+    const sowing={age:.28+.42*((n*.618034)%1),period:3200+900*((n*.382)%1),maturity:.18};
     const lanes=Math.ceil(reach/across),steps=Math.ceil(reach/along);
     for(let j=-lanes;j<=lanes;j++){if(due())yield;for(let i=-steps;i<=steps;i++){if(due())yield;
       const u=(i+.5)*along,v=(j+.5)*across,x=cx+u*c-v*s,y=cy+u*s+v*c;
@@ -378,7 +393,7 @@ export function* addFarmlandSteps(land,route,height){
       const scale=(.84+.16*clamp(edge/3.5,0,1))*rand(.93,1.06);
       // A negative tint lets a car bend the plants over (see trackBend).
       const tint=-rand(.90,1.08);
-      forest.understory.push({model:first[field.crop]+variant,x,y,z:z-.02,scale,c:Math.cos(a),s:Math.sin(a),tint,grade});
+      forest.understory.push({model:first[field.crop]+variant,sowing,x,y,z:z-.02,scale,c:Math.cos(a),s:Math.sin(a),tint,grade});
     }}
   }
 }

@@ -188,11 +188,12 @@ export function* clearSideRoads(land,route,lanes){
 
 // The carriageways. elevation(x,y), slopes(x,y): the graded ground; tint(x,y): its colour.
 export function* paintSideRoads(land,route,lanes,{elevation,slopes,tint}){
-  const rand=random(0x5eda),asphalt=rgb('67615d'),gravel=rgb('a69c8b'),earth=rgb('7a5f45');
+  const rand=random(0x5eda),gravel=rgb('a69c8b'),earth=rgb('7a5f45');
   const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   for(const lane of lanes){
     if(due())yield;
-    const {kind,half}=lane.lane,pitch=kind==='track'?.6:.9;
+    const {kind}=lane.lane,pitch=kind==='track'?.6:.9;
+    if(!lane.lane.dirt)continue; // asphalt and paint are part of the terrain
     for(let s=0;s<=lane.length;s+=pitch){if(due())yield;
       const p=lane.at(s),a=Math.atan2(p.ny,p.nx)+Math.PI/2,[gx,gy]=slopes(p.x,p.y);
       // At a junction the road joined, or the lane branched off, is already paved.
@@ -204,30 +205,7 @@ export function* paintSideRoads(land,route,lanes,{elevation,slopes,tint}){
         land.add(x,y,elevation(x,y)+z,sx,sy,sz,c,a+rand(-.06,.06),opacity,layer,gx,gy,material);
       };
       const ground=tint(p.x,p.y);
-      if(kind==='main'){
-        // A two-lane road like the coast road: even asphalt, a gravel shoulder, white edge
-        // lines and the dashed yellow centre line.
-        for(let j=-5;j<=5;j++)put(j*.67+rand(-.04,.04),.002,.86,.52,.021,shade(rgb('625d5b'),(.99+.018*Math.sin(s*.23))*rand(.966,1.034)),.98,4,11);
-        for(const side of [-1,1])put(side*(half+.55+rand(-.1,.1)),-.02,.9,.66,.03,shade(mix(ground,gravel,.3),rand(.8,.92)),.94,4,10);
-        for(const off of [-3.38,3.38,0]){
-          if(!off&&s%9>4.1)continue;
-          put(off,.054,.70,off?.062:.077,.012,shade(rgb(off?'d8c6a9':'dfb96e'),rand(.90,1.05)),.92,6);
-        }
-      }else if(kind==='paved'){
-        // An old, narrow country road: worn asphalt without markings, crumbling at the
-        // edge into a gravel shoulder, with darker patches where it was mended.
-        for(let j=-4;j<=4;j++){
-          const off=j*.66,edgeWear=Math.abs(off)>2.3?rand(.55,1):1;
-          put(off+rand(-.05,.05),.002,.86,.52,.021,shade(asphalt,(.97+.03*Math.sin(s*.19))*rand(.95,1.05)),.98*edgeWear,4,11);
-        }
-        for(const side of [-1,1])put(side*(half+.55+rand(-.15,.15)),-.02,.85,.62,.03,shade(mix(ground,gravel,.35),rand(.78,.92)),.92,4,10);
-        // Faded white edge lines.
-        for(const side of [-1,1])put(side*(half-.28),.05,.62,.06,.012,shade(rgb('d8d2c2'),rand(.86,1.02)),rand(.5,.75),6);
-        if(rand(0,1)<.12){
-          const r=rand(.4,1.1);
-          put(rand(-1.6,1.6),.006,r*1.4,r,.012,shade(asphalt,rand(.72,.84)),.85,5,11);
-        }
-      }else if(kind==='gravel'){
+      if(kind==='gravel'){
         // A gravel road: pale crushed stone, two darker compacted wheel tracks, a
         // looser crown between them and a ragged edge into the verge.
         const stone=mix(gravel,ground,.32);
@@ -244,7 +222,7 @@ export function* paintSideRoads(land,route,lanes,{elevation,slopes,tint}){
       }else{
         // A field or forest track: two bare ruts of packed earth, a strip of grass or
         // dry herbs on the crown between them and along the edges. Ruts and crown lie
-        // in the detail layer, over the loose grains the ground cover strews on any road.
+        // in the detail layer, over the graded soil.
         const soil=mix(earth,ground,.45),herb=mix(ground,[.36,.42,.24],.35);
         for(const side of [-1,1])put(side*(.85+rand(-.07,.07)),.01,.5,.36,.03,shade(soil,rand(.8,1.05)),.9,5);
         put(rand(-.08,.08),.015,.46,.4,.03,shade(herb,rand(.8,1.1)),.8,5);

@@ -9,7 +9,7 @@ import {Cloud,TAU,random,rgb,shade} from './cloud.js';
 import {barkGrain,treeLods} from './foliage.js';
 import {autumnBirch} from './indian-summer.js';
 import {cypressTree,highlandConifers,sugiTree} from './conifers.js';
-import {facetRock,rockBody,rockCore} from './rock-facets.js';
+import {stoneModel as boulder} from './stone-mesh.js';
 import {finishSteps,due} from './engine/steps.js';
 
 const leafy=15;   // crown material: lit by the sun as one rounded mass
@@ -39,51 +39,7 @@ const rock={
   basalt:colours(['4a4947','5d5b58','3b3a39','6d6a63']),
   snow:colours(['7f858a','949a9f','6b7074','a9afb3']),
 };
-const lichens={warm:colours(['8f8f5e','a09a68','a88a44']),cool:colours(['85907a','979f88','7a8466'])};
-function boulder(seed,palette,snowy=false){
-  // A convex block cut by a dozen planes (rock-facets.js): flat faces, sharp edges,
-  // a crack or two and lichen on the faces that look up. Sunk a little into the ground.
-  let body;
-  return template(seed,(cloud,rand)=>{
-    body=rockBody(rand,{rx:rand(.66,.8),ry:rand(.52,.66),rz:rand(.68,.86),z:-.06,base:.04,cuts:Math.round(rand(9,13)),turn:rand(0,TAU)});
-    rockCore(cloud,rand,body,palette[0]);
-    if(snowy)cloud.add(body.c[0],body.c[1],body.c[2]+body.rz*.38,.22,.18,.05,rgb('f2f6f9'),0,.97);
-  },(cloud,rand)=>{
-    facetRock(cloud,rand,body,{grain:.24,palette,snow:snowy,cracks:2,
-      lichen:snowy?null:palette===rock.red?lichens.warm:lichens.cool});
-  });
-}
-// A low outcrop of bedrock: a few weathered ledges stacked on each other, each
-// set back from the one below, with rubble at the foot. Broader than tall. Each
-// ledge is a faceted slab with a flat top and steep, slightly leaning faces.
-function outcrop(seed,palette,snowy=false){
-  const ledges=[];
-  return template(seed,(cloud,rand)=>{
-    const lean=rand(0,TAU);
-    let z=0,r=rand(1.12,1.28),cx=0,cy=0;
-    for(let i=0;i<4;i++){
-      const h=rand(.20,.30)*(i?1:1.15),turn=rand(0,TAU);
-      const body=rockBody(rand,{x:cx,y:cy,z:z-.02,rx:r,ry:r*rand(.72,.9),rz:h*2.1,top:h,lean:rand(0,.12),turn,
-        cuts:Math.round(rand(4,7)),depth:[.86,.98],base:.01});
-      ledges.push({body,colour:palette[(i+Math.floor(rand(0,2)))%palette.length]});
-      // An opaque core well inside the ledge keeps it solid from afar.
-      cloud.add(cx,cy,z+h*.5,r*.34,r*.30,h*.30,shade(ledges[i].colour,.78+.07*i),rand(0,Math.PI),.99);
-      z+=h*rand(.82,.96);cx+=Math.cos(lean)*r*rand(.08,.2);cy+=Math.sin(lean)*r*rand(.08,.2);r*=rand(.62,.8);
-    }
-    if(snowy){const b=ledges[3].body;cloud.add(b.c[0],b.c[1],z+.02,b.rx*.3,b.rx*.26,.05,rgb('f2f6f9'),0,.97)}
-  },(cloud,rand)=>{
-    ledges.forEach(({body,colour},n)=>{
-      const tones=[colour,colour,palette[(n+2)%palette.length]];
-      facetRock(cloud,rand,body,{grain:.40,palette:tones,snow:snowy,cracks:1,
-        hidden:ledges.slice(n+1).map(l=>l.body),bottom:-.3,lichen:snowy?null:palette===rock.red?lichens.warm:lichens.cool});
-    });
-    // Rubble that has broken off.
-    for(let i=0;i<7;i++){
-      const a=rand(0,TAU),d=ledges[0].body.rx*rand(.98,1.25),size=rand(.05,.11);
-      cloud.add(Math.cos(a)*d,Math.sin(a)*d*.85,size*.6,size,size*rand(.7,1),size*.65,shade(palette[i%palette.length],rand(.7,1)),rand(0,Math.PI),.98);
-    }
-  });
-}
+const outcrop=(seed,palette,snow)=>boulder(seed,palette,snow,true);
 // Saguaro: a ribbed column with arms that turn upwards. `arms` is how many it
 // has grown (0 for a young spear); a few carry white blossom or red fruit on top.
 function saguaro(seed,arms,bloom=0){
@@ -430,24 +386,6 @@ function termiteMound(seed){
     }
   });
 }
-function menhir(seed){
-  const stone=colours(['8d8f8a','7b7d78','9d9e97']),moss=rgb('5d6b3d'),lichen=rgb('c9c27a');
-  return template(seed,(cloud,rand)=>{
-    cloud.turn=rand(0,TAU);
-    for(let z=.6;z<9.6;z+=1.25){
-      const w=1.55*(1-.045*z)*(1+.08*Math.sin(z*1.9+cloud.turn));
-      cloud.add(.06*Math.sin(z),0,z,w,w*.52,.86,shade(stone[Math.floor(z*.8)%3],rand(.9,1.06)),cloud.turn,.99);
-    }
-  },(cloud,rand)=>{
-    for(let i=0;i<14;i++){
-      const z=rand(.2,9.4),side=rand(0,1)<.5?-1:1,u=rand(-1.1,1.1);
-      const c=Math.cos(cloud.turn),s=Math.sin(cloud.turn);
-      cloud.add(c*u-s*side*.72,s*u+c*side*.72,z,.26,.07,.3,z<2.4?moss:rand(0,1)<.5?lichen:shade(stone[i%3],.78),cloud.turn,.95);
-    }
-    for(let i=0;i<8;i++){const a=rand(0,TAU),r=rand(1.2,2.2);cloud.add(Math.cos(a)*r,Math.sin(a)*r,.12,.3,.24,.12,moss,a,.9)}
-  });
-}
-
 // Small plants (natural size).
 function dryShrub(seed,palette){
   return template(seed,(cloud,rand)=>{
@@ -583,7 +521,6 @@ export function* addWildFloraSteps(models){
   for(const [name,made] of Object.entries(highlandConifers())){if(due())yield;put(name,...made);}
   put('cypress',cypressTree(8901),cypressTree(8902));
   put('termite',termiteMound(9001));
-  put('menhir',menhir(9101),menhir(9102),menhir(9103));
   put('dryShrub',dryShrub(9301,sage),dryShrub(9302,sage));
   put('goldGrass',tallGrass(9401,straw),tallGrass(9402,straw));
   put('duneGrass',tallGrass(9411,dune));

@@ -6,7 +6,7 @@ import {addMesaHabitat} from '../src/mesa-habitat.js';
 import {addCoastalPlants} from '../src/coastal-plants.js';
 
 // Build only the templates. Avoid placing vegetation or creating a full world.
-const route={length:0,nearest:()=>({}),pavementDistance:()=>0,plantable:()=>false};
+const route={length:0,talus:{formations:[]},nearest:()=>({}),pavementDistance:()=>0,plantable:()=>false};
 const slopes=()=>[0,0];
 function shrubs(build,first){
   const forest={models:[],trees:[],understory:[]};

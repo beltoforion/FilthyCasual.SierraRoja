@@ -248,14 +248,6 @@ export function* populateZones(cloud,route,height,plant){
     addStreetlights(cloud,route,height,i,j,line);
     furnishBlock(cloud,route,height,obstacle,cx,cy,i,j);
   }}
-  for(const x of gridX){if(due())yield;for(const y of gridY){
-    if(due())yield;
-    for(let k=-3;k<=3;k++){
-      const a=x+k*1.04,b=y-6.4;
-      cloud.add(a,b,height(a,b)+.07,.27,.87,.014,cream,0,.93,6);
-    }
-  }}
-
   addMarket(cloud,route,height,obstacle);
   yield* addOldTownSteps(cloud,route,height,obstacle,redesigned);
   yield* addTownscape(cloud,route,height,facades,obstacle);

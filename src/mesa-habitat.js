@@ -142,18 +142,17 @@ function plantModel(kind,seed){
   return {cloud:c,coarse,tree:false};
 }
 
-export function* addMesaHabitat(forest,route,slopes){
+export function* addMesaHabitat(forest,route,slopes,exposed,plant){
   const kinds=['brush','yucca','cholla','grass','mat','gravel'],first=forest.models.length;
   for(const kind of kinds){if(due())yield;for(let variant=0;variant<2;variant++){if(due())yield;forest.models.push(plantModel(kind,19167+147*forest.models.length));}}
   const rand=random(813447);
   function put(kind,x,y,scale){
-    const near=route.nearest(x,y);
     if(route.pavementDistance(x,y)<=0||route.talus.rise(x,y)>2.8)return;
     const g=slopes(x,y);
     if(Math.hypot(...g)>.72)return;
     const a=rand(0,TAU),id=kinds.indexOf(kind),tall=id<3;
     const grade=Math.round(clamp(g[0],-1.27,1.27)*100)+128+256*(Math.round(clamp(g[1],-1.27,1.27)*100)+128);
-    (tall?forest.trees:forest.understory).push({x,y,z:route.surface(x,y,near)-.016,scale,c:Math.cos(a),s:Math.sin(a),
+    (tall?forest.trees:forest.understory).push({x,y,z:route.surface(x,y)-.016,scale,c:Math.cos(a),s:Math.sin(a),
       living:kind!=='gravel',tint:rand(.84,1.12),model:first+id*2+Math.floor(rand(0,2)),grade});
   }
   for(let i=0;i<4780;i++){
@@ -181,6 +180,34 @@ export function* addMesaHabitat(forest,route,slopes){
       if(mesaCover(x,y)<.20||rand(0,1)<.27)continue;
       put(rand(0,1)<.24?'yucca':'brush',x,y,rand(.78,1.68));
       put('mat',x+rand(-.95,.95),y+rand(-.66,.66),rand(.70,1.18));
+    }
+  }
+  // Clumps on the aprons, especially where two fans meet. Leave the
+  // washes and the steep, mobile scree at the foot of the wall open.
+  const sprout=random(61984);
+  function open(x,y){
+    return exposed(x,y)&&route.pavementDistance(x,y)>1.5&&
+      (!mesaValley(x,y)||washDistance(x,y)>2.4)&&route.talus.rise(x,y)<2.6&&
+      !route.talus.nearby(x,y).some(f=>((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<1.6);
+  }
+  for(const f of route.talus.formations){
+    const groups=Math.ceil((f.rx+f.ry)*.35);
+    for(let i=0;i<groups;i++){
+      if(due())yield;
+      const a=sprout(0,TAU),r=sprout(1.55,2.95);
+      const x=f.x+Math.cos(a)*f.rx*r,y=f.y+Math.sin(a)*f.ry*r;
+      if(!open(x,y))continue;
+      const sheltered=route.talus.nearby(x,y).some(g=>g!==f&&((x-g.x)/g.rx)**2+((y-g.y)/g.ry)**2<9);
+      if(sprout(0,1)<(sheltered?.75:.34)&&Math.hypot(...slopes(x,y))<.45)
+        plant(sprout(0,1)<.56?'olive':'juniper',x,y,sprout(4.6,sheltered?8.6:6.7));
+      const count=sheltered?9:5;
+      for(let j=0;j<count;j++){
+        const angle=sprout(0,TAU),d=sprout(.8,6.8);
+        const px=x+d*Math.cos(angle),py=y+d*Math.sin(angle);
+        if(!open(px,py))continue;
+        const pick=sprout(0,1);
+        put(pick<.32?'brush':pick<.43?'yucca':pick<.69?'mat':'grass',px,py,sprout(.78,1.65));
+      }
     }
   }
 }

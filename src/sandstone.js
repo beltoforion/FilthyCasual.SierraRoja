@@ -22,6 +22,10 @@ const arch={x:322,y:-756};
 // A 1 m raster over the country: ground uplift, solid rock and bare rock.
 const area={x0:120,y0:-915,nx:430,ny:340};
 
+export function inSandstone(x,y,pad=0){
+  return x>=area.x0-pad&&x<=area.x0+area.nx+pad&&y>=area.y0-pad&&y<=area.y0+area.ny+pad;
+}
+
 // Fins: control points of the centre line, height of the crest above the ground,
 // half thickness, and the details of each wall. side +1 is the left of the path.
 export const fins=[
@@ -277,8 +281,13 @@ export function* addSandstone(land,route,{height,detail}){
       rise[k]=A*(1-clamp(dist[k]/reach,0,1))**2;
     }
   }
-  for(const [cx,cy,rx,ry,h] of domes){if(due())yield;stamp(cx,cy,Math.max(rx,ry)*1.2,(k,x,y)=>{
+  // Slickrock has an exposed apron. Keep loose boulders and trunks
+  // outside the approach even where its uplift has fallen to zero.
+  const apron=new Float32Array(cells);
+  for(const [cx,cy,rx,ry,h] of domes){if(due())yield;stamp(cx,cy,Math.max(rx,ry)+11,(k,x,y)=>{
     const q=((x-cx)/rx)**2+((y-cy)/ry)**2;
+    const edge=(Math.sqrt(q)-1)*Math.min(rx,ry);
+    apron[k]=Math.max(apron[k],1-smooth((edge-4)/4));
     if(q>=1.3)return;
     const wobble=1+.10*Math.sin(Math.atan2(y-cy,x-cx)*3+cx)+.05*Math.sin(.3*x+.2*y),s=q/wobble;
     if(s<1)domeRise[k]=Math.max(domeRise[k],h*(1-s)**1.45*(1+.06*Math.sin(.41*x-.27*y)));
@@ -659,7 +668,7 @@ export function* addSandstone(land,route,{height,detail}){
     for(const list of [forest.trees,forest.understory]){let w=0;for(const t of list)if(keep(t))list[w++]=t;list.length=w}
     const flora=random(6151);
     let placed=0;
-    for(let tries=0;tries<9000&&placed<620;tries++){
+    for(let tries=0;tries<16600&&placed<1100;tries++){
       const x=flora(x0+3,x0+nx-3),y=flora(y0+3,y0+ny-3),k=cell(x,y),d=dist[k];
       if(d<1.2||d>14||bare[k]>0||gapAt(x,y)<3.5)continue;
       if(flora(0,1)>Math.exp(-(d-1.2)/4))continue;
@@ -702,7 +711,7 @@ export function* addSandstone(land,route,{height,detail}){
     // Cover grows neither on bare rock nor under it.
     bare:(x,y)=>x<x0||y<y0||x>x0+nx||y>y0+ny?0:sample(bare,x,y),
     // The open country leaves the rock and its foot to this module.
-    authored:(x,y)=>{const k=cell(x,y);return k<0?0:Math.max(bare[k],1-smooth((dist[k]-6)/10))},
+    authored:(x,y)=>{const k=cell(x,y);return k<0?0:Math.max(bare[k],apron[k],1-smooth((dist[k]-6)/10))},
     solidAt:(x,y)=>{const k=cell(x,y);return k>=0&&solid[k]===1},
     gate,
     rockDistance:near,ownRise,

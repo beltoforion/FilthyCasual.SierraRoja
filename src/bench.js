@@ -798,7 +798,7 @@ window.splatBench={
   trunksNear(x,y,reach=40){
     const found=[];
     for(const list of route.obstacles?.values()??[])for(const o of list)if(Math.hypot(o.x-x,o.y-y)<reach)found.push({x:o.x,y:o.y,high:o.r/.034});
-    route.wilds?.obstaclesNear(x,y,reach,o=>{if(o.name&&!/^(boulder|outcrop|menhir|termite|fallen|snag|saguaro)/.test(o.name)&&Math.hypot(o.x-x,o.y-y)<reach)found.push({x:o.x,y:o.y,high:o.size})});
+    route.wilds?.obstaclesNear(x,y,reach,o=>{if(o.name&&!/^(boulder|outcrop|termite|fallen|snag|saguaro)/.test(o.name)&&Math.hypot(o.x-x,o.y-y)<reach)found.push({x:o.x,y:o.y,high:o.size})});
     return found.sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
   },
   clearEye(x,y,tx,ty,{free=6.5,aside=4.5,ahead=18,reach=40}={}){

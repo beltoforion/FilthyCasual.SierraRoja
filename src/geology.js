@@ -1,5 +1,5 @@
 import {clamp,random,rgb,shade,TAU} from './cloud.js';
-import {rockSpan} from './rock-mesh.js';
+import {rockGrid,rockSpan} from './rock-mesh.js';
 import {smooth} from './regions.js';
 
 // A regional stratigraphic column in metres. Bedding dips across the entire
@@ -18,6 +18,64 @@ export function bedding(x,y,z){
     t-=thick;
   }
   return {col:beds[0][1],lip:0,base:0};
+}
+
+// Erosion follows two sets of joints. One vertical section per azimuth
+// keeps even narrow fissures connected all the way up to the cap.
+export function carveMesa(route,height,cx,cy,rx,ry,H,phase,obstacle){
+  const base=height(cx,cy),size=Math.min(rx,ry),top=base+H;
+  route.talus.add(cx,cy,base,rx,ry,H,phase[0]);
+  const cols=8*Math.max(6,Math.ceil((rx+ry)*.42));
+  const rows=8*Math.max(3,Math.ceil(H/3.6)),cap=8*Math.ceil(Math.max(rx,ry)/8);
+  const taper=.13+.105*Math.sin(phase[4]),c=Math.cos(phase[1]),s=Math.sin(phase[1]);
+  const rust=rgb('bb6845'),ochre=rgb('dfa474');
+  // A tilted resistant bed, cut by faults in two directions. Sample its
+  // height and colour in world space, including at the shared centre.
+  function table(x,y){
+    const u=x*c+y*s,v=y*c-x*s;
+    const fault=Math.tanh(3*Math.sin(.18*u+.048*v+phase[2]+.32*Math.sin(.35*v)));
+    const block=Math.tanh(4*Math.sin(.39*v+.07*u+phase[3]));
+    return top-.05*(x-cx)+.027*(y-cy)+Math.min(1,H/14)*(.53*fault+.26*block+
+      .18*Math.sin(.91*u+.24*v)+.12*Math.cos(1.34*v-.62*u));
+  }
+  let dx,dy,foot,rim,face,cut,stain,rimRadius;
+  rockGrid(route,'mesa',cols,rows+cap,(i,j)=>{
+    if(!j){
+      const a=TAU*(i%cols)/cols,u=a+phase[1];
+      dx=rx*Math.cos(a);dy=ry*Math.sin(a);
+      const joint=.5+.5*Math.cos(.42*dx+.15*dy+phase[2]+.53*Math.sin(.39*dy));
+      const seam=.5+.5*Math.sin(.65*dy-.23*dx+phase[3]+.71*Math.sin(.61*dx));
+      cut=joint**11+.62*seam**8;
+      stain=(.5+.5*Math.cos(1.32*dy+.85*dx+phase[5]))**4;
+      const plane=1/Math.sqrt(Math.sqrt(Math.cos(u)**4+Math.sin(u)**4));
+      face=plane*(.83+.072*Math.sin(3*a+phase[0])+.045*Math.cos(5*a+phase[3]));
+      foot=height(cx+dx*face,cy+dy*face)-.7;
+      const edge=face-taper-.04-.14*cut;
+      rim=table(cx+dx*edge,cy+dy*edge);
+    }
+    const h=Math.min(1,j/rows),f=1-Math.max(0,j-rows)/cap;
+    let z=foot+(rim-foot)*h;
+    if(j<=rows){
+      const retreat=taper*smooth((h-.24)/.11)+.064*smooth((h-.66)/.04);
+      const brow=.056*smooth((z-rim+2.3)/1.1)-.047*smooth((z-rim+.65)/.65);
+      const width=face+.29*Math.exp(-h*8)-retreat+brow-(.06+.09*h)*cut;
+      const bed=bedding(cx+dx*width,cy+dy*width,z);
+      rimRadius=width+(.22*bed.lip-.13*Math.exp(-bed.base*5))/size;
+      // Contact along the exposed wall, inside the skirt of scree.
+      if(i<cols&&j===Math.round(.32*rows)){
+        const radius=Math.min(1.5,size*.24),r=rimRadius-radius/Math.hypot(dx,dy);
+        obstacle(cx+dx*r,cy+dy*r,radius,rim,foot);
+      }
+    }
+    const x=cx+dx*rimRadius*f,y=cy+dy*rimRadius*f;
+    if(j>=rows)z=table(x,y);
+    const bed=bedding(x,y,z),pale=.5+.5*Math.sin(.31*z+.018*x-.009*y);
+    const dust=j>=rows?1:smooth((z-rim+1.1)/1.2);
+    const shadeFactor=1.03+.08*bed.lip-.13*Math.exp(-bed.base*6)
+      -smooth((f-.86)/.14)*(.25*cut+.18*stain*smooth(h))-.17*(1-smooth(h/.36));
+    const col=bed.col.map((v,k)=>.5*v+.5*(rust[k]+(ochre[k]-rust[k])*(.42*pale+.58*dust)));
+    return [x,y,z,shade(col,shadeFactor)];
+  });
 }
 
 // Each record is one local surface sample with its two measured tangent vectors.
@@ -97,10 +155,11 @@ export function makeTalus(){
         tiles.get(key).push(f);
       }
   }
+  const empty=[];
+  const nearby=(x,y)=>tiles.get(Math.floor(x/cell)+','+Math.floor(y/cell))??empty;
   function rise(x,y){
-    const list=tiles.get(Math.floor(x/cell)+','+Math.floor(y/cell));
     let high=0;
-    for(const f of list??[]){
+    for(const f of nearby(x,y)){
       const u=(x-f.x)/f.rx,v=(y-f.y)/f.ry,r=Math.hypot(u,v);
       if(r>3.4)continue;
       const a=Math.atan2(v,u),toe=2.65+.35*Math.sin(3*a+f.phase)+.25*Math.cos(5*a-f.phase);
@@ -109,7 +168,7 @@ export function makeTalus(){
     }
     return high;
   }
-  return {add,rise,formations};
+  return {add,rise,formations,nearby};
 }
 
 export function addArch(cloud,route,height){

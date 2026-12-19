@@ -111,7 +111,11 @@ export const townRoadPoints=roundCorners([...southTownRoad.slice(0,-1),desertHea
 export function connections(end,south){
   const coast=Array.from({length:111},(_,i)=>[coastRoad(i*10-650),i*10-650]);
   return [
-    ...gridX.map(x=>makePath(gridY.map(y=>[x,y]))),
+    ...gridX.map(x=>{
+      const road=makePath(gridY.map(y=>[x,y]));
+      road.crossings=road.segments.map(s=>s.start+s.len-6.65);
+      return road;
+    }),
     ...gridY.map(y=>makePath(gridX.map(x=>[x,y]))),
     makePath([[0,0],[320,0]]),
     makePath([[512,0],[coastRoad(0),0]]),

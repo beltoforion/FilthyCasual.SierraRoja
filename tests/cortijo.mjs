@@ -19,7 +19,7 @@ const route=makeCourse(),land=makeLandscape(route),farm=route.cortijo,forest=lan
   const w=route.wilds,L=biomeIndex.lavender,name=new Map();
   for(const [k,list] of Object.entries(w.models))for(const i of list??[])if(!name.has(i))name.set(i,k);
   let cells=0,big=0,small=0,full=0;const seen=new Map();
-  for(let iy=-40;iy<=40;iy+=2)for(let ix=-55;ix<=-20;ix+=2){
+  for(let iy=-40;iy<=40;iy++)for(let ix=-55;ix<=-20;ix++){
     const x=(ix+.5)*64,y=(iy+.5)*64;
     if(w.biome(x,y).weights[L]<.95||w.wildness(x,y)<.99||w.place(x,y)?.key!=='lavender')continue;
     const c=w.cell(ix,iy);cells++;big+=c.big.length;small+=c.small.length;

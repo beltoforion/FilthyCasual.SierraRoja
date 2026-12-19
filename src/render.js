@@ -671,8 +671,6 @@ ${cover?`void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,
 }`:''}
 // Each grain is an independently positioned, coloured ellipsoid. Only the
 // terrain cell and its road tangent are streamed; the lattice is world-locked.
-// Set by growGravel for grains that lie on the paved surface (they carry the plain material).
-bool pavedGrain=false;
 ${gravel?`void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   int side=int(sqrt(float(modelLength))+.5);
   float stepSize=p.w/float(side);
@@ -687,19 +685,20 @@ ${gravel?`void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotatio
   // This keeps coloured shoulder grains outside the visible paved surface.
   float cleared;
   if(xy.x< -1210.&&xy.y< -725.&&road<10.&&coverRoadDistance(xy,0,cleared))road=min(road,cleared);
-  float bank=road<4.42?1.:0.,span=lodRange(xy);
-  pavedGrain=bank>.5;
+  // The mesh carries the aggregate on the paved surface.
+  if(road<4.58){p.w=0.;return;}
+  float span=lodRange(xy);
   float fade=side>=24?1.-smoothstep(8.,13.,span):smoothstep(6.,12.,span)*(1.-smoothstep(29.,41.,span));
   float size=(.21+.40*noise(salt,4u))*stepSize;
   float mottling=.83+.28*noise(salt,3u)+.03*sin(xy.x*1.7+xy.y*.6);
   vec3 sand=mix(vec3(.48,.43,.365),vec3(.62,.54,.43),noise(salt,7u));
   sand=mix(sand,vec3(.46,.48,.41),.55*(axes.w>=3.?1.:axes.w));
-  vec3 col=mix(sand,vec3(.34,.332,.32),bank)*mottling;
+  vec3 col=sand*mottling;
   float trackY=116.2+.13*(xy.x-353.)+.0045*(xy.x-353.)*(xy.x-353.);
   float groove=(abs(xy.y-trackY)-.79)/.23;
   col*=1.-.19*exp(-.5*groove*groove)*(1.-smoothstep(18.,31.,abs(xy.x-355.)));
-  bool inlandDune=surface.y>=4.&&bank<.5;
-  if(!pavedGrain&&(inlandDune||bankDepth<13.)&&noise(salt,19u)<.15)looseType=5;
+  bool inlandDune=surface.y>=4.;
+  if((inlandDune||bankDepth<13.)&&noise(salt,19u)<.15)looseType=5;
   float crest=0.,rippleAngle=.59;
   if(inlandDune){
     // Separate ellipsoids form physical centimetre-high ripples, elongated
@@ -722,9 +721,9 @@ ${gravel?`void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotatio
     axes.xy=profile.yz;
     fade*=1.-smoothstep(.59,.91,length(axes.xy));
   }
-  p=vec4(xy,ground+mix(.025,.013,bank)+.036*crest,.90*fade);
+  p=vec4(xy,ground+.025+.036*crest,.90*fade);
   rotation=tilt(axes.xy,inlandDune?rippleAngle:noise(salt,5u)*6.2832);
-  axes=vec4(size,size*(.50+.34*noise(salt,8u)),size*mix(.24,.083,bank),0.);
+  axes=vec4(size,size*(.50+.34*noise(salt,8u)),size*.24,0.);
   if(inlandDune)axes.xyz*=vec3(1.46,.92,1.05);
   surface=vec4(col,float(inlandDune?M_duneSand:M_plain));
 }`:''}
@@ -967,7 +966,9 @@ ${seaScenery}
     if(batchKind==3&&rot.w<1.&&treeLeaf(int(surface.a),surface.rgb))p.w*=rot.w;
     if(batchKind==5){p.x*=rot.w;s.x*=rot.w;}
     if(batchKind==8){
-      vec2 grade=(vec2(mod(rot.w,256.),floor(rot.w/256.))-128.)*.01;
+      // Crop templates keep their footprint through germination and decay.
+      orientation[2].z=max(.001,1.-2.*fract(rot.w));
+      vec2 grade=(vec2(mod(floor(rot.w),256.),floor(rot.w/256.))-128.)*.01;
       orientation[0].z=dot(grade,orientation[0].xy);
       orientation[1].z=dot(grade,orientation[1].xy);
     }
@@ -1187,7 +1188,7 @@ ${moveBed}${riftShader}  // Grass sways a little; not where the storm has laid i
     }
   }
   // At the start of a game the world builds itself around the car (assemble.js).
-  assembleSplat(p,s,surface,origin,pavedGrain);
+  assembleSplat(p,s,surface,origin);
   rigid=(batchKind>0&&batchKind<4)||batchKind==5||batchKind==6||batchKind==8;
   viewCentred=s.w==2.;
   bool moving=rigid,sky=viewCentred;
@@ -1510,6 +1511,9 @@ function makeEngine(canvas,options){
         {name:'asphaltDepth',mode:'depth'},{name:'details',mode:'blend',occluding:false},
         // One continuous surface over the finished ground (water-grid.js).
         {name:'water',mode:'surface'},
+        // Test distant crowns against water and terrain, then include their
+        // coverage-weighted depth in the haze, even against open sky.
+        {name:'canopy',mode:'blend'},
         {name:'clouds',mode:'layer',half:true}],
       context:{failIfMajorPerformanceCaveat:true},forceFallback:options.forceFallback,noTimer:options.noTimer,
       // Aerial perspective per pixel in the composite (lighting.js).
@@ -1573,7 +1577,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const start=end,tileCount=64*l.samples,ring=makeCellRing(l.side,l.step*8);
     end+=ring.slots.length*64;
     // Centre, height and slope of every resident cell, for choosing cells per frame.
-    return {...l,start,tileCount,ring,cells:new Float32Array(ring.slots.length*256),air:Float32Array.from(l.fade)};
+    return {...l,start,tileCount,ring,gravel:new Uint8Array(ring.slots.length*64),cells:new Float32Array(ring.slots.length*256),air:Float32Array.from(l.fade)};
   });
   const coverKeep=new Uint8Array(64),coverRuns=new Uint8Array(128);
   const skyAt=end,landAt=skyAt+sky.count,playerAt=landAt+land.count,trafficAt=playerAt+car.count;
@@ -1726,6 +1730,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   // Extent of a template for culling one instance, and whether its finest
   // level holds only splats the shader hides beyond 42 m.
   function templateExtent(m){
+    if(m.stone)return m.stone.extent;
     const data=m.cloud.data,step=15,axes=3,material=14;
     let low=Infinity,high=-Infinity,fromOrigin=0,horizontal=0;
     for(let i=0;i<m.cloud.count;i++){
@@ -1844,7 +1849,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   const floodFeed=makeFloodFeed(gl,splats,route?.tsunami);
   const lavaFeed=makeLavaFeed(gl,route?.lava??null);
   const drawSky=sky.background?makeSkyBackground(gl):null;
-  const drawTerrain=route?makeTerrainMesh(gl,route,store,terrainShadow,impactOffset):null;
+  const drawTerrain=route?makeTerrainMesh(gl,route,store,terrainShadow,impactOffset,models):null;
   const meshTracks={x:0,y:0,at:-1};
   const drawWater=route?makeSurface(gl,route):null;
   texture=new Float32Array(ground.count*16);
@@ -2211,6 +2216,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           store.uploadTexels(first*4,256,records);
           for(let i=0;i<64;i++){
             cells[at+4*i]=records[16*i];cells[at+4*i+1]=records[16*i+1];cells[at+4*i+2]=records[16*i+2];
+            l.gravel[tile.slot*64+i]=Number(records[16*i+10]+.71*l.step>4.58&&records[16*i+7]!==4);
             cells[at+4*i+3]=distanceTo(records[16*i+4],records[16*i+5]);
           }
           if(!tile.reused)loadedCover+=l.tileCount;
@@ -2249,7 +2255,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
             const half=step*.5+.02;
             for(let i=0;i<64;i++){
               const x=cells[at+4*i],y=cells[at+4*i+1],dx=Math.abs(x-ex),dy=Math.abs(y-ey);
-              cellKeep[i]=distanceTo(Math.max(dx-half,0),Math.max(dy-half,0))<reach&&
+              cellKeep[i]=l.gravel[tile.slot*64+i]&&distanceTo(Math.max(dx-half,0),Math.max(dy-half,0))<reach&&
                 distanceTo(dx+half,dy+half)>inner&&
                 sphereVisible(cam,hf,vf,x,y,cells[at+4*i+2],(1.42*half+.4)*(1+cells[at+4*i+3])+2)?1:0;
             }
@@ -2260,7 +2266,9 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         }
       });
     }
-    if(splatsOn&&!frame.rear)scatter?.draw(cam.eye,tileSeen,tier.lod,store,batches,lift);
+    const stones=drawTerrain?.stones;
+    stones?.begin(cam.eye);
+    if(splatsOn&&!frame.rear)scatter?.draw(cam.eye,tileSeen,tier.lod,store,batches,lift,stones);
     const nearby=(frame.rear?rearGroups:mainGroups)(cam.eye,farOn?farFade[3]:550);
     const buildingFade=collectLandBatches(nearby.land,{cam,hf,vf,lift,lod:tier.lod,beaconLit,night,
       farFade:farOn?farFade:null},groundBatches,batches);
@@ -2334,6 +2342,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         if(!visible)continue;
         if(g.kind===3&&hiddenTree(t,e))continue;
         if(t.bank&&instanceRecords[(g.firstTree+i)*instanceFloats+3]<.002)continue;
+        if(g.kind!==5&&models[t.model].stone){stones?.instance(t);continue}
         if(g.kind===3&&treeLevels[t.model]){
           keepTree(t,e,distance,g.firstTree+i);
           continue;
@@ -2349,6 +2358,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
       const reach=distanceTo(g.x-cam.eye[0],g.y-cam.eye[1]);
       if(distanceTo(reach+g.r,lift)<550||reach-g.r>farFade[3]||!sphereVisible(cam,hf,vf,g.x,g.y,g.z,g.r))continue;
       const e=g.extent,members=g.members,model=g.bucket/3%models.length;
+      if(models[model].stone)continue;
       farSpan[model]=g;
       for(let i=0;i<members.length;i++){
         const t=members[i],flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]);
@@ -2385,6 +2395,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
           const t=c.big[i],g=wildSpan(3,t.model),e=g.extent,flat=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1]),d=distanceTo(flat,lift)*tier.lod;
           if(flat>wildReach||!sphereVisible(cam,hf,vf,t.x,t.y,t.z+e.centre*t.scale,e.fromCentre*t.scale*larger+2))continue;
           if(hiddenTree(t,e))continue;
+          if(models[t.model].stone){stones?.instance(t);continue}
           if(treeLevels[t.model]){
             const distance=distanceTo(flat,lift);
             if(distance<horizon[3])keepTree(t,e,distance,base+i);
@@ -2395,6 +2406,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         if(tile.distance<212/tier.lod+wildCell*.71)for(let i=0;i<c.small.length;i++){
           const t=c.small[i],d=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1],lift)*tier.lod;
           if(d>=212.01)continue;
+          if(models[t.model].stone){stones?.instance(t);continue}
           const g=wildSpan(8,t.model),e=g.extent;
           if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z,e.fromOrigin*2.1*t.scale*larger+2))continue;
           chosen.keep(g.bucket+(d>=g.far+.01?2:d>=42.01&&e.fineFades?1:0),base+wildLimits.big+i);
@@ -2408,6 +2420,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         if(!sphereVisible(cam,hf,vf,t.x,t.y,t.z,4))continue;
         const g=wildSpan(8,t.model),d=distanceTo(t.x-cam.eye[0],t.y-cam.eye[1],lift);
         if(d>170)continue;
+        if(models[t.model].stone){stones?.instance(t);continue}
         packInstance(instanceRecords,instanceFloats*(start+i),t,t.grade);
         chosen.keep(g.bucket+(d*tier.lod>93?2:d*tier.lod>42?1:0),start+i);
       }
@@ -2569,13 +2582,14 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // rejects stale slots and cells outside the active ring or camera frustum.
     const groundTiles=levels.slice(0,2).map((l,level)=>({first:l.start,count:64*l.side*l.side,
       kind:-2,length:1,firstTree:level})).reverse();
+    const crowns=[];
     if(canopy&&farOn&&splatsOn){
       if(!frame.rear)canopy.advance(groundEye[0],groundEye[1],farUpload);
-      details.push({first:(farStart+canopy.shown*canopy.rows)*512,count:canopy.count,
+      crowns.push({first:(farStart+canopy.shown*canopy.rows)*512,count:canopy.count,
         kind:0,length:1,firstTree:0,fade:canopy.fade,air:1});
     }
     const soilBatches=mesh?[]:[terrain,...groundTiles];
-    const all=[...soilBatches,...survey,...pavement,...details,...batches,...foreground];
+    const all=[...soilBatches,...survey,...pavement,...details,...crowns,...batches,...foreground];
     farKinds.fill(0);
     for(const b of all)farKinds[b.kind+3]+=b.count;
     meta.kinds=farKinds;
@@ -2715,6 +2729,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
         // A crest may hide the opposite road surface. Filter the grain, markings
         // and contact shadows against this road before blending them in colour.
         details:[{pass:0,batches:details}],
+        canopy:[{pass:0,batches:crowns}],
         clouds:layered?[{pass:7,batches:airborne}]:[],
       });
     }else{

@@ -62,12 +62,12 @@ assert.ok(Math.abs(peak-40)<.35&&incoming< -15&&outgoing>4);
 assert.ok(cliffPeak>57&&cliffPeak<65,'local runup at Cabo de los Farallones');
 assert.ok(waterDepth(route,500,220)<.5,'the hillside drains again');
 assert.ok(route.rainShelters.some(([a,b,c,d])=>impacts.collapsed((a+c)/2,(b+d)/2)));
-// Vega Dorada: the vertical sandstone face at (144,-208) must not
+// Vega Dorada: the vertical sandstone face at (140,-200) must not
 // cut a triangular hole into deep water on its southeast side.
 wave.step(55);
 assert.ok(wave.levelAt(166.6,-200.4)>11);
-assert.equal(wave.levelAt(144,-208),null,'the high rock itself stays dry');
-for(const [x,y] of [[148,-212],[150,-210],[152,-212],[156,-211]]){
+assert.equal(wave.levelAt(140,-200),null,'the high rock itself stays dry');
+for(const [x,y] of [[144,-208],[148,-212],[150,-210],[152,-212],[156,-211]]){
   assert.ok(wave.levelAt(x,y)>route.ground(x,y)+2,'continuous water up to the cliff at '+[x,y]);
 }
 const bed=wave.takeBed();

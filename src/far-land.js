@@ -1,5 +1,6 @@
 // Static scenery and the distant canopy. The terrain mesh supplies the
 // mountains, hills and river beds all the way to the horizon.
+import {rangeHeight} from './granite-range.js';
 import {shoreline} from './regions.js';
 import {cliffShore} from './cliffs.js';
 import {alpineCover,highlandForest} from './wilds.js';
@@ -74,10 +75,11 @@ function sample(data,x,y,route){
     // drawing budget. Keep breaks in the canopy at the same locations.
     if(hash(ix,iy,7*n+135)<forest){
       const size=.75+.52*hash(ix,iy,7*n+3),light=.72+.56*hash(ix,iy,7*n+5);
-      data.set([tx,ty,route.ground(tx,ty)+8.5*size,3.8*size,3.8*size,6.*size,
+      data.set([tx,ty,route.ground(tx,ty)+8.5*size,5.3*size,5.3*size,7.1*size,
         .11*light,.19*light,.16*light,0,.98,2,0,0,M.foliageMass],to);
       continue;
     }
+    if(rangeHeight(tx,ty)>55)continue;
     let pick=hash(ix,iy,7*n)/trees,kind=-1;
     for(let i=0;i<stand.length&&kind<0;i++){pick-=weights[i]*stand[i][0]*each;if(pick<0)kind=i}
     if(kind<0)continue;

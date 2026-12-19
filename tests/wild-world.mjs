@@ -2,6 +2,7 @@
 // authored regions and never grow into them.
 import assert from 'node:assert/strict';
 import {makeCourse,makeLandscape,elevation} from '../src/world.js';
+import {biomeIndex} from '../src/biomes.js';
 import {wildCell} from '../src/wilds.js';
 import {treeModels} from '../src/tree-lod.js';
 import {inFarmland} from '../src/farmland.js';
@@ -21,7 +22,7 @@ for(const name of ['pine','umbrella','olive','palm','palmFan','palmClump','oak',
   'cypress','sugi','momiji','momijiRed','holmOak','corkOak']){
   assert.ok(wilds.models[name]?.every(id=>ids.has(id)),name);
 }
-for(const name of ['saguaro','cholla','garrigue','boulderRed','outcropSnow','termite','menhir']){
+for(const name of ['saguaro','cholla','garrigue','boulderRed','outcropSnow','termite']){
   assert.ok(wilds.models[name]?.every(id=>!ids.has(id)),name);
 }
 for(const id of ids)assert.ok(models[id].coarse>0&&models[id].coarse<=models[id].cloud.count);
@@ -35,7 +36,7 @@ for(let iy=-40;iy<=40;iy+=2)for(let ix=-40;ix<=40;ix+=2){
   if(wilds.wildness(cx,cy)>.99&&c.big.length+c.small.length>0)filled++;
   for(const t of [...c.big,...c.small]){
     elements++;
-    assert.ok(models[t.model]?.cloud.count>0,'Vorlage fehlt');
+    assert.ok(models[t.model]?.stone||models[t.model]?.cloud.count>0,'Vorlage fehlt');
     assert.ok(!inTown(t.x,t.y)&&!inFarmland(t.x,t.y)&&!inValley(t.x,t.y)&&!(mesaValley(t.x,t.y)>.05),
       `Wildnis in einer gestalteten Region bei ${t.x.toFixed(0)}, ${t.y.toFixed(0)}`);
     const distance=route.pavementDistance(t.x,t.y);
@@ -51,7 +52,10 @@ assert.ok(nearRoad>0);
 assert.ok(elements>20000,`${elements} Elemente in ${cells} Zellen`);
 assert.ok(names.size>=5,`Biome in Reichweite der Straßen: ${[...names].join(', ')}`);
 // The authored pine forest stays a pine forest, however dry the climate map is there.
-assert.equal(wilds.place(-200,300)?.key??'pines','pines');
+for(const [x,y] of [[18,284],[-810,1480],[-1450,190]]){
+  assert.equal(wilds.biome(x,y).weights[biomeIndex.pines],1);
+  assert.equal(wilds.place(x,y)?.key??'pines','pines');
+}
 
 // The car is stopped by a wild trunk.
 let hit=null;

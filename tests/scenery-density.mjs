@@ -83,10 +83,24 @@ const store={uploadRows(row,n,buffer){
 function loadTile(ix,iy){
   const x=ix*48+24,y=iy*48+24,eye=[x,y,route.surface(x,y)+2];
   const visible=(u,v)=>u===x&&v===y;
-  const draw=()=>{const out=[];scatter.draw(eye,visible,1,store,out,0);return out};
+  const count=scatterTile(route,ix,iy,data);
+  let bushes=0;
+  for(let i=7;i<count*16;i+=16)bushes+=data[i];
+  const meshes=[];
+  const stones={scatter(model,groups,index,width){
+    assert.ok(land.forest.models[model].stone&&width>0);
+    meshes.push([model,groups[index],groups[index+1],width]);
+  }};
+  const draw=()=>{const out=[];meshes.length=0;scatter.draw(eye,visible,1,store,out,0,stones);return out};
   for(let i=0;i<3;i++)draw();
   const batches=draw();
-  assert.equal(batches.length,3);
+  assert.ok(meshes.length>0&&meshes.length<=count-bushes);
+  if(!bushes){
+    assert.equal(batches.length,0,'a rock-only tile emits no splats');
+    uploads.clear();
+    return [[],[],[],meshes.slice()];
+  }
+  assert.deepEqual(batches.map(b=>b.count),[4,6,12].map(n=>n*bushes));
   assert.equal(new Set(batches.map(b=>b.first)).size,3);
   const records=batches.map(b=>{
     const data=uploads.get(b.first).slice(0,b.count*16);
@@ -97,7 +111,7 @@ function loadTile(ix,iy){
   uploads.clear();
   draw();
   assert.equal(uploads.size,0);
-  return records;
+  return [...records,meshes.slice()];
 }
 const originalTile=loadTile(-18,8);
 for(const width of [17,6,4])loadTile(-18-width,8);

@@ -10,18 +10,27 @@ let splats=0;
 for(const name of names)for(const i of index[name]){
   const m=models[i],c=m.cloud;
   assert.ok(i>0&&m,name);
+  if(name.startsWith('boulder')||name.startsWith('outcrop')){
+    assert.equal(c.count,0);
+    const {vertices,far}=m.stone;
+    for(const a of [vertices,far.vertices]){
+      assert.ok(a.length>0&&a.length%27===0&&a.every(Number.isFinite));
+      for(let j=6;j<a.length;j+=9)assert.ok(Math.abs(Math.hypot(a[j],a[j+1],a[j+2])-1)<1e-5);
+    }
+    assert.ok(far.vertices.length<vertices.length/4);
+    continue;
+  }
   // A far silhouette of a few splats, and more detail behind it.
   // The conifers (conifers.js) are built bough by bough; their far level is a spiral of soft masses round the trunk.
   const conifer=['spruce','spruceOld','fir','spruceWorn','spruceYoung','snag','fallenSpruce','cypress','sugi'].includes(name);
   assert.ok(m.coarse>=2&&m.coarse<=(conifer?60:40),`${name}: ${m.coarse} Splats in der Ferne`);
   // Saguaros are landmarks and carry more detail. Flowering cherries are dense
   // blossom clouds whose single flowers are near detail only; the middle level
-  // stays bounded. The shrine's cedars and maples are slender trees. Outcrops are
-  // faceted ledges (rock-facets.js): each face is filled and lined along its edges.
+  // stays bounded. The shrine's cedars and maples are slender trees.
   // The autumn birches are trees of twigs and small leaves (indian-summer.js); their
   // leaves are near detail, and the middle level stays small.
   // The conifers carry twigs with needle shoots as near detail (drawn within 42 m); their middle level stays bounded.
-  const limit={saguaro:620,cherry:5200,birchGold:2000,birchFlame:2000,sugi:3400,momiji:420,momijiRed:420,outcropRed:300,outcropGranite:300,outcropSnow:300,
+  const limit={saguaro:620,cherry:5200,birchGold:2000,birchFlame:2000,sugi:3400,momiji:420,momijiRed:420,
     spruce:5600,spruceOld:5600,fir:5600,spruceWorn:5600,spruceYoung:2800,snag:600,fallenSpruce:450,cypress:7200}[name]??280;
   assert.ok(c.count>m.coarse&&c.count<=limit,`${name}: ${c.count} Splats`);
   if(name==='cherry')assert.ok(m.medium<=3100,`${name}: ${m.medium} Splats in mittlerer Entfernung`);
@@ -42,14 +51,13 @@ for(const name of names)for(const i of index[name]){
 // no towers, spires or crystals.
 for(const gone of ['hoodoo','ice'])assert.ok(!(gone in index),gone+' ist entfernt');
 for(const name of ['outcropRed','outcropGranite','outcropSnow'])for(const i of index[name]){
-  const c=models[i].cloud;
-  let top=0,reach=0;
-  for(let n=0;n<c.count;n++){top=Math.max(top,c.data[n*15+2]);reach=Math.max(reach,Math.hypot(c.data[n*15],c.data[n*15+1]))}
-  assert.ok(top>.7&&top<1.25,`${name}: ${top.toFixed(2)} hoch`);
-  assert.ok(reach>1.15*top,`${name}: breiter als hoch (${reach.toFixed(2)} zu ${top.toFixed(2)})`);
-  assert.ok(c.count>=150,`${name}: ${c.count} Splats`);
+  const a=models[i].stone.vertices;
+  let top=0,lo=Infinity,hi=-Infinity;
+  for(let k=0;k<a.length;k+=9){top=Math.max(top,a[k+2]);lo=Math.min(lo,a[k]);hi=Math.max(hi,a[k])}
+  assert.ok(top>.7&&top<1.35);
+  assert.ok(hi-lo>1.45*top);
 }
 // Building twice gives the same templates.
 const again=[{}];addWildFlora(again);
-assert.deepEqual(Array.from(again[index.outcropRed[0]].cloud.data.subarray(0,150)),Array.from(models[index.outcropRed[0]].cloud.data.subarray(0,150)));
+assert.deepEqual(Array.from(again[index.outcropRed[0]].stone.vertices.subarray(0,150)),Array.from(models[index.outcropRed[0]].stone.vertices.subarray(0,150)));
 console.log(`wild-flora ok: ${names.length} Arten, ${models.length-1} Vorlagen, ${splats} Splats`);

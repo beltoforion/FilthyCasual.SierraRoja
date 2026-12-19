@@ -54,11 +54,17 @@ function plantOnce(){
 const {land,obstacles}=plantOnce(),plants=land.forest.understory;
 assert.ok(plants.length>=12000&&plants.length<=24000,`${plants.length} Pflanzgruppen`);
 assert.ok(land.strips.length>=plants.length,'jede Pflanzgruppe steht auf bestelltem Boden');
+const sowings=new Map();
 const perField=new Map(fields.map(f=>[f,0]));
 for(const p of plants){
   const f=fieldAt(p.x,p.y);
   assert.ok(f,`Pflanze außerhalb der Felder bei ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`);
   perField.set(f,perField.get(f)+1);
+  if(p.tint<0){ // Straw bales are placed separately.
+    assert.ok(p.sowing);
+    if(!sowings.has(f))sowings.set(f,p.sowing);
+    assert.equal(p.sowing,sowings.get(f),'Einheitliche Wachstumsphase pro Feld');
+  }
   // Narrow lanes and main roads share the same rule at the pavement edge.
   assert.ok(route.pavementDistance(p.x,p.y)>0,`Pflanze auf der Straße bei ${p.x}, ${p.y}`);
   assert.ok(!inTown(p.x,p.y),'Pflanze in der Stadt');

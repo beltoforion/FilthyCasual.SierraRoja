@@ -75,3 +75,18 @@ assert.notDeepEqual(buffer.subarray(-800),start.subarray(-800));
 stand.step(0);stand.step(0);stand.step(0);
 assert.deepEqual(buffer,start);
 console.log('Plant ageing, germination, regrowth, collision, batching and reset passed');
+
+// A seedling occupies the same bed as the mature crop. Only its height
+// changes, including when a growth cycle starts again.
+const sowing={age:.01,maturity:.18,period:3200},grade=128+256*127;
+const members=[4,9].map(x=>({...tree,x,sowing,grade,tint:-1}));
+const crops=new Float32Array(16);
+const field=finish(prepareForestLife(route,[{kind:8,firstTree:0,members}],crops));
+for(const [time,height] of [[0,0],[1500,1],[3200,0]]){
+  field.step(time);
+  for(const i of [0,8]){
+    assert.equal(crops[i+3],1);
+    assert.ok(crops[i+6]<0);
+    assert.equal(crops[i+7],grade+.5*(1-height));
+  }
+}

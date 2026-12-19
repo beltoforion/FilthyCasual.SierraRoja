@@ -130,7 +130,7 @@ function packed(m,x=0,y=0){
 // The same seed sources, time and location give the same saplings after eviction.
 {
   const route=town([]),m=route.impacts;
-  const make=()=>makeWilds({models:{pine:[1],fern:[2],deadTree:[3]},habitat:()=>'pines',
+  const make=()=>makeWilds({models:{pine:[1],fern:[2],deadTree:[3]},woodland:()=>1,
     route,surface:()=>2,slopes:()=>[0,0],roads:[],authored:()=>0});
   const w=make();
   m.recover(3000);

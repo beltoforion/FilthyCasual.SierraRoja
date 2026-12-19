@@ -5,7 +5,7 @@ import {makeTreeLevels,treeStorage,treeModels,treeRanges,treeBucket} from '../sr
 import {terrainOcclusion,terrainLevel} from '../src/terrain-mesh.js';
 
 const templates=treeModels({models:[{},{},{},{},{},{},{},{tree:false}],trees:[{model:0},{model:2},{model:3},{model:7}]},
-  {models:{pine:[0],spruceOld:[1],boulderRed:[2],palmFan:[4],cherry:[5],menhir:[6]}});
+  {models:{pine:[0],spruceOld:[1],boulderRed:[2],palmFan:[4],cherry:[5],outcropGranite:[6]}});
 assert.deepEqual([...templates].sort(),[0,1,3,4,5]);
 const first=7,count=1240,at=first+count;
 const data=new Float32Array(16*(at+treeStorage+1));

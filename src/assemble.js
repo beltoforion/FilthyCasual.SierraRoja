@@ -74,7 +74,7 @@ vec3 assembleGlow=vec3(0);
 // p, s: the splat as the world has it (for the instances of a template in the template's
 // frame, with origin where it stands). Splats ahead of the front are dropped; behind
 // it each kind comes in its own way; after ${f(assembleTimes.settle)} s nothing moves any more.
-void assembleSplat(inout vec4 p,inout vec4 s,vec4 surface,vec3 origin,bool pavedGrain){
+void assembleSplat(inout vec4 p,inout vec4 s,vec4 surface,vec3 origin){
   // The player's car and its contact shadow stand from the start.
   if(assembleWave.w<.5||batchKind==1||batchKind==6)return;
   // Sky, sun and clouds dawn over everything, last: the light rises from the horizon to
@@ -92,7 +92,7 @@ void assembleSplat(inout vec4 p,inout vec4 s,vec4 surface,vec3 origin,bool paved
   // Three numbers of its own for every splat, the same in every frame (detailSeed: where it lies at rest).
   float h1=fract(sin(dot(detailSeed,vec3(12.9898,78.233,37.719)))*43758.5453),h2=fract(h1*61.73+.37),h3=fract(h1*157.31+.71);
   int m=int(surface.a);
-  bool paved=m==M_asphalt||m==M_mountainRoadPaint||pavedGrain;
+  bool paved=m==M_asphalt||m==M_mountainRoadPaint;
   if(paved||batchKind<0||batchKind==7||s.w==3.||m==M_ground||m==M_roadVerge||m==M_valleyTerrain||m==M_duneSand||m==M_seaWater){
     // The ground: dots that appear at the front and swell until they close. A road draws
     // itself over it a moment later.
