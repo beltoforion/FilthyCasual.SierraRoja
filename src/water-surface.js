@@ -189,7 +189,7 @@ in vec3 where;
 in float mobileShare;
 ${waterStateShader}
 in vec4 water;
-in vec3 details;
+in vec4 details;
 uniform vec3 eye,forwardDir,storm,litSun;
 uniform float seconds,focal;
 uniform bool night,aerial,fair;
@@ -215,11 +215,14 @@ void main(){
   vec3 surface=normalize(cross(dFdx(P),dFdy(P)));
   if(surface.z<0.)surface=-surface;
   if(depth<=.001||details.z>1.5||t<.06)discard;
-  // Distant triangles may span several drainage cells. Clip interpolated
-  // geometry against the actual wet footprint and local water level.
+  // Check the wet footprint even inside the aligned mesh. Only mixed banks
+  // and outer triangles can bridge separate pools. Within one flooded cell,
+  // unequal X and Y steps can cross its diagonal: a height difference there
+  // is interpolation error, and discarding it cuts holes in steep waves.
   if(mobileShare>.001&&range>105.){
     vec4 local=sampleState(P.xy);
-    if(local.y<.04||abs(P.z-local.x)>.55+.025*local.y)discard;
+    bool checkLevel=mobileShare<.999||details.w>0.;
+    if(local.y<.04||(checkLevel&&abs(P.z-local.x)>.55+.025*local.y))discard;
     depth=local.y;
   }
   bool below=dot(ray,surface)>0.;

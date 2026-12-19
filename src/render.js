@@ -40,6 +40,7 @@ import {showerShader,makeShowerFeed,addShowerSky,showersOn,showerUnit,showerDeck
 import {Cloud} from './cloud.js';
 import {weatherPatches,airBatches,cirrusWind} from './atmosphere.js';
 import {cityLighting,beaconPeriod,beaconLength} from './night-lights.js';
+import {bindSurfaces,surfaceLight,surfaceTint} from './buildings/surfaces.js';
 import {houseShader} from './buildings/house-shader.js';
 
 import {carMorphShader,morphPivots,makeSpoiler} from './sports-car.js';
@@ -1297,6 +1298,7 @@ exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1
   }`,
 light:`${has(1)?carFinish:''}
 ${sceneLight}
+${has(0)||has(5)?surfaceLight:''}
 ${particleBlend}${particleTint}`,
   };
 }
@@ -1420,7 +1422,7 @@ const asphaltTint=`
 // static scenery has solid asphalt, and only the ground walks the height field.
 function sceneFragments({batchKind}){
   const has=kind=>batchKind.includes(kind);
-  const land=has(0),ground=has(-1)||has(-2),stone=land||has(5);
+  const land=has(0),ground=has(-1)||has(-2),structures=land||has(5);
   const shoots=land||has(3)||has(8),mirror=has(1)||has(3)||has(8);
   const headlights=land||has(2)||has(3)||has(5)||has(6)||has(8)||has(9);
   return {
@@ -1429,7 +1431,8 @@ function sceneFragments({batchKind}){
       (ground||mirror)&&pondFragmentShader,
       ground&&groundFragment,
       shoots&&'uniform highp sampler2DArray shrubLeaves;',
-      stone&&masonryStoneFragment,
+      structures&&masonryStoneFragment,
+      structures&&'uniform highp sampler2DArray surfaceMaps;',
       land&&primitiveShader.fragmentDeclarations,
       headlights&&'uniform vec3 carPos; uniform mat3 bodyFrame;',
       headlights&&headlightShader,
@@ -1438,11 +1441,12 @@ function sceneFragments({batchKind}){
     fragmentClip:[
       shoots&&shootFragment,
       mirror&&'if(mirrorIndex>=0)pondClip(depth);',
-      stone&&'if(stoneShape.x>0.)clipStone(r);',
+      structures&&'if(stoneShape.x>0.)clipStone(r);',
     ].filter(Boolean).join('\n'),
     fragmentTint:land?distantCanopyTint:'',
     shapeTint:headlights?`
       ${land?primitiveShader.shapeTint:''}
+      ${structures?surfaceTint:''}
       if(shapeFrame.w>0.${land?'||shapeExtent.w==4.':''}){
         vec2 uv=(gl_FragCoord.xy-viewport*.5)/focal;
         vec3 hit=eye+depth*(forwardDir+uv.x*rightDir+uv.y*upDir);
@@ -1831,6 +1835,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
   splats.uniform1i('carMirror',-1);
   splats.uniform1i('showerMap',showerUnit);
   bindShrubs(gl,splats);
+  bindSurfaces(gl,splats);
   // The fire's two maps (fire-shader.js) on their own units; without a fire, empty ones.
   splats.uniform1i('fireMap',fireUnit);
   const fireFeed=makeFireFeed(gl,route?.fire??null,route?.fire?.pool??null);

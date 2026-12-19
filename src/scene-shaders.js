@@ -3,7 +3,9 @@ import {boxType} from './engine/splat-format.js';
 // The D3D11 compiler's cost grows very rapidly with the amount of live code in
 // one program. Share passes (including the debug count), but keep unrelated
 // geometry generators apart. narrow() folds the batchKind guards before ANGLE.
-export const sceneGroups=[[-3,-2,-1,6],[0],[1],[2,3,5,8],[4],[7,9],[10,11]];
+// Static geometry and facade instances share the box finishes. Keeping
+// them together leaves both stone clipping and glass out of vegetation.
+export const sceneGroups=[[-3,-2,-1,6],[0,5],[1],[2,3,8],[4],[7,9],[10,11]];
 export function sceneKey({batchKind}){
   return {batchKind:sceneGroups.find(g=>g.includes(batchKind))??[batchKind]};
 }

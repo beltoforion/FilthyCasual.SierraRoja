@@ -1,5 +1,5 @@
 // One surface for the whole view. The inner grid follows the 25 cm
-// terrain samples at shorelines. Increase spacing smoothly towards the horizon, with shared
+// terrain samples at shorelines. Coarser bands follow the flow cells, with shared
 // vertices across the entire mesh (including the edge of the flood grid).
 import {compileProgram,useProgram,uniformLocations} from './engine/gl.js';
 import {tsunamiGrid} from './tsunami-flow.js';
@@ -7,7 +7,7 @@ import {harbourBasinShader} from './harbour.js';
 import {waveForcingShader} from './sea.js';
 import {waterUnit,waterStateShader,waterAtlasShader,waterFragmentShader,makeWaterFeed,nearestLamps,waterLampLimit} from './water-surface.js';
 
-const {nx,ny,dx,x0,y0}=tsunamiGrid;
+const {nx,ny}=tsunamiGrid;
 const half=240,side=2*half+1;
 export function waterGrid(){
   const indices=new Uint32Array(6*(side-1)**2);
@@ -28,23 +28,31 @@ uniform highp sampler2D waterMap,waterMapB;
 ${waterAtlasShader}
 out vec3 where;
 out vec4 water;
-out vec3 details;
+out vec4 details;
 ${harbourBasinShader}
 ${waveForcingShader}
 out float mobileShare;
 ${waterStateShader}
 void main(){
   vec2 cell=vec2(gl_VertexID%${side},gl_VertexID/${side})-${half}.;
-  // World-aligned quarter, half and whole metres. Only the geometry
-  // is refined here, the water solver and its volume are unchanged.
-  vec2 a=abs(cell);
+  // Every spacing divides the flow cell, up to the solver's own pitch.
+  // Align each band in world space. Round towards the centre so the seam
+  // is never wider than one interval of the coarser band.
+  vec2 a=abs(cell),dir=sign(cell);
   vec2 span=.25*a+.25*max(a-40.,vec2(0))+.5*max(a-72.,vec2(0));
-  vec2 r=max(vec2(0),a-136.)/104.;
-  vec2 offset=sign(cell)*(span+r*r*r*(466.+r*r*5400.));
-  // The last few rows span the same horizon as the outer terrain rings.
-  vec2 outer=max(a-232.,vec2(0));
-  offset+=sign(cell)*outer*outer*290.;
-  vec2 xy=floor(eye.xy)+offset;
+  vec2 pitch=vec2(1);
+  // From 96 m out: 2, 4, 8 and 16 m intervals up to 1024 m.
+  const float ends[4]=float[4](142.,158.,166.,174.);
+  for(int j=0;j<4;j++){
+    span+=pitch*max(a-ends[j],vec2(0));
+    pitch+=pitch*step(ends[j]+.5,a);
+  }
+  // Beyond a kilometre, spread the remaining rows out to the horizon.
+  vec2 outer=max(a-224.,vec2(0));
+  span+=outer*outer*(.5+outer*5.667);
+  vec2 centre=floor(eye.xy);
+  vec2 offset=dir*(span-mod(dir*centre,pitch));
+  vec2 xy=centre+offset;
   vec4 state=vec4(0.,-16.,0.,0.);
   float foam=0.;
   for(int i=0;i<waterFields;i++){
@@ -86,7 +94,7 @@ void main(){
   }
   // Outside the surveyed shelf the open ocean continues at sea level.
   if(state.y<=-16.&&xy.x>730.)state=vec4(0.,45.,0.,0.);
-  float sigma=clamp(.6+length(offset)*.003,.6,12.);
+  float sigma=clamp(.6+length(xy-eye.xy)*.003,.6,12.);
   vec2 shift;float cap;
   vec4 wind=waveParcel(xy,sigma,shift,cap);
   wind=waveParcel(xy-shift,sigma,shift,cap);
@@ -94,7 +102,8 @@ void main(){
   state.xy+=strength*wind.xx;
   where=vec3(xy,state.x);
   water=vec4(state.yzw,max(foam,strength*max(wind.w,cap*.55)));
-  details=vec3(wind.yz*strength,foam);
+  // A positive fourth component marks triangles beyond the aligned grid.
+  details=vec4(wind.yz*strength,foam,max(outer.x,outer.y));
   vec3 ray=where-eye;
   float d=dot(ray,forwardDir);
   gl_Position=vec4(vec2(dot(ray,rightDir),dot(ray,upDir))*zoom,d-.12,d);

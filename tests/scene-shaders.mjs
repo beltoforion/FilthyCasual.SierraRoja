@@ -25,6 +25,9 @@ const sources=gl=>gl.calls.filter(c=>c[0]==='shaderSource'&&c[2].includes('fetch
     assert.equal(fragment.includes('sunMapVisibility('),has(0));
     assert.equal(fragment.includes('groundOcclusion('),has(-1)||has(-2));
     assert.equal(fragment.includes('clipStone('),has(0)||has(5));
+    assert.equal(fragment.includes('textureLod(surfaceMaps,'),has(0)||has(5));
+    if(has(3)||has(8))assert.ok(!fragment.includes('surfaceMaps'));
+    assert.equal(vertex.includes('surfaceType==M_officeGlass'),has(0)||has(5));
     assert.equal(fragment.includes('shrubLeaves'),has(0)||has(3)||has(8));
     assert.equal(fragment.includes('pondClip(depth)'),has(1)||has(3)||has(8));
   }
@@ -49,14 +52,14 @@ const sources=gl=>gl.calls.filter(c=>c[0]==='shaderSource'&&c[2].includes('fetch
     programKey:sceneKey,shareCount:true});
   r.store.commit();
   const camera=lookAt([0,-10,0],[0,0,0],1);
-  const volume=[3,5].map((batchKind,i)=>({first:2*i,count:2,switches:{batchKind,gaussOnly:i===0}}));
+  const volume=[3,8].map((batchKind,i)=>({first:2*i,count:2,switches:{batchKind,gaussOnly:i===0}}));
   r.render({camera,volume,count:volume,now:0});
   r.render({camera,volume,now:20});
   assert.equal(sources(gl).length,1);
   const values=name=>gl.calls.filter(c=>c[0]==='uniform1i'&&c[1]===name).map(c=>c[2]);
   assert.deepEqual(values('countOnly'),[0,1,0]);
   assert.deepEqual(values('pass'),[1,2,1,2]);
-  assert.deepEqual(values('batchKind'),[3,5,3,5,3,5,3,5,3,5]);
+  assert.deepEqual(values('batchKind'),[3,8,3,8,3,8,3,8,3,8]);
   assert.deepEqual(values('gaussOnly'),[1,0,1,0,1,0,1,0,1,0]);
 }
 

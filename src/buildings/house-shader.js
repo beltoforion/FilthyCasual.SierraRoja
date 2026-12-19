@@ -20,7 +20,7 @@ export const roomBits=material=>Math.floor((material-Math.floor(material))*64);
 export const houseShader=`
 int houseBits(float a){return int(fract(a)*64.);}
 // 0 by day, 1 when the lamps are on: at night, in a thunderstorm, and from a low sun on.
-float houseDusk(){return max(float(night),max(.9*storm.x,smoothstep(.27,.14,normalize(sunDirection).z)));}
+float houseDusk(){return max(float(night),max(.9*storm.x,1.-smoothstep(.015,.19,normalize(sunDirection).z)));}
 vec3 houseTone(int tone){return tone==0?vec3(1.,.70,.38):tone==1?vec3(1.,.85,.60):tone==2?vec3(.84,.92,.90):vec3(.50,.68,1.);}
 // The lit rooms take on their lamp colour from dusk.
 void houseGlow(vec4 surface,inout vec3 pigment,float wreck){

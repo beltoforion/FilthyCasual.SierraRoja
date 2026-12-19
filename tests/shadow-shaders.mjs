@@ -1,6 +1,6 @@
 // The shaders of the sun shadows and the ambient occlusion compile and link in a
 // real WebGL 2: the game's splat shader in the colour, volume and sun-view
-// passes, the composite with its occlusion passes, the terrain horizon and the
+// passes, the water grid, the composite with its occlusion passes, the terrain horizon and the
 // interface for full-screen passes (sun-shadow.js). Compiled in headless Chrome
 // on about:blank; every request is blocked. Without Chrome the test is skipped.
 import assert from 'node:assert/strict';
@@ -9,6 +9,8 @@ import {fakeGl} from './fake-gl.mjs';
 import {makePipeline} from '../src/engine/pipeline.js';
 import {makeTerrainShadow} from '../src/terrain-shadow.js';
 import {sunShadowGLSL} from '../src/sun-shadow.js';
+import {makeSurface,waterGrid} from '../src/water-grid.js';
+import {tsunamiGrid} from '../src/tsunami-flow.js';
 import {startRenderer} from '../src/render.js';
 
 // Collect sources through the recording stand-in: [vertex, fragment] pairs.
@@ -36,6 +38,11 @@ const programs=[];
   const gl=fakeGl();makeTerrainShadow(gl,{bind(){},height:1});
   programs.push(...pairs(gl).map(p=>['terrain',...p]));
 }
+{
+  const gl=fakeGl();makeSurface(gl,{});
+  const [water]=pairs(gl);
+  programs.push(['water',...water]);
+}
 // A full-screen pass of its own that asks for the sun's visibility.
 programs.push(['sunVisibility',`#version 300 es
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}`,`#version 300 es
@@ -61,7 +68,7 @@ try{
   await context.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1')?r.continue():r.abort());
   const page=await context.newPage();
   await page.goto('about:blank');
-  const failures=await page.evaluate(programs=>{
+  const failures=await page.evaluate(({programs,side,dx})=>{
     const gl=document.createElement('canvas').getContext('webgl2');
     if(!gl)return null;
     const out=[];
@@ -72,11 +79,34 @@ try{
         if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))out.push(`${name}: ${gl.getShaderInfoLog(shader).slice(0,600)}`);
         gl.attachShader(program,shader);
       }
+      if(name==='water')gl.transformFeedbackVaryings(program,['where'],gl.INTERLEAVED_ATTRIBS);
       gl.linkProgram(program);
       if(!gl.getProgramParameter(program,gl.LINK_STATUS))out.push(`${name} (link): ${gl.getProgramInfoLog(program).slice(0,600)}`);
+      else if(name==='water'){
+        // Read a row from the actual vertex shader on both sides of a
+        // camera snap. Each solver line must survive, even at negative X.
+        gl.useProgram(program);
+        gl.enable(gl.RASTERIZER_DISCARD);
+        const row=new Float32Array(3*side),target=gl.TRANSFORM_FEEDBACK_BUFFER;
+        gl.bindBufferBase(target,0,gl.createBuffer());
+        gl.bufferData(target,row.byteLength,gl.STREAM_READ);
+        for(const x of [-336.001,-335.999,15.999,16.001]){
+          gl.uniform3f(gl.getUniformLocation(program,'eye'),x,0,95);
+          gl.beginTransformFeedback(gl.POINTS);
+          gl.drawArrays(gl.POINTS,side*(side-1)/2,side);
+          gl.endTransformFeedback();
+          gl.getBufferSubData(target,0,row);
+          const xs=row.filter((_,i)=>i%3===0);
+          if(xs.some((v,i)=>!Number.isFinite(v)||i>0&&v<=xs[i-1]))out.push('water: folded grid');
+          for(let u=Math.ceil((x-960)/dx)*dx;u<x+960;u+=dx){
+            if(!xs.includes(u)){out.push('water: missing flow line '+u+' at '+x);break}
+          }
+        }
+        gl.disable(gl.RASTERIZER_DISCARD);
+      }
     }
     return out;
-  },programs);
+  },{programs,side:waterGrid().side,dx:tsunamiGrid.dx});
   if(failures===null)console.log('Schatten-Shader: übersprungen (kein WebGL 2)');
   else{
     assert.deepEqual(failures,[],'Shader übersetzen');

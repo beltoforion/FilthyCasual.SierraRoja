@@ -1,6 +1,4 @@
-// Offices reuse the same lit panes as the houses. One
-// shared copy per template and lamp tone, no extra panes per building.
-import {roomCode} from './buildings/house-shader.js';
+// Lit panes keep their tint and material. Share a template per lamp tone.
 import {M} from './materials.js';
 import {Cloud,rgb} from './cloud.js';
 import {noise} from './biomes.js';
@@ -27,7 +25,7 @@ export function officeLights(facades){
       const template=models[t.model],source=template.cloud,cloud=new Cloud(source.count);
       cloud.count=source.count;
       cloud.data.set(source.data.subarray(0,source.count*15));
-      for(const i of panes)cloud.data[i]=roomCode({lit:true,glow:true,tone});
+      for(const i of panes)cloud.data[i]+=tone/64;
       variants.set(key,models.length);
       models.push({...template,cloud});
     }

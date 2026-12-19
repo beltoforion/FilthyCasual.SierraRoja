@@ -51,8 +51,14 @@ for(let i=0;i<lit.instances.length;i++){
   for(let k=14;k<15*src.count;k+=15){
     const code=src.data[k];
     if(Math.floor(code)!==M.officeGlass||code-M.officeGlass>=.5)assert.equal(dst.data[k],code);
-    else if(Math.floor(dst.data[k])===M.houseRoom)lights++;
-    else dark++;
+    else{
+      assert.equal(Math.floor(dst.data[k]),M.officeGlass);
+      assert.equal(Math.floor(dst.data[k]*16),Math.floor(code*16),'pane keeps its tint');
+      const tone=(dst.data[k]-code)*64;
+      assert.ok([0,1,2].includes(tone));
+      if(tone)lights++;
+      else dark++;
+    }
   }
 }
 assert.ok(lights>100&&dark>100);
