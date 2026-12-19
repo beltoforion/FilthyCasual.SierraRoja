@@ -32,7 +32,7 @@ export function collectLandBatches(groups,{cam,hf,vf,lift,lod,beaconLit,night,fa
     const detail=layer===12||layer===15;
     if(detail&&Math.sqrt(flat*flat+lift*lift)>=r+(layer===15?60:150)/lod)continue;
     const reach=layer===landmarkLayer?landmarkReach:550;
-    // A landmark already is the distant model. Its own fade covers the full reach.
+    // Landmarks keep a single model over their full range.
     const distant=farFade&&layer>=8&&!detail&&layer!==landmarkLayer;
     if(!sphereVisible(cam,hf,vf,x,y,z,r,distant?Math.max(reach,farFade[3]):reach))continue;
     if(distant&&g.boxes){

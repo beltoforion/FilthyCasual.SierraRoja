@@ -7,11 +7,12 @@ import assert from 'node:assert/strict';
 import {makeCourse,elevation} from '../src/world.js';
 import {collectLandBatches} from '../src/far-land.js';
 import {Cloud,random} from '../src/cloud.js';
+import {isBox,packSplat} from '../src/engine/splat-format.js';
 import {M} from '../src/materials.js';
 import {greatBridge as G} from '../src/bridges.js';
 import {inlandWater} from '../src/waters.js';
 import {createTraffic} from '../src/traffic.js';
-import {addSuspensionBridge,bridgePlan as plan,cableHeight,plateFrame,landmarkLayer,landmarkReach,bridgeGroup} from '../src/suspension-bridge.js';
+import {addSuspensionBridge,bridgePlan as plan,cableHeight,landmarkLayer,landmarkReach,bridgeGroup} from '../src/suspension-bridge.js';
 
 const route=makeCourse(),L=G.length,[towerN,towerS]=plan.towers;
 const bad=[];
@@ -42,11 +43,6 @@ for(let i=1;i<hangers.length;i++){
   if(!(gap>=6-1e-9&&gap<=(atTower?15:10)+1e-9))fail('Hängerabstand außerhalb 6–10 m',hangers[i-1],hangers[i]);
 }
 if(hangers[0]>plan.anchorU+12||hangers.at(-1)<L-plan.anchorU-12)fail('Hänger fehlen an den Enden',hangers[0],hangers.at(-1));
-// A plate's frame: its normal and its upright axis come out as asked.
-for(const [n,up] of [[[1,0,0],[0,0,1]],[[0,0,1],[0,1,0]],[[0,-1,0],[0,0,1]],[[.6,.8,0],[0,0,1]],[[0,0,-1],[1,0,0]],[[0,.6,.8],[0,-.8,.6]]]){
-  const [yaw,gx,gy]=plateFrame(n,up);
-  if(![yaw,gx,gy].every(Number.isFinite))fail('plateFrame liefert keine Zahl',...n);
-}
 
 // ---- 2. Built once: the splats, the obstacles, the lamps ----
 const land=new Cloud(140000),solids=[],lamps=[],shades=[];
@@ -54,27 +50,35 @@ route.rainShelters=[];
 const works={elevation,solid:(x,y,r,bottom,top)=>solids.push({x,y,r,bottom,top}),lamp:(x,y,z,s=1)=>lamps.push([x,y,z,s]),shade:(...a)=>shades.push(a)};
 const stats=addSuspensionBridge(land,route,works);
 const N=land.count,D=land.data,splat=i=>({x:D[15*i],y:D[15*i+1],z:D[15*i+2],sx:D[15*i+3],sy:D[15*i+4],sz:D[15*i+5],yaw:D[15*i+9],layer:D[15*i+11],gx:D[15*i+12],gy:D[15*i+13],m:D[15*i+14]});
-// How far a splat reaches up and down from its centre: the store turns it by its yaw and then
-// tilts its vertical axis by the gradient (splat-format.js). A plate ends at its edge, a soft
-// splat is counted to one drawn sigma.
-const verticalReach=s=>{
-  const n=Math.hypot(s.gx,s.gy,1),ex=-s.gx/n,ey=-s.gy/n,ez=1/n,xz=-(Math.cos(s.yaw)*ex+Math.sin(s.yaw)*ey),yz=-(-Math.sin(s.yaw)*ex+Math.cos(s.yaw)*ey);
-  return Math.floor(s.m)===M.masonryStone?.4375*(Math.abs(yz)*s.sy+ez*s.sz)+.02:.7*Math.hypot(xz*s.sx,yz*s.sy,ez*s.sz);
-};
+// Read the actual packed orientation. A long beam can cover a point far from its centre.
+const record=new Float32Array(16);
+function orientedBox(i){
+  packSplat(record,0,D,i,0);
+  const [w,x,y,z]=record.subarray(8,12),s=splat(i);
+  s.axes=[
+    [1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y),s.sx],
+    [2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x),s.sy],
+    [2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y),s.sz],
+  ];
+  s.radius=Math.hypot(s.sx,s.sy,s.sz);
+  return s;
+}
+const verticalReach=s=>s.axes.reduce((reach,[,,z,h])=>reach+Math.abs(z)*h,0);
 if(stats.splats!==N)fail('Zählung stimmt nicht',stats.splats,N);
 for(let i=0;i<15*N;i++)if(!Number.isFinite(D[i])){fail('Splat mit ungültigem Wert',Math.floor(i/15),i%15);break}
 // The budget.
-if(N>115000)fail('Splatbudget überschritten',N);
-if(N<40000)fail('Zu wenige Splats für die verlangte Detailtiefe',N);
-if(!(stats.far>=400&&stats.far<=2500))fail('Fernsatz außerhalb seines Budgets',stats.far);
+if(N>50000)fail('Budget der Brücke überschritten',N);
+if(stats.far>6000)fail('Zu viele Teile im Tragwerk',stats.far);
 if(stats.near+stats.far+stats.always!==N)fail('Schichten ergeben nicht die Summe',stats.near,stats.far,stats.always);
-if(!(stats.always<=62000))fail('Zu viele Splats ohne Entfernungsgrenze',stats.always);
+if(!(stats.always<=10000))fail('Zu viele Splats ohne Entfernungsgrenze',stats.always);
 if(!(landmarkReach>=1000))fail('Fernsicht unter 1 km',landmarkReach);
-// Layers and materials: the far layer holds the far set and the lights only.
+// Layers and materials: the far layer holds the structure and the lights only.
 const layers=new Map(),farKinds=new Set([M.landmarkFar,M.streetlampBulb,M.aviationLight]);
 let aviation=0,bulbs=0,glow=0;
 for(let i=0;i<N;i++){
   const s=splat(i),kind=Math.floor(s.m);
+  if(!isBox(D,i)&&!(kind===M.streetlampGlow||kind===M.aviationLight&&D[15*i+10]<.5))fail('Festes Brückenteil ist kein Quader',i,kind);
+  if(!(s.sx>0&&s.sy>0&&s.sz>0))fail('Ungültige Abmessungen',i);
   layers.set(s.layer,(layers.get(s.layer)??0)+1);
   if(s.layer===landmarkLayer&&!farKinds.has(kind))fail('Fremdes Material in der Fernschicht',kind);
   if(kind===M.landmarkFar&&s.layer!==landmarkLayer)fail('Fernsatz außerhalb der Fernschicht',s.layer);
@@ -86,12 +90,12 @@ for(let i=0;i<N;i++){
   if(u<-12||u>L+12||Math.abs(v)>27||(Math.abs(v)>14&&u>16&&u<L-16))fail('Splat außerhalb des Bauwerks',u,v,s.z);
   if(s.z>plan.towerTop+6)fail('Splat über den Turmspitzen',s.z);
 }
-// The dedicated far model must never spawn a second, enlarged copy.
+// Submit the structure exactly once, including at close range.
 {
   const cam={eye:[0,0,65],forward:[1,0,0],right:[0,1,0],up:[0,0,1]};
-  const group={y:0,z:65,r:10,layer:landmarkLayer,first:17,count:layers.get(landmarkLayer)};
+  const group={boxes:true,y:0,z:65,r:10,layer:landmarkLayer,first:17,count:layers.get(landmarkLayer)};
   for(const farFade of [null,[520,550,900,1150],[520,550,1800,2250]]){
-    for(const x of [530,800,landmarkReach-5,landmarkReach+20]){
+    for(const x of [30,530,800,landmarkReach-5,landmarkReach+20]){
       const volume=[];
       collectLandBatches([{...group,x}],{cam,hf:.82,vf:.46,lift:53,lod:1,farFade},[],volume);
       assert.equal(volume.length,x>landmarkReach?0:1);
@@ -110,21 +114,16 @@ if(lamps.filter(l=>l[3]<0).length<4)fail('Rote Lichter für den Wasserspiegel fe
 if(lamps.filter(l=>l[3]>0).length<30)fail('Lampen für den Wasserspiegel fehlen',lamps.length);
 if(shades.length<8)fail('Spiegelbild der Türme und Pfeiler fehlt',shades.length);
 
-// A grid over the splats, to ask what is drawn near a point.
-const cell=1,grid=new Map(),key=(x,y,z)=>`${Math.floor(x/cell)},${Math.floor(y/cell)},${Math.floor(z/cell)}`;
-for(let i=0;i<N;i++){
-  const s=splat(i);
-  if(s.layer===landmarkLayer&&Math.floor(s.m)===M.landmarkFar)continue;
-  const k=key(s.x,s.y,s.z);let list=grid.get(k);if(!list)grid.set(k,list=[]);list.push(i);
-}
-const drawnNear=(p,r,test=()=>true)=>{
-  for(let a=Math.floor((p[0]-r)/cell);a<=Math.floor((p[0]+r)/cell);a++)for(let b=Math.floor((p[1]-r)/cell);b<=Math.floor((p[1]+r)/cell);b++)
-    for(let c=Math.floor((p[2]-r)/cell);c<=Math.floor((p[2]+r)/cell);c++)for(const i of grid.get(`${a},${b},${c}`)??[]){
-      const s=splat(i);
-      if(Math.hypot(s.x-p[0],s.y-p[1],s.z-p[2])<=r&&test(s))return true;
-    }
-  return false;
-};
+// Test against solid surfaces without relying on nearby rivets or halos.
+const parts=[];
+for(let i=0;i<N;i++)if(isBox(D,i)&&D[15*i+11]!==12)parts.push(orientedBox(i));
+const drawnNear=([x,y,z],r,test=()=>true)=>parts.some(s=>{
+  const dx=x-s.x,dy=y-s.y,dz=z-s.z;
+  if(dx*dx+dy*dy+dz*dz>(r+s.radius)**2||!test(s))return false;
+  let d2=0;
+  for(const [a,b,c,h] of s.axes)d2+=Math.max(0,Math.abs(a*dx+b*dy+c*dz)-h)**2;
+  return d2<=r*r;
+});
 const at=(u,v,z)=>[...G.world(u,v),z];
 
 // ---- 3. The deck continues the road ----
@@ -148,7 +147,7 @@ for(let u=0;u<=L;u+=.25){
 }
 for(let u=1;u<L;u+=2)for(const v of [-3.2,-1.6,0,1.6,3.2]){
   const p=at(u,v,G.z(u));
-  if(!drawnNear(p,.75,s=>Math.abs(s.z-G.z(G.local(s.x,s.y)[0]))<.09&&(Math.floor(s.m)===M.asphalt||s.layer===4)))fail('Fahrbahn nicht gezeichnet, wo sie trägt',u,v);
+  if(!drawnNear(p,.04,s=>s.m===M.asphalt&&s.layer===8))fail('Fahrbahn nicht gezeichnet, wo sie trägt',u,v);
 }
 // Nothing solid in the way of a car in its lane (railings and legs stand outside the kerbs).
 for(const o of solids){
@@ -162,8 +161,8 @@ for(const o of solids){
 // The lowest thing drawn over the open water between the piers.
 let lowest=Infinity,lowestMid=Infinity,where=0;
 for(let i=0;i<N;i++){
-  const s=splat(i);
-  if(s.layer===landmarkLayer)continue;
+  if(!isBox(D,i))continue;
+  const s=orientedBox(i);
   const [u,v]=G.local(s.x,s.y);
   if(u<towerN+plan.pier.halfU+6||u>towerS-plan.pier.halfU-6||Math.abs(v)>12)continue;
   const bottom=s.z-verticalReach(s)-waterAt(s.x,s.y);
@@ -182,14 +181,14 @@ for(const o of solids){
 // ---- 5. Cables and hangers are drawn where the design has them ----
 for(const side of [-1,1]){
   for(let u=plan.anchorU+.5;u<=L-plan.anchorU-.5;u+=1){
-    if(!drawnNear(at(u,side*plan.cableV,cableHeight(u)),.7,s=>s.layer===8))fail('Lücke im Tragkabel',u,side);
+    if(!drawnNear(at(u,side*plan.cableV,cableHeight(u)),.2,s=>s.m===M.landmarkFar))fail('Lücke im Tragkabel',u,side);
   }
   for(const t of plan.towers)if(!drawnNear(at(t,side*plan.cableV,plan.saddleZ),1.2))fail('Kein Sattel unter dem Kabel',t,side);
-  for(const u of [plan.anchorU,L-plan.anchorU])if(!drawnNear(at(u,side*plan.cableV,plan.anchorZ),1.6,s=>Math.floor(s.m)===M.masonryStone))fail('Kabel endet nicht in der Verankerung',u,side);
+  for(const u of [plan.anchorU,L-plan.anchorU])if(!drawnNear(at(u,side*plan.cableV,plan.anchorZ),1.6,s=>s.m===M.landmarkFar&&s.sy>1))fail('Kabel endet nicht in der Verankerung',u,side);
   for(const u of hangers){
     const top=cableHeight(u),foot=plan.deckZ(u);
     if(top-foot<1.2)continue;
-    for(let z=foot+.2;z<top-.1;z+=.4)if(!drawnNear(at(u,side*plan.cableV,z),.75,s=>s.layer===8&&s.sz>.3)){fail('Lücke im Hänger',u,side,z);break}
+    for(let z=foot+.2;z<top-.1;z+=.4)if(!drawnNear(at(u,side*plan.cableV,z),.25,s=>s.m===M.landmarkFar&&s.sz>.3)){fail('Lücke im Hänger',u,side,z);break}
     // The hanger ends on the stiffening truss, not in the air.
     if(!drawnNear(at(u,side*plan.cableV,foot-.3),.9))fail('Hänger erreicht den Träger nicht',u,side);
   }
@@ -203,7 +202,7 @@ for(const t of plan.towers){
   if(!(plan.pier.bottom<bed-1))fail('Pfeiler steht nicht im Grund',t,bed);
   if(!(plan.pierTop>waterAt(x,y)+3))fail('Pfeiler ragt nicht aus dem Wasser',t);
   for(const side of [-1,1])for(let z=plan.pierTop+1;z<plan.saddleZ-1;z+=2)
-    if(!drawnNear(at(t,side*plan.cableV,z),2.4,s=>s.layer===8)){fail('Lücke im Turmbein',t,side,z);break}
+    if(!drawnNear(at(t,side*plan.cableV,z),.5,s=>s.m===M.landmarkFar)){fail('Lücke im Turmbein',t,side,z);break}
 }
 
 // ---- 6. Obstacles ----

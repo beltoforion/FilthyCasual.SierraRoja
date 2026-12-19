@@ -5,6 +5,9 @@
 // screen-space quad and shades the Gaussian per pixel for each pass. Hooks are
 // GLSL statements pasted into main() at fixed points; they share its scope.
 //
+// Supply hooks directly, or provide vertexHooks(key) and fragmentHooks(key)
+// to assemble just the code used by each program group.
+//
 // Vertex hooks, in order:
 //   vertexDeclarations  uniforms, varyings and functions of the content
 //   source      set p (centre, opacity), s (half axes, type), q (rotation),
@@ -77,8 +80,15 @@ export const countBins=8192;
 import {boxType} from './splat-format.js';
 
 export function buildSplatShader(hooks){
+  return {
+    vertex:hooks.vertexHooks?key=>buildVertex(hooks.vertexHooks(key)):buildVertex(hooks),
+    fragment:hooks.fragmentHooks?key=>buildFragment(hooks.fragmentHooks(key)):buildFragment(hooks),
+  };
+}
+
+function buildVertex(hooks){
   const hook=name=>hooks[name]??'';
-  const vertex=`#version 300 es
+  return `#version 300 es
 precision highp float;
 precision highp int;
 //@constants
@@ -287,7 +297,11 @@ ${hook('projection')}
   pigment=vec4(color,p.w);
 ${hook('light')}
 }`;
-  const fragment=`#version 300 es
+}
+
+function buildFragment(hooks){
+  const hook=name=>hooks[name]??'';
+  return `#version 300 es
 precision highp float;
 precision highp int;
 //@constants
@@ -480,5 +494,4 @@ ${hook('shapeTint')}
   }
   if(census==2)pixel=vec4(1.);
 }`;
-  return {vertex,fragment};
 }

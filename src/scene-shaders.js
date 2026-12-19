@@ -1,3 +1,5 @@
+import {boxType} from './engine/splat-format.js';
+
 // The D3D11 compiler's cost grows very rapidly with the amount of live code in
 // one program. Share passes (including the debug count), but keep unrelated
 // geometry generators apart. narrow() folds the batchKind guards before ANGLE.
@@ -55,6 +57,7 @@ export const sceneEvents=`
           // walls, windows and roof fall together in every pass.
           if(batchKind==0&&impactFloor> -1000.&&impactFall>0.&&
              (mat==M_plain||mat==M_masonryStone||mat==M_houseRoom||mat==M_landmarkFar||
+              (mat==M_asphalt&&s.w==${boxType}.)||
               (mat>=M_streetlampBulb&&mat<=M_aviationLight))){
             float rubble=fract(sin(dot(floor(p.xyz*3.),vec3(.143,1.31,7.23)))*1193.);
             p.z=mix(p.z,impactFloor+impactHeight+.12+.54*rubble,impactFall);
@@ -102,6 +105,13 @@ export const sceneEvents=`
     }
   }`;
 
+export const headlightShader=`
+vec3 headlightAt(vec3 world,float strength){
+  vec3 r=transpose(bodyFrame)*(world-carPos);
+  float beam=smoothstep(0.,2.,r.y)*(1.-smoothstep(20.,90.,r.y));
+  return vec3(1.,.94,.76)*strength*beam*exp(-max(0.,r.y)/48.-dot(r.xz,r.xz)/max(1.,.04*r.y*r.y));
+}`;
+
 export const sceneLight=`
   vec3 view=normalize(delta);
   bool lamp=surfaceType==M_headlampBeam||surfaceType==M_brakeGlow||surfaceType==M_tailLampLens
@@ -125,11 +135,12 @@ export const sceneLight=`
     if(shadowing.x>0.){
       sunShadow=terrainShade(world)*shadowing.x;
       if(pass==0)stageShade=sunReach(n,0.);
-      else if(shadowing.y>.5)sunShadow=max(sunShadow,shadowing.x*(1.-sunMapVisibility(world,.1+.3*layerSoft,0.)));
+      else if(shadowing.y>.5&&!(box&&surfaceType==M_asphalt))sunShadow=max(sunShadow,shadowing.x*(1.-sunMapVisibility(world,.1+.3*layerSoft,0.)));
     }
     if(batchKind<=0||batchKind==4||batchKind==7){
       if(surfaceType==M_asphalt||surfaceType==M_ground||batchKind==4||batchKind==7){
-        color*=carShadowAt(world.xy);
+        if(box&&surfaceType==M_asphalt)shapeExtent.w=4.;
+        else color*=carShadowAt(world.xy);
         color*=1.-.42*trackPress;
       }
       if(surfaceType==M_asphalt||pavedGrain){color*=1.-.35*surfaceWetness(showerAt(world.xy),localSnow,litSwitch.z,litLevel.w);localSnow*=.83;}
@@ -142,10 +153,10 @@ export const sceneLight=`
     else if(litSwitch.x>.5)color=litColour(color,n,0.,false,view,false);
     if(box)faceTone=boxTones(boxNormals(ax,ay,az,-delta),boxChief,night);
     if(lamps.x>.5&&batchKind!=1){
-      vec3 r=transpose(bodyFrame)*(world-carPos);
-      float beam=smoothstep(0.,2.,r.y)*(1.-smoothstep(20.,90.,r.y));
       float strength=night?.70:mix(.055,.36,storm.x);
-      color+=vec3(1.,.94,.76)*strength*beam*exp(-max(0.,r.y)/48.-dot(r.xz,r.xz)/max(1.,.04*r.y*r.y));
+      // A box can span the whole road. Use the ray hit for its headlight cone.
+      if(box)shapeFrame.w=strength;
+      else color+=headlightAt(world,strength);
     }
     if(surfaceType==M_houseRoom)houseGlow(surface,color,max(impactRuin,impactFall));
   }

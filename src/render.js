@@ -5,7 +5,7 @@ import {makeTerrainMesh} from './terrain-mesh.js';
 import {treeModels,treeStorage,makeTreeLevels,treeRanges,treeBucket} from './tree-lod.js';
 import {riftShader} from './rift.js';
 import {makeFloodFeed,bedDeclarations,moveBed,rainNear} from './tsunami-render.js';
-import {sceneGroups,sceneKey,seaScenery,sceneEvents,sceneLight} from './scene-shaders.js';
+import {sceneGroups,sceneKey,seaScenery,sceneEvents,sceneLight,headlightShader} from './scene-shaders.js';
 import {makeSplatRenderer} from './engine/renderer.js';
 import {materials,M} from './materials.js';
 import {sphereVisible} from './engine/visibility.js';
@@ -308,10 +308,15 @@ const particleTint=`
 const groundOnly=source=>`    if(batchKind==-1||batchKind==-2){
 ${source}
     }`;
-const hooks={
-vertexDeclarations:`${bedDeclarations}${materials.glsl()}${drawbridgeShader}
-// Where a splat sits at rest, before wind, bending or morphing: the seed of its colour jitter
-// (surfaceDetail), so that moving splats keep their colour.
+const hooks={vertexHooks:sceneVertices,fragmentHooks:sceneFragments};
+const materialDeclarations=materials.glsl();
+
+function sceneVertices({batchKind}){
+  const has=kind=>batchKind.includes(kind);
+  const cover=has(4),gravel=has(7),rock=has(9);
+  return {
+vertexDeclarations:`${bedDeclarations}${materialDeclarations}${drawbridgeShader}
+// Stable seed for growth and assembly, before wind, bending or morphing.
 vec3 detailSeed;
 uniform int modelLength, firstTree, treeCoarse, poseOffset;
 uniform vec4 coverFade;
@@ -361,6 +366,7 @@ uniform vec3 shadowing;
 ${sunMapGLSL}
 ${terrainShadowGLSL}
 uniform mat3 bodyFrame;
+${headlightShader}
 uniform vec2 lamps;
 // x 1 while the car stands in water or floats: what lies under the surface is cut (boat-physics.js).
 uniform vec3 carWater;
@@ -372,7 +378,7 @@ flat out vec4 groundCenter;
 uniform int duneOffset;
 
 ${carShadow}
-// The metric height field is shared with the suspension and the ground cover.
+${cover||gravel?`// The metric height field is shared with the suspension and the ground cover.
 const vec2 surveyStart=vec2(${surveyGrid.x.toFixed(1)},${surveyGrid.y.toFixed(1)});
 const ivec2 surveyShape=ivec2(${surveyGrid.width},${surveyGrid.height});
 const float surveyStep=${surveyGrid.step};
@@ -393,12 +399,12 @@ bool surveyProfile(vec2 xy,out vec3 profile){
   profile=vec3(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),
     mix(b-a,d-c,f.y)/surveyStep,mix(c-a,d-b,f.x)/surveyStep);
   return true;
-}
+}`:''}
 uint scramble(uint n){
   n^=n>>16u;n*=0x7feb352du;n^=n>>15u;n*=0x846ca68bu;return n^(n>>16u);
 }
 float noise(uint seed,uint salt){return float(scramble(seed+salt)>>8u)/16777216.;}
-void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
+${rock?`void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec3 u=axes.xyz,v=rotation.xyz,u0=u,v0=v,c0=p.xyz;
   int side=modelLength<=8?2:4,count=side*side;
   bool debris=axes.w>.5,flake=id>=count,tri=axes.w>1.5;
@@ -482,7 +488,7 @@ void growRock(int id,uint patchId,inout vec4 p,inout vec4 axes,inout vec4 rotati
     if(flake&&!debris){light*=.87+.09*chip;p.w*=.68;}
   }
   surface.rgb*=light;
-}
+}`:''}
 vec4 tilt(vec2 gradient,float angle){
   float len=length(vec3(gradient,1.)),w=sqrt((1.+1./len)*.5);
   vec2 q=vec2(gradient.y,-gradient.x)/(len*2.*w);
@@ -510,7 +516,7 @@ ${moatWaterShader}
 ${masonryStoneVertex}
 ${harbourShader}
 ${houseShader}
-void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
+${cover?`void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   vec4 terrain=p,slope=axes,road=rotation,region=surface;
   ivec2 cell=ivec2(floor(terrain.xy/terrain.w));
   int blades=region.z<.5?6:8,blade=id%blades;
@@ -661,12 +667,12 @@ void growCover(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec
       p.w*=step(4.42,clearance);
   }
   if(birchFloor&&slope.w>=4.)p.w=0.;
-}
+}`:''}
 // Each grain is an independently positioned, coloured ellipsoid. Only the
 // terrain cell and its road tangent are streamed; the lattice is world-locked.
 // Set by growGravel for grains that lie on the paved surface (they carry the plain material).
 bool pavedGrain=false;
-void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
+${gravel?`void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout vec4 surface){
   int side=int(sqrt(float(modelLength))+.5);
   float stepSize=p.w/float(side);
   ivec2 ij=ivec2(id%side,id/side);
@@ -720,7 +726,7 @@ void growGravel(int id,inout vec4 p,inout vec4 axes,inout vec4 rotation,inout ve
   axes=vec4(size,size*(.50+.34*noise(salt,8u)),size*mix(.24,.083,bank),0.);
   if(inlandDune)axes.xyz*=vec3(1.46,.92,1.05);
   surface=vec4(col,float(inlandDune?M_duneSand:M_plain));
-}
+}`:''}
 // Walk square rings from the outside in. Along a viewing ray the distance
 // from the eye grows monotonically, even when the terrain rises and falls.
 ivec2 ringCell(int instance,int width){
@@ -797,9 +803,9 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     p.w*=max(smoothstep(154.,170.,distance(p.xy,eye.xy)),airGround().x);
   }
   if(batchKind==4||batchKind==7||batchKind==9)detailSeed+=vec3(.731,.419,.277)*float(instance%modelLength);
-  if(batchKind==4)growCover((instance%modelLength)*coverStride,p,s,q,surface);
-  if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);
-  if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);
+${cover?'  if(batchKind==4)growCover((instance%modelLength)*coverStride,p,s,q,surface);':''}
+${gravel?'  if(batchKind==7)growGravel(instance%modelLength,p,s,q,surface);':''}
+${rock?'  if(batchKind==9)growRock(instance%modelLength,uint(firstSplat+modelIndex),p,s,q,surface);':''}
   if(batchKind==0||batchKind==3||batchKind==8){
     if(int(surface.a)>=M_looseLeaf&&int(surface.a)<=M_looseStone)looseType=int(surface.a)-M_looseLeaf+1;
   }
@@ -808,8 +814,8 @@ source:`  int modelIndex=batchKind==4||batchKind==7||batchKind==9?instance/model
     if(tracksNear&&distance(p.xy,eye.xy)<70.)trackPress=trackPressAt(ivec2(floor(p.xy/${trackCell})),snow.x>0.?1:0,trackOffset);
   }
   if(surface.a==float(M_mesaFar))p.w*=smoothstep(164.,195.,distance(eye,p.xyz));
-  // The far copy of a landmark (suspension-bridge.js) takes over before the 550 m limit and fades out towards its own.
-  if(surface.a==float(M_landmarkFar)){float far=distance(eye.xy,p.xy);p.w*=smoothstep(430.,520.,far)*(1.-smoothstep(${(landmarkReach*.8).toFixed(1)},${landmarkReach.toFixed(1)},far));}
+  // A landmark uses the same solid structure up to its own horizon.
+  if(surface.a==float(M_landmarkFar)){float far=distance(eye.xy,p.xy);p.w*=1.-smoothstep(${(landmarkReach*.8).toFixed(1)},${landmarkReach.toFixed(1)},far);}
   if(int(surface.a)==M_drawbridge||int(surface.a)==M_drawbridgeChain)moveDrawbridge(p,q,surface.a);
   color=surface.rgb;
 ${seaScenery}
@@ -1260,7 +1266,7 @@ exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1
   else if(!box&&surfaceType==M_harbour&&harbourCorners(surface.a)>=0.)shapeStone(harbourCorners(surface.a)+2.,a,b,yy,l,m,reach,slope,local);
   // (Not the harbour's and the yard's plates, which are bounded as before.)
   if(exact>0&&stoneShape.x>0.&&surfaceType==M_masonryStone&&!harbourRegion(world.xy)&&!yardPlate){
-    // A ray-exact stone (suspension-bridge.js: plates of metres, seen from the deck beside them).
+    // A large ray-exact stone seen at close range.
     // The engine bounds the silhouette of the whole Gaussian next and shapeStone has shrunk that by
     // the ratio of the linear footprint, which cuts a large rectangle seen close by. Bound the
     // rectangle's four corners in perspective instead, and choose local so that the engine's
@@ -1289,38 +1295,15 @@ exactness:`  if(s.w==3.)exact=2;else if(surfaceType==M_mountainRoadPaint)exact=1
     }else local=want*2.*focal/viewport*reach;
   }
   }`,
-light:`  if(batchKind==1){
-${carFinish}  }
+light:`${has(1)?carFinish:''}
 ${sceneLight}
 ${particleBlend}${particleTint}`,
-shapeTint:primitiveShader.shapeTint,
-fragmentTint:`    // The distant canopy has one projected ellipse per tree. Shape its
-    // silhouette in that footprint, softening branches smaller than a pixel.
-    if(groundCenter.w>0.){
-      float phase=fract(dot(groundCenter.xy,vec2(.237,.319)))*6.28;
-      float edge=clamp(fwidth(local.x)*.65,.12,.95);
-      float y=local.y, x=abs(local.x+.09*sin(phase+3.*y));
-      float branch=sin(phase+10.*y+2.*x)*(1.-smoothstep(.2,.8,edge));
-      float width=groundCenter.w==1.?min(.57*(2.08-y),3.*(y+1.94)):
-        1.65-.51*y*y;
-      float leaves=smoothstep(-edge,edge,width+.15*branch-x);
-      float trunk=.72*smoothstep(-edge,edge,.15-x)*smoothstep(-2.6,-2.1,y)*step(y,0.);
-      alpha=pigment.a*max(leaves,trunk);
-      tint*=mix(.48,1.+.14*y-.09*x+.12*branch,leaves);
-    }
-`,
-fragmentDeclarations:`${bedDeclarations}${primitiveShader.fragmentDeclarations}
-uniform highp sampler2DArray shrubLeaves;
-flat in vec4 groundCenter;
-${masonryStoneFragment}
+  };
+}
+
+const groundFragment=`
 flat in vec3 impactPlane;
-${pondFragmentShader}
-uniform vec3 carPos;
-uniform mat3 bodyFrame;
-uniform float seconds;
-uniform vec3 storm;
 uniform vec4 farView;
-uniform vec3 sunDirection;
 uniform int duneOffset;
 // The dune field's heights and slopes (dunes.js, duneHeights): height, dz/dx, dz/dy.
 const vec2 duneStart=vec2(${duneGrid.x.toFixed(1)},${duneGrid.y.toFixed(1)});
@@ -1397,18 +1380,84 @@ float groundOcclusion(float depth){
     depth-=error/derivative;
   }
   discard;
-}`,
-surfaceCheck:groundOnly(`    // A broad Gaussian on a steep convexity can put its far tail above the
+}`;
+
+const distantCanopyTint=`    // The distant canopy has one projected ellipse per tree. Shape its
+    // silhouette in that footprint, softening branches smaller than a pixel.
+    if(groundCenter.w>0.){
+      float phase=fract(dot(groundCenter.xy,vec2(.237,.319)))*6.28;
+      float edge=clamp(fwidth(local.x)*.65,.12,.95);
+      float y=local.y, x=abs(local.x+.09*sin(phase+3.*y));
+      float branch=sin(phase+10.*y+2.*x)*(1.-smoothstep(.2,.8,edge));
+      float width=groundCenter.w==1.?min(.57*(2.08-y),3.*(y+1.94)):
+        1.65-.51*y*y;
+      float leaves=smoothstep(-edge,edge,width+.15*branch-x);
+      float trunk=.72*smoothstep(-edge,edge,.15-x)*smoothstep(-2.6,-2.1,y)*step(y,0.);
+      alpha=pigment.a*max(leaves,trunk);
+      tint*=mix(.48,1.+.14*y-.09*x+.12*branch,leaves);
+    }
+`;
+
+const asphaltLight=`uniform vec3 sunDirection,shadowing;
+uniform float carMorph,boatMorph,planeMorph,carSolid;
+uniform vec4 planeAnim2;
+${sunMapGLSL}
+${carShadow}
+`;
+const asphaltTint=`
+        if(shapeExtent.w==4.){
+          // Like the headlight, the tyre contact and shadows belong at the point of impact.
+          tint*=carShadowAt(hit.xy);
+          if(shadowing.y>.5)tint*=1.-.6*shadowing.x*(1.-sunMapVisibility(hit,.04,0.));
+          uvec2 cell=uvec2(ivec2(floor(hit.xy*36.)));
+          uint grain=(cell.x*1597334677u)^(cell.y*3812015801u);
+          grain=(grain^(grain>>16))*2246822519u;
+          tint*=1.+.13*(float(grain>>24)/255.-.5)*(1.-smoothstep(.006,.021,depth/focal));
+        }
+`;
+
+// Assemble fragment code once per existing scene group. In particular, only
+// static scenery has solid asphalt, and only the ground walks the height field.
+function sceneFragments({batchKind}){
+  const has=kind=>batchKind.includes(kind);
+  const land=has(0),ground=has(-1)||has(-2),stone=land||has(5);
+  const shoots=land||has(3)||has(8),mirror=has(1)||has(3)||has(8);
+  const headlights=land||has(2)||has(3)||has(5)||has(6)||has(8)||has(9);
+  return {
+    fragmentDeclarations:[
+      (land||ground)&&'flat in vec4 groundCenter;',
+      (ground||mirror)&&pondFragmentShader,
+      ground&&groundFragment,
+      shoots&&'uniform highp sampler2DArray shrubLeaves;',
+      stone&&masonryStoneFragment,
+      land&&primitiveShader.fragmentDeclarations,
+      headlights&&'uniform vec3 carPos; uniform mat3 bodyFrame;',
+      headlights&&headlightShader,
+      land&&asphaltLight,
+    ].filter(Boolean).join('\n'),
+    fragmentClip:[
+      shoots&&shootFragment,
+      mirror&&'if(mirrorIndex>=0)pondClip(depth);',
+      stone&&'if(stoneShape.x>0.)clipStone(r);',
+    ].filter(Boolean).join('\n'),
+    fragmentTint:land?distantCanopyTint:'',
+    shapeTint:headlights?`
+      ${land?primitiveShader.shapeTint:''}
+      if(shapeFrame.w>0.${land?'||shapeExtent.w==4.':''}){
+        vec2 uv=(gl_FragCoord.xy-viewport*.5)/focal;
+        vec3 hit=eye+depth*(forwardDir+uv.x*rightDir+uv.y*upDir);
+        ${land?asphaltTint:''}
+        if(shapeFrame.w>0.)tint+=headlightAt(hit,shapeFrame.w);
+      }`:'',
+    surfaceCheck:ground?groundOnly(`    // A broad Gaussian on a steep convexity can put its far tail above the
     // hillside in front of it. Verify the supported surface before shading.
     vec3 ray=forwardDir+(rightDir*(gl_FragCoord.x-viewport.x*.5)+upDir*(gl_FragCoord.y-viewport.y*.5))/focal;
     vec3 hit=eye+depth*ray;
-    if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`),
-groundDepth:groundOnly(`      depth=groundOcclusion(depth);
-      if(pondHole(depth))discard;`),
-fragmentClip:`${shootFragment}
-  if(mirrorIndex>=0)pondClip(depth);
-  if(stoneShape.x>0.)clipStone(r);`,
-};
+    if(hit.z>groundProfile(hit.xy).x+.45)depth=groundOcclusion(depth);`):'',
+    groundDepth:ground?groundOnly(`      depth=groundOcclusion(depth);
+      if(pondHole(depth))discard;`):'',
+  };
+}
 
 // Whole tiles are tested on the CPU; nothing beyond 550 m is drawn.
 // World coordinates are bounded. These hot culling loops need no rescaling.
@@ -1831,7 +1880,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     // colour grade), bloom (glow of what is brighter than white), skylight (sun, sky and ground light
     // by the splat's normal and the sky by the time of day), aerial (haze in the colour of the horizon),
     // wet (wet and glossy roads in and after rain), occlusion (screen-space ambient occlusion at
-    // half resolution, blurred), variation (per-splat colour jitter and material detail, realism-detail.js), sunShadows (light maps of
+    // half resolution, blurred), variation (material detail), sunShadows (light maps of
     // the splats: trees, houses, rocks and traffic cast shadows) and terrainShadows (hills shade
     // the land). See lighting.js, engine/post.js, engine/shadow-map.js and terrain-shadow.js.
     realism:{grade:1,bloom:1,skylight:1,aerial:1,wet:1,occlusion:1,variation:1,sunShadows:1,terrainShadows:1},
@@ -1967,7 +2016,7 @@ export function* rendererSteps(canvas,sky,land,car,traffic,trafficCloud,route,op
     const push=(first,count,kind,length=1,firstTree=0,coarse=0)=>out.push({first,count,kind,length,firstTree,fade:null,coarse});
     const larger=Math.max(1,settings.size);
     for(const g of spans){
-      if(g.layer<8||g.layer===10||g.layer===landmarkLayer||((g.layer===12||g.layer===15)&&!near))continue;
+      if(g.layer<8||g.layer===10||((g.layer===12||g.layer===15)&&!near))continue;
       if(Math.hypot(g.x-ex,g.y-ey)-g.r>550||!inside(g.x,g.y,g.z,g.r))continue;
       push(g.first,g.count,0);
     }

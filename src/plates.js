@@ -37,11 +37,8 @@ export function faceTone(n){
   return upright+(level-upright)*n[2]*n[2];
 }
 
-// The renderer makes every splat a little lighter or darker by where it lies, over
-// a broad and a medium mottling (surfaceDetail in realism-detail.js): right for
-// stone and plaster, but a painted sheet of many plates turns into patchwork.
-// detailMottle(x,y,z) is that factor at a place in the world, computed as the
-// shader does (in single precision), so a builder can divide it out of a colour.
+// The plate builders use the original single-precision mottling factor to
+// adjust the colour of adjoining plates at their world positions.
 const f32=Math.fround,fract=v=>f32(v-Math.floor(v));
 function detailHash(x,y,z){
   let px=fract(f32(f32(x)*f32(.1031))),py=fract(f32(f32(y)*f32(.1030))),pz=fract(f32(f32(z)*f32(.0973)));

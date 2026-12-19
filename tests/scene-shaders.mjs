@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {fakeGl} from './fake-gl.mjs';
-import {sceneKey} from '../src/scene-shaders.js';
+import {sceneGroups,sceneKey} from '../src/scene-shaders.js';
 import {startRenderer} from '../src/render.js';
 import {makeSplatRenderer} from '../src/engine/renderer.js';
 import {standardHooks} from '../src/engine/standard.js';
@@ -11,6 +11,23 @@ const sources=gl=>gl.calls.filter(c=>c[0]==='shaderSource'&&c[2].includes('fetch
   const gl=fakeGl();
   const engine=startRenderer({getContext:()=>gl},{noTimer:true});
   assert.equal(sources(gl).length,7);
+  // Check what actually reaches the driver, including the absence of unrelated
+  // generators and per-pixel work in each of the prepared programs.
+  const vertices=sources(gl);
+  const fragments=gl.calls.filter(c=>c[0]==='shaderSource'&&c[2].includes('flat in vec4 shapeExtent;')).map(c=>c[2]);
+  assert.equal(fragments.length,sceneGroups.length);
+  for(const [i,kinds] of sceneGroups.entries()){
+    const has=kind=>kinds.includes(kind);
+    const vertex=vertices[i],fragment=fragments[i];
+    for(const [name,kind] of [['growCover',4],['growGravel',7],['growRock',9]])
+      assert.equal(vertex.includes(name+'('),has(kind),name+' in '+kinds);
+    assert.equal(vertex.includes('surveyProfile('),has(4)||has(7));
+    assert.equal(fragment.includes('sunMapVisibility('),has(0));
+    assert.equal(fragment.includes('groundOcclusion('),has(-1)||has(-2));
+    assert.equal(fragment.includes('clipStone('),has(0)||has(5));
+    assert.equal(fragment.includes('shrubLeaves'),has(0)||has(3)||has(8));
+    assert.equal(fragment.includes('pondClip(depth)'),has(1)||has(3)||has(8));
+  }
   for(const text of sources(gl)){
     assert.doesNotMatch(text,/fireSplats|(?:surface|albedo)\.r[><=]+1\.01/);
     assert.ok(text.includes('surfaceType==M_wakeSpray?7.'));

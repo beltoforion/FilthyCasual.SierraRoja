@@ -16,7 +16,7 @@ set(0,'plain',               // no material; becomes `ground` on the ground laye
   'leafSpray','coniferMass','ground');
 set(18,'wheelDust');         // dust, smoke, clods and snow thrown up by the wheels
 set(19,'inlandWater');       // retired surface ID, kept for existing material tables
-set(20,'landmarkFar');       // coarse far copy of a landmark, faded in from 430 m and drawn up to 1600 m (suspension-bridge.js)
+set(20,'landmarkFar');       // landmark structure, drawn up to 1600 m (suspension-bridge.js)
 set(21,'looseLeaf','loosePetal','looseStraw','looseStone');
 set(25,'riftWall');
 // Dynamic particles. Airborne debris and veils manage their own distance fade.

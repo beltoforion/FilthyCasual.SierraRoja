@@ -28,6 +28,7 @@ export function makeShaderFamily(gl,vertex,fragment,types){
   let clock=0,current=null;
 
   function specialise(source,key){
+    if(typeof source==='function')source=source(key);
     const lines=Object.entries(types).map(([name,type])=>
       name in key&&!Array.isArray(key[name])?`const ${type} ${name}=${key[name]};`:`uniform ${type} ${name};`);
     source=source.replace('//@constants',lines.join('\n'));
